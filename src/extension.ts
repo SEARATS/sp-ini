@@ -116,7 +116,7 @@ async function activate(context) {
       } });
   await client.start();
   context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
-    params=>client.sendRequest("seapower/formSuggestions",params)));
+    params=>client.sendRequest("seapower/formSuggestions",params),params=>client.sendRequest("seapower/formValues",params)));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   const rebuild = async () => {
