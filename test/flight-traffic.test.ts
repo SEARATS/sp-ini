@@ -80,6 +80,25 @@ test("selected taxi paths highlight endpoints and select only connected, directe
   }
   assert.deepEqual(ops.slice(0,4),["launch","recovery","launch","recovery"]);
 });
+test("departures keep flying past the waypoint while the launch point serves the next aircraft",()=>{
+  for (const [craft,waypoint] of [["VTOL",""],["Helicopter","HelicopterInitialWaypoint=0,100,0"],["Plane","PlaneInitialWaypoint=1,500,1"]]) {
+    const net=network("[Models]\nResourcesMesh=Hull\n[FlightDeck]\nNumberOfLaunchPoints=1\n"+waypoint+
+      "\n[LaunchPoint1]\nPosition=0,0,0\nRotation=90\nAllowedType="+craft);
+    const play=new DeckPlayback(net);
+    play.tick(0);
+    const first=play.flights[0];
+    for (let i=0;i<3000 && play.flights.includes(first);i++) play.tick(0.1);
+    assert.ok(play.visibleFlights.includes(first) && !play.flights.includes(first));
+    assert.equal(play.flights.length,1);
+    const start=first.position;
+    play.tick(11);
+    assert.ok(play.visibleFlights.includes(first));
+    assert.ok(first.position[0]>start[0]);
+    assert.equal(first.position[1],start[1]);
+    play.tick(1);
+    assert.ok(!play.visibleFlights.includes(first));
+  }
+});
 test("fleet playback fills independent stations, honors reciprocal blocks and alternates modes",()=>{
   const loose=ini.replace("NumberOfElevators=1","NumberOfElevators=0");
   for (const mixed of [true,false]) {
