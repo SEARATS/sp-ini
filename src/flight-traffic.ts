@@ -5,6 +5,7 @@ import { elevatorRidePath, elevatorRider, timedElevatorClip, type ElevatorMotion
 import { aircraftPerformance, deckSpeeds, flightSpeed, type AircraftPerformance, type Craft, type DeckSpeeds, type FlightPhase } from "./flight-speeds";
 
 const craftOrder=["vtol","helicopter","plane","stol"] as const;
+const outboundSeconds=12;
 type Operation="launch"|"recovery";
 const id=(name:string)=>"object:"+name;
 const distance=(a:Vector,b:Vector)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
@@ -296,6 +297,7 @@ interface Flight {
 }
 export class DeckPlayback {
   readonly flights:Flight[]=[];
+  private readonly outbound:{flight:Flight;velocity:Vector;until:number}[]=[];
   readonly elevators=new Map<string,{motion:ElevatorMotion;time:number}>();
   private readonly stations:Trip[][];
   private readonly next=new Map<string,number>();
@@ -322,6 +324,16 @@ export class DeckPlayback {
     }
   }
   get playable() {return !!this.stations.length;}
+  get visibleFlights() {return this.outbound.length ? this.flights.concat(this.outbound.map(t=>t.flight)) : this.flights;}
+  private continueDeparture(flight:Flight,elapsed:number) {
+    const {station,craft,legs}=flight.trip, leg=legs.at(-1), end=leg.at(-1);
+    const before=leg.slice().reverse().find(p=>Math.hypot(end[0]-p[0],end[2]-p[2])>1e-6);
+    const heading=before ? Math.atan2(end[0]-before[0],end[2]-before[2]) :
+      (craft!=="helicopter" && !rolls(station,craft) ? station.vtolHeading : station.heading)*Math.PI/180;
+    const speed=flightSpeed("departure",this.network.deck.speeds,flight.aircraft,[0,0,0],[0,0,1],1,false);
+    // The game hands off to flight AI. Show a short level departure beyond that handoff.
+    this.outbound.push({flight,velocity:[Math.sin(heading)*speed,0,Math.cos(heading)*speed],until:this.time-elapsed+outboundSeconds});
+  }
   private busy(point:Spot,owner?:Flight,allowSame=false) {
     if (!point) return false;
     const conflicts=(held:Spot)=>held.name===point.name ? !allowSame || point.blocks.includes(point.name) :
@@ -546,6 +558,7 @@ export class DeckPlayback {
         const {ride,lift}=f.trip;
         if (ride && f.platform && !lift.startsLowered && f.trip.operation==="recovery" && !this.restoreLift(f,elapsed)) continue;
         if (f.trip.operation==="recovery" && f.trip.lift?.single) this.launchedFrom.delete(f.trip.lift.name);
+        if (f.trip.operation==="launch") this.continueDeparture(f,elapsed);
         this.flights.splice(i,1);
       }
     }
@@ -554,7 +567,13 @@ export class DeckPlayback {
       group.every(t=>t.operation==="launch" && !this.focus && t.lift?.single && this.launchedFrom.has(t.lift.name)))) {
       this.served.clear();
     }
-    while (!this.focus || !this.flights.length) {
+    for (let i=this.outbound.length-1;i>=0;i--) {
+      const {flight,velocity,until}=this.outbound[i];
+      if (this.time>=until) {this.outbound.splice(i,1);continue;}
+      const end=flight.trip.legs.at(-1).at(-1), seconds=this.time-(until-outboundSeconds);
+      flight.position=end.map((v,j)=>v+velocity[j]*seconds) as Vector;
+    }
+    while (!this.focus || (!this.flights.length && !this.outbound.length)) {
       if (!this.start(this.preferred) && !this.start(this.preferred==="launch" ? "recovery" : "launch")) break;
     }
   }
