@@ -157,7 +157,8 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         color:var(--vscode-editorHoverWidget-foreground); background:var(--vscode-editorHoverWidget-background);
         border:1px solid var(--vscode-editorHoverWidget-border); padding:5px 8px; z-index:2; }
       aside { position:absolute; bottom:10px; left:12px; max-width:85%; background:var(--vscode-editor-background); }
-      #outline { position:absolute; top:8px; left:8px; max-width:min(42vw,30rem); max-height:70vh; overflow:auto;
+      #outline { --branch-height:max(22px,1.55em); --check-size:13px; --branch-gap:5px;
+        position:absolute; top:8px; left:8px; max-width:min(42vw,30rem); max-height:70vh; overflow:auto;
         padding:5px 8px; background:var(--vscode-sideBar-background,var(--vscode-editor-background)); border:1px solid var(--vscode-panel-border); }
       summary { cursor:pointer; }
       summary:focus-visible { outline:1px solid var(--vscode-focusBorder); }
@@ -180,10 +181,17 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       #entity-warnings { max-width:28rem; white-space:normal; }
       #filters { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 8px; margin:6px 0; }
       #filters label, #aircraft-filter label, .row { display:inline-flex; align-items:center; gap:4px; }
-      .check-disclosure:not([hidden]) { display:grid; grid-template-columns:auto 1fr; align-items:baseline; column-gap:4px; }
+      .check-disclosure:not([hidden]) { display:grid; grid-template-columns:var(--check-size) 1fr; align-items:start; column-gap:var(--branch-gap); }
+      .check-disclosure > input[type=checkbox] { font-size:inherit; width:var(--check-size); height:var(--check-size); margin-top:calc((var(--branch-height) - var(--check-size)) / 2); }
+      #outline > ul:has(> .render-branch) > li:not(.render-branch) > details > summary,
+      #elevators > summary { padding-left:calc(var(--check-size) + var(--branch-gap)); }
+      :is(.check-disclosure > details, #outline > ul:has(> .render-branch) > li > details, #elevators) > summary {
+        display:flex; align-items:center; gap:var(--branch-gap); min-height:var(--branch-height);
+        &::before { content:""; width:8px; height:8px; flex:none; background:currentColor; opacity:0.8; clip-path:polygon(18% 0,90% 50%,18% 100%); } }
+      details[open] > summary::before { transform:rotate(90deg); }
       .render-controls:not([hidden]) { display:contents; }
       .render-branch > details, .render-branch > select { grid-area:1 / 2; }
-      .render-branch > select { justify-self:end; width:8em; }
+      .render-branch > select { justify-self:end; font-size:inherit; width:8em; height:var(--branch-height); }
       .render-branch > details > summary { padding-right:8.5em; }
       input[type=checkbox] { margin:0; accent-color:var(--vscode-focusBorder); }
       ${Object.entries(previewColors).map(([name,color])=>`.row.${name} { color:${color}; }`).join("\n")}
