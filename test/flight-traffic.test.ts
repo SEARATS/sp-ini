@@ -119,6 +119,44 @@ test("fleet playback fills independent stations, honors reciprocal blocks and al
   }
 });
 
+test("aircraft type and model filters apply to both launches and recoveries",()=>{
+  const net=network(ini);
+  net.deck.aircraft=["first","second"].map(name=>airGroupPerformance(name,parse("[General]\nUnitType=Helicopter")));
+  for (const focus of ["launchpoint1","recoverypoint1"]) {
+    const play=new DeckPlayback(net,"object:"+focus,{disabledCraft:["vtol"],disabledAircraft:["first"]});
+    play.tick(0);
+    assert.equal(play.flights[0].aircraft.name,"second");
+  }
+  assert.ok(!new DeckPlayback(net,undefined,{disabledCraft:["vtol"],disabledAircraft:["first","second"]}).playable);
+});
+
+test("launch, recovery and holding can run independently",()=>{
+  const net=network(ini.replace("NumberOfElevators=1","NumberOfElevators=0")
+    .replace("LaunchDelay=0","LaunchDelay=0\nLandingWhileLaunching=False\nHoldWaypoints=0,40,0|0.01,40,0"));
+  const holding=new DeckPlayback(net,undefined,{launch:false,recovery:false});
+  for (let i=0;i<250;i++) {
+    holding.tick(0.1);
+    assert.equal(holding.flights.length,2);
+    assert.ok(holding.flights.every(f=>f.holding && !f.liftHeld && !f.stationHeld));
+  }
+  const recover=new DeckPlayback(net,undefined,{launch:false,holding:false});
+  recover.tick(0);
+  assert.ok(recover.flights.length && recover.flights.every(f=>!f.holding && f.trip.phases[0]==="approach"));
+  const launch=new DeckPlayback(net,undefined,{recovery:false,holding:false});
+  launch.tick(0);
+  assert.ok(launch.flights.length && launch.flights.every(f=>f.trip.operation==="launch"));
+  assert.ok(!new DeckPlayback(net,undefined,{launch:false,recovery:false,holding:false}).playable);
+  const mixed=new DeckPlayback(net,undefined,{recovery:false});
+  let launches=0;
+  for (let i=0;i<3000;i++) {
+    const previous=mixed.flights.slice();
+    mixed.tick(0.1);
+    launches+=mixed.flights.filter(f=>f.trip.operation==="launch" && !previous.includes(f)).length;
+    assert.ok(mixed.flights.filter(f=>f.holding).length<=2);
+  }
+  assert.ok(launches>2);
+});
+
 test("riders stay on the sampled platform during launch and recovery, including holds and empty returns",()=>{
   const doc=expandEntityIni(ini.replaceAll("Position=1,0,1","Position=1,2,1").replace("ResourcesMesh=Hull","ResourcesMesh=Hull\nSubModel1=Lift\n[Lift]\nMesh=platform")
     .replace("SpawnPosition=0,0,0","SpawnPosition=1,0,0\nRidePosition=1,0,0\nRecoveryPosition=0,2,-1\nDespawnPosition=2,0,0"));
