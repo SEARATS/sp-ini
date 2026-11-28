@@ -1,14 +1,30 @@
-// pnpm run scan:common <Sea Power_Data/StreamingAssets/original>
+// pnpm run scan:common <Sea Power_Data/StreamingAssets/original> [ILSpy project directory]
 import {readdir,readFile,writeFile} from "node:fs/promises";
 import * as path from "node:path";
 import {family} from "../src/catalog";
 import {parse} from "../src/ini";
+import {scanMissingSchema,type MissingSchema} from "./missing-schema";
 import {VanillaUsage} from "../src/vanilla-usage";
 
 // Keep the defaults visible in VS Code Settings and available to standalone clients.
 async function writeMissingSettings(profiles:ReturnType<VanillaUsage["commonProfiles"]>) {
   const file=path.join(__dirname,"../package.json");
   const manifest=(await readFile(file,"utf8")).replaceAll("\r\n","\n");
+  const evidenceFile=path.join(__dirname,"missing-schema.json");
+  const candidates=new Map<string,Set<string>>();
+  for (const [profile,[,rows]] of Object.entries(profiles)) {
+    if (!/^(aircraft|biologic|vessels|land_units)(\/|$)/.test(profile)) continue;
+    for (const [name,,keys] of rows) {
+      const id=name.toLowerCase(),fields=candidates.get(id) ?? new Set<string>();
+      for (const key of Object.keys(keys)) fields.add(key.toLowerCase());
+      candidates.set(id,fields);
+    }
+  }
+  let schema:MissingSchema;
+  if (process.argv[3]) {
+    schema=await scanMissingSchema(process.argv[3],candidates);
+    await writeFile(evidenceFile,JSON.stringify(schema,null,2)+"\n");
+  } else schema=JSON.parse(await readFile(evidenceFile,"utf8"));
   const previous=JSON.parse(manifest).contributes.configuration.properties;
   const levels=["off","hint","information","warning","error"];
   const generated=[];
@@ -17,17 +33,19 @@ async function writeMissingSettings(profiles:ReturnType<VanillaUsage["commonProf
     if (!["aircraft","vessels","land_units","biologic"].includes(family)) continue;
     const sections:string[]=[],properties:string[]=[];
     for (const [section,count,keys] of rows) {
-      if (count<20 || /[\d{}]/.test(section)) continue;
+      const verified=schema.sections[section.toLowerCase()];
+      if (!verified || count<20 || /[\d{}]/.test(section)) continue;
       if (count/files>=0.98) sections.push(section);
       for (const [name,total] of Object.entries(keys))
-        if (total/count>=0.98 && !/[\d{}]/.test(name)) properties.push(section+"/"+name);
+        if (total/count>=0.98 && verified.includes(name.toLowerCase()) && !/[\d{}]/.test(name) &&
+            !(family==="aircraft" && schema.ignoredAircraft.includes((section+"/"+name).toLowerCase()))) properties.push(section+"/"+name);
     }
     for (const [kind,names] of Object.entries({sections,properties})) {
       const key=`seapowerIni.missingEntries.${family}.${type}.${kind}`;
       const entries=Object.fromEntries(names.map(name=>[name,"warning"]));
-      // Preserve deliberate additions and severity changes when refreshing the stock baseline.
+      // Keep curated severities for rules that still have stock and reader evidence.
       for (const [name,level] of Object.entries(previous[key]?.default ?? {}))
-        if (typeof level==="string" && levels.includes(level)) entries[name]=level;
+        if (Object.hasOwn(entries,name) && typeof level==="string" && levels.includes(level)) entries[name]=level;
       const group=type==="untyped" ? `${family} files without UnitType` : `${type} units`;
       const example=kind==="sections" ? "Physics" : "Physics/Displacement";
       const schema={type:"object",scope:"window",description:`Severity for missing ${kind} in ${group}. Edit or add a rule by name, for example ${example}. Choose off to disable it.`,

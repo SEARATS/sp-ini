@@ -56,6 +56,32 @@ test("individual section and property rules support custom names, separate level
   assert.ok(!check(header.replace("Vessel","Submarine")).some(d=>d.message.includes("SensorRig")));
 });
 
+test("stock asset names and unread aircraft fields do not become missing-entry rules",()=>{
+  const settings=require("../package.json").contributes.configuration.properties;
+  const lookup=(profile:string,kind:string)=>settings["seapowerIni.missingEntries."+profile+"."+kind].default;
+  assert.equal(lookup("vessels.submarine","sections").coll_cic,undefined);
+  assert.equal(lookup("aircraft.helicopter","properties")["coll_body/Position"],undefined);
+  assert.equal(lookup("aircraft.aircraft","properties")["FlightModel/YawRateLimit"],undefined);
+  assert.equal(lookup("vessels.vessel","properties")["General/ArmorType"],"warning");
+});
+test("every baked omission rule has stock frequency and game reader evidence",()=>{
+  const profiles=require("../src/vanilla-common.json"),schema=require("../scripts/missing-schema.json");
+  for (const [setting,settingSchema] of Object.entries<any>(require("../package.json").contributes.configuration.properties)) {
+    if (!setting.startsWith("seapowerIni.missingEntries.")) continue;
+    const [,,family,type,kind]=setting.split(".");
+    const [total,sections]=profiles[type==="untyped" ? family : family+"/"+type];
+    for (const name of Object.keys(settingSchema.default)) {
+      const [section,key]=name.split("/"),id=section.toLowerCase();
+      const [,files,keys]=sections.find(([s])=>s===section);
+      assert.ok(files>=20 && Object.hasOwn(schema.sections,id),name);
+      if (kind==="sections") assert.ok(files/total>=0.98,name);
+      else {
+        assert.ok(keys[key]/files>=0.98 && schema.sections[id].includes(key.toLowerCase()),name);
+        if (family==="aircraft") assert.ok(!schema.ignoredAircraft.includes(name.toLowerCase()),name);
+      }
+    }
+  }
+});
 test("fields expose typed choices, numeric steppers and optional unit labels",()=>{
   const fields=formSections(parse("[General]\nArmorType=Minor\nLength=123\nTitle=Tarawa"),"vessels/mod.ini",new Map([[2,"m"]]))[0].properties;
   assert.deepEqual(fields[0].options,["None","Minor","Moderate","Heavy"]);
