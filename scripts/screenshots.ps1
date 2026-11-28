@@ -1,6 +1,8 @@
 param(
     [string]$GameDirectory = (Join-Path ${env:ProgramFiles(x86)} 'Steam/steamapps/common/Sea Power'),
     [string]$BlenderPath,
+    [switch]$AnimationOnly,
+    [switch]$FlightDeckOnly,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'sp-ini-feature-gallery')
 )
 $ErrorActionPreference = 'Stop'
@@ -22,24 +24,26 @@ try {
         }
         & "$PSScriptRoot/build-reader.ps1" -Python $readerPython
     }
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
-        uv run scripts/gallery/stock_assets.py "$game" "$folder"
-    } else {
-        python scripts/gallery/stock_assets.py "$game" "$folder"
-    }
-    if ($LASTEXITCODE) { throw 'Stock asset export failed. Use uv or install UnityPy 1.25.4 in your Python environment.' }
-
-    if (!$BlenderPath) {
-        $BlenderPath = (Get-Command blender -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-        if (!$BlenderPath) {
-            $BlenderPath = Get-ChildItem "$env:ProgramFiles/Blender Foundation/Blender */blender.exe" -ErrorAction SilentlyContinue |
-                Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+    if (!$AnimationOnly -and !$FlightDeckOnly) {
+        if (Get-Command uv -ErrorAction SilentlyContinue) {
+            uv run scripts/gallery/stock_assets.py "$game" "$folder"
+        } else {
+            python scripts/gallery/stock_assets.py "$game" "$folder"
         }
+        if ($LASTEXITCODE) { throw 'Stock asset export failed. Use uv or install UnityPy 1.25.4 in your Python environment.' }
+
+        if (!$BlenderPath) {
+            $BlenderPath = (Get-Command blender -ErrorAction SilentlyContinue | Select-Object -First 1).Source
+            if (!$BlenderPath) {
+                $BlenderPath = Get-ChildItem "$env:ProgramFiles/Blender Foundation/Blender */blender.exe" -ErrorAction SilentlyContinue |
+                    Sort-Object FullName -Descending | Select-Object -First 1 -ExpandProperty FullName
+            }
+        }
+        if ($BlenderPath) {
+            & $BlenderPath --background --factory-startup --python-exit-code 1 --python "$PSScriptRoot/gallery/stock_fbx.py" -- "$folder/ships/usn_dd_spruance_vls/spruance_vls_exterior.obj"
+            if ($LASTEXITCODE) { throw 'Stock FBX export failed.' }
+        } else { Write-Warning 'Install Blender or pass -BlenderPath to include the FBX screenshot.' }
     }
-    if ($BlenderPath) {
-        & $BlenderPath --background --factory-startup --python-exit-code 1 --python "$PSScriptRoot/gallery/stock_fbx.py" -- "$folder/ships/usn_dd_spruance_vls/spruance_vls_exterior.obj"
-        if ($LASTEXITCODE) { throw 'Stock FBX export failed.' }
-    } else { Write-Warning 'Install Blender or pass -BlenderPath to include the FBX screenshot.' }
 
     $workspace = Join-Path $session 'Gallery.code-workspace'
     @{folders=@(@{path=$folder});settings=@{
@@ -56,14 +60,27 @@ try {
     $port = $listener.LocalEndpoint.Port
     $listener.Stop()
     $env:SP_GALLERY_PORT = "$port"
+    $env:SP_GALLERY_ANIMATION_ONLY = [string]$AnimationOnly.IsPresent
+    $env:SP_GALLERY_FLIGHT_DECK = [string]$FlightDeckOnly.IsPresent
     $env:SP_GALLERY_OUTPUT = $out
     $env:SP_GALLERY_GAME = $game
     $env:SP_GALLERY_RESULT = Join-Path $session 'result'
-    code --user-data-dir "$session/profile" --extensions-dir "$session/extensions" --extensionDevelopmentPath "$repo" --extensionTestsPath "$repo/dist/dev/capture.js" "--remote-debugging-port=$port" --skip-welcome --disable-workspace-trust --new-window --wait "$workspace"
+    $extension = $repo
+    if ($FlightDeckOnly) {
+        $extension = Join-Path $session 'extension'
+        New-Item -ItemType Directory -Path "$extension/dist" -Force | Out-Null
+        Copy-Item package.json,language.json,syntax.json -Destination $extension
+        Get-ChildItem dist -File | Copy-Item -Destination "$extension/dist"
+        Copy-Item dist/stock-reader -Destination "$extension/dist" -Recurse
+        pnpm exec tsx scripts/gallery/build-flight-camera.ts "$extension/dist/obj-viewer.js"
+        if ($LASTEXITCODE) { throw 'Gallery camera build failed.' }
+    }
+    code --user-data-dir "$session/profile" --extensions-dir "$session/extensions" --extensionDevelopmentPath "$extension" --extensionTestsPath "$repo/dist/dev/capture.js" "--remote-debugging-port=$port" --skip-welcome --disable-workspace-trust --new-window --wait "$workspace"
     if (!(Test-Path -LiteralPath $env:SP_GALLERY_RESULT)) { throw "Capture stopped. See $session/profile/logs." }
     $result = Get-Content -LiteralPath $env:SP_GALLERY_RESULT -Raw
     if ($result -ne 'ok') { throw $result }
-    Write-Output (Join-Path $out 'index.html')
+    $resultFile = if ($FlightDeckOnly) { '35-elevator-recovery.gif' } elseif ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
+    Write-Output (Join-Path $out $resultFile)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
     $target = (Resolve-Path -LiteralPath $session).Path
     if ([IO.Path]::GetDirectoryName($target) -eq $tempRoot -and [IO.Path]::GetFileName($target) -match '^sp-ini-gallery-[0-9a-f-]{36}$') {

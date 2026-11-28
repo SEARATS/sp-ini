@@ -8,16 +8,21 @@ import { orderedSiblings } from "./mesh-order";
 import { meshMoveButtons } from "./mesh-move-buttons";
 import { colliderType, type MeshTags } from "./mesh-names";
 import { applyDisplay, previewLayer, type DisplaySettings } from "./preview-display";
-import { assembledEntity, patchEntity } from "./entity-viewer";
+import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseElevator } from "./entity-viewer";
 import type { EntityScene } from "./entity-model";
-import { previewColors } from "./preview-colors";
+import { EntityStream } from "./entity-stream";
+import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
+import type { Craft } from "./flight-speeds";
+import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
+import { previewColors, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
-import { Texture, Box3, Color, DirectionalLight, HemisphereLight, LoadingManager, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
+import { Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
+import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lighting";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -28,12 +33,77 @@ const textureSelect = document.querySelector<HTMLSelectElement>("#missing-textur
 let missingTextureColor: MissingTextureColor = "grey";
 textureSelect.onchange = () => vscode.postMessage({type:"setMissingTextureColor", value:textureSelect.value});
 const scene = new Scene();
+const sun = previewDaylight(scene);
 const camera = new PerspectiveCamera(42, 1, 0.01, 10000);
 const bounds = new Sphere();
 let renderer, controls, model;
 const objectLabels = new Map<string,HTMLElement>();
+const trafficGroup=new Group(), tokenShape=new BoxGeometry();
+const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
+const activity=document.getElementById("flight-activity");
+const craftLabels:Record<Craft,string>={vtol:"VTOL",stol:"STOL",helicopter:"Helo",plane:"Plane"};
+scene.add(trafficGroup);
+trafficGroup.matrixAutoUpdate=false;
+let network:FlightNetwork, traffic:DeckPlayback, layoutKey:string;
+let connectedObjects:ReadonlySet<string>;
+function trafficVisible() {
+  return aircraftToggle.checked && (mode==="Everything" || mode==="Flight") && (!pickedObject || !hidden.has(pickedObject));
+}
+function drawTraffic(dt:number) {
+  trafficGroup.visible=!!(traffic?.playable && trafficVisible());
+  if (!trafficGroup.visible) {activity.hidden=true;return;}
+  const root=active.view.nodes.get("models");
+  if (!root) return;
+  root.updateWorldMatrix(true,false);
+  trafficGroup.matrix.copy(root.matrixWorld);
+  trafficGroup.matrixWorldNeedsUpdate=true;
+  traffic.tick(dt);
+  const flights=traffic.visibleFlights;
+  const size=bounds.radius*0.022/(root.matrixWorld.getMaxScaleOnAxis() || 1);
+  while (trafficGroup.children.length<flights.length) {
+    const cube=new Mesh(tokenShape,tokenMaterials.launch);
+    cube.layers.set(previewLayer.aircraft);
+    cube.renderOrder=15;
+    trafficGroup.add(cube);
+  }
+  trafficGroup.children.forEach((child,i)=>{
+    const cube=child as Mesh, flight=flights[i];
+    cube.visible=!!flight && (flight.trip.operation==="recovery" || flight.returnTime===undefined);
+    if (!flight) return;
+    cube.material=tokenMaterials[flight.trip.operation];
+    const [x,y,z]=flight.position;
+    cube.position.set(-x,y+size/2,z);
+    cube.scale.setScalar(size);
+  });
+  activity.hidden=!traffic.focus || !flights.length;
+  if (!activity.hidden) {
+    const {craft,operation}=flights[0].trip;
+    const text=craftLabels[craft]+" · "+(flights[0].holding ? "Holding" : operation==="launch" ? "Launch" : "Recovery");
+    const name=flights[0].aircraft.name;
+    const label=name ? text+" · "+name : text;
+    if (activity.textContent!==label) activity.textContent=label;
+  }
+}
+function focusTraffic() {
+  if (!network || (pickedObject && !network.links.has(pickedObject) && !network.deck.spots.some(s=>"object:"+s.name===pickedObject))) traffic=undefined;
+  else if (traffic?.focus!==pickedObject || traffic?.network!==network) traffic=new DeckPlayback(network,pickedObject,effectiveTrafficFilters());
+  refreshConnections(true);
+  drawTraffic(0);
+  syncPlayback();
+}
+function refreshConnections(force=false) {
+  const anchor=network?.links.has(hoveredWidget) ? hoveredWidget : pickedObject;
+  const related=network?.related(anchor);
+  if (!force && related===connectedObjects) return;
+  connectedObjects=related;
+  for (const label of elevatorPanel.querySelectorAll<HTMLElement>("[data-elevator]"))
+    label.classList.toggle("connected-object",!!related?.has(label.dataset.elevator));
+  for (const [id,label] of objectLabels) label.classList.toggle("connected-object",!!related?.has(id));
+  active?.view.widgets.forEach(styleWidget);
+}
 let active: {id:string; scene:EntityScene; view:ReturnType<typeof assembledEntity>};
 let bright:string[] = [], pickedObject:string;
+let hoveredWidget:string;
 const arcGuides=new Map<string,{guides:ReturnType<typeof systemArcs>;firingArcs?:string;elevationArc?:string}>();
 const arcValues=document.querySelector<HTMLElement>("#arc-values");
 function syncArcs() {
@@ -67,16 +137,34 @@ function showArcValues() {
   const obj=active?.scene.objects?.find(obj=>obj.id===pickedObject);
   arcValues.replaceChildren();
   if (!obj) return;
-  for (const [label,value,color] of [["FiringArcs",obj.firingArcs,"#ffdf72"],["ElevationArc",obj.elevationArc,"#71dfff"]]) {
+  for (const [label,value,color] of [["FiringArcs",obj.firingArcs,weaponArcColors.bearing],["ElevationArc",obj.elevationArc,weaponArcColors.elevation]] as const) {
     if (!value) continue;
     const span=document.createElement("span");
-    span.style.color=color; span.textContent=label+"="+value; arcValues.append(span,"  ");
+    span.style.color="#"+color.toString(16); span.textContent=label+"="+value; arcValues.append(span,"  ");
   }
 }
 const white=new Color(0xffffff);
+const connectedBlue=new Color(0x85c4ff);
+function styleWidget(node) {
+  const {partId,deckPoint,pathWidth,color}=node.userData;
+  const selected=partId===pickedObject, hovered=partId===hoveredWidget, connected=connectedObjects?.has(partId);
+  node.material.color.set(selected ? 0xffff77 : color);
+  if (hovered) node.material.color.lerp(white,0.55);
+  else if (!selected && connected) node.material.color.lerp(connectedBlue,0.48);
+  // Shared routes often overlap exactly. Paint the active states over their idle siblings.
+  const emphasis=hovered ? 0.75 : selected ? 0.5 : connected ? 0.25 : 0;
+  node.renderOrder=(deckPoint ? 14 : pathWidth ? 9 : 10)+emphasis;
+}
 function highlight(ids:string[]) {
   const next=ids.filter(id=>active?.view.surfaces.get(id)?.layers.isEnabled(previewLayer.collider));
-  if (next.length===bright.length && next.every((id,i)=>id===bright[i])) return;
+  const widget=active?.view.widgets.get(ids[0]);
+  const nextWidget=widget?.layers.mask || network?.links.has(ids[0]) ? ids[0] : undefined;
+  if (nextWidget===hoveredWidget && next.length===bright.length && next.every((id,i)=>id===bright[i])) return;
+  const previous=active?.view.widgets.get(hoveredWidget);
+  hoveredWidget=nextWidget;
+  refreshConnections();
+  if (previous) styleWidget(previous);
+  if (widget) styleWidget(widget);
   for (const id of new Set([...bright,...next])) {
     const surface=active?.view.surfaces.get(id);
     if (!surface) continue;
@@ -88,34 +176,216 @@ function highlight(ids:string[]) {
   bright=next;
   if (renderer) render();
 }
-const inspector = inspectEntity(canvas,camera,()=>model,ids=>vscode.postMessage({type:"openEntityPart",ids}),id=>selectObject(id,true),highlight);
-function selectObject(id: string, reveal: boolean) {
+const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],id=>vscode.postMessage({type:"openEntityPart",id}),id=>selectObject(id,true),highlight,
+  id=>!excluded.has(id));
+function selectObject(id: string | undefined, reveal: boolean) {
   const selected = objectLabels.get(id);
-  if (!selected) return;
+  if (id && !selected) return;
   pickedObject=id;
+  focusTraffic();
   showArcValues();
   for (const label of objectLabels.values()) label.classList.toggle("selected-object",label === selected);
-  if (reveal) {
+  if (reveal && selected) {
     for (let el: HTMLElement = selected; el; el=el.parentElement) if (el instanceof HTMLDetailsElement) el.open=true;
     selected.scrollIntoView({block:"nearest"});
   }
-  model?.traverse(node=>{
-    if (!node.userData.widget) return;
-    const active = node.userData.partId === id;
-    node.material.color.set(active ? 0xffff77 : node.userData.color);
-    node.renderOrder = active ? 11 : 10;
-  });
   if (renderer) draw();
 }
 const saved = vscode.getState();
+const animationToggle = document.querySelector<HTMLInputElement>("#animations");
+animationToggle.checked = saved?.animations ?? true;
+const aircraftToggle=document.querySelector<HTMLInputElement>("#aircraft");
+aircraftToggle.checked=saved?.aircraft ?? true;
+const trafficFilters:TrafficFilters=saved?.trafficFilters ?? {};
+const aircraftTypes=document.getElementById("aircraft-types");
+let craftTypes:Craft[]=[];
+let modelChoices:string[]=[];
+function effectiveTrafficFilters():TrafficFilters {
+  return {...trafficFilters,disabledCraft:craftTypes.length>1 ? trafficFilters.disabledCraft : [],
+    disabledAircraft:trafficFilters.disabledAircraft?.filter(name=>modelChoices.includes(name))};
+}
+function restartTraffic() {
+  traffic=undefined;
+  focusTraffic();
+  changed();
+}
+for (const input of document.querySelectorAll<HTMLInputElement>("[data-flight-phase]")) {
+  const phase=input.dataset.flightPhase as "launch"|"recovery"|"holding";
+  input.checked=trafficFilters[phase]!==false;
+  input.onchange=()=>{trafficFilters[phase]=input.checked;restartTraffic();};
+}
+function showAircraftTypes() {
+  craftTypes=[...new Set(network?.trips().map(t=>t.craft))];
+  modelChoices=[];
+  const disabledCraft=new Set(trafficFilters.disabledCraft), disabledAircraft=new Set(trafficFilters.disabledAircraft);
+  function checkbox<T extends string>(value:T,title:string,disabled:Set<T>,save:()=>void) {
+    const input=document.createElement("input");
+    input.type="checkbox";
+    input.setAttribute("aria-label",title);
+    input.checked=!disabled.has(value);
+    input.onchange=()=>{
+      if (input.checked) disabled.delete(value); else disabled.add(value);
+      save();restartTraffic();
+    };
+    return input;
+  }
+  const rows:HTMLElement[]=[];
+  let count=0;
+  for (const craft of craftTypes) {
+    const names=[...new Set(network.deck.aircraft.filter(a=>a.craft===craft && a.name).map(a=>a.name))];
+    count+=Math.max(1,names.length);
+    const row=document.createElement("li");
+    const title=craftLabels[craft]+(names.length===1 ? " · "+names[0] : "");
+    const label=document.createElement("label");
+    if (craftTypes.length>1) label.append(checkbox(craft,title,disabledCraft,()=>{trafficFilters.disabledCraft=[...disabledCraft];}));
+    label.append(title);
+    row.append(label);
+    if (names.length>1) {
+      modelChoices.push(...names);
+      row.className="aircraft-model-row";
+      const trigger=document.createElement("button"),list=document.createElement("div");
+      list.className="aircraft-model-options";
+      list.popover="auto";
+      list.setAttribute("role","group");
+      list.setAttribute("aria-label",title+" models");
+      trigger.type="button";
+      trigger.popoverTargetElement=list;
+      const value=document.createElement("span");
+      trigger.append(value);
+      function showSelection() {
+        const enabled=names.filter(n=>!disabledAircraft.has(n));
+        value.textContent=enabled.length===names.length ? "All" : !enabled.length ? "None" :
+          enabled.length===1 ? enabled[0] : enabled.length+" of "+names.length;
+        trigger.setAttribute("aria-label",title+" models: "+value.textContent);
+        trigger.title=trigger.getAttribute("aria-label");
+      }
+      showSelection();
+      list.onchange=showSelection;
+      list.addEventListener("beforetoggle",event=>{
+        if ((event as ToggleEvent).newState!=="open") return;
+        const box=trigger.getBoundingClientRect();
+        const below=window.innerHeight-box.bottom;
+        const opensAbove=below<Math.min(list.children.length*26+12,200) && box.top>below;
+        list.style.left=box.left+"px";
+        list.style.maxWidth=window.innerWidth-box.left-4+"px";
+        list.style.maxHeight=Math.min(200,(opensAbove ? box.top : below)-4)+"px";
+        list.style.top=opensAbove ? "auto" : box.bottom+"px";
+        list.style.bottom=opensAbove ? window.innerHeight-box.top+"px" : "auto";
+      });
+      for (const name of names) {
+        const option=document.createElement("label");
+        option.append(checkbox(name,name,disabledAircraft,()=>{trafficFilters.disabledAircraft=[...disabledAircraft];}),name);
+        list.append(option);
+      }
+      row.append(trigger,list);
+    }
+    rows.push(row);
+  }
+  aircraftTypes.hidden=count<=1;
+  aircraftTypes.querySelector("ul").replaceChildren(...rows);
+}
+let sampleSpins:ReturnType<typeof bindEntitySpins>, animationFrame:number, previousFrame:number;
+let animationSeconds = 0;
+document.addEventListener("keydown",event=>{if (event.key==="Escape" && pickedObject) selectObject(undefined,false);});
+function animate(now:number) {
+  const delta=(now-previousFrame)/1000;
+  if (animationToggle.checked) animationSeconds += delta;
+  drawTraffic(delta);
+  previousFrame = now;
+  if (animationToggle.checked) sampleSpins?.(animationSeconds);
+  for (const [name,lift] of liftStates) {
+    if (!lift.play) continue;
+    const pose=trafficGroup.visible && traffic.elevators.get(name.toLowerCase());
+    if (pose) lift.play(pose.time,pose.motion);
+    else if (animationToggle.checked) lift.play(animationSeconds-lift.started);
+  }
+  if (settings.arcs) for (const [id,{guides}] of arcGuides)
+    placeSystemArcs(guides,active.view.model,active.view.widgets.get(id),bounds.radius*0.17);
+  if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
+  render();
+  animationFrame = requestAnimationFrame(animate);
+}
+function syncPlayback() {
+  cancelAnimationFrame(animationFrame);
+  const playable=!!sampleSpins || [...liftStates.values()].some(lift=>lift.play);
+  document.getElementById("animation-filter").hidden = !playable;
+  document.getElementById("aircraft-filter").hidden=!network?.deck.spots.some(s=>s.types.length);
+  if (((playable && animationToggle.checked) || (traffic?.playable && trafficVisible())) && !document.hidden) {
+    previousFrame = performance.now();
+    animationFrame = requestAnimationFrame(animate);
+  }
+}
+animationToggle.onchange = aircraftToggle.onchange = changed;
+document.addEventListener("visibilitychange",syncPlayback);
+let mode: EntityMode = entityModes.includes(saved?.mode) ? saved.mode : "Everything";
+let excluded = new Set<string>();
+const modeSelect = document.querySelector<HTMLSelectElement>("#entity-mode");
+modeSelect.value = mode;
+modeSelect.onchange = () => {
+  mode = modeSelect.value as EntityMode;
+  if (active) {
+    excluded = excludedOverlays(active.scene, mode);
+    if (excluded.has(pickedObject)) selectObject(undefined,false);
+    inspector.refreshLinks(outline);
+  }
+  changed();
+};
 let selectedEntity = saved?.entity, selectedAppearance = saved?.appearance;
 let selectedSources:Record<string,string> = saved?.modelSources ?? {};
 let initializedEntity = saved?.entity;
 const picker = document.querySelector<HTMLElement>("#entity-pickers");
 const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appearanceSelect = picker.querySelector<HTMLSelectElement>("#appearance");
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
+const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
+const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
+function showElevators(next:EntityScene,same:boolean) {
+  const previous=new Map(liftStates);
+  liftStates.clear();
+  const rows=(next.elevators ?? []).map(lift=>{
+    const part=next.parts.find(p=>p.id===lift.part);
+    const select=document.createElement("select");
+    const canPlay=elevatorClips(lift).length>0;
+    if (canPlay) select.add(new Option("Animate","animate"));
+    select.add(new Option("Model pose",""));
+    select.add(new Option("Highlight platform","platform"));
+    for (const motion of ["raise","lower"] as const) {
+      const steps=lift[motion];
+      steps.forEach((pose,i)=>{
+        const label=i===steps.length-1 ? (motion==="raise" ? "Raised" : "Lowered") :
+          (motion==="raise" ? "Raise" : "Lower")+" · step "+(i+1);
+        select.add(new Option(label+" ("+pose.time+" s)",motion+"/"+i));
+      });
+    }
+    const prior=same ? previous.get(lift.name) : undefined;
+    const restored=prior?.value ?? (!same && saved?.entity===active.id ? saved.elevatorPoses?.[lift.name] : undefined);
+    if ([...select.options].some(option=>option.value===restored)) select.value=restored;
+    function apply(started:number) {
+      const play=poseElevator(active.view,part,lift,select.value);
+      liftStates.set(lift.name,{value:select.value,started,play});
+      play?.(animationSeconds-started);
+    }
+    apply(prior?.value===select.value ? prior.started : animationSeconds);
+    select.onchange=()=>{
+      apply(animationSeconds);
+      fitEntityShadows(sun,model);
+      syncArcs();
+      syncPlayback();
+      changed();
+    };
+    const row=document.createElement("li"), label=document.createElement("label");
+    label.dataset.elevator="object:"+lift.name.toLowerCase();
+    label.onpointerenter=()=>highlight([label.dataset.elevator]);
+    label.onpointerleave=()=>highlight([]);
+    label.append(lift.name,select);
+    row.append(label);
+    return row;
+  });
+  elevatorPanel.querySelector("ul").replaceChildren(...rows);
+  elevatorPanel.hidden=!rows.length;
+}
 const settings: DisplaySettings = {
   meshes: saved?.meshes ?? true, colliders: saved?.colliders ?? true, objects:saved?.objects ?? true, arcs:saved?.arcs ?? true,
+  taxiPaths:saved?.taxiPaths ?? true, airPaths:saved?.airPaths ?? false,
   meshWireframe: saved?.meshWireframe ?? saved?.wireframe ?? false, colliderWireframe: saved?.colliderWireframe ?? true
 };
 const hidden = new Set<string>(saved?.hidden);
@@ -126,28 +396,40 @@ let meshTags: MeshTags = new Map();
 let canEditTags = false;
 let meshOrder:string[] = [], redrawOrder:() => void;
 let updateFlagRows: (() => void)[] = [];
-const inCategory = (part: PreviewPart) => part.widget ? settings.objects || (settings.arcs && arcGuides.has(part.id)) : part.collider ? settings.colliders : settings.meshes;
+function inCategory(part: PreviewPart) {
+  if (excluded.has(part.id)) return false;
+  if (part.routeKind) return settings[part.routeKind];
+  if (part.widget) return settings.objects || (settings.arcs && arcGuides.has(part.id));
+  return part.collider ? settings.colliders : settings.meshes;
+}
 function updateDisplay() {
   updateRows.forEach(update => update());
-  if (model) { applyDisplay(model, categories, hidden, {...settings, missingTextureColor}); draw(); }
+  if (model) {
+    applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
+    if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
+    draw();
+  }
 }
 function changed() {
+  drawTraffic(0);
+  syncPlayback();
   updateDisplay();
-  vscode.setState({...settings, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
+  const elevatorPoses=Object.fromEntries([...liftStates].map(([name,lift])=>[name,lift.value]));
+  vscode.setState({...settings, mode, animations:animationToggle.checked, aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
 }
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,modelSources:selectedSources});
 function showModelSources(choices: ModelSourceChoice[]) {
   selectedSources = Object.fromEntries(choices.filter(c=>c.selected).map(c=>[c.key,c.selected]));
-  document.getElementById("model-sources").replaceChildren(...choices.map(choice=>{
-    const label = document.createElement("label");
-    label.append(choices.length === 1 ? "Model source" : "Model source · " + choice.key);
-    label.title = choice.key;
+  const sources = document.querySelector<HTMLDetailsElement>("#model-sources");
+  sources.hidden = !choices.length;
+  sources.querySelector("ul").replaceChildren(...choices.map(choice=>{
+    const item = document.createElement("li");
     if (choice.files.length === 1) {
-      const value = document.createElement("span");
-      value.textContent = choice.files[0].label;
-      label.append(value);
+      item.textContent = choice.key + " · " + choice.files[0].label;
     } else {
+      const label = document.createElement("label");
+      label.append(choice.key);
       const select = document.createElement("select");
       select.add(new Option("Auto (" + choice.files[0].label + " first)", ""));
       for (const file of choice.files) select.add(new Option(file.label,file.id));
@@ -159,11 +441,12 @@ function showModelSources(choices: ModelSourceChoice[]) {
         vscode.postMessage({type:"selectEntity",entity:selectedEntity,appearance:selectedAppearance,modelSources:selectedSources});
       };
       label.append(select);
+      item.append(label);
     }
-    return label;
+    return item;
   }));
 }
-for (const category of ["meshes","colliders","objects","arcs"] as const) {
+for (const category of ["meshes","colliders","objects","arcs","taxiPaths","airPaths"] as const) {
   const input = document.querySelector<HTMLInputElement>("#"+category);
   input.checked = settings[category];
   input.onchange = () => { settings[category] = input.checked; changed(); };
@@ -174,11 +457,22 @@ for (const key of ["meshWireframe","colliderWireframe"] as const) {
   mode.onchange = () => { settings[key] = mode.value === "wireframe"; changed(); };
 }
 
+const renderControls=new Map([...document.querySelectorAll<HTMLElement>(".render-controls")].map(home=>{
+  const label=home.querySelector("label"), input=label.querySelector("input"), select=home.querySelector("select");
+  return [input.id,{home,label,input,select}];
+}));
 function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=false) {
   redrawOrder = () => showOutline(nodes,note,uri,true);
   const expanded=new Map(Array.from(outline.querySelectorAll<HTMLDetailsElement>("details[data-branch]"),el=>[el.dataset.branch,el.open]));
   const scroll=outline.scrollTop;
   const entityTrees = nodes.some(node=>node.tree);
+  for (const {home,label,input,select} of renderControls.values()) {
+    home.hidden=entityTrees;
+    if (!entityTrees && !home.contains(input)) {
+      label.prepend(input);
+      home.append(select);
+    }
+  }
   const message = outline.querySelector("p");
   message.textContent = note;
   message.hidden = !note;
@@ -195,8 +489,8 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     const fullPath = path ? path + " / " + node.name : node.name;
     const label = document.createElement(node.children.length || node.tree ? "summary" : "span");
     label.title = fullPath;
-    if (node.entityId) inspector.link(label,node.entityId);
-    if (node.entityId?.startsWith("object:")) {
+    if (node.entityId) {
+      inspector.link(label,node.entityId);
       objectLabels.set(node.entityId,label);
       label.addEventListener("click",event=>{
         if (!event.ctrlKey && !event.metaKey && !(event.target instanceof HTMLInputElement)) selectObject(node.entityId,false);
@@ -226,6 +520,12 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     check.title = "Show or hide " + node.name;
     check.onclick = event => event.stopPropagation();
     check.onchange = () => {
+      const route=node.parts[0]?.routeKind;
+      if (route && check.checked && !settings[route]) {
+        for (const obj of active?.scene.objects ?? []) if (obj.route?.kind===route) hidden.add(obj.id);
+        settings[route]=true;
+        document.querySelector<HTMLInputElement>("#"+route).checked=true;
+      }
       for (const part of targets.filter(inCategory)) {
         if (check.checked) hidden.delete(part.id);
         else hidden.add(part.id);
@@ -275,8 +575,13 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
       const visible = active.filter(part => !hidden.has(part.id)).length;
       check.checked = visible > 0 && visible === active.length;
       check.indeterminate = visible > 0 && visible < active.length;
-      check.disabled = !active.length;
-      item.hidden = !entityTrees && !subtree.some(inCategory) && !(subtree.length === 0 && settings.meshes && settings.colliders);
+      check.disabled = !active.length && !(node.parts[0]?.routeKind && !excluded.has(node.entityId));
+      if (entityTrees) {
+        const matches = node.entityId && !excluded.has(node.entityId);
+        item.hidden = mode !== "Everything" && !matches && children.every(child=>child.item.hidden);
+      } else {
+        item.hidden = !subtree.some(inCategory) && !(subtree.length === 0 && settings.meshes && settings.colliders);
+      }
     });
     if (node.children.length || node.tree) {
       const branch = document.createElement("details");
@@ -286,13 +591,19 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
       list.append(...children.map(child => child.item));
       branch.append(label, list);
       item.append(branch);
+      const controls=node.tree && depth===0 && renderControls.get(node.name.toLowerCase());
+      if (controls) {
+        item.classList.add("check-disclosure","render-branch");
+        item.prepend(controls.input);
+        item.append(controls.select);
+      }
     } else {
       if (uri) label.tabIndex = 0;
       item.append(label);
     }
     return {item, subtree};
   }
-  outline.querySelector("ul").replaceChildren(...rows(nodes,"",0).map(row => row.item));
+  outline.querySelector(":scope > ul").replaceChildren(...rows(nodes,"",0).map(row => row.item));
   if (preserve) outline.scrollTop=scroll;
   updateDisplay();
 }
@@ -305,7 +616,7 @@ function render() {
   arcValues.hidden=!arcValues.childElementCount || !settings.arcs || hidden.has(pickedObject);
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
-  renderer.render(scene,camera);
+  renderDaylight(renderer,scene,camera);
   if (settings.colliders) {
     renderer.clearDepth();
     camera.layers.set(previewLayer.collider);
@@ -321,15 +632,24 @@ function render() {
       }
     }
   }
-  if (selectedEntity && (settings.objects || settings.arcs)) {
+  if (active && liftStates.size) {
+    camera.layers.set(previewLayer.elevator);
+    renderer.render(scene,camera);
+  }
+  if (active && (settings.taxiPaths || settings.airPaths)) {
+    camera.layers.set(previewLayer.route);
+    renderer.render(scene,camera);
+  }
+  if (selectedEntity && (settings.objects || settings.arcs || trafficGroup.visible)) {
     renderer.clearDepth();
     camera.layers.disableAll();
     if (settings.objects) camera.layers.enable(previewLayer.widget);
+    if (trafficGroup.visible) camera.layers.enable(previewLayer.aircraft);
     if (settings.arcs) {
       camera.layers.enable(previewLayer.arc);
       for (const [id,{guides}] of arcGuides) {
         for (const {line,color} of guides) {
-          line.visible=!hidden.has(id);
+          line.visible=!hidden.has(id) && !excluded.has(id);
           line.material.color.setHex(color).multiplyScalar(arcGuides.has(pickedObject) && pickedObject!==id ? 0.45 : 1);
           line.renderOrder=pickedObject===id ? 13 : 12;
         }
@@ -340,11 +660,12 @@ function render() {
   camera.layers.set(previewLayer.mesh);
 }
 
-function frame() {
+function frame(fitVisibleRoutes=false) {
+  const extent = fitVisibleRoutes && active && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
   const halfAngle = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
-  const distance = bounds.radius * 1.1 / Math.sin(halfAngle);
-  controls.target.copy(bounds.center);
-  camera.position.set(1, 0.65, 1).normalize().multiplyScalar(distance).add(bounds.center);
+  const distance = Math.max(extent.radius,0.001) * 1.1 / Math.sin(halfAngle);
+  controls.target.copy(extent.center);
+  camera.position.set(1, 0.65, 1).normalize().multiplyScalar(distance).add(extent.center);
   camera.near = bounds.radius / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
   controls.maxDistance = camera.far / 2;
@@ -361,39 +682,55 @@ function resize() {
   draw();
 }
 
-function dispose(group) {
+function dispose(group, keep=new Set<unknown>()) {
   group.traverse(child => {
-    child.geometry?.dispose();
+    if (!keep.has(child.geometry)) child.geometry?.dispose();
     if (child.material) [child.material].flat().forEach(material => {
-      for (const value of Object.values(material)) if (value instanceof Texture) value.dispose();
+      for (const value of Object.values(material)) if (value instanceof Texture && !keep.has(value)) value.dispose();
       material.dispose();
     });
   });
 }
 
 let revision = 0;
-async function loadEntity(id:string, next:EntityScene, documentUri:string) {
+let streamVersion:number, stream:EntityStream, streamFramed=false, streamMoved=false, paintFrame=0;
+let retained:Pick<EntityStream,"cachedGeometry"|"cachedTextures">;
+function paintStream() {
+  if (!paintFrame) paintFrame=requestAnimationFrame(()=>{ paintFrame=0; if (controls) render(); });
+}
+function clearStream() {
+  stream?.dispose();
+  stream=undefined;
+  if (model) model.visible=true;
+  streamFramed=false;
+  streamMoved=false;
+}
+async function loadEntity(id:string, next:EntityScene, documentUri:string, incoming?:EntityStream) {
   const current=++revision, same=active?.id===id;
   let staged:ReturnType<typeof assembledEntity>;
   try {
-    const patched=same && patchEntity(active.view,active.scene,next);
+    const manager=incoming?.display ? incoming.manager : new LoadingManager();
+    const loader=new TextureLoader(manager);
+    manager.onProgress=paintStream;
+    manager.onLoad=()=>{if (model) { markMissingMaps(model); updateDisplay(); }};
+    const patched=same && patchEntity(active.view,active.scene,next,loader);
     if (!patched) {
-      const manager=new LoadingManager();
-      const loaded=new Promise<void>(resolve=>{manager.onLoad=resolve;});
-      staged=assembledEntity(next,manager);
-      if (next.textures.length) await loaded;
-      if (current!==revision) { dispose(staged.model); return; }
-      markMissingMaps(staged.model);
+      const priorBuffers=new Map(active?.scene.geometry.map((g,i)=>[g,active.view.meshes[i]]));
+      const priorTextures=new Map(active?.scene.textures.map((t,i)=>[t,active.view.textures[i]]));
+      const buffers=incoming?.display ? incoming.buffers : next.geometry.map(g=>priorBuffers.get(g) ?? entityGeometry(g));
+      const maps=incoming?.display ? incoming.maps : next.textures.map(t=>priorTextures.get(t) ?? entityTexture(loader,t));
+      staged=assembledEntity(next,manager,buffers,maps);
+      if (incoming?.texturesSettled) markMissingMaps(staged.model);
     }
     const view=staged || active.view;
-    const extent=new Box3().setFromObject(view.model).getBoundingSphere(new Sphere());
+    const extent=entityBounds(view.model);
     if (!Number.isFinite(extent.radius) || extent.isEmpty()) throw Error("No drawable geometry in this model.");
     inspector.hide();
     if (staged) {
       if (same) staged.model.position.copy(model.position);
       else staged.model.position.sub(extent.center);
       extent.center.add(staged.model.position);
-      if (model) { scene.remove(model); dispose(model); }
+      if (model) { scene.remove(model); dispose(model,new Set<unknown>([...staged.meshes,...staged.textures])); }
       model=staged.model;
       scene.add(model);
     }
@@ -405,20 +742,42 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string) {
       if (oldVisibility.has(part.id) && oldVisibility.get(part.id)!==part.visible && part.visible) hidden.delete(part.id);
       if (!part.visible && oldVisibility.get(part.id)!==false) hidden.add(part.id);
     }
+    fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route).map(o=>[o.id,o.route])]);
+    if (key!==layoutKey) {
+      layoutKey=key;
+      network=next.flightDeck && new FlightNetwork(next.flightDeck,next.objects ?? [],next);
+      showAircraftTypes();
+    }
+    retained=incoming && {cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
+    if (!same) animationSeconds = 0;
+    showElevators(next,same);
+    for (const kind of ["taxiPaths","airPaths"] as const)
+      document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
+    sampleSpins = bindEntitySpins(view.nodes,next.spins);
+    sampleSpins?.(animationSeconds);
+    syncPlayback();
+    excluded=excludedOverlays(next,mode);
+    if (excluded.has(pickedObject)) pickedObject=undefined;
     syncArcs();
     inspector.setParts([...next.parts,...(next.objects || [])],documentUri);
     if (staged) {
-      if (!same || !next.objects?.some(obj=>obj.id===pickedObject)) pickedObject=undefined;
       showOutline(view.outline,"",undefined,same);
+      if (!same || !objectLabels.has(pickedObject)) pickedObject=undefined;
       if (pickedObject) selectObject(pickedObject,false);
     } else {
       inspector.refreshLinks(outline);
     }
+    focusTraffic();
     showArcValues();
     changed();
-    if (!same) frame();
+    if (!same && streamMoved && staged) {
+      camera.position.add(staged.model.position);
+      controls.target.add(staged.model.position);
+      controls.update();
+    } else if (!same) frame();
     canvas.setAttribute("aria-label",[id,selectedAppearance].filter(Boolean).join(" · ")+" 3D preview");
     fit.hidden=false;
     status.textContent="Drag to orbit · Scroll to zoom";
@@ -426,11 +785,22 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string) {
   } catch (error) {
     if (staged && staged.model!==model) dispose(staged.model);
     if (current===revision) status.textContent=error.message;
+  } finally {
+    if (incoming) {
+      incoming.dispose(!!staged && staged.model===model);
+      stream=undefined;
+      if (model) model.visible=true;
+      paintStream();
+    }
   }
 }
 
 async function load(data, layout?: ReturnType<typeof objLayout>) {
   const current = ++revision;
+  sampleSpins = undefined;
+  network=undefined; traffic=undefined; layoutKey=undefined; trafficGroup.visible=false;
+  liftStates.clear();
+  syncPlayback();
   if (model) { scene.remove(model); dispose(model); model = undefined; }
   try {
     let next;
@@ -499,16 +869,13 @@ try {
     }));
   });
   controls = new OrbitControls(camera, canvas);
+  controls.addEventListener("start",()=>{if (streamFramed) streamMoved=true;});
   controls.addEventListener("change", draw);
-  const light = new DirectionalLight(0xffffff, 2);
-  light.position.set(1, 2, 3);
-  const ambient = new HemisphereLight(0xffffff, 0x999999, 2);
-  light.layers.enableAll();
-  ambient.layers.enableAll();
-  scene.add(light,ambient);
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.autoUpdate = false;
   resize();
   window.addEventListener("resize", resize);
-  fit.addEventListener("click", frame);
+  fit.addEventListener("click",()=>frame(true));
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
 }
@@ -536,8 +903,34 @@ window.addEventListener("message", ({ data }) => {
     return;
   }
   if (data.type === "entityLoading" || data.type === "entityError") {
+    if (data.type==="entityError" && data.version!==streamVersion) return;
+    streamVersion=data.version;
+    clearStream();
+    if (data.type==="entityLoading" && retained) vscode.postMessage({type:"entityCachedAssets",version:data.version,
+      digests:[...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()]});
+    if (controls) paintStream();
     revision++;
     if (data.message || !model) status.textContent = data.message || "Assembling entity…";
+    return;
+  }
+  if (data.type==="entityChunk") {
+    if (data.version!==streamVersion || !controls) return;
+    const chunk=data.chunk;
+    if (chunk.kind==="parts") {
+      const manager=new LoadingManager();
+      const batch=stream=new EntityStream(chunk.parts,active?.id!==data.entity,manager);
+      manager.onProgress=()=>{if (stream===batch && streamFramed) paintStream();};
+    } else if (stream) {
+      const visible=stream.append(chunk,settings,hidden,retained);
+      if (visible && !streamFramed) {
+        streamFramed=true;
+        if (model) model.visible=false;
+        scene.add(stream.group);
+        bounds.copy(entityBounds(stream.group));
+        bounds.radius ||= 1;
+        frame();
+      } else if (streamFramed) paintStream();
+    }
     return;
   }
   if (data.type === "entityChoices") {
@@ -553,17 +946,20 @@ window.addEventListener("message", ({ data }) => {
     showModelSources(data.modelSources ?? []);
     picker.hidden = false;
     entitySelect.disabled = data.entities.length === 1;
-    picker.querySelector("#appearance-label").textContent = data.appearances.some(c=>/^squadron/i.test(c.id)) ? "Squadron" : "Variant";
-    appearanceSelect.parentElement.parentElement.hidden = !data.appearances.length;
+    const appearanceLabel = picker.querySelector<HTMLLabelElement>("#appearance-label");
+    appearanceLabel.textContent = data.appearances.some(c=>/^squadron/i.test(c.id)) ? "Squadron" : "Variant";
+    appearanceLabel.hidden = appearanceSelect.hidden = !data.appearances.length;
     return;
   }
   if (data.type === "entityScene") {
+    if (data.version!==undefined && streamVersion!==undefined && data.version!==streamVersion) return;
+    if (stream) Object.assign(data.scene,{geometry:stream.geometry,textures:stream.textures});
     const notes: string[] = data.scene.warnings;
     warnings.hidden = !notes.length;
     warnings.querySelector("summary").textContent = "Preview notes ("+notes.length+")";
     warnings.querySelector("div").replaceChildren(...notes.map(note=>{const p=document.createElement("p");p.textContent=note;return p;}));
     const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied});
-    if (controls) void loadEntity(data.entity,data.scene,data.documentUri).then(applied=>report(!!applied));
+    if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>report(!!applied));
     else { status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;
   }

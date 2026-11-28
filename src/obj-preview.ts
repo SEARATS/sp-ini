@@ -1,4 +1,5 @@
 import { randomBytes } from "node:crypto";
+import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
 import { readBlendPreview } from "./blend-export";
 import { needsFbxReader, readFbx } from "./fbx-reader";
@@ -8,6 +9,7 @@ import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
 import type { IniSource } from "./ini";
 import type { EntityScene } from "./entity-model";
+import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
 import { meshFlagMatcher, meshFlagSetting } from "./mesh-flags";
 import { isMissingTextureColor, type MissingTextureColor } from "./missing-textures";
@@ -155,7 +157,8 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         color:var(--vscode-editorHoverWidget-foreground); background:var(--vscode-editorHoverWidget-background);
         border:1px solid var(--vscode-editorHoverWidget-border); padding:5px 8px; z-index:2; }
       aside { position:absolute; bottom:10px; left:12px; max-width:85%; background:var(--vscode-editor-background); }
-      #outline { position:absolute; top:8px; left:8px; max-width:min(42vw,30rem); max-height:70vh; overflow:auto;
+      #outline { --branch-height:max(22px,1.55em); --check-size:13px; --branch-gap:5px;
+        position:absolute; top:8px; left:8px; max-width:min(42vw,30rem); max-height:70vh; overflow:auto;
         padding:5px 8px; background:var(--vscode-sideBar-background,var(--vscode-editor-background)); border:1px solid var(--vscode-panel-border); }
       summary { cursor:pointer; }
       summary:focus-visible { outline:1px solid var(--vscode-focusBorder); }
@@ -164,32 +167,74 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       #outline li { line-height:1.55; white-space:nowrap; }
       #outline li > span { padding-left:1em; }
       .selected-object { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground); }
+      .connected-object:not(.selected-object) { background:color-mix(in srgb,var(--vscode-focusBorder) 17%,transparent); }
       #outline p { margin:4px 0; color:var(--vscode-descriptionForeground); }
       .row .edit-tags { padding:0 3px; background:transparent; color:inherit; opacity:0; }
       .row:hover .edit-tags, .row:focus-within .edit-tags { opacity:1; }
       .edit-tags[hidden] { display:none; }
       .moves{display:inline-flex;opacity:0}.row:hover .moves,.row:focus-within .moves{opacity:1}.moves button{padding:0 3px}
-      #entity-pickers label { display:grid; gap:2px; margin:4px 0; }
+      #entity-pickers:not([hidden]) { display:grid; grid-template-columns:auto minmax(0,1fr); align-items:center; gap:4px 8px; margin:4px 0; }
+      :is(#entity-pickers,#elevators) select { min-width:0; max-width:100%; }
+      #entity-pickers details { grid-column:1 / -1; min-width:0; }
+      :is(#entity-pickers,#elevators) li { margin:4px 0; white-space:normal; overflow-wrap:anywhere; }
+      :is(#entity-pickers,#elevators) li label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; align-items:center; }
       #entity-warnings { max-width:28rem; white-space:normal; }
       #filters { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 8px; margin:6px 0; }
-      #filters label, .row { display:inline-flex; align-items:center; gap:4px; }
+      #filters label, #aircraft-filter label, .row { display:inline-flex; align-items:center; gap:4px; }
+      .aircraft-model-row { display:flex; align-items:center; gap:5px; }
+      #aircraft-types > ul { padding-left:0; margin-top:5px; }
+      .aircraft-model-row > button { display:inline-flex; align-items:center; justify-content:space-between; gap:4px;
+        min-width:4em; max-width:10em; padding:1px 5px; font:inherit; color:var(--vscode-dropdown-foreground);
+        background:var(--vscode-dropdown-background); border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border)); }
+      .aircraft-model-row > button span { overflow:hidden; text-overflow:ellipsis; }
+      .aircraft-model-row > button::after { content:""; flex:none; border:4px solid transparent; border-bottom:0; border-top-color:currentColor; }
+      .aircraft-model-options { position:fixed; inset:auto; margin:0; box-sizing:border-box; overflow:auto; padding:3px;
+        color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-listBackground,var(--vscode-editor-background));
+        border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border)); }
+      #aircraft-filter .aircraft-model-options label { display:flex; padding:2px 5px; cursor:pointer; }
+      .aircraft-model-options label:hover { background:var(--vscode-list-hoverBackground); }
+      .check-disclosure:not([hidden]) { display:grid; grid-template-columns:var(--check-size) 1fr; align-items:start; column-gap:var(--branch-gap); }
+      .check-disclosure > input[type=checkbox] { font-size:inherit; width:var(--check-size); height:var(--check-size); margin-top:calc((var(--branch-height) - var(--check-size)) / 2); }
+      #outline > ul:has(> .render-branch) > li:not(.render-branch) > details > summary,
+      #elevators > summary { padding-left:calc(var(--check-size) + var(--branch-gap)); }
+      :is(.check-disclosure > details, #outline > ul:has(> .render-branch) > li > details, #elevators) > summary {
+        display:flex; align-items:center; gap:var(--branch-gap); min-height:var(--branch-height);
+        &::before { content:""; width:8px; height:8px; flex:none; background:currentColor; opacity:0.8; clip-path:polygon(18% 0,90% 50%,18% 100%); } }
+      details[open] > summary::before { transform:rotate(90deg); }
+      .render-controls:not([hidden]) { display:contents; }
+      .render-branch > details, .render-branch > select { grid-area:1 / 2; }
+      .render-branch > select { justify-self:end; font-size:inherit; width:8em; height:var(--branch-height); }
+      .render-branch > details > summary { padding-right:8.5em; }
       input[type=checkbox] { margin:0; accent-color:var(--vscode-focusBorder); }
       ${Object.entries(previewColors).map(([name,color])=>`.row.${name} { color:${color}; }`).join("\n")}
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
       button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:5px 10px; cursor:pointer; }
       </style></head><body>
-      <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><button hidden>Fit model</button> <span role="status">${loading}</span></aside>
+      <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden>Fit model</button> <span role="status">${loading}</span></aside>
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
-      <div id="entity-pickers" hidden><label>Entity<select id="entity"></select></label><div hidden><label><span id="appearance-label">Appearance</span><select id="appearance"></select></label></div><div id="model-sources"></div></div>
-      <div id="filters"><label><input id="meshes" type="checkbox" checked>Meshes</label>
-      <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option></select>
-      <label><input id="colliders" type="checkbox" checked>Colliders</label>
-      <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select>
+      <div id="entity-pickers" hidden>
+      <label for="entity">Entity</label><select id="entity"></select>
+      <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
+      <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
+      <details id="model-sources" hidden><summary>Model sources</summary><ul></ul></details></div>
+      <div id="filters"><div class="render-controls"><label><input id="meshes" aria-label="Meshes" type="checkbox" checked>Meshes</label>
+      <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option></select></div>
+      <div class="render-controls"><label><input id="colliders" aria-label="Colliders" type="checkbox" checked>Colliders</label>
+      <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select></div>
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
       <div id="object-filter" hidden><label><input id="objects" type="checkbox" checked>Object markers</label></div>
-      <div id="arc-filter" hidden><label><input id="arcs" type="checkbox" checked>System arcs</label></div></div>
-      <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details><ul></ul></details>
+      <div id="arc-filter" hidden><label><input id="arcs" type="checkbox" checked>System arcs</label></div>
+      <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
+      <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
+      <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div>
+      <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details><ul></ul>
+      <details id="elevators" hidden><summary>Elevators</summary><ul></ul></details>
+      <div id="aircraft-filter" class="check-disclosure" hidden><input id="aircraft" aria-label="Simulate aircraft" type="checkbox"><details><summary>Aircraft</summary>
+      <ul><li><label><input data-flight-phase="launch" type="checkbox">Launch</label></li>
+      <li><label><input data-flight-phase="recovery" type="checkbox">Recovery</label></li>
+      <li><label><input data-flight-phase="holding" type="checkbox">Holding pattern</label></li>
+      <li id="aircraft-types" hidden><ul aria-label="Aircraft types"></ul></li></ul></details></div></details>
       <script nonce="${nonce}" src="${script}"></script></body></html>`;
     return (next: ModelNode[]) => { roots = next; return sendFlags(); };
   }
@@ -257,11 +302,25 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string;
       let modelSources:Record<string,string> = {};
       let serial=0, sources = new Map<string,IniSource>();
+      let knownAssets:string[] = [];
+      const watched=new Map<string,()=>void>();
+      function schedule() { cancel(); timer=setTimeout(update,180); }
+      function syncWatches(uris:string[]) {
+        const keep=new Set(uris);
+        for (const [uri,stop] of watched) if (!keep.has(uri)) { stop(); watched.delete(uri); }
+        for (const uri of keep) watchDependency(uri);
+      }
+      function watchDependency(uri:string) {
+        if (watched.has(uri) || uri===document.uri.toString() || !uri.startsWith("file:")) return;
+        const file=vscode.Uri.parse(uri).fsPath;
+        const change=(a:Stats,b:Stats)=>{if (a.mtimeMs!==b.mtimeMs || a.ctimeMs!==b.ctimeMs || a.size!==b.size) schedule();};
+        watchFile(file,{persistent:false,interval:750},change);
+        watched.set(uri,()=>unwatchFile(file,change));
+      }
       const stagedSources=new Map<number,Map<string,IniSource>>();
       function cancel() { pending?.cancel(); pending?.dispose(); pending = undefined; clearTimeout(timer); }
-      async function reveal(ids: string[]) {
-        const choices=ids.map(id=>sources.get(id)).filter(Boolean).map(source=>({label:"["+source.header+"]",source}));
-        const source=(choices.length>1 ? await vscode.window.showQuickPick(choices,{placeHolder:"Open system definition"}) : choices[0])?.source;
+      async function reveal(id: string) {
+        const source=sources.get(id);
         if (!source) return;
         const uri=vscode.Uri.parse(source.uri);
         const doc=await vscode.workspace.openTextDocument(uri);
@@ -282,26 +341,39 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         cancel();
         const source = pending = new vscode.CancellationTokenSource();
         const token = source.token;
+        const version=++serial;
+        knownAssets=[];
         const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,modelSources};
         try {
-          await panel.webview.postMessage({type:"entityLoading"});
+          await panel.webview.postMessage({type:"entityLoading",version});
           const choices = await entityRequest(request,token);
           if (token.isCancellationRequested) return;
           entity = choices.entity; appearance = choices.appearance;
           modelSources = Object.fromEntries((choices.modelSources ?? []).filter(c=>c.selected).map(c=>[c.key,c.selected]));
           await panel.webview.postMessage({type:"entityChoices",...choices});
-          const scene: EntityScene = await entityRequest({...request,entity,appearance,modelSources,render:true},token);
+          let posted = Promise.resolve();
+          const scene: EntityScene = await entityRequest({...request,entity,appearance,modelSources,render:true,knownAssets},token,chunk=>{
+            if (chunk.kind==="watch") { if (!token.isCancellationRequested) watchDependency(chunk.uri); return; }
+            posted = posted.then(async()=>{
+              if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
+            });
+          });
+          await posted;
           if (token.isCancellationRequested) return;
-          const version=++serial;
           const next=new Map<string,IniSource>();
+          syncWatches(scene.dependencies ?? []);
           for (const part of [...scene.parts,...(scene.objects || [])]) if (part.source) next.set(part.id,part.source);
           stagedSources.set(version,next);
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri})) stagedSources.delete(version);
         } catch (error) {
-          if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",message:error.message});
+          if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",version,message:error.message});
         }
       }
       const messages = panel.webview.onDidReceiveMessage(message => {
+        if (message.type==="entityCachedAssets") {
+          if (message.version===serial) knownAssets=message.digests;
+          return;
+        }
         if (message.type === "entityRendered") {
           const next=stagedSources.get(message.version);
           if (message.applied && next) sources=next;
@@ -309,7 +381,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           return;
         }
         if (message.type === "openEntityPart") {
-          if (Array.isArray(message.ids)) void reveal(message.ids).catch(e=>vscode.window.showErrorMessage(e.message));
+          if (typeof message.id==="string") void reveal(message.id).catch(e=>vscode.window.showErrorMessage(e.message));
           return;
         }
         if (message.type !== "ready" && message.type !== "selectEntity") return;
@@ -321,7 +393,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         cancel(); timer = setTimeout(update,350);
       });
       const indexed = onIndexChanged(()=>void update());
-      panel.onDidDispose(()=>{cancel();messages.dispose();edits.dispose();indexed.dispose();});
+      panel.onDidDispose(()=>{cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
       showViewer(panel, document.uri);
     }
   });

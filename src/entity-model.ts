@@ -1,11 +1,24 @@
 import { parse, type IniSection, type IniSource } from "./ini";
+import { elevatorRidePath } from "./elevator-motion";
+import type { FlightDeckLayout } from "./flight-traffic";
 
 export type Vector = [number, number, number];
+export interface ElevatorPose {
+  time:number; position:Vector; rotation:Vector; linear?:boolean; vectorPosition?:boolean; quaternionRotation?:boolean;
+}
+export interface EntityElevator {
+  name:string; part:string; raise:ElevatorPose[]; lower:ElevatorPose[]; raisedRide?:Vector;
+}
+export interface EntitySpin { part: string; axis: "x" | "y" | "z"; rpm: number }
 export type ObjectGroup = "Sensors" | "Weapons" | "Decoys" | "Combat systems" | "Ship systems" | "Flight deck" | "Magazines";
 export interface EntityObject {
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
-  anchor?: string; position?: Vector; placement: string;
+  anchor?: string; position?: Vector; heading?:number; placement: string;
   firingArcs?: string; elevationArc?: string;
+  route?: {kind:"taxiPaths" | "airPaths"; points:Vector[]; taxiEnd?:number; queueClearance?:number; elevator?:string; operation?:"launch"|"recovery"; taxiSpeed?:"forward"|"backward"|"slow"; from?:string; to?:string; types?:string[]; arrivals?:string[]; ride?:{start:number; end:number}};
+}
+export function visibleRoutePoints(route:EntityObject["route"]) {
+  return route?.taxiEnd===undefined ? route?.points : route.points.slice(0,route.taxiEnd+1);
 }
 export interface EntityPart {
   id: string; name: string; parent?: string; geometry?: number; texture?: number;
@@ -13,17 +26,167 @@ export interface EntityPart {
   position: Vector; rotation: Vector; scale: Vector;
   source?: IniSource; meshName?: string;
   missingDiffuse?: boolean;
+  castShadows?:boolean;
   referencedBy?: string[];
   hullCollider?: boolean;
 }
 export interface EntityScene {
+  flightDeck?:FlightDeckLayout;
   parts: EntityPart[];
+  elevators?: EntityElevator[];
+  spins?: EntitySpin[];
   objects?: EntityObject[];
-  geometry: {positions: string; uvs: string}[];
+  geometry: {positions: string; uvs: string; normals?:string}[];
   textures: {png:string; alpha:"opaque"|"cutout"|"blend"}[];
   warnings: string[];
+  dependencies?:string[];
 }
+export type EntityChunk =
+  | {kind:"parts"; parts:EntityPart[]}
+  | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
+  | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
+export type EntityProgress = EntityChunk | {kind:"watch";uri:string};
 export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
+export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
+
+export function point(text:string | undefined):Vector | undefined {
+  const coords = text?.split(",").map(v=>v.trim() ? Number(v) : NaN);
+  if (coords?.length===3 && coords.every(Number.isFinite)) return coords as Vector;
+}
+
+function airborneRoutes(sections:Map<string,IniSection>, anchor:string | undefined) {
+  const deck = sections.get("flightdeck"), routes:EntityObject[] = [];
+  if (!deck || !anchor) return routes;
+  // FlightDeck and RecoveryPoint use different vertical conversions in the game.
+  const mile = 27.559496, holdFoot = 0.00453571, circuitFoot = mile * 0.000189394;
+  function waypoints(text:string | undefined, foot:number):Vector[] {
+    const points = text?.split("|").map(point);
+    return points?.every(Boolean) ? points.map(([x,y,z])=>[x*mile,y*foot,z*mile]) : [];
+  }
+  function add(section:IniSection, label:string, points:Vector[], types:string[]) {
+    routes.push({id:"object:"+section.name.toLowerCase()+"/"+label.toLowerCase(),name:section.name+" · "+label,
+      group:"Flight deck",source:section.source,anchor,position:points[0],placement:label,
+      route:{kind:"airPaths",points,types,to:section===deck ? undefined : section.name.toLowerCase()}});
+  }
+  for (const key of ["HoldWaypoints","LargeHoldWaypoints","HelicopterHoldWaypoints"]) {
+    const points = waypoints(field(deck,key.toLowerCase())?.value,holdFoot);
+    if (points.length) add(deck,key,points.length>1 ? [...points,points[0]] : points,key==="HelicopterHoldWaypoints" ? ["helicopter"] : ["plane","stol","vtol"]);
+  }
+  const count = Number(field(deck,"numberofrecoverypoints")?.value ?? 0);
+  for (const section of sections.values()) {
+    const index = /^recoverypoint([1-9]\d*)$/i.exec(section.name);
+    if (!index || Number(index[1])>count) continue;
+    const touchdown = point(field(section,"position")?.value);
+    if (!touchdown) continue;
+    const [x,y,z] = touchdown;
+    const types = (field(section,"allowedtype")?.value ?? "").toLowerCase().split(",").map(type=>type.trim());
+    const plane = types.includes("plane") || types.includes("stol");
+    const circuit = field(section,"circuitwaypoints")?.value;
+    if (plane) {
+      const yaw = Number(field(section,"rotation")?.value ?? 0)*Math.PI/180;
+      if (Number.isFinite(yaw)) {
+        // Approach.CreateWaypoints lays out four fixes behind the recovery point.
+        const final:Vector[] = [1,0.75,0.5,0.25].map(f=>{
+          const distance = f*2*mile;
+          return [x-distance*Math.sin(yaw),y+distance*Math.tan(3.5*Math.PI/180),z-distance*Math.cos(yaw)];
+        });
+        add(section,"Fixed-wing approach",[...waypoints(circuit,circuitFoot),...final,touchdown],["plane","stol","vtol"]);
+        const large = field(section,"largecircuitwaypoints")?.value;
+        if (large && large!==circuit) add(section,"Large aircraft approach",[...waypoints(large,circuitFoot),...final,touchdown],["plane","stol","vtol"]);
+      }
+    }
+    if (types.includes("helicopter") || (!plane && types.includes("vtol"))) {
+      const [dx,dy,dz] = point(field(section,"exitposition")?.value) ?? [-0.0744,0.372,-0.0744];
+      const final:Vector[] = [[x+dx,y+dy,z+dz],touchdown];
+      const heli = field(section,"helicoptercircuitwaypoints")?.value ?? circuit;
+      const shared = types.includes("helicopter") && !plane && types.includes("vtol") && heli===circuit;
+      if (types.includes("helicopter")) add(section,shared ? "Helicopter / VTOL approach" : "Helicopter approach",[...waypoints(heli,circuitFoot),...final],shared ? ["helicopter","vtol"] : ["helicopter"]);
+      if (!plane && types.includes("vtol") && !shared)
+        add(section,"VTOL approach",[...waypoints(circuit,circuitFoot),...final],["vtol"]);
+    }
+  }
+  return routes;
+}
+
+function taxiRoute(section:IniSection, sections:Map<string,IniSection>, lifts:ReadonlyMap<string,EntityElevator>) {
+  function endpoint(key:"from" | "to") {
+    const name = field(section,key)?.value.toLowerCase();
+    const target = sections.get(name);
+    if (!target) return;
+    if (/^elevator\d+$/i.test(name)) {
+      const recovery = key==="to" && field(target,"recoveryposition");
+      const raised=lifts.get(name)?.raisedRide;
+      if (key==="from" && raised) return raised;
+      const p = point((recovery || field(target,"rideposition") || field(target,"spawnposition"))?.value ?? "0,0,0");
+      const origin = field(section,"from")?.value.toLowerCase();
+      if (p && key==="to" && /^recoverypoint\d+$/.test(origin)) {
+        const touchdown = point(field(sections.get(origin),"position")?.value);
+        if (touchdown) p[1] = touchdown[1];
+      }
+      return p;
+    }
+    if (/^(launchpoint|recoverypoint|taxipoint)\d+$/i.test(name)) return point(field(target,"position")?.value);
+  }
+  const via = field(section,"waypoints")?.value;
+  const points = [endpoint("from"),...(via ? via.split("|").map(point) : []),endpoint("to")];
+  if (!points.every(p=>p!==undefined)) return;
+  return points;
+}
+
+// Several recovery points can share the final taxi segment. Each retains its own deck height.
+function recoveryOrigins(from:string, incoming:Map<string,string[]>, sections:Map<string,IniSection>) {
+  const found:IniSection[]=[], visited=new Set<string>(), pending=[from];
+  while (pending.length) {
+    const id=pending.pop();
+    if (visited.has(id)) continue;
+    visited.add(id);
+    const s=sections.get(id);
+    if (!s) continue;
+    const index=/^recoverypoint([1-9]\d*)$/.exec(id);
+    if (index && Number(index[1])<=Number(field(sections.get("flightdeck"),"numberofrecoverypoints")?.value ?? 0)) found.push(s);
+    else if (/^taxipoint\d+$/.test(id)) for (const prior of incoming.get(id) ?? []) pending.push(prior);
+  }
+  return found;
+}
+
+function hangarRoutes(elevator:IniSection, origins:IniSection[], lift:EntityElevator | undefined, parts:Map<string,EntityPart>) {
+  const routes=new Map<string,{label:string; points:Vector[]; destination:string; arrivals:string[]; rideEnd?:number}>();
+  const get=(key:string)=>field(elevator,key)?.value;
+  const parkingKey=get("despawnposition")===undefined ? "SpawnPosition" : "DespawnPosition";
+  const parking=point(get(parkingKey.toLowerCase()) ?? "0,0,0");
+  const generic=get("recoveryposition") ?? get("rideposition") ?? get("spawnposition") ?? "0,0,0";
+  const expectsMotion=!/^(?:none|false|)$/i.test(get("movedownanimation") ?? "") && !/^dummy$/i.test(get("mesh") ?? "");
+  const platform=lift && parts.get(lift.part);
+  for (const origin of origins) {
+    const associated=field(origin,"associatedelevators")?.value.split(",");
+    if (!associated?.some(index=>"elevator"+index.trim()===elevator.name.toLowerCase())) continue;
+    const touchdown=point(field(origin,"position")?.value);
+    if (!touchdown) continue;
+    const types=(field(origin,"allowedtype")?.value ?? "").toLowerCase().split(",").map(t=>t.trim());
+    const candidates:{label:string;position:string}[]=[];
+    if (types.some(t=>["plane","stol","vtol"].includes(t))) candidates.push({label:origin.name,position:generic});
+    if (types.includes("helicopter")) candidates.push({label:origin.name+" · Helicopter",position:get("helicopterrecoveryposition") ?? generic});
+    for (const candidate of candidates) {
+      const board=point(candidate.position);
+      if (!board) continue;
+      board[1]=touchdown[1];
+      const key=board.join(",");
+      const helicopter=candidate.label!==origin.name;
+      const arrivals=types.filter(t=>(t==="helicopter")===helicopter).map(t=>origin.name.toLowerCase()+"/"+t);
+      if (routes.has(key)) { routes.get(key).arrivals.push(...arrivals); continue; }
+      const ride=platform && elevatorRidePath(board,platform,parts,lift.lower,"path");
+      const rideEnd=ride && ride.length-1;
+      const points=ride ?? [board];
+      let destination="";
+      if (parking && (ride || !expectsMotion)) {
+        if (parking.some((v,i)=>Math.abs(v-points.at(-1)[i])>1e-9)) points.push(parking);
+        destination=parkingKey+"="+parking.join(",");
+      }
+      routes.set(key,{label:candidate.label,points,destination,arrivals,rideEnd});
+    }
+  }
+  return [...routes.values()];
+}
 
 export function expandEntityIni(text: string, uri?: string) {
   const doc = parse(text), output: string[] = [];
@@ -96,6 +259,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
       position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: vector("scale",[1,1,1]),
       visible: !/^false$/i.test(field(section,"isvisible")?.value || "")
     };
+    if (/^false$/i.test(field(section,"castshadows")?.value || "")) part.castShadows = false;
     if (collider) part.hullCollider = [section.name,mesh?.value].some(name => name &&
       (hullColliders.has(name.toLowerCase()) || /(?:^|[^a-z]|collider|coll|col)hull(?:$|[^a-z]|col)/i.test(name)));
     return {part, mesh, material:field(section,root ? "resourcesmaterial" : "material") || (root && field(section,"assetbundlematerial")) || undefined};
@@ -140,7 +304,8 @@ export function exportRigScene(ini: string, geometry: ReadonlyMap<string, number
   return {parts, geometry:[], textures:[], warnings:[...warnings]};
 }
 
-export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]): EntityObject[] {
+export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[], elevators:EntityElevator[] = []): EntityObject[] {
+  const lifts = new Map(elevators.map(lift=>[lift.name.toLowerCase(),lift]));
   const anchors = new Map(parts.map(part => [part.id,part.id]));
   const root = parts.find(part => part.id === "models");
   if (root) anchors.set(root.name.toLowerCase(),root.id);
@@ -149,10 +314,38 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
   const groups: [RegExp, ObjectGroup][] = [
     [/^SensorSystem\d+$/i,"Sensors"], [/^WeaponSystem\d+$/i,"Weapons"], [/^CombatSystem\d+$/i,"Combat systems"],
     [/^(?:ControlSystem|MainPowerSystem|(?:PropulsionSystem|RudderSystem)\d+)$/i,"Ship systems"],
-    [/^DecoySystem\d+$/i,"Decoys"], [/^(?:LaunchPoint|RecoveryPoint|Elevator)\d+$/i,"Flight deck"],
+    [/^DecoySystem\d+$/i,"Decoys"], [/^(?:FlightDeck|(?:LaunchPoint|RecoveryPoint|Elevator|TaxiPoint|TaxiPath)\d+)$/i,"Flight deck"],
     [/^Magazine\d+$/i,"Magazines"]
   ];
   const objects: EntityObject[] = [];
+  const sections = new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+  const taxiPaths = Number(field(sections.get("flightdeck"),"numberoftaxipaths")?.value ?? 0);
+  const partById=new Map(parts.map(p=>[p.id,p]));
+  const liftSegments=new Map<string,EntityObject>();
+  function liftPath(section:IniSection,label:string,points:Vector[],operation:"launch"|"recovery",types:string[],arrivals?:string[]) {
+    if (!points?.some(p=>p.some((v,i)=>Math.abs(v-points[0][i])>1e-9))) return;
+    const elevator=section.name.toLowerCase(), key=JSON.stringify([elevator,label,points]);
+    const prior=liftSegments.get(key)?.route;
+    if (prior) {
+      prior.types=[...new Set([...prior.types,...types])];
+      if (arrivals) prior.arrivals=[...new Set([...prior.arrivals,...arrivals])];
+      return;
+    }
+    const prefix="object:"+elevator+"/"+label.toLowerCase().replaceAll(" ","-");
+    const suffix=arrivals?.[0] ?? types[0];
+    const id=[...liftSegments.values()].some(row=>row.id===prefix) ? prefix+"/"+suffix : prefix;
+    liftSegments.set(key,{id,name:section.name+" · "+label+(id===prefix ? "" : " · "+suffix),group:"Flight deck",source:section.source,
+      position:points[0],anchor:root?.id,placement:label,route:{kind:"taxiPaths",points,elevator,operation,types,arrivals:arrivals?.slice()}});
+  }
+  const incoming=new Map<string,string[]>();
+  for (const section of doc.sections) {
+    const index=/^taxipath([1-9]\d*)$/i.exec(section.name);
+    if (!index || Number(index[1])>taxiPaths) continue;
+    const from=field(section,"from")?.value.toLowerCase(), to=field(section,"to")?.value.toLowerCase();
+    if (!from || !to) continue;
+    if (!incoming.has(to)) incoming.set(to,[]);
+    incoming.get(to).push(from);
+  }
   for (const section of doc.sections) {
     const magazine = magazines.has(section.name.toLowerCase()) || /magazine$/i.test(field(section,"moduletype")?.value || "");
     const group = magazine ? "Magazines" : groups.find(([pattern]) => pattern.test(section.name))?.[1];
@@ -162,6 +355,60 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
       elevationArc:group==="Weapons" ? field(section,"elevationarc")?.value : undefined,
       system:field(section,"systemname")?.value || field(section,"type")?.value,placement:"No spatial reference"};
     objects.push(obj);
+    const taxi = /^taxipath([1-9]\d*)$/i.exec(section.name);
+    if (taxi) {
+      const from = field(section,"from")?.value, to = field(section,"to")?.value;
+      const points = Number(taxi[1])<=taxiPaths && taxiRoute(section,sections,lifts);
+      if (points) obj.route = {kind:"taxiPaths",points,
+        queueClearance:/^true$/i.test(field(section,"allowqueue")?.value) ? Number(field(section,"queueclearance")?.value) || 0 : undefined,
+        taxiSpeed:/^true$/i.test(field(section,"isbackwards")?.value) ? "backward" :
+        /^true$/i.test(field(section,"isslow")?.value) ? "slow" : "forward",from:from.toLowerCase(),to:to.toLowerCase()};
+      obj.placement = [from,to].filter(Boolean).join(" → ");
+      obj.position = obj.route?.points[0];
+      obj.anchor = root?.id;
+      const elevator=/^elevator([1-9]\d*)$/i.exec(to);
+      if (points && elevator && Number(elevator[1])<=Number(field(sections.get("flightdeck"),"numberofelevators")?.value ?? 0)) {
+        const target=sections.get(to.toLowerCase());
+        if (/^true$/i.test(field(target,"unused")?.value ?? "")) continue;
+        const routes=hangarRoutes(target,recoveryOrigins(from.toLowerCase(),incoming,sections),lifts.get(to.toLowerCase()),partById);
+        const placement=obj.placement;
+        routes.forEach(({label,points:tail,destination,arrivals,rideEnd},i)=>{
+          const variant=i ? {...obj,id:obj.id+"/"+label.toLowerCase(),name:section.name+" · "+label} : obj;
+          const start=points.length-1;
+          const types=arrivals.map(a=>a.split("/")[1]);
+          const end=rideEnd ?? 0;
+          liftPath(target,"Ride to hangar",tail.slice(0,end+1),"recovery",types,arrivals);
+          liftPath(target,"Taxi to despawn",tail.slice(end),"recovery",types,arrivals);
+          variant.route={...obj.route,points:[...points.slice(0,-1),...tail],taxiEnd:start,arrivals,
+            ride:rideEnd===undefined ? undefined : {start,end:start+rideEnd}};
+          variant.placement=[placement,routes.length>1 ? label : "",destination].filter(Boolean).join(" → ");
+          if (i) objects.push(variant);
+        });
+      }
+      continue;
+    }
+    if (deckPointSection.test(section.name)) {
+      const key = /^elevator/i.test(section.name) ? "SpawnPosition" : "Position";
+      const value = field(section,key.toLowerCase())?.value;
+      obj.anchor = root?.id;
+      obj.position = point(value);
+      obj.placement = obj.position ? key+"="+value : "Missing or invalid "+key;
+      if (/^elevator/i.test(section.name) && obj.position && !/^true$/i.test(field(section,"unused")?.value)) {
+        const lift=lifts.get(section.name.toLowerCase()), part=partById.get(lift?.part);
+        const board=point(field(section,"rideposition")?.value) ?? obj.position;
+        for (const heli of [false,true]) {
+          const seat=(heli && point(field(section,"helicopterrideposition")?.value)) || board;
+          const types=heli ? ["helicopter"] : ["plane","stol","vtol"];
+          liftPath(section,"Spawn to platform",[obj.position,seat],"launch",types);
+          if (part) liftPath(section,"Ride to deck",elevatorRidePath(seat,part,partById,lift.raise,"path"),"launch",types);
+        }
+      }
+      if (/^(launchpoint|recoverypoint)/i.test(section.name)) {
+        const heading=Number(field(section,"rotation")?.value ?? 0);
+        if (Number.isFinite(heading)) obj.heading=heading;
+      }
+      continue;
+    }
     const mount = field(section,"mount")?.value;
     const namedMount = mount && !/^dummy$/i.test(mount);
     const offset = !namedMount && (field(section,"mountposition") || field(section,"attachmentpointposition") ||
@@ -171,10 +418,10 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
     if (!namedMount && !collider && !offset) continue;
     obj.anchor = anchors.get(anchor.toLowerCase());
     if (!obj.anchor) { obj.placement = "Unresolved anchor: "+anchor; continue; }
-    const coords = offset ? offset.value.split(",").map(v=>v.trim() ? Number(v) : NaN) : [0,0,0];
-    if (coords.length !== 3 || !coords.every(Number.isFinite)) { obj.placement = "Invalid "+offset.name; continue; }
-    obj.position = coords as Vector;
+    obj.position = offset ? point(offset.value) : [0,0,0];
+    if (!obj.position) { obj.placement = "Invalid "+offset.name; continue; }
     obj.placement = namedMount ? "Mount="+mount : collider ? "Collider="+collider : offset.name+"="+offset.value;
   }
+  objects.push(...liftSegments.values(),...airborneRoutes(sections,root?.id));
   return objects;
 }

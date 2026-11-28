@@ -12,6 +12,85 @@ function select(editor, position) {
   editor.revealRange(editor.selection, vscode.TextEditorRevealType.InCenter);
 }
 
+const stockIni = () => vscode.Uri.file(path.join(process.env.SP_GALLERY_GAME,"Sea Power_Data/StreamingAssets/original/vessels/usn_dd_spruance_vls.ini"));
+async function radarAnimation(screen:Awaited<ReturnType<typeof camera>>) {
+  await screen.resize(880,540);
+  await command("workbench.action.closeSidebar");
+  await command("workbench.action.closeAuxiliaryBar");
+  await command("vscode.openWith",stockIni(),"seapower-ini.entity",vscode.ViewColumn.One);
+  await renderedModel(Number(process.env.SP_GALLERY_PORT),()=>{
+    const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label*="spruance"]');
+    const toggle = document.querySelector<HTMLInputElement>("#animations");
+    if (!canvas || !toggle || document.getElementById("animation-filter").hidden || !document.querySelector('[data-part-id="sps_40"]')) return "waiting for radar";
+    for (const id of ["objects","arcs","colliders"]) {
+      const input = document.querySelector<HTMLInputElement>("#"+id);
+      if (input.checked) input.click();
+    }
+    if (!toggle.checked) toggle.click();
+    document.querySelector<HTMLDetailsElement>("#outline").open=false;
+    document.querySelector<HTMLButtonElement>("aside button").click();
+    canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:-3400,cancelable:true}));
+    return "verified controls";
+  });
+  await screen.gif("33-radar-animation.gif","Rotating search radars on the stock Spruance VLS");
+}
+
+async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
+  await screen.resize(940,620);
+  await command("workbench.action.closeSidebar");
+  await command("workbench.action.closeAuxiliaryBar");
+  const uri=vscode.Uri.joinPath(stockIni(),"../usn_lha_tarawa.ini");
+  await command("vscode.openWith",uri,"seapower-ini.entity",vscode.ViewColumn.One);
+  const port=Number(process.env.SP_GALLERY_PORT);
+  type Gallery={ready():boolean;aim(close:boolean):void;seekTaxi():boolean;step(seconds:number):number};
+  async function frame(input:{close:boolean;i:number}) {
+    const gallery=(window as Window & {flightGallery?:Gallery}).flightGallery;
+    if (!gallery?.ready()) return "waiting for stock Tarawa";
+    const get=<T extends HTMLElement>(selector:string)=>document.querySelector<T>(selector);
+    const checkbox=(selector:string,on:boolean)=>{
+      const el=get<HTMLInputElement>(selector);
+      if (el.checked!==on) el.click();
+    };
+    const recovery=get<HTMLElement>('[data-part-id="object:recoverypoint1"]');
+    const outline=get<HTMLDetailsElement>("#outline");
+    if (input.i===0) {
+      const mode=get<HTMLSelectElement>("#entity-mode");
+      mode.value="Flight";mode.dispatchEvent(new Event("change"));
+      checkbox("#colliders",false);
+      checkbox("#arcs",false);
+      checkbox("#objects",!input.close);
+      checkbox("#taxiPaths",!input.close);
+      checkbox('[data-flight-phase="holding"]',false);
+      outline.open=!input.close;
+      if (input.close) {recovery.click();gallery.seekTaxi();}
+      else {
+        for (let el:HTMLElement=recovery;el;el=el.parentElement)
+          if (el instanceof HTMLDetailsElement) el.open=true;
+        recovery.scrollIntoView({block:"center"});
+      }
+      gallery.aim(input.close);
+    }
+    if (!input.close) {
+      if (input.i===9) recovery.click();
+      if (input.i===24) {
+        get<HTMLDetailsElement>('details[data-branch="Objects"]').open=false;
+        get<HTMLDetailsElement>("#aircraft-filter details").open=true;
+        outline.scrollTop=outline.scrollHeight;
+      }
+      const button=get<HTMLButtonElement>('.aircraft-model-row button[aria-label^="Helo"]');
+      if (input.i===32 || input.i===57) button.click();
+      if (input.i===45) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
+    }
+    const riding=gallery.step(input.close ? 0.26 : 0.12);
+    if (input.close && riding>0) document.body.dataset.galleryRide="true";
+    if (input.close && input.i===71 && !document.body.dataset.galleryRide) throw Error("No aircraft rode the filmed elevator");
+    return "verified controls";
+  }
+  await renderedModel(port,()=>document.querySelector("canvas") && (window as any).flightGallery?.ready() ? "verified controls" : document.querySelector("[role=status]")?.textContent);
+  await screen.gif("34-flight-deck.gif","Tarawa recovery route and aircraft filters",66,i=>renderedModel(port,frame,{close:false,i}));
+  await screen.gif("35-elevator-recovery.gif","Tarawa side elevator carrying a returning aircraft",72,i=>renderedModel(port,frame,{close:true,i}));
+}
+
 async function capture(screen) {
   const workspace = vscode.workspace.workspaceFolders[0].uri;
   const doc = await vscode.workspace.openTextDocument(vscode.Uri.joinPath(workspace, "vessels/usn_dd_spruance_vls.ini"));
@@ -120,7 +199,7 @@ async function capture(screen) {
   await doc.save();
 
   await command("seapower-ini.referencePreviews");
-  const stock = vscode.Uri.file(path.join(process.env.SP_GALLERY_GAME, "Sea Power_Data/StreamingAssets/original/vessels/usn_dd_spruance_vls.ini"));
+  const stock = stockIni();
   const ref = await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(stock), { preview: true });
   select(ref, new vscode.Position(3, 1));
   await waitFor(() => vscode.window.tabGroups.activeTabGroup.activeTab?.isPreview, "Reference tab");
@@ -143,6 +222,9 @@ async function capture(screen) {
   await renderedModel(port, inspectSpruance, "overview");
   await screen.pan(470,310,-40,-119);
   await screen.capture("26-entity-preview","Spruance VLS with wireframe colliders and system arcs",{preview:true});
+  await radarAnimation(screen);
+  await screen.resize(920,600);
+  await renderedModel(port,inspectSpruance,"overview");
   await renderedModel(port, inspectSpruance, "overlap");
   await screen.capture("23-collider-highlight", "Highlighted colliders with the weapon system first in the tooltip", { preview: [0,0.44,1,1] });
   await renderedModel(port, inspectSpruance, "sphere");
@@ -192,7 +274,9 @@ async function capture(screen) {
 export const run = async () => {
   const screen = await camera();
   try {
-    await capture(screen);
+    if (process.env.SP_GALLERY_FLIGHT_DECK==="True") await tarawaAnimations(screen);
+    else if (process.env.SP_GALLERY_ANIMATION_ONLY==="True") await radarAnimation(screen);
+    else await capture(screen);
     await fs.writeFile(process.env.SP_GALLERY_RESULT, "ok");
   } catch (error) {
     await fs.writeFile(process.env.SP_GALLERY_RESULT, error.stack || error.message);
