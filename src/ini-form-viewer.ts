@@ -1,4 +1,4 @@
-import type {FormAction,FormSection,FormSuggestion} from "./ini-form";
+import type {FormAction,FormSection,FormSuggestion,FormProperty} from "./ini-form";
 
 declare function acquireVsCodeApi():{postMessage(message:unknown):void;getState():{line:number;filter:string}|undefined;setState(state:{line:number;filter:string}):void};
 const vscode=acquireVsCodeApi(),saved=vscode.getState();
@@ -6,8 +6,7 @@ const get=<T extends HTMLElement>(id:string)=>document.getElementById(id) as T;
 const dialog=document.querySelector("dialog"),form=document.querySelector("form");
 const search=get<HTMLInputElement>("search"),name=get<HTMLInputElement>("name"),value=get<HTMLInputElement>("value");
 const apply=get<HTMLButtonElement>("apply"),cancel=get<HTMLButtonElement>("cancel");
-const addSection=get<HTMLButtonElement>("add-section"),addProperty=get<HTMLButtonElement>("add-property");
-const rename=get<HTMLButtonElement>("rename"),remove=get<HTMLButtonElement>("remove");
+const addSection=get<HTMLButtonElement>("add-section");
 let sections:FormSection[]=[],selected=saved?.line,version=0,locked=true,editVersion=0,action:FormAction,pending=false;
 search.value=saved?.filter ?? "";
 let request=0,items:FormSuggestion[]=[];
@@ -34,6 +33,7 @@ name.oninput=()=>{value.placeholder="";filterSuggestions();};
 
 function begin(next:FormAction,title:string,warning="") {
   if (locked) return;
+  if (inFlight || queue.length) {afterWrite=()=>begin(next,title,warning);return;}
   action=next;editVersion=version;
   get("dialog-title").textContent=title;
   get("confirm").textContent=warning;
@@ -66,42 +66,198 @@ function sectionList() {
     button.textContent=s.name;
     button.title=s.line<0 ? s.name : s.name+" · line "+(s.line+1);
     button.setAttribute("aria-current",String(s.line===selected));
-    button.onclick=()=>{selected=s.line;render();};
+    button.dataset.line=String(s.line);
+    button.onclick=()=>jump(s.line);
     return button;
   }));
   if (!matches.length) nav.textContent="No matching sections.";
   vscode.setState({line:selected,filter:search.value});
 }
 
-function render() {
-  const s=sections.find(s=>s.line===selected) ?? sections[0];
-  if (!s) return;
-  selected=s.line;sectionList();
-  get("heading").textContent=s.name;get("access").hidden=!locked;
-  addSection.disabled=locked;addProperty.disabled=locked;
-  rename.hidden=remove.hidden=s.line===-1;
-  rename.disabled=remove.disabled=locked;
-  get("empty").hidden=!!s.properties.length;get("properties").hidden=!s.properties.length;
-  const tbody=document.querySelector("tbody");
-  tbody.replaceChildren();
-  for (const p of s.properties) {
-    const row=tbody.insertRow();
-    row.insertCell().textContent=p.name;row.insertCell().textContent=p.value;
-    const cell=row.insertCell();
-    if (locked) continue;
-    const edit=document.createElement("button"),del=document.createElement("button");
-    edit.textContent="Edit";del.textContent="Remove";
-    edit.setAttribute("aria-label","Edit "+p.name);del.setAttribute("aria-label","Remove "+p.name);
-    edit.onclick=()=>begin({kind:"editProperty",...p},"Edit property");
-    del.onclick=()=>begin({kind:"removeProperty",line:p.line},"Remove property","Remove "+p.name+" from "+s.name+"?");
-    cell.append(edit," ",del);
+const main=document.querySelector("main"),container=get("sections"),notice=get("notice");
+const blocks=new Map<number,HTMLElement>(),fields=new Map<number,HTMLInputElement|HTMLSelectElement>();
+let model=new Map<number,FormProperty>(),layout="",afterWrite:(()=>void)|undefined;
+interface Change {line:number;name:string;value:string;original:string;sectionLine:number}
+const queue:Change[]=[];
+let inFlight:Change|undefined;
+
+function flush() {
+  if (inFlight) return;
+  inFlight=queue.shift();
+  if (inFlight) {
+    const {line,name,value,original,sectionLine}=inFlight;
+    vscode.postMessage({type:"apply",inline:true,version,original,sectionLine,action:{kind:"editProperty",line,name,value}});
+  } else if (afterWrite) {
+    const next=afterWrite;afterWrite=undefined;next();
   }
-  rename.onclick=()=>begin({kind:"renameSection",line:s.line,name:s.name},"Rename section");
-  remove.onclick=()=>begin({kind:"removeSection",line:s.line},"Remove section","Remove ["+s.name+"] and its "+s.properties.length+" properties?");
 }
 
+function commit(field:HTMLInputElement|HTMLSelectElement,sectionLine:number,line:number) {
+  const original=field.dataset.original;
+  if (locked || field.value===original) return;
+  queue.push({line,name:model.get(line).name,original,value:field.value,sectionLine});
+  field.dataset.original=field.value;
+  flush();
+}
+
+function button(label:string,run:()=>void,aria=label) {
+  const b=document.createElement("button");
+  b.type="button";b.textContent=label;b.setAttribute("aria-label",aria);b.disabled=locked;b.onclick=run;
+  return b;
+}
+function selectSection(line:number) {
+  if (selected===line) return;
+  document.querySelector('nav [aria-current="true"]')?.setAttribute("aria-current","false");
+  selected=line;
+  document.querySelector('nav [data-line="'+line+'"]')?.setAttribute("aria-current","true");
+  vscode.setState({line,filter:search.value});
+}
+function jump(line:number) {
+  const block=blocks.get(line);
+  if (!block) return;
+  mount(block);
+  main.scrollTop+=block.getBoundingClientRect().top-main.getBoundingClientRect().top-12;
+  selectSection(line);
+}
+let scrolling=false;
+main.onscroll=()=>{
+  if (scrolling) return;
+  scrolling=true;
+  requestAnimationFrame(()=>{
+    scrolling=false;
+    const top=main.getBoundingClientRect().top+18;
+    let line=sections[0]?.line;
+    for (const [id,node] of blocks) {
+      if (node.getBoundingClientRect().top>top) break;
+      line=id;
+    }
+    if (line!==undefined) selectSection(line);
+  });
+};
+
+function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty) {
+  const wrap=document.createElement("div");wrap.className="field";cell.append(wrap);
+  const field=p.options.length ? document.createElement("select") : document.createElement("input");
+  if (field instanceof HTMLSelectElement) {
+    for (const option of new Set([...(p.options.includes(p.value) ? [] : [p.value]),...p.options])) field.add(new Option(option,option));
+  } else if (p.numeric) field.inputMode="decimal";
+  field.value=field.dataset.original=p.value;
+  field.disabled=locked;field.setAttribute("aria-label",p.name);fields.set(p.line,field);wrap.append(field);
+  let timer:ReturnType<typeof setTimeout>;
+  const submit=()=>{
+    clearTimeout(timer);
+    if (field.isConnected) commit(field,sectionLine,p.line);
+  };
+  if (field instanceof HTMLInputElement) field.oninput=()=>{
+    clearTimeout(timer);
+    timer=setTimeout(submit,450);
+  };
+  field.onchange=submit;
+  field.onkeydown=e=>{
+    if (e.key==="Enter") {e.preventDefault();submit();}
+    if (e.key==="Escape") {clearTimeout(timer);field.value=field.dataset.original;}
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase()==="s") {
+      e.preventDefault();commit(field,sectionLine,p.line);
+      afterWrite=()=>vscode.postMessage({type:"save"});flush();
+    }
+  };
+  if (p.unit) {
+    const unit=document.createElement("small");unit.className="unit";unit.textContent=p.unit;wrap.append(unit);
+  }
+  if (p.numeric && !locked) for (const direction of [-1,1]) {
+    const step=button(direction<0 ? "−" : "+",()=>{
+      const raw=field.value.trim();
+      if (!raw || !Number.isFinite(Number(raw))) {field.focus();return;}
+      const [mantissa,exp]=raw.toLowerCase().split("e");
+      const places=Math.min(12,Math.max(0,(mantissa.split(".")[1]?.length ?? 0)-Number(exp ?? 0)));
+      field.value=(Number(raw)+direction*10**-places).toFixed(places);
+      commit(field,sectionLine,p.line);
+    },(direction<0 ? "Decrease " : "Increase ")+p.name);
+    step.className="step";wrap.append(step);
+  }
+}
+
+let warningVersion=-1,warnings=new Map<number,string[]>();
+function showWarnings(block:HTMLElement) {
+  block.querySelector(".warnings")?.remove();
+  const header=block.querySelector("header"),items=warnings.get(Number(block.dataset.line));
+  if (!header || warningVersion!==version || !items?.length) return;
+  const list=document.createElement("ul");list.className="warnings";
+  for (const message of items) {const item=document.createElement("li");item.textContent=message;list.append(item);}
+  header.after(list);
+}
+
+function mount(block:HTMLElement) {
+  if (block.childElementCount) return;
+  const s=sections.find(s=>s.line===Number(block.dataset.line));
+  if (!s) return;
+  block.style.minHeight="";
+  const header=document.createElement("header"),heading=document.createElement("h2"),actions=document.createElement("div");
+  actions.className="actions";heading.textContent=s.name;header.append(heading,actions);block.append(header);
+  if (s.line>=0) actions.append(button("Rename section",()=>begin({kind:"renameSection",line:s.line,name:s.name},"Rename section")),
+    button("Remove section",()=>begin({kind:"removeSection",line:s.line},"Remove section","Remove ["+s.name+"] and its properties?")));
+  const add=button("+ Add property",()=>begin({kind:"addProperty",line:s.line,name:"",value:""},"Add property"));
+  add.className="primary";actions.append(add);showWarnings(block);
+  if (!s.properties.length) {block.append("No properties in this section.");return;}
+  const table=document.createElement("table"),head=table.createTHead().insertRow();
+  for (const title of ["Property","Value",""]) {const th=document.createElement("th");th.textContent=title;head.append(th);}
+  const tbody=table.createTBody();block.append(table);
+  for (const p of s.properties) {
+    const row=tbody.insertRow(),label=row.insertCell();
+    if (locked) label.textContent=p.name;
+    else {
+      const rename=button(p.name,()=>begin({kind:"editProperty",...model.get(p.line)},"Edit property"),"Rename "+p.name);
+      rename.className="key";label.append(rename);
+    }
+    valueField(row.insertCell(),s.line,p);
+    const controls=row.insertCell();
+    if (!locked) controls.append(button("Remove",()=>begin({kind:"removeProperty",line:p.line},"Remove property","Remove "+p.name+" from "+s.name+"?"),"Remove "+p.name));
+  }
+}
+
+const observer=new IntersectionObserver(entries=>{
+  for (const entry of entries) if (entry.isIntersecting) {mount(entry.target as HTMLElement);observer.unobserve(entry.target);}
+},{root:main,rootMargin:"500px"});
+
+function render() {
+  model=new Map(sections.flatMap(s=>s.properties.map(p=>[p.line,p] as const)));
+  const shape=JSON.stringify([locked,sections.map(s=>[s.line,s.name,s.properties.map(p=>[p.line,p.name,p.numeric,p.options,p.unit])])]);
+  addSection.disabled=locked;get("access").hidden=!locked;
+  if (shape===layout) {
+    for (const block of blocks.values()) showWarnings(block);
+    for (const [line,field] of fields) {
+      if (queue.some(edit=>edit.line===line) || inFlight?.line===line) continue;
+      const current=model.get(line).value;
+      if (field.value!==field.dataset.original && document.activeElement===field) continue;
+      if (field instanceof HTMLSelectElement && ![...field.options].some(option=>option.value===current)) field.add(new Option(current,current));
+      field.value=field.dataset.original=current;
+    }
+    return;
+  }
+  const anchor=blocks.get(selected)?.getBoundingClientRect().top;
+  const active=document.activeElement;
+  const focused=[...fields].find(([,field])=>field===active);
+  const caret=active instanceof HTMLInputElement ? active.selectionStart : null;
+  layout=shape;observer.disconnect();blocks.clear();fields.clear();container.replaceChildren();
+  for (const s of sections) {
+    const block=document.createElement("section");block.className="section";block.dataset.line=String(s.line);
+    block.style.minHeight=(66+s.properties.length*40)+"px";blocks.set(s.line,block);container.append(block);observer.observe(block);
+  }
+  if (!blocks.has(selected)) selected=sections[0]?.line;
+  sectionList();jump(selected);
+  if (anchor!==undefined) main.scrollTop+=blocks.get(selected).getBoundingClientRect().top-anchor;
+  if (focused) {
+    const [line,old]=focused,entry=model.get(line);
+    if (entry?.name!==old.getAttribute("aria-label")) return;
+    const section=sections.find(s=>s.properties.includes(entry));
+    mount(blocks.get(section.line));
+    const field=fields.get(line);
+    if (old.value!==old.dataset.original) field.value=old.value;
+    field.focus({preventScroll:true});
+    if (field instanceof HTMLInputElement && caret!==null) field.setSelectionRange(caret,caret);
+  }
+}
 addSection.onclick=()=>begin({kind:"addSection",line:-1,name:""},"Add section");
-addProperty.onclick=()=>begin({kind:"addProperty",line:selected,name:"",value:""},"Add property");
 search.oninput=sectionList;
 cancel.onclick=()=>dialog.close();
 dialog.oncancel=e=>{if (pending) e.preventDefault();};
@@ -114,6 +270,15 @@ form.onsubmit=e=>{
   vscode.postMessage({type:"apply",action,version:editVersion});
 };
 window.addEventListener("message",({data})=>{
+  if (data.warningVersion!==undefined) {
+    if (data.warningVersion<version) return;
+    warningVersion=data.warningVersion;warnings=new Map();
+    for (const {line,message} of data.items) {
+      const list=warnings.get(line) ?? [];list.push(message);warnings.set(line,list);
+    }
+    for (const block of blocks.values()) showWarnings(block);
+    return;
+  }
   if (data.request!==undefined) {
     if (data.request===request && dialog.open) {
       items=data.items;filterSuggestions();
@@ -121,15 +286,22 @@ window.addEventListener("message",({data})=>{
     }
     return;
   }
-  if (data.error || data.applied) pending=apply.disabled=cancel.disabled=false;
-  if (data.error) {
+  if (data.inline) {
+    inFlight=undefined;
+    if (data.error) {
+      queue.length=0;afterWrite=undefined;
+      notice.textContent=data.error;notice.hidden=false;
+    } else notice.hidden=true;
+  }
+  if (!data.inline && (data.error || data.applied)) pending=apply.disabled=cancel.disabled=false;
+  if (data.error && !data.inline) {
     get("error").textContent=data.error;get("error").hidden=false;
     return;
   }
-  if (!data.sections || data.version<version) return;
+  if (!data.sections || data.version<version) {if (data.inline) flush();return;}
   const previous=sections.find(s=>s.line===selected);
   version=data.version;sections=data.sections;locked=data.locked;
-  if (data.applied) {
+  if (data.applied && !data.inline) {
     dialog.close();
     if (data.selected!==undefined) {selected=data.selected;search.value="";}
   } else if (dialog.open && !pending && version!==editVersion) {
@@ -139,6 +311,8 @@ window.addEventListener("message",({data})=>{
   if (data.selected===undefined && previous && !sections.some(s=>s.line===selected && s.name===previous.name))
     selected=sections.find(s=>s.name===previous.name)?.line ?? selected;
   render();
+  if (data.selected!==undefined) jump(data.selected);
+  if (data.inline) flush();
 });
 dialog.onclose=()=>{apply.disabled=false;};
 vscode.postMessage({type:"ready"});

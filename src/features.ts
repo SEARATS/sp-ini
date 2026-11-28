@@ -109,6 +109,8 @@ function diagnostics(doc, catalog, uri = "") {
   }));
   const group = family(uri, doc);
   result.push(...countDiagnostics(doc, group));
+  for (const {section,code,message} of catalog?.vanillaUsage?.warnings(group,doc) ?? [])
+    result.push({range:span(section.line,section.start,section.start+section.name.length),severity:DiagnosticSeverity.Warning,source:"Sea Power INI",code,message});
   const ctx = catalog && referenceContext(doc, uri, catalog);
   const parts = ctx?.parts ?? submodelNames(doc);
   for (const ref of ctx?.inheritedParts || []) parts.add(ref.name.toLowerCase());

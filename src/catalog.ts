@@ -3,6 +3,7 @@ import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { parse, sectionGroup } from "./ini";
 import { children, type ContentRoot } from "./roots";
+import { VanillaUsage } from "./vanilla-usage";
 import { scalarType } from "./values";
 import { MaterialFolders } from "./material-folders";
 import { modelResourcePath } from "./model-resource-path";
@@ -51,6 +52,7 @@ function getOrCreate(map, key, make) {
 }
 
 class Catalog {
+  readonly vanillaUsage = new VanillaUsage();
   readonly materialFolders = new MaterialFolders();
   sourceRanks = new Map<string,number>();
   rank(source?: string) { return this.sourceRanks.get(source) ?? Number.MAX_SAFE_INTEGER; }
@@ -95,6 +97,7 @@ class Catalog {
 
   add(file, doc) {
     const group = family(file.rel, doc);
+    if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
     const ref = (name, line, start = 0) => ({ name, line, start, file });
     for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)) {
       getOrCreate(this.deckSections,normalize(file.rel),()=>[]).push(ref(s.name,s.line,s.start));

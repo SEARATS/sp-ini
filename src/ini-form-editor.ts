@@ -1,11 +1,13 @@
 import {randomUUID} from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import {unitHints} from "./unit-hints";
 import {parse} from "./ini";
 import {formEdits,formSections,type FormAction,type FormSuggestion} from "./ini-form";
 
 export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:()=>Promise<{dir:string}[]>,
-  suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>) {
+  suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>,
+  warnings:(params:{uri:string;text:string})=>Promise<{line:number;message:string}[]>) {
   const view="seapower-ini.form",dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.editForm",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -30,10 +32,21 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       }
       async function snapshot(extra={}) {
         const locked=await readOnly();
-        await web.postMessage({version:document.version,sections:formSections(parse(document.getText())),locked,...extra});
+        const version=document.version,text=document.getText(),doc=parse(text),units=new Map<number,string>();
+        if (vscode.workspace.getConfiguration("seapowerIni",uri).get("unitHints.enabled",true)) {
+          const hints=await unitHints(doc,uri.toString(),{start:{line:0,character:0},end:{line:doc.lines.length,character:0}});
+          for (const hint of hints) {
+            const line=hint.position.line;
+            units.set(line,[units.get(line),hint.label].filter(Boolean).join(", "));
+          }
+        }
+        if (document.version===version) void warnings({uri:uri.toString(),text}).then(items=>{
+          if (document.version===version) return web.postMessage({warningVersion:version,items});
+        },()=>{});
+        await web.postMessage({version,sections:formSections(doc,uri.toString(),units),locked,...extra});
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
-        if (e.document===document && e.contentChanges.length) void snapshot();
+        if (!writing && e.document===document && e.contentChanges.length) void snapshot();
       });
       const configs=vscode.workspace.onDidChangeConfiguration(async e=>{
         if (e.affectsConfiguration("seapowerIni",uri)) references=await referenceFiles();
@@ -41,6 +54,7 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       });
       let writing=false;
       const messages=web.onDidReceiveMessage(async msg=>{
+        if (msg.type==="save") {await document.save();return;}
         if (msg.type==="ready") {await snapshot();return;}
         if (msg.type==="suggest") {
           try {
@@ -49,19 +63,26 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
           } catch {await web.postMessage({request:msg.request,items:[],unavailable:true});}
           return;
         }
-        if (msg.type!=="apply" || writing) return;
+        if (msg.type!=="apply") return;
+        if (writing) {await web.postMessage({error:"Another edit is being applied.",inline:msg.inline});return;}
         writing=true;
         try {
           if (await readOnly()) throw Error("This INI is read-only.");
           if (msg.version!==document.version) throw Error("The INI changed. Reopen the field to edit the latest version.");
           const action:FormAction=msg.action,doc=parse(document.getText());
+          if (msg.inline) {
+            const current=doc.entries.find(k=>k.line===action.line);
+            if (action.kind!=="editProperty" || current?.name!==action.name || current?.value!==msg.original ||
+                (current?.section?.line ?? -1)!==msg.sectionLine)
+              throw Error("This property changed. Review its current value and edit again.");
+          }
           const edit=new vscode.WorkspaceEdit();
           for (const p of formEdits(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n"))
             edit.replace(uri,new vscode.Range(p.line,p.start,p.endLine,p.end),p.text);
           if (edit.size && !await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the edit.");
           const selected=action.kind==="addSection" ? parse(document.getText()).sections.at(-1)?.line : undefined;
-          await snapshot({applied:true,selected});
-        } catch(error) {await web.postMessage({error:error.message});}
+          await snapshot({applied:true,selected,inline:msg.inline});
+        } catch(error) {await snapshot({error:error.message,inline:msg.inline});}
         finally {writing=false;}
       });
       panel.onDidDispose(()=>{messages.dispose();changes.dispose();configs.dispose();});
@@ -80,18 +101,21 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       input,select{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);padding:5px;min-width:0}
       #search{width:100%;margin-bottom:8px}nav button{display:block;text-align:left;width:100%;background:transparent;color:inherit;overflow:hidden;text-overflow:ellipsis}
       nav button[aria-current=true]{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}
-      #properties{width:100%;border-collapse:collapse}th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}th{color:var(--vscode-descriptionForeground);font-weight:500}
+      .section{margin-bottom:22px}.section table{width:100%;border-collapse:collapse;table-layout:fixed}.section th:first-child{width:39%}.section th:last-child{width:5rem}
+      .field{display:flex;align-items:center;gap:4px}.field input,.field select{width:0;flex:1;font-family:var(--vscode-editor-font-family)}
+      .unit{color:var(--vscode-descriptionForeground);white-space:nowrap}.step{padding:2px 6px}.key{background:transparent;text-align:left;color:inherit;padding:0;overflow-wrap:anywhere}
+      .warnings{color:var(--vscode-editorWarning-foreground);margin:4px 0 10px;padding-left:1.4em}#notice{position:sticky;top:0;background:var(--vscode-editorWidget-background);color:var(--vscode-errorForeground);padding:6px;z-index:1}
+      th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}th{color:var(--vscode-descriptionForeground);font-weight:500}
       td:nth-child(2){font-family:var(--vscode-editor-font-family);white-space:pre-wrap}td:last-child{width:1%;white-space:nowrap}
       dialog{width:min(28rem,94vw);color:inherit;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));padding:16px}
       dialog::backdrop{background:#0006}form{display:grid;gap:12px}label{display:grid;gap:4px}.actions{justify-content:flex-end}
       #suggestions{max-height:22vh;overflow:auto}#suggestions button{display:block;width:100%;text-align:left}
       .primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}[hidden]{display:none!important}
       #error{color:var(--vscode-errorForeground);margin:0}#access{color:var(--vscode-descriptionForeground)}
-      @media(max-width:540px){.layout{display:block;height:auto}aside{max-height:35vh;border-bottom:1px solid var(--vscode-panel-border)}}
+      @media(max-width:540px){.layout{grid-template-columns:1fr;grid-template-rows:minmax(5rem,25vh) 1fr}aside{border-bottom:1px solid var(--vscode-panel-border)}}
       </style></head><body><div class="layout"><aside><header><h2>Sections</h2><button id="add-section">Add section</button></header>
       <input id="search" type="search" aria-label="Filter sections" placeholder="Filter sections"><nav aria-label="INI sections"></nav></aside>
-      <main><header><h1 id="heading">Properties</h1><div class="actions"><button id="rename">Rename section</button><button id="remove">Remove section</button><button id="add-property" class="primary">+ Add property</button></div></header>
-      <p id="access" hidden>Read-only</p><table id="properties"><thead><tr><th>Property</th><th>Value</th><th></th></tr></thead><tbody></tbody></table><p id="empty" hidden>No properties in this section.</p></main></div>
+      <main><p id="access" hidden>Read-only</p><p id="notice" role="alert" hidden></p><div id="sections"></div></main></div>
       <dialog><form><h2 id="dialog-title"></h2><p id="confirm" hidden></p><label id="name-field">Name<input id="name" required></label>
       <div id="suggestions" aria-label="Suggestions" hidden></div>
       <label id="value-field">Value<input id="value"></label><p id="error" role="alert" hidden></p><div class="actions"><button id="cancel" type="button">Cancel</button><button id="apply" class="primary">Apply</button></div></form></dialog>
