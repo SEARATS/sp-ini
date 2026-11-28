@@ -42,7 +42,7 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
             units.set(line,[units.get(line),hint.label].filter(Boolean).join(", "));
           }
         }
-        const warnings=[...missing.check(family(uri.toString(),doc),doc)].map(({section,level,message})=>({line:section.line,level,message}));
+        const warnings=[...missing.check(family(uri.toString(),doc),doc)].map(({section,level,message,fix})=>({line:section.line,level,message,fix}));
         await web.postMessage({version,warnings,sections:formSections(doc,uri.toString(),units),locked,...extra});
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
@@ -79,10 +79,13 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
               throw Error("This property changed. Review its current value and edit again.");
           }
           const edit=new vscode.WorkspaceEdit();
-          for (const p of formEdits(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n"))
+          const edits=formEdits(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n");
+          for (const p of edits)
             edit.replace(uri,new vscode.Range(p.line,p.start,p.endLine,p.end),p.text);
           if (edit.size && !await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the edit.");
-          const selected=action.kind==="addSection" ? parse(document.getText()).sections.at(-1)?.line : undefined;
+          const inserted=edits[0];
+          const selected=action.kind==="addSection" || action.kind==="addCategory" || action.kind==="addSubcategory"
+            ? inserted.line+inserted.text.split(/\r?\n/).findIndex(line=>line.startsWith("[")) : undefined;
           await snapshot({applied:true,selected,inline:msg.inline});
         } catch(error) {await snapshot({error:error.message,inline:msg.inline});}
         finally {writing=false;}
@@ -102,9 +105,12 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       button:focus-visible,input:focus-visible,select:focus-visible{outline:1px solid var(--vscode-focusBorder)}
       input,select{background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent);padding:5px;min-width:0}
       #search{width:100%;margin-bottom:8px}nav button{display:block;text-align:left;width:100%;background:transparent;color:inherit;overflow:hidden;text-overflow:ellipsis}
+      nav details{margin:3px 0}nav details details{margin-left:12px}nav summary{cursor:pointer;font-weight:600;padding:4px 0}nav details button{padding-left:1.4rem}
+      .category h2{font-size:1.3em}.category{border-bottom:1px solid var(--vscode-panel-border)}.property-group{font-weight:600}
       nav button[aria-current=true]{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}
       .section{margin-bottom:22px}.section table{width:100%;border-collapse:collapse;table-layout:fixed}.section th:first-child{width:39%}.section th:last-child{width:5rem}
       .field{display:flex;align-items:center;gap:4px}.field input,.field select{width:0;flex:1;font-family:var(--vscode-editor-font-family)}
+      .collection{flex:1;min-width:0}.collection-row{display:flex;align-items:center;gap:3px}.collection-row+.collection-row{margin-top:3px}.collection-row button{padding:2px 4px}.collection-row input{min-width:2em}
       .unit{color:var(--vscode-descriptionForeground);white-space:nowrap}.step{padding:2px 6px}.key{background:transparent;text-align:left;color:inherit;padding:0;overflow-wrap:anywhere}
       .warnings{color:var(--vscode-editorWarning-foreground);margin:4px 0 10px;padding-left:1.4em}.warnings .error{color:var(--vscode-editorError-foreground)}.warnings .information{color:var(--vscode-editorInfo-foreground)}.warnings .hint{color:var(--vscode-descriptionForeground)}
       #notice{position:sticky;top:0;background:var(--vscode-editorWidget-background);color:var(--vscode-errorForeground);padding:6px;z-index:1}
@@ -116,12 +122,12 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       .primary{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}[hidden]{display:none!important}
       #error{color:var(--vscode-errorForeground);margin:0}#access{color:var(--vscode-descriptionForeground)}
       @media(max-width:540px){.layout{grid-template-columns:1fr;grid-template-rows:minmax(5rem,25vh) 1fr}aside{border-bottom:1px solid var(--vscode-panel-border)}}
-      </style></head><body><div class="layout"><aside><header><h2>Sections</h2><button id="add-section">Add section</button></header>
+      </style></head><body><div class="layout"><aside><header><h2>Sections</h2><div class="actions"><button id="add-category">Add category</button><button id="add-section">Add section</button></div></header>
       <input id="search" type="search" aria-label="Filter sections" placeholder="Filter sections"><nav aria-label="INI sections"></nav></aside>
       <main><p id="access" hidden>Read-only</p><p id="notice" role="alert" hidden></p><div id="sections"></div></main></div>
       <dialog><form><h2 id="dialog-title"></h2><p id="confirm" hidden></p><label id="name-field">Name<input id="name" required></label>
       <div id="suggestions" aria-label="Suggestions" hidden></div>
-      <label id="value-field">Value<input id="value"></label><p id="error" role="alert" hidden></p><div class="actions"><button id="cancel" type="button">Cancel</button><button id="apply" class="primary">Apply</button></div></form></dialog>
+      <label id="value-field">Value<input id="value"></label><label id="group-field" hidden>Property group (optional)<input id="group-name" list="group-names"><datalist id="group-names"></datalist></label><p id="error" role="alert" hidden></p><div class="actions"><button id="cancel" type="button">Cancel</button><button id="apply" class="primary">Apply</button></div></form></dialog>
       <script nonce="${nonce}" src="${web.asWebviewUri(vscode.Uri.joinPath(dist,"ini-form-viewer.js"))}"></script></body></html>`;
     }
   },{supportsMultipleEditorsPerDocument:true});

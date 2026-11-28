@@ -1,3 +1,4 @@
+import {collectionEditor} from "./ini-collection-view";
 import type {FormAction,FormSection,FormSuggestion,FormProperty} from "./ini-form";
 
 declare function acquireVsCodeApi():{postMessage(message:unknown):void;getState():{line:number;filter:string}|undefined;setState(state:{line:number;filter:string}):void};
@@ -35,6 +36,10 @@ function begin(next:FormAction,title:string,warning="") {
   if (locked) return;
   if (inFlight || queue.length) {afterWrite=()=>begin(next,title,warning);return;}
   action=next;editVersion=version;
+  get("group-field").hidden=next.kind!=="addProperty" || next.line<0;
+  get<HTMLInputElement>("group-name").value="";
+  const names=sections.find(s=>s.line===next.line)?.properties.flatMap(p=>p.groups ?? []) ?? [];
+  get("group-names").replaceChildren(...[...new Set(names)].map(n=>new Option(n,n)));
   get("dialog-title").textContent=title;
   get("confirm").textContent=warning;
   get("confirm").hidden=!warning;
@@ -45,7 +50,7 @@ function begin(next:FormAction,title:string,warning="") {
   value.value="value" in next ? next.value : "";
   value.placeholder="";items=[];suggestions.hidden=true;
   request++;
-  if (next.kind==="addSection" || next.kind==="addProperty") {
+  if ((next.kind==="addSection" || next.kind==="addProperty") && !next.name) {
     suggestions.hidden=false;suggestions.textContent="Loading suggestions…";
     vscode.postMessage({type:"suggest",request,line:next.kind==="addProperty" ? next.line : undefined});
   }
@@ -53,28 +58,45 @@ function begin(next:FormAction,title:string,warning="") {
   dialog.showModal();
   if (warning) cancel.focus();
   else {
-    const input=next.kind==="editProperty" ? value : name;
+    const input=next.kind==="editProperty" || next.kind==="addProperty" && next.name ? value : name;
     input.focus();input.select();
   }
 }
 
+const collapsed=new Set<number>();
 function sectionList() {
   const nav=document.querySelector("nav"),filter=search.value.toLowerCase();
-  const matches=sections.filter(s=>s.name.toLowerCase().includes(filter));
-  nav.replaceChildren(...matches.map(s=>{
+  nav.replaceChildren();
+  const tree:{level:number;node:HTMLDetailsElement;matches:boolean}[]=[];
+  for (const s of sections) {
+    if (s.category) {
+      while (tree.length && tree.at(-1).level>=s.level) tree.pop();
+      const categoryMatches=!!tree.at(-1)?.matches || s.name.toLowerCase().includes(filter);
+      const details=document.createElement("details"),summary=document.createElement("summary");
+      details.dataset.category=String(s.line);details.open=!!filter || !collapsed.has(s.line);
+      summary.textContent=s.name;
+      summary.onclick=()=>jump(s.line);
+      details.ontoggle=()=>{if (!filter && details.isConnected) {if (details.open) collapsed.delete(s.line);else collapsed.add(s.line);}};
+      details.append(summary);(tree.at(-1)?.node ?? nav).append(details);tree.push({level:s.level,node:details,matches:categoryMatches});
+      if (categoryMatches) details.dataset.match="true";
+      continue;
+    }
+    if (filter && !tree.at(-1)?.matches && !s.name.toLowerCase().includes(filter)) continue;
     const button=document.createElement("button");
     button.textContent=s.name;
     button.title=s.line<0 ? s.name : s.name+" · line "+(s.line+1);
     button.setAttribute("aria-current",String(s.line===selected));
     button.dataset.line=String(s.line);
     button.onclick=()=>jump(s.line);
-    return button;
-  }));
-  if (!matches.length) nav.textContent="No matching sections.";
+    (tree.at(-1)?.node ?? nav).append(button);
+  }
+  if (filter) for (const group of [...nav.querySelectorAll("details:not([data-match])")].reverse()) if (group.childElementCount===1) group.remove();
+  if (!nav.childElementCount) nav.textContent="No matching sections.";
   vscode.setState({line:selected,filter:search.value});
 }
 
 const main=document.querySelector("main"),container=get("sections"),notice=get("notice");
+const syncCollections=new Map<number,()=>void>();
 const blocks=new Map<number,HTMLElement>(),fields=new Map<number,HTMLInputElement|HTMLSelectElement>();
 let model=new Map<number,FormProperty>(),layout="",afterWrite:(()=>void)|undefined;
 interface Change {line:number;name:string;value:string;original:string;sectionLine:number}
@@ -161,6 +183,10 @@ function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty) {
       afterWrite=()=>vscode.postMessage({type:"save"});flush();
     }
   };
+  if (field instanceof HTMLInputElement && (p.collection || !p.numeric && !p.options.length)) {
+    syncCollections.set(p.line,collectionEditor(field,p,p.collection ?? {separator:p.value.includes("|") ? "|" : ",",columns:1,variable:true},!!p.collection));
+    if (p.collection) return;
+  }
   if (p.unit) {
     const unit=document.createElement("small");unit.className="unit";unit.textContent=p.unit;wrap.append(unit);
   }
@@ -177,14 +203,21 @@ function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty) {
   }
 }
 
-const warnings=new Map<number,{message:string;level:string}[]>();
+const warnings=new Map<number,{message:string;level:string;fix:FormAction}[]>();
 function showWarnings(block:HTMLElement) {
   block.querySelector(".warnings")?.remove();
   const header=block.querySelector("header"),items=warnings.get(Number(block.dataset.line));
   if (!header || !items?.length) return;
   const list=document.createElement("ul");list.className="warnings";
-  for (const {level,message} of items) {
-    const item=document.createElement("li");item.className=level;item.textContent=level[0].toUpperCase()+level.slice(1)+" · "+message;list.append(item);
+  for (const {level,message,fix} of items) {
+    const item=document.createElement("li");item.className=level;item.textContent=level[0].toUpperCase()+level.slice(1)+" · "+message;
+    if (!locked) {
+      const title=fix.kind==="addSection" ? "Add section" : "Add property";
+      const open=()=>begin({...fix},title);
+      item.append(" ",button(title,open));
+      item.oncontextmenu=e=>{e.preventDefault();open();};
+    }
+    list.append(item);
   }
   header.after(list);
 }
@@ -196,6 +229,14 @@ function mount(block:HTMLElement) {
   block.style.minHeight="";
   const header=document.createElement("header"),heading=document.createElement("h2"),actions=document.createElement("div");
   actions.className="actions";heading.textContent=s.name;header.append(heading,actions);block.append(header);
+  if (s.category) {
+    block.classList.add("category");
+    actions.append(button("Rename category",()=>begin({kind:"renameCategory",line:s.line,name:s.name},"Rename category")));
+    if (s.level<3) actions.append(button("+ Subcategory",()=>begin({kind:"addSubcategory",line:s.line,name:""},"Add subcategory to "+s.name)));
+    actions.append(button("+ Add section",()=>begin({kind:"addSection",line:s.line,name:""},"Add section to "+s.name)));
+    return;
+  }
+  if (s.line>=0) actions.append(button("Start category here",()=>begin({kind:"addCategory",line:s.line,name:""},"Start category at "+s.name)));
   if (s.line>=0) actions.append(button("Rename section",()=>begin({kind:"renameSection",line:s.line,name:s.name},"Rename section")),
     button("Remove section",()=>begin({kind:"removeSection",line:s.line},"Remove section","Remove ["+s.name+"] and its properties?")));
   const add=button("+ Add property",()=>begin({kind:"addProperty",line:s.line,name:"",value:""},"Add property"));
@@ -205,6 +246,9 @@ function mount(block:HTMLElement) {
   for (const title of ["Property","Value",""]) {const th=document.createElement("th");th.textContent=title;head.append(th);}
   const tbody=table.createTBody();block.append(table);
   for (const p of s.properties) {
+    for (const group of p.groups ?? []) {
+      const title=tbody.insertRow().insertCell();title.colSpan=3;title.className="property-group";title.textContent=group;
+    }
     const row=tbody.insertRow(),label=row.insertCell();
     if (locked) label.textContent=p.name;
     else {
@@ -223,8 +267,8 @@ const observer=new IntersectionObserver(entries=>{
 
 function render() {
   model=new Map(sections.flatMap(s=>s.properties.map(p=>[p.line,p] as const)));
-  const shape=JSON.stringify([locked,sections.map(s=>[s.line,s.name,s.properties.map(p=>[p.line,p.name,p.numeric,p.options,p.unit])])]);
-  addSection.disabled=locked;get("access").hidden=!locked;
+  const shape=JSON.stringify([locked,sections.map(s=>[s.line,s.name,s.category,s.level,s.properties.map(p=>[p.line,p.name,p.numeric,p.options,p.unit,p.groups,p.collection])])]);
+  addSection.disabled=get<HTMLButtonElement>("add-category").disabled=locked;get("access").hidden=!locked;
   if (shape===layout) {
     for (const block of blocks.values()) showWarnings(block);
     for (const [line,field] of fields) {
@@ -233,6 +277,7 @@ function render() {
       if (field.value!==field.dataset.original && document.activeElement===field) continue;
       if (field instanceof HTMLSelectElement && ![...field.options].some(option=>option.value===current)) field.add(new Option(current,current));
       field.value=field.dataset.original=current;
+      syncCollections.get(line)?.();
     }
     return;
   }
@@ -240,7 +285,7 @@ function render() {
   const active=document.activeElement;
   const focused=[...fields].find(([,field])=>field===active);
   const caret=active instanceof HTMLInputElement ? active.selectionStart : null;
-  layout=shape;observer.disconnect();blocks.clear();fields.clear();container.replaceChildren();
+  layout=shape;observer.disconnect();blocks.clear();fields.clear();syncCollections.clear();container.replaceChildren();
   for (const s of sections) {
     const block=document.createElement("section");block.className="section";block.dataset.line=String(s.line);
     block.style.minHeight=(66+s.properties.length*40)+"px";blocks.set(s.line,block);container.append(block);observer.observe(block);
@@ -259,6 +304,7 @@ function render() {
     if (field instanceof HTMLInputElement && caret!==null) field.setSelectionRange(caret,caret);
   }
 }
+get("add-category").onclick=()=>begin({kind:"addCategory",line:-1,name:""},"Add category");
 addSection.onclick=()=>begin({kind:"addSection",line:-1,name:""},"Add section");
 search.oninput=sectionList;
 cancel.onclick=()=>dialog.close();
@@ -268,6 +314,7 @@ form.onsubmit=e=>{
   if (pending || locked) return;
   if ("name" in action) action.name=name.value;
   if ("value" in action) action.value=value.value;
+  if (action.kind==="addProperty") action.group=get<HTMLInputElement>("group-name").value;
   pending=apply.disabled=cancel.disabled=true;
   vscode.postMessage({type:"apply",action,version:editVersion});
 };
