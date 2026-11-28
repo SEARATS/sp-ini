@@ -22,11 +22,9 @@ On a collider, Shift+click opens its definition.
 
 **Flight deck preview**
 
-Choose **Flight** mode to see deck points and taxi paths. Turn on **Airborne paths** to see holding and approach routes. Select a point or path to follow one aircraft, or press **Esc** to watch traffic across the deck.
+Choose **Flight** mode to see deck points and taxi paths, animations, and simulated flight ops.
 
 [![Selecting a recovery route and helicopter models on Tarawa][flight-deck]][flight-deck]
-
-Expand **Aircraft** to choose which models fly and toggle launches, recoveries, or holding patterns. Expand **Elevators** to animate or park each platform.
 
 [![A returning aircraft rides Tarawa's side elevator down to the hangar][elevator-recovery]][elevator-recovery]
 
