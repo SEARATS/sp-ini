@@ -181,6 +181,17 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       #entity-warnings { max-width:28rem; white-space:normal; }
       #filters { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 8px; margin:6px 0; }
       #filters label, #aircraft-filter label, .row { display:inline-flex; align-items:center; gap:4px; }
+      .aircraft-model-row { display:flex; align-items:center; gap:5px; }
+      .aircraft-model-row > button { display:inline-flex; align-items:center; justify-content:space-between; gap:4px;
+        min-width:4em; max-width:10em; padding:1px 5px; font:inherit; color:var(--vscode-dropdown-foreground);
+        background:var(--vscode-dropdown-background); border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border)); }
+      .aircraft-model-row > button span { overflow:hidden; text-overflow:ellipsis; }
+      .aircraft-model-row > button::after { content:""; flex:none; border:4px solid transparent; border-bottom:0; border-top-color:currentColor; }
+      .aircraft-model-options { position:fixed; inset:auto; margin:0; box-sizing:border-box; overflow:auto; padding:3px;
+        color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-listBackground,var(--vscode-editor-background));
+        border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border)); }
+      #aircraft-filter .aircraft-model-options label { display:flex; padding:2px 5px; cursor:pointer; }
+      .aircraft-model-options label:hover { background:var(--vscode-list-hoverBackground); }
       .check-disclosure:not([hidden]) { display:grid; grid-template-columns:var(--check-size) 1fr; align-items:start; column-gap:var(--branch-gap); }
       .check-disclosure > input[type=checkbox] { font-size:inherit; width:var(--check-size); height:var(--check-size); margin-top:calc((var(--branch-height) - var(--check-size)) / 2); }
       #outline > ul:has(> .render-branch) > li:not(.render-branch) > details > summary,
