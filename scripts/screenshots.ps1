@@ -2,6 +2,7 @@ param(
     [string]$GameDirectory = (Join-Path ${env:ProgramFiles(x86)} 'Steam/steamapps/common/Sea Power'),
     [string]$BlenderPath,
     [switch]$AnimationOnly,
+    [switch]$FlightDeckOnly,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'sp-ini-feature-gallery')
 )
 $ErrorActionPreference = 'Stop'
@@ -23,7 +24,7 @@ try {
         }
         & "$PSScriptRoot/build-reader.ps1" -Python $readerPython
     }
-    if (!$AnimationOnly) {
+    if (!$AnimationOnly -and !$FlightDeckOnly) {
         if (Get-Command uv -ErrorAction SilentlyContinue) {
             uv run scripts/gallery/stock_assets.py "$game" "$folder"
         } else {
@@ -60,14 +61,25 @@ try {
     $listener.Stop()
     $env:SP_GALLERY_PORT = "$port"
     $env:SP_GALLERY_ANIMATION_ONLY = [string]$AnimationOnly.IsPresent
+    $env:SP_GALLERY_FLIGHT_DECK = [string]$FlightDeckOnly.IsPresent
     $env:SP_GALLERY_OUTPUT = $out
     $env:SP_GALLERY_GAME = $game
     $env:SP_GALLERY_RESULT = Join-Path $session 'result'
-    code --user-data-dir "$session/profile" --extensions-dir "$session/extensions" --extensionDevelopmentPath "$repo" --extensionTestsPath "$repo/dist/dev/capture.js" "--remote-debugging-port=$port" --skip-welcome --disable-workspace-trust --new-window --wait "$workspace"
+    $extension = $repo
+    if ($FlightDeckOnly) {
+        $extension = Join-Path $session 'extension'
+        New-Item -ItemType Directory -Path "$extension/dist" -Force | Out-Null
+        Copy-Item package.json,language.json,syntax.json -Destination $extension
+        Get-ChildItem dist -File | Copy-Item -Destination "$extension/dist"
+        Copy-Item dist/stock-reader -Destination "$extension/dist" -Recurse
+        pnpm exec tsx scripts/gallery/build-flight-camera.ts "$extension/dist/obj-viewer.js"
+        if ($LASTEXITCODE) { throw 'Gallery camera build failed.' }
+    }
+    code --user-data-dir "$session/profile" --extensions-dir "$session/extensions" --extensionDevelopmentPath "$extension" --extensionTestsPath "$repo/dist/dev/capture.js" "--remote-debugging-port=$port" --skip-welcome --disable-workspace-trust --new-window --wait "$workspace"
     if (!(Test-Path -LiteralPath $env:SP_GALLERY_RESULT)) { throw "Capture stopped. See $session/profile/logs." }
     $result = Get-Content -LiteralPath $env:SP_GALLERY_RESULT -Raw
     if ($result -ne 'ok') { throw $result }
-    $resultFile = if ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
+    $resultFile = if ($FlightDeckOnly) { '35-elevator-recovery.gif' } elseif ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
     Write-Output (Join-Path $out $resultFile)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
     $target = (Resolve-Path -LiteralPath $session).Path
