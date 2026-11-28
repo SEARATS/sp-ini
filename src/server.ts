@@ -26,6 +26,7 @@ import { entityDocument, selectEntity, type PreviewRequest } from "./entity-sele
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
+import {formSuggestions} from "./ini-form";
 
 const connection = createConnection();
 const documents = new TextDocuments(TextDocument);
@@ -106,6 +107,10 @@ connection.onCodeAction(({ textDocument, context }) => {
   return context.diagnostics.map(diagnostic => moveMisplacedKey(document, doc, diagnostic, versionedEdits)).filter(Boolean);
 });
 connection.onInitialized(() => refresh().catch(error => connection.console.error(String(error))));
+connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
+  await building;
+  return formSuggestions(catalog,uri,parse(text),line);
+});
 connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
   await building;
   const full = fileURLToPath(uri);
