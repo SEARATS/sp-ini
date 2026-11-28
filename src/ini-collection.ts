@@ -2,10 +2,15 @@ import type {parse} from "./ini";
 import {flightDeckUnit,numericValue} from "./unit-context";
 import {sectionGroup} from "./ini";
 
-export interface Collection {separator:","|"|"; columns:number;variable:boolean;choices?:string[]}
+export interface Collection {separator:","|"|"; columns:number;variable:boolean;choices?:string[];airGroup?:boolean}
 
 export function formCollection(doc:ReturnType<typeof parse>,section:string,name:string,value:string,type:string,unit?:string):Collection|undefined {
   const id=sectionGroup(section ?? ""),key=name.toLowerCase();
+  if (id==="airgroup" && !/^usagepermission_|^allowpartialairstrikes$/i.test(name)) {
+    if (!value || value.split("|").every(row=>{const fields=row.split(",");return fields.length>=2 && fields.length<=3;}))
+      return {separator:"|",columns:3,variable:true,airGroup:true};
+    return;
+  }
   const points=/^(?:associated|blocks)(launchpoints|recoverypoints|elevators|taxipoints)$/.exec(key);
   if (points || key==="takeoffrequiresfreelaunchpoints") {
     const prefix=(points?.[1] ?? "launchpoints").slice(0,-1);

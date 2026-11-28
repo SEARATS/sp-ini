@@ -1,5 +1,6 @@
 import {parse,sectionGroup} from "./ini";
 import {formCollection,type Collection} from "./ini-collection";
+import {colliderEdits,mergeFormColliders,type ColliderAction,type ColliderList} from "./ini-form-colliders";
 import {iniCategories} from "./ini-categories";
 import {choices,scalarType,valueRule} from "./values";
 import {family,type Catalog} from "./catalog";
@@ -20,6 +21,10 @@ export function formSuggestions(catalog:Catalog,uri:string,doc:ReturnType<typeof
     for (const item of frequency?.values() ?? []) add(item.name);
     for (const s of doc.sections) result.delete(s.name.toLowerCase());
   } else {
+    if (sectionId==="airgroup") for (const refs of catalog.units.values()) {
+      const unit=refs.find(r=>r.kinds.some(kind=>["aircraft","helicopter"].includes(kind)));
+      if (unit) add(unit.name,"Default,1");
+    }
     if (section) {
       for (const schema of catalog.schemas(section.name,group))
         for (const k of schema.keys.values()) add(k.name,k.example);
@@ -34,10 +39,10 @@ export function formSuggestions(catalog:Catalog,uri:string,doc:ReturnType<typeof
 }
 
 export interface FormSection {
-  line:number; name:string; category?:boolean;level?:number; properties:FormProperty[];
+  line:number; name:string; category?:boolean;level?:number;colliderLists?:ColliderList[];embeddedIn?:number; properties:FormProperty[];
 }
 export interface FormProperty {line:number;name:string;value:string;numeric:boolean;options:string[];unit?:string;groups?:string[];collection?:Collection}
-export type FormAction =
+export type FormAction = ColliderAction
   | {kind:"addCategory"|"addSubcategory"|"renameCategory"|"addSection"|"renameSection";line:number;name:string}
   | {kind:"addProperty"|"editProperty";line:number;name:string;value:string;group?:string}
   | {kind:"removeProperty"|"removeSection";line:number};
@@ -52,11 +57,13 @@ export function formSections(doc:ReturnType<typeof parse>,uri="",units=new Map<n
   const sections=doc.sections.map(s=>({line:s.line,name:s.name,properties:fields(s.keys)}));
   const global=doc.entries.filter(e=>!e.section);
   if (global.length || !sections.length) sections.unshift({line:-1,name:"File properties",properties:fields(global)});
+  mergeFormColliders(doc,sections);
   return [...sections,...categories.map(c=>({...c,category:true,properties:[]}))].sort((a,b)=>a.line-b.line);
 }
 
 // All locations refer to the original document, including duplicate headers and keys.
 export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:string) {
+  if ("list" in action) return colliderEdits(doc,action,eol).sort((a,b)=>a.line-b.line || a.start-b.start);
   const {lines,sections,entries}=doc;
   const section=sections.find(s=>s.line===action.line);
   const key=entries.find(e=>e.line===action.line);

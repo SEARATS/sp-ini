@@ -1,3 +1,5 @@
+import {valueCompletions} from "./ini-form-completion";
+import type {ColliderList} from "./ini-form-colliders";
 import {collectionEditor} from "./ini-collection-view";
 import type {FormAction,FormSection,FormSuggestion,FormProperty} from "./ini-form";
 
@@ -12,6 +14,18 @@ let sections:FormSection[]=[],selected=saved?.line,version=0,locked=true,editVer
 search.value=saved?.filter ?? "";
 let request=0,items:FormSuggestion[]=[];
 const suggestions=get("suggestions");
+const completion=valueCompletions(msg=>vscode.postMessage(msg));
+completion.attach(value,()=>{
+  if (!action || !name.value) return;
+  if (action.kind==="addProperty") return {sectionLine:action.line,key:name.value};
+  if (action.kind==="editProperty") return {sectionLine:sections.find(s=>s.properties.some(p=>p.line===action.line))?.line ?? -1,key:name.value};
+  if (action.kind==="addCollider" || action.kind==="defineCollider") return {sectionLine:action.line,key:"Mesh",choices:action.list==="Collider" ? ["Box","Sphere"] : undefined};
+});
+name.addEventListener("keydown",e=>{
+  if (e.key==="Tab" && !e.shiftKey && !suggestions.hidden && name.value && suggestions.querySelector("button")) {
+    e.preventDefault();suggestions.querySelector("button").click();
+  }
+});
 function filterSuggestions() {
   const query=name.value.trim().toLowerCase();
   const matches=items.filter(item=>item.name.toLowerCase().includes(query));
@@ -33,7 +47,7 @@ function filterSuggestions() {
 name.oninput=()=>{value.placeholder="";filterSuggestions();};
 
 function begin(next:FormAction,title:string,warning="") {
-  if (locked) return;
+  if (locked || pending) return;
   if (inFlight || queue.length) {afterWrite=()=>begin(next,title,warning);return;}
   action=next;editVersion=version;
   get("group-field").hidden=next.kind!=="addProperty" || next.line<0;
@@ -48,8 +62,10 @@ function begin(next:FormAction,title:string,warning="") {
   get("name-field").hidden=name.disabled;get("value-field").hidden=value.disabled;
   name.value="name" in next ? next.name : "";
   value.value="value" in next ? next.value : "";
-  value.placeholder="";items=[];suggestions.hidden=true;
+  name.readOnly=next.kind==="defineCollider";
+  value.placeholder=next.kind==="addCollider" || next.kind==="defineCollider" ? (next.list==="Collider" ? "Box or Sphere" : "Mesh name") : "";items=[];suggestions.hidden=true;
   request++;
+  if (next.kind==="addCollider") {items=sections.filter(s=>s.properties.some(p=>/^collider$/i.test(p.name))).map(s=>({name:s.name}));filterSuggestions();}
   if ((next.kind==="addSection" || next.kind==="addProperty") && !next.name) {
     suggestions.hidden=false;suggestions.textContent="Loading suggestions…";
     vscode.postMessage({type:"suggest",request,line:next.kind==="addProperty" ? next.line : undefined});
@@ -69,6 +85,7 @@ function sectionList() {
   nav.replaceChildren();
   const tree:{level:number;node:HTMLDetailsElement;matches:boolean}[]=[];
   for (const s of sections) {
+    if (s.embeddedIn!==undefined) continue;
     if (s.category) {
       while (tree.length && tree.at(-1).level>=s.level) tree.pop();
       const categoryMatches=!!tree.at(-1)?.matches || s.name.toLowerCase().includes(filter);
@@ -81,7 +98,8 @@ function sectionList() {
       if (categoryMatches) details.dataset.match="true";
       continue;
     }
-    if (filter && !tree.at(-1)?.matches && !s.name.toLowerCase().includes(filter)) continue;
+    const matching=filter && s.colliderLists?.flatMap(list=>list.rows).filter(row=>row.name.toLowerCase().includes(filter));
+    if (filter && !tree.at(-1)?.matches && !s.name.toLowerCase().includes(filter) && !matching?.length) continue;
     const button=document.createElement("button");
     button.textContent=s.name;
     button.title=s.line<0 ? s.name : s.name+" · line "+(s.line+1);
@@ -89,6 +107,15 @@ function sectionList() {
     button.dataset.line=String(s.line);
     button.onclick=()=>jump(s.line);
     (tree.at(-1)?.node ?? nav).append(button);
+    if (matching) for (const row of matching) {
+      const link=document.createElement("button");link.textContent=row.name;
+      link.onclick=()=>{
+        jump(s.line);
+        const item=blocks.get(s.line)?.querySelector<HTMLDetailsElement>('details[data-entry="'+row.line+'"]');
+        if (item) {item.open=true;item.scrollIntoView({block:"nearest"});}
+      };
+      (tree.at(-1)?.node ?? nav).append(link);
+    }
   }
   if (filter) for (const group of [...nav.querySelectorAll("details:not([data-match])")].reverse()) if (group.childElementCount===1) group.remove();
   if (!nav.childElementCount) nav.textContent="No matching sections.";
@@ -124,7 +151,7 @@ function commit(field:HTMLInputElement|HTMLSelectElement,sectionLine:number,line
 
 function button(label:string,run:()=>void,aria=label) {
   const b=document.createElement("button");
-  b.type="button";b.textContent=label;b.setAttribute("aria-label",aria);b.disabled=locked;b.onclick=run;
+  b.type="button";b.textContent=label;b.setAttribute("aria-label",aria);b.title=aria;if (label==="×") b.className="remove";b.disabled=locked;b.onclick=run;
   return b;
 }
 function selectSection(line:number) {
@@ -157,7 +184,7 @@ main.onscroll=()=>{
   });
 };
 
-function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty) {
+function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty,plain=false) {
   const wrap=document.createElement("div");wrap.className="field";cell.append(wrap);
   const field=p.options.length ? document.createElement("select") : document.createElement("input");
   if (field instanceof HTMLSelectElement) {
@@ -183,8 +210,10 @@ function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty) {
       afterWrite=()=>vscode.postMessage({type:"save"});flush();
     }
   };
-  if (field instanceof HTMLInputElement && (p.collection || !p.numeric && !p.options.length)) {
-    syncCollections.set(p.line,collectionEditor(field,p,p.collection ?? {separator:p.value.includes("|") ? "|" : ",",columns:1,variable:true},!!p.collection));
+  if (field instanceof HTMLInputElement && !p.numeric && !locked)
+    completion.attach(field,()=>({sectionLine,key:p.name}));
+  if (!plain && field instanceof HTMLInputElement && (p.collection || !p.numeric && !p.options.length)) {
+    syncCollections.set(p.line,collectionEditor(field,p,p.collection ?? {separator:p.value.includes("|") ? "|" : ",",columns:1,variable:true},!!p.collection,(input,column,choices)=>completion.attach(input,()=>({sectionLine,key:p.name,column,choices}))));
     if (p.collection) return;
   }
   if (p.unit) {
@@ -238,14 +267,59 @@ function mount(block:HTMLElement) {
   }
   if (s.line>=0) actions.append(button("Start category here",()=>begin({kind:"addCategory",line:s.line,name:""},"Start category at "+s.name)));
   if (s.line>=0) actions.append(button("Rename section",()=>begin({kind:"renameSection",line:s.line,name:s.name},"Rename section")),
-    button("Remove section",()=>begin({kind:"removeSection",line:s.line},"Remove section","Remove ["+s.name+"] and its properties?")));
-  const add=button("+ Add property",()=>begin({kind:"addProperty",line:s.line,name:"",value:""},"Add property"));
+    button("×",()=>begin({kind:"removeSection",line:s.line},"Remove section","Remove ["+s.name+"] and its properties?"),"Remove section "+s.name));
+  const airGroup=/^airgroup$/i.test(s.name);
+  const add=button(airGroup ? "+ Add aircraft" : "+ Add property",()=>begin({kind:"addProperty",line:s.line,name:"",value:airGroup ? "Default,1" : ""},airGroup ? "Add aircraft" : "Add property"));
   add.className="primary";actions.append(add);showWarnings(block);
-  if (!s.properties.length) {block.append("No properties in this section.");return;}
-  const table=document.createElement("table"),head=table.createTHead().insertRow();
-  for (const title of ["Property","Value",""]) {const th=document.createElement("th");th.textContent=title;head.append(th);}
+  const grouped=new Set(s.colliderLists?.flatMap(list=>[list.countLine,...list.rows.map(r=>r.line)]));
+  const properties=s.properties.filter(p=>!grouped.has(p.line));
+  if (properties.length) propertyTable(block,s,properties);
+  else if (!s.colliderLists?.length) block.append("No properties in this section.");
+  for (const list of s.colliderLists ?? []) colliderList(block,s,list);
+}
+
+const expanded=new Set<string>(),summaries=new Map<number,HTMLElement>();
+function colliderList(block:HTMLElement,s:FormSection,list:ColliderList) {
+  const mesh=list.kind==="MeshCollider",label=mesh ? "Mesh colliders" : "Shape colliders";
+  const header=document.createElement("header"),title=document.createElement("h3");title.textContent=label+" ("+list.rows.length+")";header.append(title);
+  const base={line:s.line,list:list.kind};
+  if (!locked) header.append(button("+ Add collider",()=>begin({...base,kind:"addCollider",name:"",value:mesh ? "" : "Box"},"Add "+(mesh ? "mesh" : "shape")+" collider")));
+  block.append(header);
+  for (const [index,row] of list.rows.entries()) {
+    const details=document.createElement("details"),summary=document.createElement("summary"),info=document.createElement("small");
+    const id=list.kind+"/"+row.name.toLowerCase(),def=sections.find(x=>x.line===row.definition);
+    const collider=def?.properties.find(p=>/^collider$/i.test(p.name));
+    info.textContent=collider?.value ?? (def ? (mesh ? "Mesh unspecified" : "Box") : "Missing definition");
+    if (collider) summaries.set(collider.line,info);
+    details.dataset.entry=String(row.line);details.className="collider-row";details.open=expanded.has(id);
+    details.ontoggle=()=>{if (details.isConnected) {if (details.open) expanded.add(id);else expanded.delete(id);}};
+    summary.append(row.name," ",info);details.append(summary);block.append(details);
+    const actions=document.createElement("div");actions.className="actions";details.append(actions);
+    if (!locked) {
+      for (const direction of [-1,1]) {
+        const b=button(direction<0 ? "↑" : "↓",()=>{
+          const move=()=>{if (pending) return;pending=true;vscode.postMessage({type:"apply",version,action:{...base,kind:"moveCollider",index,direction}});};
+          if (inFlight || queue.length) afterWrite=move;else move();
+        },"Move "+row.name+(direction<0 ? " up" : " down"));
+        b.disabled=!list.rows[index+direction];actions.append(b);
+      }
+      actions.append(button("Change reference",()=>begin({kind:"editProperty",line:row.line,name:model.get(row.line).name,value:row.name},"Change collider reference")),
+        button("×",()=>begin({...base,kind:"unlinkCollider",index},"Remove collider","Remove "+row.name+" from this list? Its definition will be kept."),"Remove "+row.name+" from "+label));
+    }
+    if (row.embedded && def) {
+      if (!locked) actions.append(button("+ Add property",()=>begin({kind:"addProperty",line:def.line,name:"",value:""},"Add property to "+def.name)));
+      propertyTable(details,def,def.properties,list.kind);
+    } else if (def) {
+      const open=button("Open shared definition",()=>jump(def.line));open.disabled=false;actions.append(open);
+    } else if (!locked) actions.append(button("Create definition",()=>begin({...base,kind:"defineCollider",name:row.name,value:mesh ? "" : "Box"},"Define "+row.name)));
+  }
+}
+function propertyTable(block:HTMLElement,s:FormSection,properties:FormProperty[],kind?:ColliderList["kind"]) {
+  const table=document.createElement("table"),columns=document.createElement("colgroup");
+  table.setAttribute("aria-label",s.name+" properties");
+  columns.append(document.createElement("col"),document.createElement("col"),document.createElement("col"));table.append(columns);
   const tbody=table.createTBody();block.append(table);
-  for (const p of s.properties) {
+  for (const p of properties) {
     for (const group of p.groups ?? []) {
       const title=tbody.insertRow().insertCell();title.colSpan=3;title.className="property-group";title.textContent=group;
     }
@@ -255,9 +329,10 @@ function mount(block:HTMLElement) {
       const rename=button(p.name,()=>begin({kind:"editProperty",...model.get(p.line)},"Edit property"),"Rename "+p.name);
       rename.className="key";label.append(rename);
     }
-    valueField(row.insertCell(),s.line,p);
+    const target=kind && /^collider$/i.test(p.name);
+    valueField(row.insertCell(),s.line,target && kind==="Collider" ? {...p,options:["Box","Sphere"]} : p,!!target);
     const controls=row.insertCell();
-    if (!locked) controls.append(button("Remove",()=>begin({kind:"removeProperty",line:p.line},"Remove property","Remove "+p.name+" from "+s.name+"?"),"Remove "+p.name));
+    if (!locked) controls.append(button("×",()=>begin({kind:"removeProperty",line:p.line},"Remove property","Remove "+p.name+" from "+s.name+"?"),"Remove "+p.name));
   }
 }
 
@@ -267,7 +342,7 @@ const observer=new IntersectionObserver(entries=>{
 
 function render() {
   model=new Map(sections.flatMap(s=>s.properties.map(p=>[p.line,p] as const)));
-  const shape=JSON.stringify([locked,sections.map(s=>[s.line,s.name,s.category,s.level,s.properties.map(p=>[p.line,p.name,p.numeric,p.options,p.unit,p.groups,p.collection])])]);
+  const shape=JSON.stringify([locked,sections.map(s=>[s.line,s.name,s.category,s.level,s.colliderLists,s.embeddedIn,s.properties.map(p=>[p.line,p.name,p.numeric,p.options,p.unit,p.groups,p.collection])])]);
   addSection.disabled=get<HTMLButtonElement>("add-category").disabled=locked;get("access").hidden=!locked;
   if (shape===layout) {
     for (const block of blocks.values()) showWarnings(block);
@@ -278,6 +353,7 @@ function render() {
       if (field instanceof HTMLSelectElement && ![...field.options].some(option=>option.value===current)) field.add(new Option(current,current));
       field.value=field.dataset.original=current;
       syncCollections.get(line)?.();
+      if (summaries.has(line)) summaries.get(line).textContent=current;
     }
     return;
   }
@@ -285,8 +361,9 @@ function render() {
   const active=document.activeElement;
   const focused=[...fields].find(([,field])=>field===active);
   const caret=active instanceof HTMLInputElement ? active.selectionStart : null;
-  layout=shape;observer.disconnect();blocks.clear();fields.clear();syncCollections.clear();container.replaceChildren();
+  layout=shape;observer.disconnect();blocks.clear();fields.clear();summaries.clear();syncCollections.clear();container.replaceChildren();
   for (const s of sections) {
+    if (s.embeddedIn!==undefined) continue;
     const block=document.createElement("section");block.className="section";block.dataset.line=String(s.line);
     block.style.minHeight=(66+s.properties.length*40)+"px";blocks.set(s.line,block);container.append(block);observer.observe(block);
   }
@@ -297,8 +374,9 @@ function render() {
     const [line,old]=focused,entry=model.get(line);
     if (entry?.name!==old.getAttribute("aria-label")) return;
     const section=sections.find(s=>s.properties.includes(entry));
-    mount(blocks.get(section.line));
+    mount(blocks.get(section.embeddedIn ?? section.line));
     const field=fields.get(line);
+    if (!field) return;
     if (old.value!==old.dataset.original) field.value=old.value;
     field.focus({preventScroll:true});
     if (field instanceof HTMLInputElement && caret!==null) field.setSelectionRange(caret,caret);
@@ -319,6 +397,7 @@ form.onsubmit=e=>{
   vscode.postMessage({type:"apply",action,version:editVersion});
 };
 window.addEventListener("message",({data})=>{
+  if (data.completion!==undefined) {completion.receive(data.completion,data.labels);return;}
   if (data.request!==undefined) {
     if (data.request===request && dialog.open) {
       items=data.items;filterSuggestions();
@@ -335,7 +414,7 @@ window.addEventListener("message",({data})=>{
   }
   if (!data.inline && (data.error || data.applied)) pending=apply.disabled=cancel.disabled=false;
   if (data.error && !data.inline) {
-    get("error").textContent=data.error;get("error").hidden=false;
+    const message=dialog.open ? get("error") : notice;message.textContent=data.error;message.hidden=false;
     return;
   }
   if (!data.sections || data.version<version) {if (data.inline) flush();return;}

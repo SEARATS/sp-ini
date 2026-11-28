@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {unitHints} from "../src/unit-hints";
+import {formValues} from "../src/ini-form-values";
 import {MissingEntries} from "../src/missing-entries";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
@@ -47,6 +48,45 @@ test("waypoints use coordinate fields while reference and other lists retain ord
   assert.deepEqual(ids.collection,{separator:",",columns:1,variable:true,choices:["6","7"]});
   assert.equal(sections[3].properties[0].collection.columns,1);
   assert.equal(sections[4].properties[0].collection,undefined);
+});
+test("collider lists edit the references and preserve comments and shared definitions",()=>{
+  const source=["[Colliders]","NumberOfMeshColliders=2 # count","MeshCollider1=Deck # deck","MeshCollider2=Lift # lift",
+    "NumberOfColliders=1","Collider1=Hull","[Deck]","Collider=deck_geo","[Lift]","Collider=lift_geo","[Hull]","Collider=Box","Scale=1,2,3"].join("\r\n");
+  const base={line:0,list:"MeshCollider"} as const;
+  const sections=formSections(parse(source)),[meshes,shapes]=sections[0].colliderLists;
+  assert.deepEqual(meshes.rows.map(r=>[r.name,r.definition,r.embedded]),[["Deck",6,true],["Lift",8,true]]);
+  assert.equal(shapes.rows[0].name,"Hull");
+  assert.equal(sections[1].embeddedIn,0);
+  const changed=edit(source,{...base,kind:"moveCollider",index:1,direction:-1},"\r\n");
+  assert.match(changed,/MeshCollider1=Lift # lift\r\nMeshCollider2=Deck # deck/);
+  const removed=edit(source,{...base,kind:"unlinkCollider",index:0},"\r\n");
+  assert.match(removed,/NumberOfMeshColliders=1 # count\r\nMeshCollider1=Lift/);
+  assert.ok(removed.includes("[Deck]\r\nCollider=deck_geo"));
+  const fresh=edit("[Colliders]",{...base,kind:"addCollider",name:"Bow",value:"bow_mesh"});
+  assert.equal(fresh,"[Colliders]\nNumberOfMeshColliders=1\nMeshCollider1=Bow\n\n[Bow]\nCollider=bow_mesh");
+  const existing=edit(source,{...base,kind:"addCollider",name:"Hull",value:""},"\r\n");
+  assert.equal(formSections(parse(existing))[0].colliderLists[1].rows[0].embedded,false);
+  const malformed=source.replace("MeshCollider2=","MeshCollider4=");
+  assert.deepEqual(formSections(parse(malformed))[0].colliderLists.map(l=>l.kind),["Collider"]);
+  assert.throws(()=>edit(malformed,{...base,kind:"unlinkCollider",index:0},"\r\n"),/numbering/);
+});
+test("air groups contain squadron tuples and arcs are fixed arrays",()=>{
+  const doc=parse("[AirGroup]\nhelo=Default,6|Squadron1,2,Veterans\nAllowPartialAirstrikes=True\nUsagePermission_helo=ASW\n[Mount]\nFiringArcs=-5,150\nElevationArc=-15,85");
+  const [air,mount]=formSections(doc);
+  assert.deepEqual(air.properties[0].collection,{columns:3,separator:"|",variable:true,airGroup:true});
+  assert.ok(air.properties.slice(1).every(p=>!p.collection?.airGroup));
+  assert.ok(mount.properties.every(p=>p.collection.columns===2 && !p.collection.variable));
+});
+test("form completions use the draft, squadron catalog and numbered collider definitions",async()=>{
+  const catalog=new Catalog(),uri="file:///unit.ini";
+  catalog.add({uri:"file:///aircraft/helo_squadrons.ini",rel:"aircraft/helo_squadrons.ini",source:"Vanilla"},parse("[Squadron7]"));
+  const text="[AirGroup]\nhelo=Squadron1,2|Squadron2,4\n[Colliders]\nMeshCollider1=Deck\n[Deck]\nCollider=geometry";
+  const request={uri,text,sectionLine:0,key:"helo",prefix:"Squad",column:0};
+  assert.deepEqual(await formValues(request,catalog,async()=>[]),["Squadron7","Squadron1","Squadron2"]);
+  const values=await formValues({...request,sectionLine:2,key:"MeshCollider1",prefix:"De"},catalog,async(_,doc,pos)=>{
+    assert.equal(doc.lines[pos.line],"MeshCollider1=De");return [];
+  });
+  assert.deepEqual(values,["Deck"]);
 });
 test("the five General geometry hints match the game geometry fields",async()=>{
   const doc=parse("[General]\nFrontalArea=1278\nSideArea=7644\nBottomArea=9406\nVolume=187515\nCompartmentsHeight=0.25");
