@@ -1,4 +1,5 @@
 import {parse,sectionGroup} from "./ini";
+import {choices,scalarType,valueRule} from "./values";
 import {family,type Catalog} from "./catalog";
 
 export interface FormSuggestion {name:string;example?:string}
@@ -6,10 +7,15 @@ export function formSuggestions(catalog:Catalog,uri:string,doc:ReturnType<typeof
   const group=family(uri,doc), section=doc.sections.find(s=>s.line===line);
   const result=new Map<string,FormSuggestion>();
   const add=(name:string,example?:string)=>{if (!result.has(name.toLowerCase())) result.set(name.toLowerCase(),{name,example});};
+  const profile=catalog.vanillaUsage.profile(group,doc) ?? catalog.vanillaUsage.profile("units",doc);
+  const sectionId=section?.name.toLowerCase();
+  const knownSection=profile?.sections.get(sectionId) ?? profile?.sections.get(sectionId?.replace(/\d+$/, "1"));
+  const frequency=line===undefined ? profile?.sections : knownSection?.keys;
   if (line===undefined) {
     const schemas=[...catalog.sections.values()];
     const same=schemas.map(groups=>groups.get(group)).filter(Boolean);
     for (const s of same.length ? same : schemas.map(groups=>groups.values().next().value)) add(s.name);
+    for (const item of frequency?.values() ?? []) add(item.name);
     for (const s of doc.sections) result.delete(s.name.toLowerCase());
   } else {
     if (section) {
@@ -18,21 +24,28 @@ export function formSuggestions(catalog:Catalog,uri:string,doc:ReturnType<typeof
       for (const other of doc.sections.filter(s=>sectionGroup(s.name)===sectionGroup(section.name)))
         for (const k of other.keys) add(k.name,k.value);
     }
+    for (const item of frequency?.values() ?? []) add(item.name);
     for (const k of section?.keys ?? doc.entries.filter(e=>!e.section)) result.delete(k.name.toLowerCase());
   }
-  return [...result.values()].sort((a,b)=>a.name.localeCompare(b.name));
+  const usage=(name:string)=>frequency?.get(name.toLowerCase())?.files ?? 0;
+  return [...result.values()].sort((a,b)=>usage(b.name)-usage(a.name) || a.name.localeCompare(b.name));
 }
 
 export interface FormSection {
-  line:number; name:string; properties:{line:number;name:string;value:string}[];
+  line:number; name:string; properties:FormProperty[];
 }
+export interface FormProperty {line:number;name:string;value:string;numeric:boolean;options:string[];unit?:string}
 export type FormAction =
   | {kind:"addSection"|"renameSection";line:number;name:string}
   | {kind:"addProperty"|"editProperty";line:number;name:string;value:string}
   | {kind:"removeProperty"|"removeSection";line:number};
 
-export function formSections(doc:ReturnType<typeof parse>):FormSection[] {
-  const fields=(entries:typeof doc.entries)=>entries.map(({line,name,value})=>({line,name,value}));
+export function formSections(doc:ReturnType<typeof parse>,uri="",units=new Map<number,string>()):FormSection[] {
+  const group=family(uri,doc);
+  const fields=(entries:typeof doc.entries)=>entries.map(({line,name,value,section})=>{
+    const type=valueRule(group,section?.name,name,undefined)?.type ?? scalarType(value);
+    return {line,name,value,numeric:["integer","count","number","latitude","longitude"].includes(type),options:choices(type),unit:units.get(line)};
+  });
   const sections=doc.sections.map(s=>({line:s.line,name:s.name,properties:fields(s.keys)}));
   const global=doc.entries.filter(e=>!e.section);
   if (global.length || !sections.length) sections.unshift({line:-1,name:"File properties",properties:fields(global)});
