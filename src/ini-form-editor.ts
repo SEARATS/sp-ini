@@ -1,6 +1,7 @@
 import {randomUUID} from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
+import type {FormValueRequest} from "./ini-form-values";
 import {unitHints} from "./unit-hints";
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import {family} from "./catalog";
@@ -8,7 +9,8 @@ import {parse} from "./ini";
 import {formEdits,formSections,type FormAction,type FormSuggestion} from "./ini-form";
 
 export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:()=>Promise<{dir:string}[]>,
-  suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>) {
+  suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>,
+  values:(params:FormValueRequest)=>Promise<string[]>) {
   const view="seapower-ini.form",dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.editForm",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -58,6 +60,11 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="save") {await document.save();return;}
         if (msg.type==="ready") {await snapshot();return;}
+        if (msg.type==="values") {
+          const labels=await values({uri:uri.toString(),text:document.getText(),sectionLine:msg.sectionLine,key:msg.key,prefix:msg.prefix,column:msg.column}).catch(()=>[]);
+          await web.postMessage({completion:msg.request,labels});
+          return;
+        }
         if (msg.type==="suggest") {
           try {
             const items=await suggest({uri:uri.toString(),text:document.getText(),line:msg.line});
@@ -108,13 +115,15 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       nav details{margin:3px 0}nav details details{margin-left:12px}nav summary{cursor:pointer;font-weight:600;padding:4px 0}nav details button{padding-left:1.4rem}
       .category h2{font-size:1.3em}.category{border-bottom:1px solid var(--vscode-panel-border)}.property-group{font-weight:600}
       nav button[aria-current=true]{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}
-      .section{margin-bottom:22px}.section table{width:100%;border-collapse:collapse;table-layout:fixed}.section th:first-child{width:39%}.section th:last-child{width:5rem}
+      .section{margin-bottom:22px}.section table{width:100%;border-collapse:collapse;table-layout:fixed}.section col:first-child{width:39%}.section col:last-child{width:2.5rem}
       .field{display:flex;align-items:center;gap:4px}.field input,.field select{width:0;flex:1;font-family:var(--vscode-editor-font-family)}
+      .value-menu{position:fixed;z-index:10;max-height:9rem;overflow:auto;background:var(--vscode-editorSuggestWidget-background,var(--vscode-editor-background));border:1px solid var(--vscode-widget-border,var(--vscode-panel-border))}.value-menu [role=option]{padding:3px 6px;cursor:pointer}.value-menu [aria-selected=true]{background:var(--vscode-list-activeSelectionBackground);color:var(--vscode-list-activeSelectionForeground)}
+      .collider-row{border-bottom:1px solid var(--vscode-panel-border);padding:3px 0}.collider-row summary{cursor:pointer}.collider-row summary small{color:var(--vscode-descriptionForeground);margin-left:1em}.collider-row .actions{justify-content:flex-start;margin:5px 0}.remove{width:1.8rem;padding:2px}.tuple-cell{display:flex;flex:1;min-width:0;flex-direction:column}.tuple-cell input{width:100%;flex:auto}.tuple-cell span{font:var(--vscode-font-size) var(--vscode-font-family);color:var(--vscode-descriptionForeground)}
       .collection{flex:1;min-width:0}.collection-row{display:flex;align-items:center;gap:3px}.collection-row+.collection-row{margin-top:3px}.collection-row button{padding:2px 4px}.collection-row input{min-width:2em}
       .unit{color:var(--vscode-descriptionForeground);white-space:nowrap}.step{padding:2px 6px}.key{background:transparent;text-align:left;color:inherit;padding:0;overflow-wrap:anywhere}
       .warnings{color:var(--vscode-editorWarning-foreground);margin:4px 0 10px;padding-left:1.4em}.warnings .error{color:var(--vscode-editorError-foreground)}.warnings .information{color:var(--vscode-editorInfo-foreground)}.warnings .hint{color:var(--vscode-descriptionForeground)}
       #notice{position:sticky;top:0;background:var(--vscode-editorWidget-background);color:var(--vscode-errorForeground);padding:6px;z-index:1}
-      th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}th{color:var(--vscode-descriptionForeground);font-weight:500}
+      td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}
       td:nth-child(2){font-family:var(--vscode-editor-font-family);white-space:pre-wrap}td:last-child{width:1%;white-space:nowrap}
       dialog{width:min(28rem,94vw);color:inherit;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));padding:16px}
       dialog::backdrop{background:#0006}form{display:grid;gap:12px}label{display:grid;gap:4px}.actions{justify-content:flex-end}

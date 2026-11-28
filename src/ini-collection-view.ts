@@ -1,7 +1,7 @@
 import type {Collection} from "./ini-collection";
 import type {FormProperty} from "./ini-form";
 
-export function collectionEditor(field:HTMLInputElement,property:FormProperty,shape:Collection,startOpen:boolean) {
+export function collectionEditor(field:HTMLInputElement,property:FormProperty,shape:Collection,startOpen:boolean,complete:(input:HTMLInputElement,column:number,choices?:string[])=>void) {
   const wrap=field.parentElement,editor=document.createElement("div"),rows=document.createElement("div");
   const units=property.unit?.split(",").map(u=>u.trim()) ?? [];
   let current:string,values:string[][]=[],open=startOpen;
@@ -9,8 +9,9 @@ export function collectionEditor(field:HTMLInputElement,property:FormProperty,sh
     const b=document.createElement("button");b.type="button";b.textContent=label;b.title=title;b.setAttribute("aria-label",title);b.onclick=run;return b;
   };
   function save() {
-    if (values.some(row=>row.length!==shape.columns || row.some(cell=>!cell.trim()))) return;
-    const next=values.map(parts=>parts.join(",")).join(shape.separator);
+    const required=shape.airGroup ? 2 : shape.columns;
+    if (values.some(row=>row.length<required || row.slice(0,required).some(cell=>!cell.trim()))) return;
+    const next=values.map(parts=>(shape.airGroup && !parts[2]?.trim() ? parts.slice(0,2) : parts).join(",")).join(shape.separator);
     if (next===field.value) return;
     current=field.value=next;
     field.dispatchEvent(new Event("change"));
@@ -23,11 +24,21 @@ export function collectionEditor(field:HTMLInputElement,property:FormProperty,sh
         const input=document.createElement("input");
         input.value=(parts[col] ?? "").trim();input.disabled=field.disabled;
         input.setAttribute("aria-label",property.name+" item "+(index+1)+(shape.columns>1 ? " component "+(col+1) : ""));
-        if (shape.choices?.length) input.setAttribute("list","choices-"+property.line);
-        if (shape.columns>1) input.inputMode="decimal";
+        if (shape.airGroup) {
+          const label=["Squadron","Count","Crew skill (optional)"][col];
+          input.setAttribute("aria-label",property.name+" "+label+" "+(index+1));
+          const cell=document.createElement("label"),caption=document.createElement("span");cell.className="tuple-cell";caption.textContent=label;cell.append(caption,input);row.append(cell);
+          if (col===1) {input.type="number";input.min="1";input.step="1";}
+          else complete(input,col,col===2 ? ["Green","Trained","Seasoned","Veterans","Ultra"] : undefined);
+        } else {
+          row.append(input);
+          if (shape.columns>1) input.inputMode="decimal";
+          else complete(input,col,shape.choices);
+        }
         const submit=()=>{
           if (input.value.trim()===(parts[col] ?? "").trim()) return;
           if (input.value.includes(shape.separator) || shape.columns>1 && input.value.includes(",")) {input.setCustomValidity("Enter one value per field.");input.reportValidity();return;}
+          if (!input.checkValidity()) {input.reportValidity();return;}
           parts[col]=input.value.trim();save();
         };
         input.oninput=()=>input.setCustomValidity("");
@@ -39,7 +50,6 @@ export function collectionEditor(field:HTMLInputElement,property:FormProperty,sh
             submit();field.dispatchEvent(new KeyboardEvent("keydown",{key:"s",ctrlKey:true}));e.preventDefault();
           }
         };
-        row.append(input);
         const label=units.length===1 ? units[0] : units[col];
         if (label) {const small=document.createElement("small");small.className="unit";small.textContent=label;row.append(small);}
       }
@@ -58,18 +68,13 @@ export function collectionEditor(field:HTMLInputElement,property:FormProperty,sh
     values=items.map(v=>shape.columns>1 ? v.split(",") : [v]);draw();
   };
   editor.className="collection";editor.append(rows);
-  if (shape.choices?.length) {
-    const list=document.createElement("datalist");list.id="choices-"+property.line;
-    for (const choice of shape.choices) list.append(new Option(choice,choice));
-    editor.append(list);
-  }
-  if (shape.variable && !field.disabled) editor.append(action("+ Item",()=>{
-    values.push(Array(shape.columns).fill(""));draw();rows.lastElementChild?.querySelector("input")?.focus();
+  if (shape.variable && !field.disabled) editor.append(action(shape.airGroup ? "+ Squadron" : "+ Item",()=>{
+    values.push(shape.airGroup ? ["","1"] : Array(shape.columns).fill(""));draw();rows.lastElementChild?.querySelector("input")?.focus();
   },"Add item to "+property.name));
   const toggle=action("",()=>{open=!open;display();if (!open) field.focus();});
   function display() {
-    editor.hidden=!open;field.hidden=open;toggle.textContent=open ? "Text" : "List";
-    toggle.title=open ? "Edit the full INI value" : "Open list editor";toggle.setAttribute("aria-label",toggle.title+" for "+property.name);
+    editor.hidden=!open;field.hidden=open;toggle.textContent=open ? "Text" : shape.variable ? "List" : "Array";
+    toggle.title=open ? "Edit the full INI value" : "Open "+(shape.variable ? "list" : "array")+" editor";toggle.setAttribute("aria-label",toggle.title+" for "+property.name);
     if (open) sync();
   }
   wrap.append(editor,toggle);display();return sync;
