@@ -6,6 +6,7 @@ import path from "node:path";
 async function main() {
   const source=await readFile("src/obj-viewer.ts","utf8");
   const cameraControls=`
+    let recoveryFlight;
     window.flightGallery = {
       ready() {
         return active?.id?.includes("tarawa") && network?.deck.aircraft.length &&
@@ -26,7 +27,10 @@ async function main() {
         cancelAnimationFrame(animationFrame);
         for(let i=0;i<40000;i++) {
           const f=traffic.flights[0];
-          if(f?.trip.operation==="recovery" && f.trip.ride && f.leg===f.trip.taxiStart) return true;
+          if(f?.trip.operation==="recovery" && f.trip.ride && f.leg===f.trip.taxiStart) {
+            recoveryFlight=f;
+            return true;
+          }
           traffic.tick(0.05);
         }
         throw Error("No recovery taxi to the side elevator");
@@ -35,8 +39,8 @@ async function main() {
         cancelAnimationFrame(animationFrame);
         animate(previousFrame+seconds*1000);
         cancelAnimationFrame(animationFrame);
-        const f=traffic.flights[0];
-        return f?.trip.ride && f.leg===f.trip.ride.leg ? f.rideTime : -1;
+        const f=recoveryFlight;
+        return {riding:!!f && f.leg===f.trip.ride.leg && f.rideTime>0,doorsClosed:f?.doorStage==="closed"};
       }
     };
   `;
