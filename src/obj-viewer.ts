@@ -41,7 +41,7 @@ const objectLabels = new Map<string,HTMLElement>();
 const trafficGroup=new Group(), tokenShape=new BoxGeometry();
 const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
 const activity=document.getElementById("flight-activity");
-const craftLabels:Record<Craft,string>={vtol:"VTOL",stol:"STOL",helicopter:"Helicopter",plane:"Plane"};
+const craftLabels:Record<Craft,string>={vtol:"VTOL",stol:"STOL",helicopter:"Helo",plane:"Plane"};
 scene.add(trafficGroup);
 trafficGroup.matrixAutoUpdate=false;
 let network:FlightNetwork, traffic:DeckPlayback, layoutKey:string;
@@ -236,25 +236,48 @@ function showAircraftTypes() {
     count+=Math.max(1,names.length);
     const row=document.createElement("li");
     const title=craftLabels[craft]+(names.length===1 ? " · "+names[0] : "");
-    const toggle=checkbox(craft,title,disabledCraft,()=>{trafficFilters.disabledCraft=[...disabledCraft];});
+    const label=document.createElement("label");
+    if (craftTypes.length>1) label.append(checkbox(craft,title,disabledCraft,()=>{trafficFilters.disabledCraft=[...disabledCraft];}));
+    label.append(title);
+    row.append(label);
     if (names.length>1) {
       modelChoices.push(...names);
-      const menu=document.createElement("details"),summary=document.createElement("summary");
-      if (craftTypes.length>1) {
-        row.classList.add("check-disclosure");
-        row.append(toggle);
+      row.className="aircraft-model-row";
+      const trigger=document.createElement("button"),list=document.createElement("div");
+      list.className="aircraft-model-options";
+      list.popover="auto";
+      list.setAttribute("role","group");
+      list.setAttribute("aria-label",title+" models");
+      trigger.type="button";
+      trigger.popoverTargetElement=list;
+      const value=document.createElement("span");
+      trigger.append(value);
+      function showSelection() {
+        const enabled=names.filter(n=>!disabledAircraft.has(n));
+        value.textContent=enabled.length===names.length ? "All" : !enabled.length ? "None" :
+          enabled.length===1 ? enabled[0] : enabled.length+" of "+names.length;
+        trigger.setAttribute("aria-label",title+" models: "+value.textContent);
+        trigger.title=trigger.getAttribute("aria-label");
       }
-      summary.append(title);
-      const list=document.createElement("ul");
+      showSelection();
+      list.onchange=showSelection;
+      list.addEventListener("beforetoggle",event=>{
+        if ((event as ToggleEvent).newState!=="open") return;
+        const box=trigger.getBoundingClientRect();
+        const below=window.innerHeight-box.bottom;
+        const opensAbove=below<Math.min(list.children.length*26+12,200) && box.top>below;
+        list.style.left=box.left+"px";
+        list.style.maxWidth=window.innerWidth-box.left-4+"px";
+        list.style.maxHeight=Math.min(200,(opensAbove ? box.top : below)-4)+"px";
+        list.style.top=opensAbove ? "auto" : box.bottom+"px";
+        list.style.bottom=opensAbove ? window.innerHeight-box.top+"px" : "auto";
+      });
       for (const name of names) {
-        const item=document.createElement("li"),label=document.createElement("label");
-        label.append(checkbox(name,name,disabledAircraft,()=>{trafficFilters.disabledAircraft=[...disabledAircraft];}),name);
-        item.append(label);list.append(item);
+        const option=document.createElement("label");
+        option.append(checkbox(name,name,disabledAircraft,()=>{trafficFilters.disabledAircraft=[...disabledAircraft];}),name);
+        list.append(option);
       }
-      menu.append(summary,list);row.append(menu);
-    } else {
-      const label=document.createElement("label");
-      label.append(toggle,title);row.append(label);
+      row.append(trigger,list);
     }
     rows.push(row);
   }
