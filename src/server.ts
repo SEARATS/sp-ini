@@ -9,7 +9,7 @@ import { unityPropertyDiagnostics } from "./material-properties";
 import { analyze } from "./analysis";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { roots } from "./roots";
-import { Catalog, buildCatalog, family, uriKey } from "./catalog";
+import { Catalog, buildCatalog, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
@@ -26,6 +26,7 @@ import { entityDocument, selectEntity, type PreviewRequest } from "./entity-sele
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
+import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
 import {formSuggestions} from "./ini-form";
 
 const connection = createConnection();
@@ -43,11 +44,12 @@ const materials = new Materials(uri => {
 });
 let catalog = new Catalog(), options, folders;
 let building, requested = 0;
+let missing=defaultMissingEntries;
 let versionedEdits = false;
 let canRefreshHints = false;
 
 function publish(uri) {
-  if (parsed.has(uri)) connection.sendDiagnostics({ uri, version: documents.get(uri)?.version, diagnostics: diagnostics(parsed.get(uri), catalog, uri) });
+  if (parsed.has(uri)) connection.sendDiagnostics({ uri, version: documents.get(uri)?.version, diagnostics: diagnostics(parsed.get(uri), catalog, uri, missing) });
 }
 
 function refresh() {
@@ -78,6 +80,7 @@ connection.onInitialize(params => {
   canRefreshHints = !!params.capabilities.workspace?.inlayHint?.refreshSupport;
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
+  missing=new MissingEntries(options.missingEntries);
   meshes.previewCache = new PreviewCache(options.previewCacheDirectory);
   folders = params.workspaceFolders || (params.rootUri ? [{ uri: params.rootUri }] : []);
   return { capabilities: { textDocumentSync: TextDocumentSyncKind.Incremental,
@@ -107,10 +110,10 @@ connection.onCodeAction(({ textDocument, context }) => {
   return context.diagnostics.map(diagnostic => moveMisplacedKey(document, doc, diagnostic, versionedEdits)).filter(Boolean);
 });
 connection.onInitialized(() => refresh().catch(error => connection.console.error(String(error))));
-connection.onRequest("seapower/formWarnings",async ({uri,text})=>{
-  await building;
-  const doc=parse(text);
-  return [...catalog.vanillaUsage.warnings(family(uri,doc),doc)].map(({section,message})=>({line:section.line,message}));
+connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>{
+  options.missingEntries=settings;
+  missing=new MissingEntries(settings);
+  parsed.forEach((_,uri)=>publish(uri));
 });
 connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
   await building;
@@ -157,7 +160,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   finally { listener.dispose(); }
 });
 connection.onRequest("seapower/rebuild", params => {
-  if (params) { options = params.options; folders = params.folders; }
+  if (params) { options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries); }
   return refresh();
 });
 connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, token) => {

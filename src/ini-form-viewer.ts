@@ -177,13 +177,15 @@ function valueField(cell:HTMLElement,sectionLine:number,p:FormProperty) {
   }
 }
 
-let warningVersion=-1,warnings=new Map<number,string[]>();
+const warnings=new Map<number,{message:string;level:string}[]>();
 function showWarnings(block:HTMLElement) {
   block.querySelector(".warnings")?.remove();
   const header=block.querySelector("header"),items=warnings.get(Number(block.dataset.line));
-  if (!header || warningVersion!==version || !items?.length) return;
+  if (!header || !items?.length) return;
   const list=document.createElement("ul");list.className="warnings";
-  for (const message of items) {const item=document.createElement("li");item.textContent=message;list.append(item);}
+  for (const {level,message} of items) {
+    const item=document.createElement("li");item.className=level;item.textContent=level[0].toUpperCase()+level.slice(1)+" · "+message;list.append(item);
+  }
   header.after(list);
 }
 
@@ -270,15 +272,6 @@ form.onsubmit=e=>{
   vscode.postMessage({type:"apply",action,version:editVersion});
 };
 window.addEventListener("message",({data})=>{
-  if (data.warningVersion!==undefined) {
-    if (data.warningVersion<version) return;
-    warningVersion=data.warningVersion;warnings=new Map();
-    for (const {line,message} of data.items) {
-      const list=warnings.get(line) ?? [];list.push(message);warnings.set(line,list);
-    }
-    for (const block of blocks.values()) showWarnings(block);
-    return;
-  }
   if (data.request!==undefined) {
     if (data.request===request && dialog.open) {
       items=data.items;filterSuggestions();
@@ -301,6 +294,10 @@ window.addEventListener("message",({data})=>{
   if (!data.sections || data.version<version) {if (data.inline) flush();return;}
   const previous=sections.find(s=>s.line===selected);
   version=data.version;sections=data.sections;locked=data.locked;
+  warnings.clear();
+  for (const item of data.warnings) {
+    const list=warnings.get(item.line) ?? [];list.push(item);warnings.set(item.line,list);
+  }
   if (data.applied && !data.inline) {
     dialog.close();
     if (data.selected!==undefined) {selected=data.selected;search.value="";}
