@@ -2,12 +2,13 @@ import {randomUUID} from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
 import {unitHints} from "./unit-hints";
+import {MissingEntries,type MissingSettings} from "./missing-entries";
+import {family} from "./catalog";
 import {parse} from "./ini";
 import {formEdits,formSections,type FormAction,type FormSuggestion} from "./ini-form";
 
 export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:()=>Promise<{dir:string}[]>,
-  suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>,
-  warnings:(params:{uri:string;text:string})=>Promise<{line:number;message:string}[]>) {
+  suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>) {
   const view="seapower-ini.form",dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.editForm",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -17,7 +18,8 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
     async resolveCustomTextEditor(document,panel) {
       const web=panel.webview, uri=document.uri;
       web.options={enableScripts:true,localResourceRoots:[dist]};
-      let references=await referenceFiles();
+      const readRules=()=>new MissingEntries(vscode.workspace.getConfiguration("seapowerIni",uri).get<MissingSettings>("missingEntries"));
+      let missing=readRules(),references=await referenceFiles();
       const matches=(patterns:Record<string,boolean>)=>Object.entries(patterns).some(([pattern,on])=>on && vscode.languages.match({pattern},document)>0);
       async function readOnly() {
         const files=vscode.workspace.getConfiguration("files",uri);
@@ -40,16 +42,16 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
             units.set(line,[units.get(line),hint.label].filter(Boolean).join(", "));
           }
         }
-        if (document.version===version) void warnings({uri:uri.toString(),text}).then(items=>{
-          if (document.version===version) return web.postMessage({warningVersion:version,items});
-        },()=>{});
-        await web.postMessage({version,sections:formSections(doc,uri.toString(),units),locked,...extra});
+        const warnings=[...missing.check(family(uri.toString(),doc),doc)].map(({section,level,message})=>({line:section.line,level,message}));
+        await web.postMessage({version,warnings,sections:formSections(doc,uri.toString(),units),locked,...extra});
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
         if (!writing && e.document===document && e.contentChanges.length) void snapshot();
       });
       const configs=vscode.workspace.onDidChangeConfiguration(async e=>{
-        if (e.affectsConfiguration("seapowerIni",uri)) references=await referenceFiles();
+        if (e.affectsConfiguration("seapowerIni.missingEntries",uri)) missing=readRules();
+        if (e.affectsConfiguration("seapowerIni.search",uri) || e.affectsConfiguration("seapowerIni.searchPaths",uri) ||
+            ["gameDirectory","localModDirectories","workshopDirectories"].some(key=>e.affectsConfiguration("seapowerIni."+key,uri))) references=await referenceFiles();
         if (e.affectsConfiguration("seapowerIni",uri) || e.affectsConfiguration("files",uri)) await snapshot();
       });
       let writing=false;
@@ -104,7 +106,8 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       .section{margin-bottom:22px}.section table{width:100%;border-collapse:collapse;table-layout:fixed}.section th:first-child{width:39%}.section th:last-child{width:5rem}
       .field{display:flex;align-items:center;gap:4px}.field input,.field select{width:0;flex:1;font-family:var(--vscode-editor-font-family)}
       .unit{color:var(--vscode-descriptionForeground);white-space:nowrap}.step{padding:2px 6px}.key{background:transparent;text-align:left;color:inherit;padding:0;overflow-wrap:anywhere}
-      .warnings{color:var(--vscode-editorWarning-foreground);margin:4px 0 10px;padding-left:1.4em}#notice{position:sticky;top:0;background:var(--vscode-editorWidget-background);color:var(--vscode-errorForeground);padding:6px;z-index:1}
+      .warnings{color:var(--vscode-editorWarning-foreground);margin:4px 0 10px;padding-left:1.4em}.warnings .error{color:var(--vscode-editorError-foreground)}.warnings .information{color:var(--vscode-editorInfo-foreground)}.warnings .hint{color:var(--vscode-descriptionForeground)}
+      #notice{position:sticky;top:0;background:var(--vscode-editorWidget-background);color:var(--vscode-errorForeground);padding:6px;z-index:1}
       th,td{text-align:left;padding:7px 6px;border-bottom:1px solid var(--vscode-panel-border);overflow-wrap:anywhere}th{color:var(--vscode-descriptionForeground);font-weight:500}
       td:nth-child(2){font-family:var(--vscode-editor-font-family);white-space:pre-wrap}td:last-child{width:1%;white-space:nowrap}
       dialog{width:min(28rem,94vw);color:inherit;background:var(--vscode-editorWidget-background);border:1px solid var(--vscode-widget-border,var(--vscode-panel-border));padding:16px}
