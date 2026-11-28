@@ -218,30 +218,43 @@ function showAircraftTypes() {
   craftTypes=[...new Set(network?.trips().map(t=>t.craft))];
   modelChoices=[];
   const disabledCraft=new Set(trafficFilters.disabledCraft), disabledAircraft=new Set(trafficFilters.disabledAircraft);
-  function option<T extends string>(value:T,title:string,disabled:Set<T>,save:()=>void) {
-    const row=document.createElement("li"),label=document.createElement("label"),input=document.createElement("input");
+  function checkbox<T extends string>(value:T,title:string,disabled:Set<T>,save:()=>void) {
+    const input=document.createElement("input");
     input.type="checkbox";
+    input.setAttribute("aria-label",title);
     input.checked=!disabled.has(value);
     input.onchange=()=>{
       if (input.checked) disabled.delete(value); else disabled.add(value);
       save();restartTraffic();
     };
-    label.append(input,title);row.append(label);
-    return row;
+    return input;
   }
   const rows:HTMLElement[]=[];
   let count=0;
   for (const craft of craftTypes) {
     const names=[...new Set(network.deck.aircraft.filter(a=>a.craft===craft && a.name).map(a=>a.name))];
     count+=Math.max(1,names.length);
-    const row=option(craft,craftLabels[craft]+(names.length===1 ? " · "+names[0] : ""),disabledCraft,()=>{trafficFilters.disabledCraft=[...disabledCraft];});
+    const row=document.createElement("li");
+    const title=craftLabels[craft]+(names.length===1 ? " · "+names[0] : "");
+    const toggle=checkbox(craft,title,disabledCraft,()=>{trafficFilters.disabledCraft=[...disabledCraft];});
     if (names.length>1) {
       modelChoices.push(...names);
-      const models=names.map(name=>option(name,name,disabledAircraft,()=>{trafficFilters.disabledAircraft=[...disabledAircraft];}));
-      if (craftTypes.length===1) {rows.push(...models);continue;}
+      const menu=document.createElement("details"),summary=document.createElement("summary");
+      if (craftTypes.length>1) {
+        row.classList.add("check-disclosure");
+        row.append(toggle);
+      }
+      summary.append(title);
       const list=document.createElement("ul");
-      list.append(...models);
-      row.append(list);
+      for (const name of names) {
+        const item=document.createElement("li"),label=document.createElement("label");
+        label.append(checkbox(name,name,disabledAircraft,()=>{trafficFilters.disabledAircraft=[...disabledAircraft];}),name);
+        item.append(label);list.append(item);
+      }
+      menu.append(summary,list);row.append(menu);
+    } else {
+      const label=document.createElement("label");
+      label.append(toggle,title);row.append(label);
     }
     rows.push(row);
   }
@@ -421,11 +434,22 @@ for (const key of ["meshWireframe","colliderWireframe"] as const) {
   mode.onchange = () => { settings[key] = mode.value === "wireframe"; changed(); };
 }
 
+const renderControls=new Map([...document.querySelectorAll<HTMLElement>(".render-controls")].map(home=>{
+  const label=home.querySelector("label"), input=label.querySelector("input"), select=home.querySelector("select");
+  return [input.id,{home,label,input,select}];
+}));
 function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=false) {
   redrawOrder = () => showOutline(nodes,note,uri,true);
   const expanded=new Map(Array.from(outline.querySelectorAll<HTMLDetailsElement>("details[data-branch]"),el=>[el.dataset.branch,el.open]));
   const scroll=outline.scrollTop;
   const entityTrees = nodes.some(node=>node.tree);
+  for (const {home,label,input,select} of renderControls.values()) {
+    home.hidden=entityTrees;
+    if (!entityTrees && !home.contains(input)) {
+      label.prepend(input);
+      home.append(select);
+    }
+  }
   const message = outline.querySelector("p");
   message.textContent = note;
   message.hidden = !note;
@@ -544,6 +568,12 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
       list.append(...children.map(child => child.item));
       branch.append(label, list);
       item.append(branch);
+      const controls=node.tree && depth===0 && renderControls.get(node.name.toLowerCase());
+      if (controls) {
+        item.classList.add("check-disclosure","render-branch");
+        item.prepend(controls.input);
+        item.append(controls.select);
+      }
     } else {
       if (uri) label.tabIndex = 0;
       item.append(label);
