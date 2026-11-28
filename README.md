@@ -20,8 +20,6 @@ Tooltips list the colliders under your pointer.
 Ctrl+click a mesh or system to open its INI section. 
 On a collider, Shift+click opens its definition. 
 
-Firing and elevation arcs are displayed.
-
 **Flight deck preview**
 
 Choose **Flight** mode to see deck points and taxi paths. Turn on **Airborne paths** to see holding and approach routes. Select a point or path to follow one aircraft, or press **Esc** to watch traffic across the deck.
