@@ -1,4 +1,6 @@
 import {parse,sectionGroup} from "./ini";
+import {formCollection,type Collection} from "./ini-collection";
+import {iniCategories} from "./ini-categories";
 import {choices,scalarType,valueRule} from "./values";
 import {family,type Catalog} from "./catalog";
 
@@ -32,24 +34,25 @@ export function formSuggestions(catalog:Catalog,uri:string,doc:ReturnType<typeof
 }
 
 export interface FormSection {
-  line:number; name:string; properties:FormProperty[];
+  line:number; name:string; category?:boolean;level?:number; properties:FormProperty[];
 }
-export interface FormProperty {line:number;name:string;value:string;numeric:boolean;options:string[];unit?:string}
+export interface FormProperty {line:number;name:string;value:string;numeric:boolean;options:string[];unit?:string;groups?:string[];collection?:Collection}
 export type FormAction =
-  | {kind:"addSection"|"renameSection";line:number;name:string}
-  | {kind:"addProperty"|"editProperty";line:number;name:string;value:string}
+  | {kind:"addCategory"|"addSubcategory"|"renameCategory"|"addSection"|"renameSection";line:number;name:string}
+  | {kind:"addProperty"|"editProperty";line:number;name:string;value:string;group?:string}
   | {kind:"removeProperty"|"removeSection";line:number};
 
 export function formSections(doc:ReturnType<typeof parse>,uri="",units=new Map<number,string>()):FormSection[] {
-  const group=family(uri,doc);
+  const group=family(uri,doc),{categories,propertyGroups}=iniCategories(doc);
   const fields=(entries:typeof doc.entries)=>entries.map(({line,name,value,section})=>{
-    const type=valueRule(group,section?.name,name,undefined)?.type ?? scalarType(value);
-    return {line,name,value,numeric:["integer","count","number","latitude","longitude"].includes(type),options:choices(type),unit:units.get(line)};
+    const rule=valueRule(group,section?.name,name,undefined)?.type,type=rule ?? scalarType(value);
+    const collection=formCollection(doc,section?.name,name,value,rule,units.get(line));
+    return {line,name,value,numeric:["integer","count","number","latitude","longitude"].includes(type),options:choices(type),collection,unit:units.get(line),groups:propertyGroups.get(line)};
   });
   const sections=doc.sections.map(s=>({line:s.line,name:s.name,properties:fields(s.keys)}));
   const global=doc.entries.filter(e=>!e.section);
   if (global.length || !sections.length) sections.unshift({line:-1,name:"File properties",properties:fields(global)});
-  return sections;
+  return [...sections,...categories.map(c=>({...c,category:true,properties:[]}))].sort((a,b)=>a.line-b.line);
 }
 
 // All locations refer to the original document, including duplicate headers and keys.
@@ -64,14 +67,35 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
   if (action.kind==="removeSection" && section) return [erase(section.line),...section.keys.map(e=>erase(e.line))];
   if (!("name" in action) || typeof action.name!=="string" || /[\r\n]/.test(action.name)) throw Error("Invalid edit target.");
   const name=action.name.trim();
-  if (action.kind==="addSection" || action.kind==="renameSection") {
-    if (!name || /[\[\]]/.test(name) || parse("["+name+"]").sections[0]?.name!==name)
+  const category=action.kind==="addCategory" || action.kind==="addSubcategory" || action.kind==="renameCategory";
+  if (action.kind==="addSection" || action.kind==="renameSection" || category) {
+    if (!name || /[\[\]#;]/.test(name) || name.includes("//") || (!category && parse("["+name+"]").sections[0]?.name!==name))
       throw Error("Enter a section name without brackets or comment markers.");
-    if (action.kind==="addSection") {
+    if (action.kind!=="renameSection") {
+      if (category && (!/[\p{L}\p{N}]/u.test(name) || /^[-=*]|[-=*]$/.test(name))) throw Error("Enter a category title without divider characters at either end.");
+      const {categories}=iniCategories(doc),parent=categories.find(c=>c.line===action.line);
+      if (action.kind==="renameCategory") {
+        if (!parent) throw Error("The category has moved.");
+        const start=lines[parent.line].indexOf(parent.name);
+        return [replace(parent.line,start,start+parent.name.length,name)];
+      }
+      if (action.kind==="addSubcategory" && (!parent || parent.level>=3)) throw Error("Choose a parent category with room for another level.");
+      const heading=action.kind==="addSubcategory" ? (parent.level===1 ? "[ ===== "+name+" ===== ]" : "[ ----- "+name+" ----- ]")
+        : category ? "[---------- "+name+" ----------]" : "["+name+"]";
+      if (action.line>=0) {
+        if (action.kind==="addCategory" ? !section : !parent) throw Error("The category or section has moved.");
+        const before=action.kind==="addCategory" ? action.line :
+          categories.find(c=>c.line>action.line && (action.kind!=="addSubcategory" || c.level<=parent.level))?.line;
+        if (before!==undefined) {
+          if (doc.modifiers.findLast(m=>m.line<before && /^(repeat|end)$/.test(m.name))?.name==="repeat")
+            throw Error("Choose a position outside the repeat block.");
+          return [replace(before,0,0,heading+eol+(category ? "" : eol))];
+        }
+      }
       if (doc.issues.some(issue=>issue.message==="Missing #!end."))
         throw Error("Close the unfinished #!repeat block before adding a section at the end of the file.");
       const prefix=lines[end].length ? eol+eol : end>0 && lines[end-1].trim() ? eol : "";
-      return [replace(end,lines[end].length,lines[end].length,prefix+"["+name+"]"+eol)];
+      return [replace(end,lines[end].length,lines[end].length,prefix+heading+eol)];
     }
     if (section) return [replace(section.line,section.start,section.start+section.name.length,name)];
   } else if (action.kind==="addProperty" || action.kind==="editProperty") {
@@ -90,8 +114,22 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
       throw Error("This property already exists in the section.");
     if (action.kind==="addProperty" && section) {
       const boundary=doc.modifiers.find(m=>m.line>section.line)?.line ?? Infinity;
-      const line=section.keys.filter(k=>k.line<boundary).at(-1)?.line ?? section.line;
-      return [replace(line,lines[line].length,lines[line].length,eol+name+"="+value)];
+      const fields=section.keys.filter(k=>k.line<boundary);
+      let line=fields.at(-1)?.line ?? section.line,divider="";
+      const group=action.group?.trim();
+      if (group) {
+        if (/[\r\n]/.test(group) || !/[\p{L}\p{N}]/u.test(group) || /^[-=*]|[-=*]$/.test(group))
+          throw Error("Enter a single-line property group title without divider characters at either end.");
+        const {propertyGroups}=iniCategories(doc);
+        let active="",last:number|undefined;
+        for (const field of fields) {
+          active=propertyGroups.get(field.line)?.at(-1)?.toLowerCase() ?? active;
+          if (active===group.toLowerCase()) last=field.line;
+        }
+        if (last!==undefined) line=last;
+        else divider="# ----- "+group+" -----"+eol;
+      }
+      return [replace(line,lines[line].length,lines[line].length,eol+divider+name+"="+value)];
     }
     if (action.kind==="addProperty" && action.line===-1) {
       const at=lines.findIndex(raw=>/^\s*(?:#!repeat\b|\[|[^#;\s/].*=)/i.test(raw));
