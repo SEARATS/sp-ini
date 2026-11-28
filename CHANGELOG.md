@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Hangar doors follow aircraft during launch and recovery. Expand **Elevators** to animate each set of doors or park it open or closed.
+
 ## 0.10.0 - 2026-11-28
 
 - Select a flight path or deck point to highlight its full route in the hierarchy and follow one aircraft cube. Selecting an elevator path highlights every connected launch and recovery branch. Clear the selection with Escape to see concurrent operations. Toggle the cubes with **Aircraft**. Each elevator set to **Animate** carries its aircraft during launch and recovery. Cubes use the carrier’s taxi speeds and the embarked aircraft’s performance when available.
