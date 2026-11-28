@@ -6,8 +6,14 @@ export type Vector = [number, number, number];
 export interface ElevatorPose {
   time:number; position:Vector; rotation:Vector; linear?:boolean; vectorPosition?:boolean; quaternionRotation?:boolean;
 }
+export interface DoorTrack {part:string; steps:ElevatorPose[]}
+export interface HangarDoors {id:string; open:DoorTrack[]; close:DoorTrack[]}
+export type DoorMotion="open"|"close";
+export function doorDuration(doors:HangarDoors,motion:DoorMotion) {
+  return Math.max(0,...doors[motion].map(track=>track.steps.at(-1).time));
+}
 export interface EntityElevator {
-  name:string; part:string; raise:ElevatorPose[]; lower:ElevatorPose[]; raisedRide?:Vector;
+  name:string; part?:string; doors?:HangarDoors; raise:ElevatorPose[]; lower:ElevatorPose[]; raisedRide?:Vector;
 }
 export interface EntitySpin { part: string; axis: "x" | "y" | "z"; rpm: number }
 export type ObjectGroup = "Sensors" | "Weapons" | "Decoys" | "Combat systems" | "Ship systems" | "Flight deck" | "Magazines";
