@@ -7,6 +7,9 @@ import { aircraftPerformance, deckSpeeds, flightSpeed, type AircraftPerformance,
 const craftOrder=["vtol","helicopter","plane","stol"] as const;
 const outboundSeconds=12;
 type Operation="launch"|"recovery";
+export interface TrafficFilters {
+  launch?:boolean; recovery?:boolean; holding?:boolean; disabledCraft?:Craft[]; disabledAircraft?:string[];
+}
 const id=(name:string)=>"object:"+name;
 const distance=(a:Vector,b:Vector)=>Math.hypot(a[0]-b[0],a[1]-b[1],a[2]-b[2]);
 const get=(s:IniSection,k:string)=>field(s,k)?.value;
@@ -207,7 +210,7 @@ export class FlightNetwork {
     this.relatedCache.set(focus,related);
     return related;
   }
-  trips(focus?:string) {
+  trips(focus?:string,includeHolding=true) {
     const segment=this.routes.find(r=>r.id===focus && r.route.elevator);
     if (segment) focus=id(segment.route.elevator);
     const trips:Trip[]=[];
@@ -221,7 +224,7 @@ export class FlightNetwork {
         const approach=approachRoutes.find(r=>r===focused) ?? approachRoutes[0];
         const normalHold=this.holdFor(craft);
         const largeHold=focused?.id.endsWith("/largeholdwaypoints") && craft==="plane";
-        const hold=largeHold ? focused : normalHold;
+        const hold=includeHolding && (largeHold ? focused : normalHold);
         const airborne=launch ? undefined : [hold,approach].filter(Boolean);
         const links=new Set([id(station.name),...(airborne ?? []).map(r=>r.id)]);
         if (focus && focused?.route.kind==="airPaths" && !links.has(focus)) continue;
@@ -307,9 +310,12 @@ export class DeckPlayback {
   private cursor=0;
   private preferred:Operation="launch";
   private time=0;
-  constructor(readonly network:FlightNetwork,readonly focus?:string) {
+  constructor(readonly network:FlightNetwork,readonly focus?:string,private readonly filters:TrafficFilters={}) {
     const grouped=new Map<string,Trip[]>();
-    for (const t of network.trips(focus)) {
+    for (const t of network.trips(focus,filters.holding!==false)) {
+      if (filters.disabledCraft?.includes(t.craft) || (t.operation==="launch" && filters.launch===false)) continue;
+      if (t.operation==="recovery" && filters.recovery===false && t.phases[0]!=="hold") continue;
+      if (network.deck.aircraft.some(a=>a.craft===t.craft) && !this.profiles(t.craft).length) continue;
       const k=t.station.name;
       if (!grouped.has(k)) grouped.set(k,[]);
       grouped.get(k).push(t);
@@ -324,6 +330,9 @@ export class DeckPlayback {
     }
   }
   get playable() {return !!this.stations.length;}
+  private profiles(craft:Craft) {
+    return this.network.deck.aircraft.filter(a=>a.craft===craft && !this.filters.disabledAircraft?.includes(a.name));
+  }
   get visibleFlights() {return this.outbound.length ? this.flights.concat(this.outbound.map(t=>t.flight)) : this.flights;}
   private continueDeparture(flight:Flight,elapsed:number) {
     const {station,craft,legs}=flight.trip, leg=legs.at(-1), end=leg.at(-1);
@@ -350,7 +359,7 @@ export class DeckPlayback {
   }
   private canRecover(t:Trip,owner?:Flight) {
     return this.time>=(this.available.get(t.station.name) ?? 0) && !this.busy(t.station,owner,true) &&
-      (!t.lift || ((!t.lift.single || this.focus || this.launchedFrom.has(t.lift.name)) &&
+      (!t.lift || ((!t.lift.single || this.focus || this.filters.launch===false || this.launchedFrom.has(t.lift.name)) &&
         !this.flights.some(f=>f!==owner && f.liftHeld && f.trip.lift===t.lift && f.trip.operation==="launch")));
   }
   private board(f:Flight) {
@@ -405,7 +414,7 @@ export class DeckPlayback {
     if (f.segment<leg.length-2) return true;
     const options=this.stations.find(s=>s[0].station===trip.station).filter(t=>t.craft===trip.craft);
     const base=options[0], ceiling=Math.max(...base.legs[0].map(p=>p[1]))+3;
-    if (this.flights.find(other=>other.holding)===f && f.position[1]<=ceiling) {
+    if (this.filters.recovery!==false && this.flights.find(other=>other.holding)===f && f.position[1]<=ceiling) {
       const incoming=(t:Trip)=>this.flights.filter(other=>other.liftHeld && other.trip.lift===t.lift).length;
       const next=options.filter(t=>this.canRecover(t,f)).sort((a,b)=>incoming(a)-incoming(b))[0];
       if (next) {
@@ -458,7 +467,7 @@ export class DeckPlayback {
     });
   }
   private start(operation:Operation) {
-    if (!this.network.deck.landingWhileLaunching && this.flights.length && this.flights[0].trip.operation!==operation) return false;
+    if (this.filters.recovery!==false && !this.network.deck.landingWhileLaunching && this.flights.length && this.flights[0].trip.operation!==operation) return false;
     for (let n=0;n<this.stations.length;n++) {
       const i=(this.cursor+n)%this.stations.length, station=this.stations[i], s=station[0].station;
       if (this.served.has(s.name) || station[0].operation!==operation) continue;
@@ -472,7 +481,7 @@ export class DeckPlayback {
       if (!trip) continue;
       const holding=!launch && trip.phases[0]==="hold";
       if (holding) trip=this.stackHold(trip);
-      const profiles=this.network.deck.aircraft.filter(p=>p.craft===trip.craft);
+      const profiles=this.profiles(trip.craft);
       const aircraft=profiles.length ? profiles[Math.floor(turn/types.length)%profiles.length] : aircraftPerformance(trip.craft);
       const f:Flight={trip,aircraft,start:this.time,warmup:aircraft.warmup,leg:0,segment:0,distance:0,position:trip.legs[0][0],rideTime:0,
         holding,stationHeld:false,liftHeld:launch && !!trip.lift,platform:false,departed:false};
@@ -563,9 +572,10 @@ export class DeckPlayback {
       }
     }
     // Give slower, heavily interlocked stations a turn before refilling the same fast route.
-    if (!this.flights.length && this.stations.every(group=>this.served.has(group[0].station.name) ||
+    if (this.flights.every(f=>this.filters.recovery===false && f.holding) && this.stations.every(group=>this.served.has(group[0].station.name) ||
       group.every(t=>t.operation==="launch" && !this.focus && t.lift?.single && this.launchedFrom.has(t.lift.name)))) {
       this.served.clear();
+      for (const f of this.flights) this.served.add(f.trip.station.name);
     }
     for (let i=this.outbound.length-1;i>=0;i--) {
       const {flight,velocity,until}=this.outbound[i];

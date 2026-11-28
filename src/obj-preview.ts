@@ -180,6 +180,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       #entity-warnings { max-width:28rem; white-space:normal; }
       #filters { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 8px; margin:6px 0; }
       #filters label, .row { display:inline-flex; align-items:center; gap:4px; }
+      #aircraft-filter { align-self:start; }
       input[type=checkbox] { margin:0; accent-color:var(--vscode-focusBorder); }
       ${Object.entries(previewColors).map(([name,color])=>`.row.${name} { color:${color}; }`).join("\n")}
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
@@ -203,7 +204,11 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
       <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div>
-      <div id="aircraft-filter" hidden><label><input id="aircraft" type="checkbox">Aircraft</label></div></div>
+      <details id="aircraft-filter" hidden><summary><input id="aircraft" aria-label="Simulate aircraft" type="checkbox"> Aircraft</summary>
+      <ul><li><label><input data-flight-phase="launch" type="checkbox">Launch</label></li>
+      <li><label><input data-flight-phase="recovery" type="checkbox">Recovery</label></li>
+      <li><label><input data-flight-phase="holding" type="checkbox">Holding pattern</label></li>
+      <li id="aircraft-types" hidden><details><summary>Aircraft types</summary><ul></ul></details></li></ul></details></div>
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details><ul></ul>
       <details id="elevators" hidden><summary>Elevators</summary><ul></ul></details></details>
       <script nonce="${nonce}" src="${script}"></script></body></html>`;

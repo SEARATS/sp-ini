@@ -11,7 +11,8 @@ import { applyDisplay, previewLayer, type DisplaySettings } from "./preview-disp
 import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseElevator } from "./entity-viewer";
 import type { EntityScene } from "./entity-model";
 import { EntityStream } from "./entity-stream";
-import { DeckPlayback, FlightNetwork } from "./flight-traffic";
+import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
+import type { Craft } from "./flight-speeds";
 import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
 import { previewColors, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
@@ -21,7 +22,7 @@ import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lig
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; aircraft?:boolean; elevatorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -40,6 +41,7 @@ const objectLabels = new Map<string,HTMLElement>();
 const trafficGroup=new Group(), tokenShape=new BoxGeometry();
 const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
 const activity=document.getElementById("flight-activity");
+const craftLabels:Record<Craft,string>={vtol:"VTOL",stol:"STOL",helicopter:"Helicopter",plane:"Plane"};
 scene.add(trafficGroup);
 trafficGroup.matrixAutoUpdate=false;
 let network:FlightNetwork, traffic:DeckPlayback, layoutKey:string;
@@ -76,7 +78,7 @@ function drawTraffic(dt:number) {
   activity.hidden=!traffic.focus || !flights.length;
   if (!activity.hidden) {
     const {craft,operation}=flights[0].trip;
-    const text={vtol:"VTOL",stol:"STOL",helicopter:"Helicopter",plane:"Plane"}[craft]+" · "+(operation==="launch" ? "Launch" : "Recovery");
+    const text=craftLabels[craft]+" · "+(flights[0].holding ? "Holding" : operation==="launch" ? "Launch" : "Recovery");
     const name=flights[0].aircraft.name;
     const label=name ? text+" · "+name : text;
     if (activity.textContent!==label) activity.textContent=label;
@@ -84,7 +86,7 @@ function drawTraffic(dt:number) {
 }
 function focusTraffic() {
   if (!network || (pickedObject && !network.links.has(pickedObject) && !network.deck.spots.some(s=>"object:"+s.name===pickedObject))) traffic=undefined;
-  else if (traffic?.focus!==pickedObject || traffic?.network!==network) traffic=new DeckPlayback(network,pickedObject);
+  else if (traffic?.focus!==pickedObject || traffic?.network!==network) traffic=new DeckPlayback(network,pickedObject,effectiveTrafficFilters());
   refreshConnections(true);
   drawTraffic(0);
   syncPlayback();
@@ -194,6 +196,58 @@ const animationToggle = document.querySelector<HTMLInputElement>("#animations");
 animationToggle.checked = saved?.animations ?? true;
 const aircraftToggle=document.querySelector<HTMLInputElement>("#aircraft");
 aircraftToggle.checked=saved?.aircraft ?? true;
+const trafficFilters:TrafficFilters=saved?.trafficFilters ?? {};
+const aircraftTypes=document.getElementById("aircraft-types");
+let craftTypes:Craft[]=[];
+let modelChoices:string[]=[];
+function effectiveTrafficFilters():TrafficFilters {
+  return {...trafficFilters,disabledCraft:craftTypes.length>1 ? trafficFilters.disabledCraft : [],
+    disabledAircraft:trafficFilters.disabledAircraft?.filter(name=>modelChoices.includes(name))};
+}
+function restartTraffic() {
+  traffic=undefined;
+  focusTraffic();
+  changed();
+}
+for (const input of document.querySelectorAll<HTMLInputElement>("[data-flight-phase]")) {
+  const phase=input.dataset.flightPhase as "launch"|"recovery"|"holding";
+  input.checked=trafficFilters[phase]!==false;
+  input.onchange=()=>{trafficFilters[phase]=input.checked;restartTraffic();};
+}
+function showAircraftTypes() {
+  craftTypes=[...new Set(network?.trips().map(t=>t.craft))];
+  modelChoices=[];
+  const disabledCraft=new Set(trafficFilters.disabledCraft), disabledAircraft=new Set(trafficFilters.disabledAircraft);
+  function option<T extends string>(value:T,title:string,disabled:Set<T>,save:()=>void) {
+    const row=document.createElement("li"),label=document.createElement("label"),input=document.createElement("input");
+    input.type="checkbox";
+    input.checked=!disabled.has(value);
+    input.onchange=()=>{
+      if (input.checked) disabled.delete(value); else disabled.add(value);
+      save();restartTraffic();
+    };
+    label.append(input,title);row.append(label);
+    return row;
+  }
+  const rows:HTMLElement[]=[];
+  let count=0;
+  for (const craft of craftTypes) {
+    const names=[...new Set(network.deck.aircraft.filter(a=>a.craft===craft && a.name).map(a=>a.name))];
+    count+=Math.max(1,names.length);
+    const row=option(craft,craftLabels[craft]+(names.length===1 ? " · "+names[0] : ""),disabledCraft,()=>{trafficFilters.disabledCraft=[...disabledCraft];});
+    if (names.length>1) {
+      modelChoices.push(...names);
+      const models=names.map(name=>option(name,name,disabledAircraft,()=>{trafficFilters.disabledAircraft=[...disabledAircraft];}));
+      if (craftTypes.length===1) {rows.push(...models);continue;}
+      const list=document.createElement("ul");
+      list.append(...models);
+      row.append(list);
+    }
+    rows.push(row);
+  }
+  aircraftTypes.hidden=count<=1;
+  aircraftTypes.querySelector("ul").replaceChildren(...rows);
+}
 let sampleSpins:ReturnType<typeof bindEntitySpins>, animationFrame:number, previousFrame:number;
 let animationSeconds = 0;
 document.addEventListener("keydown",event=>{if (event.key==="Escape" && pickedObject) selectObject(undefined,false);});
@@ -325,7 +379,7 @@ function changed() {
   syncPlayback();
   updateDisplay();
   const elevatorPoses=Object.fromEntries([...liftStates].map(([name,lift])=>[name,lift.value]));
-  vscode.setState({...settings, mode, animations:animationToggle.checked, aircraft:aircraftToggle.checked, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
+  vscode.setState({...settings, mode, animations:animationToggle.checked, aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
 }
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,modelSources:selectedSources});
@@ -642,6 +696,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     if (key!==layoutKey) {
       layoutKey=key;
       network=next.flightDeck && new FlightNetwork(next.flightDeck,next.objects ?? [],next);
+      showAircraftTypes();
     }
     retained=incoming && {cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
