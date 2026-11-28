@@ -56,15 +56,16 @@ function drawTraffic(dt:number) {
   trafficGroup.matrix.copy(root.matrixWorld);
   trafficGroup.matrixWorldNeedsUpdate=true;
   traffic.tick(dt);
+  const flights=traffic.visibleFlights;
   const size=bounds.radius*0.022/(root.matrixWorld.getMaxScaleOnAxis() || 1);
-  while (trafficGroup.children.length<traffic.flights.length) {
+  while (trafficGroup.children.length<flights.length) {
     const cube=new Mesh(tokenShape,tokenMaterials.launch);
     cube.layers.set(previewLayer.aircraft);
     cube.renderOrder=15;
     trafficGroup.add(cube);
   }
   trafficGroup.children.forEach((child,i)=>{
-    const cube=child as Mesh, flight=traffic.flights[i];
+    const cube=child as Mesh, flight=flights[i];
     cube.visible=!!flight && (flight.trip.operation==="recovery" || flight.returnTime===undefined);
     if (!flight) return;
     cube.material=tokenMaterials[flight.trip.operation];
@@ -72,11 +73,11 @@ function drawTraffic(dt:number) {
     cube.position.set(-x,y+size/2,z);
     cube.scale.setScalar(size);
   });
-  activity.hidden=!traffic.focus || !traffic.flights.length;
+  activity.hidden=!traffic.focus || !flights.length;
   if (!activity.hidden) {
-    const {craft,operation}=traffic.flights[0].trip;
+    const {craft,operation}=flights[0].trip;
     const text={vtol:"VTOL",stol:"STOL",helicopter:"Helicopter",plane:"Plane"}[craft]+" · "+(operation==="launch" ? "Launch" : "Recovery");
-    const name=traffic.flights[0].aircraft.name;
+    const name=flights[0].aircraft.name;
     const label=name ? text+" · "+name : text;
     if (activity.textContent!==label) activity.textContent=label;
   }
