@@ -5,6 +5,42 @@ import {family} from "../src/catalog";
 import {parse} from "../src/ini";
 import {VanillaUsage} from "../src/vanilla-usage";
 
+// Keep the defaults visible in VS Code Settings and available to standalone clients.
+async function writeMissingSettings(profiles:ReturnType<VanillaUsage["commonProfiles"]>) {
+  const file=path.join(__dirname,"../package.json");
+  const manifest=(await readFile(file,"utf8")).replaceAll("\r\n","\n");
+  const previous=JSON.parse(manifest).contributes.configuration.properties;
+  const levels=["off","hint","information","warning","error"];
+  const generated=[];
+  for (const [profile,[files,rows]] of Object.entries(profiles)) {
+    const [family,type="untyped"]=profile.split("/");
+    if (!["aircraft","vessels","land_units","biologic"].includes(family)) continue;
+    const sections:string[]=[],properties:string[]=[];
+    for (const [section,count,keys] of rows) {
+      if (count<20 || /[\d{}]/.test(section)) continue;
+      if (count/files>=0.98) sections.push(section);
+      for (const [name,total] of Object.entries(keys))
+        if (total/count>=0.98 && !/[\d{}]/.test(name)) properties.push(section+"/"+name);
+    }
+    for (const [kind,names] of Object.entries({sections,properties})) {
+      const key=`seapowerIni.missingEntries.${family}.${type}.${kind}`;
+      const entries=Object.fromEntries(names.map(name=>[name,"warning"]));
+      // Preserve deliberate additions and severity changes when refreshing the stock baseline.
+      for (const [name,level] of Object.entries(previous[key]?.default ?? {}))
+        if (typeof level==="string" && levels.includes(level)) entries[name]=level;
+      const group=type==="untyped" ? `${family} files without UnitType` : `${type} units`;
+      const example=kind==="sections" ? "Physics" : "Physics/Displacement";
+      const schema={type:"object",scope:"window",description:`Severity for missing ${kind} in ${group}. Edit or add a rule by name, for example ${example}. Choose off to disable it.`,
+        additionalProperties:{type:"string",enum:levels},default:entries};
+      generated.push("        "+JSON.stringify(key)+": "+JSON.stringify(schema,null,2).replaceAll("\n","\n        ")+",\n");
+    }
+  }
+  const anchor='        "seapowerIni.unitHints.enabled":';
+  if (!manifest.includes(anchor)) throw Error("Cannot locate INI settings in package.json.");
+  const clean=manifest.replace(/^        "seapowerIni\.missingEntries\.[^"]+": \{\n[\s\S]*?^        \},\n/gm,"");
+  await writeFile(file,clean.replace(anchor,()=>generated.join("")+anchor));
+}
+
 async function scan(root:string) {
   const usage=new VanillaUsage();
   let files=0;
@@ -25,6 +61,7 @@ async function scan(root:string) {
   const rows=Object.entries(profiles).map(([name,[files,sections]])=>
     "  "+JSON.stringify(name)+": ["+files+", [\n"+sections.map(s=>"    "+JSON.stringify(s)).join(",\n")+"\n  ]]");
   await writeFile(path.join(__dirname,"../src/vanilla-common.json"),"{\n"+rows.join(",\n")+"\n}\n");
+  await writeMissingSettings(profiles);
   console.log(`Scanned ${files} INIs and wrote ${rows.length} vanilla profiles.`);
 }
 if (!process.argv[2]) throw Error("Pass the vanilla StreamingAssets/original directory.");

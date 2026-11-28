@@ -7,6 +7,7 @@ import { LanguageClient, ProgressType, TransportKind } from "vscode-languageclie
 import { randomUUID } from "node:crypto";
 import type { EntityProgress } from "./entity-model";
 import { referencePatterns,referenceRoots } from "./previews";
+import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
 import { registerIniForm } from "./ini-form-editor";
@@ -59,7 +60,7 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+  return { missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
@@ -115,7 +116,7 @@ async function activate(context) {
       } });
   await client.start();
   context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
-    params=>client.sendRequest("seapower/formSuggestions",params),params=>client.sendRequest("seapower/formWarnings",params)));
+    params=>client.sendRequest("seapower/formSuggestions",params)));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   const rebuild = async () => {
@@ -166,6 +167,8 @@ async function activate(context) {
     }),
     vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("seapowerIni.missingEntries"))
+        void client.sendNotification("seapower/missingEntries",options().missingEntries);
       if (event.affectsConfiguration("seapowerIni.unitHints.enabled"))
         void client.sendNotification("seapower/unitHints", options().unitHints);
       if (["blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]

@@ -6,6 +6,7 @@ import { materialProperties } from "./material-properties";
 import { countDiagnostics } from "./count-diagnostics";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
+import {defaultMissingEntries} from "./missing-entries";
 import { ignoredRules } from "./ini-edits";
 
 const span = (line, start, end) => Range.create(line, start, line, end);
@@ -103,14 +104,14 @@ function exact(context) {
   return context.items.filter(ref => normalize(ref.name) === token);
 }
 
-function diagnostics(doc, catalog, uri = "") {
+function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
   const result = doc.issues.map(({ line, message }) => ({
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
   }));
   const group = family(uri, doc);
   result.push(...countDiagnostics(doc, group));
-  for (const {section,code,message} of catalog?.vanillaUsage?.warnings(group,doc) ?? [])
-    result.push({range:span(section.line,section.start,section.start+section.name.length),severity:DiagnosticSeverity.Warning,source:"Sea Power INI",code,message});
+  for (const {section,code,message,severity} of missing.check(group,doc))
+    result.push({range:span(section.line,section.start,section.start+section.name.length),severity,source:"Sea Power INI",code,message});
   const ctx = catalog && referenceContext(doc, uri, catalog);
   const parts = ctx?.parts ?? submodelNames(doc);
   for (const ref of ctx?.inheritedParts || []) parts.add(ref.name.toLowerCase());

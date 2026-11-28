@@ -1,4 +1,3 @@
-import {ignoredRules} from "./ini-edits";
 import type {parse} from "./ini";
 
 type Document = ReturnType<typeof parse>;
@@ -23,8 +22,8 @@ function bundledProfile(id:string) {
   return decoded.get(id);
 }
 
-const inherited=(doc:Document)=>doc.modifiers.some(m=>["extend","prepend","copy","alias"].includes(m.name));
-const unitType=(doc:Document)=>doc.sections.find(s=>/^general$/i.test(s.name))?.keys.find(k=>/^unittype$/i.test(k.name))?.value.toLowerCase();
+export const inheritsEntries=(doc:Document)=>doc.modifiers.some(m=>["extend","prepend","copy","alias"].includes(m.name));
+export const unitType=(doc:Document)=>doc.sections.find(s=>/^general$/i.test(s.name))?.keys.find(k=>/^unittype$/i.test(k.name))?.value.toLowerCase();
 
 function count<T extends Frequency>(records:Map<string,T>,name:string,create:()=>T) {
   const id=name.toLowerCase(), record=records.get(id) ?? create();
@@ -37,7 +36,7 @@ export class VanillaUsage {
   private profiles=new Map<string,Profile>();
 
   add(group:string,doc:Document) {
-    if (!supported.has(group) || inherited(doc)) return;
+    if (!supported.has(group) || inheritsEntries(doc)) return;
     const type=unitType(doc);
     const distinct=new Map<string,{name:string;keys:Map<string,string>}>();
     for (const section of doc.sections) {
@@ -80,36 +79,5 @@ export class VanillaUsage {
   profile(group:string,doc:Document) {
     const id=group+"/"+unitType(doc);
     return this.profiles.get(id) ?? this.profiles.get(group) ?? bundledProfile(id) ?? bundledProfile(group);
-  }
-
-  *warnings(group:string,doc:Document) {
-    for (const omission of this.omissions(group,doc))
-      if (!ignoredRules(doc.lines[omission.section.line]).includes(omission.code)) yield omission;
-  }
-
-  private *omissions(group:string,doc:Document) {
-    const type=unitType(doc);
-    if (inherited(doc) || doc.modifiers.some(m=>m.name==="repeat") ||
-        !unitFamilies.has(group)) return;
-    if (!type && doc.sections.filter(s=>/^(physics|models|buoyancy|sensordata|performance|flightcontrols)$/i.test(s.name)).length<2) return;
-    const id=group+"/"+type;
-    const profile=type ? this.profiles.get(id) ?? bundledProfile(id) : this.profile(group,doc);
-    if (!profile || profile.files<20) return;
-    const present=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
-    const general=present.get("general") ?? doc.sections[0];
-    for (const [id,section] of profile.sections) {
-      if (/[\d{}]/.test(id) || section.files<20) continue;
-      const local=present.get(id);
-      if (!local) {
-        if (section.files/profile.files>=0.98)
-          yield {section:general,code:"missing-common-section",message:`Missing [${section.name}]. It appears in ${section.files} of ${profile.files} standalone vanilla ${type ?? group} files.`};
-        continue;
-      }
-      const keys=new Set(doc.sections.filter(s=>s.name.toLowerCase()===id).flatMap(s=>s.keys.map(k=>k.name.toLowerCase())));
-      for (const [key,field] of section.keys) {
-        if (keys.has(key) || /[\d{}]/.test(key) || field.files/section.files<0.98) continue;
-        yield {section:local,code:"missing-common-property",message:`[${local.name}] usually includes ${field.name}. It appears in ${field.files} of ${section.files} comparable vanilla files with this section.`};
-      }
-    }
   }
 }
