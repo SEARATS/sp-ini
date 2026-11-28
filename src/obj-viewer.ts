@@ -8,8 +8,8 @@ import { orderedSiblings } from "./mesh-order";
 import { meshMoveButtons } from "./mesh-move-buttons";
 import { colliderType, type MeshTags } from "./mesh-names";
 import { applyDisplay, previewLayer, type DisplaySettings } from "./preview-display";
-import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseElevator } from "./entity-viewer";
-import type { EntityScene } from "./entity-model";
+import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseDoors, poseElevator } from "./entity-viewer";
+import { doorDuration,type HangarDoors,type EntityScene } from "./entity-model";
 import { EntityStream } from "./entity-stream";
 import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
 import type { Craft } from "./flight-speeds";
@@ -22,7 +22,7 @@ import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lig
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -299,6 +299,7 @@ function animate(now:number) {
     if (pose) lift.play(pose.time,pose.motion);
     else if (animationToggle.checked) lift.play(animationSeconds-lift.started);
   }
+  for (const state of doorStates.values()) if (state.value==="animate") drawDoors(state);
   if (settings.arcs) for (const [id,{guides}] of arcGuides)
     placeSystemArcs(guides,active.view.model,active.view.widgets.get(id),bounds.radius*0.17);
   if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
@@ -307,7 +308,7 @@ function animate(now:number) {
 }
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
-  const playable=!!sampleSpins || [...liftStates.values()].some(lift=>lift.play);
+  const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   document.getElementById("aircraft-filter").hidden=!network?.deck.spots.some(s=>s.types.length);
   if (((playable && animationToggle.checked) || (traffic?.playable && trafficVisible())) && !document.hidden) {
@@ -338,10 +339,31 @@ const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appeara
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
 const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
 const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
+interface DoorState {doors:HangarDoors;value:string;started:number;opening:number;closing:number}
+const doorStates=new Map<string,DoorState>();
+function drawDoors(state:DoorState) {
+  const {doors,opening,closing,value}=state;
+  const parked=(open:boolean)=>{
+    const motion=open ? "open" : "close",other=open ? "close" : "open";
+    if (doors[motion].length) poseDoors(active.view.nodes,doors,motion,open ? opening : closing);
+    else poseDoors(active.view.nodes,doors,other,0);
+  };
+  if (value!=="animate") return parked(value==="open");
+  if (traffic?.playable && trafficVisible()) {
+    const pose=traffic.doors.get(doors.id);
+    if (pose && doors[pose.motion].length) poseDoors(active.view.nodes,doors,pose.motion,pose.time);
+    else parked(pose?.motion==="open");
+  } else if (opening+closing>0) {
+    const t=(animationSeconds-state.started)%(opening+closing);
+    if (t<opening) poseDoors(active.view.nodes,doors,"open",t);
+    else poseDoors(active.view.nodes,doors,"close",t-opening);
+  } else parked(false);
+}
 function showElevators(next:EntityScene,same:boolean) {
   const previous=new Map(liftStates);
   liftStates.clear();
-  const rows=(next.elevators ?? []).map(lift=>{
+  const lifts=next.elevators ?? [];
+  const rows=lifts.filter(lift=>lift.part).map(lift=>{
     const part=next.parts.find(p=>p.id===lift.part);
     const select=document.createElement("select");
     const canPlay=elevatorClips(lift).length>0;
@@ -380,6 +402,27 @@ function showElevators(next:EntityScene,same:boolean) {
     row.append(label);
     return row;
   });
+  const previousDoors=new Map(doorStates);
+  doorStates.clear();
+  for (const lift of lifts) {
+    const doors=lift.doors;
+    if (!doors || doorStates.has(doors.id)) continue;
+    const prior=same ? previousDoors.get(doors.id) : undefined;
+    const select=document.createElement("select");
+    for (const [label,id] of [["Animate","animate"],["Open","open"],["Closed","closed"]]) select.add(new Option(label,id));
+    const restored=prior?.value ?? (saved?.entity===active.id ? saved.doorPoses?.[doors.id] : undefined);
+    if ([...select.options].some(o=>o.value===restored)) select.value=restored;
+    const state={doors,value:select.value,started:prior?.started ?? animationSeconds,opening:doorDuration(doors,"open"),closing:doorDuration(doors,"close")};
+    doorStates.set(doors.id,state);
+    drawDoors(state);
+    select.onchange=()=>{
+      state.value=select.value;state.started=animationSeconds;drawDoors(state);
+      changed();
+    };
+    const row=document.createElement("li"),label=document.createElement("label");
+    label.append(lifts.filter(e=>e.doors?.id===doors.id).map(e=>e.name).join(", ")+" doors",select);
+    row.append(label);rows.push(row);
+  }
   elevatorPanel.querySelector("ul").replaceChildren(...rows);
   elevatorPanel.hidden=!rows.length;
 }
@@ -415,7 +458,8 @@ function changed() {
   syncPlayback();
   updateDisplay();
   const elevatorPoses=Object.fromEntries([...liftStates].map(([name,lift])=>[name,lift.value]));
-  vscode.setState({...settings, mode, animations:animationToggle.checked, aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
+  const doorPoses=Object.fromEntries([...doorStates].map(([id,s])=>[id,s.value]));
+  vscode.setState({...settings, mode, doorPoses, animations:animationToggle.checked, aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
 }
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,modelSources:selectedSources});
@@ -799,7 +843,7 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
   const current = ++revision;
   sampleSpins = undefined;
   network=undefined; traffic=undefined; layoutKey=undefined; trafficGroup.visible=false;
-  liftStates.clear();
+  liftStates.clear();doorStates.clear();
   syncPlayback();
   if (model) { scene.remove(model); dispose(model); model = undefined; }
   try {

@@ -1,6 +1,6 @@
 import { elevatorRidePath } from "./elevator-motion";
 import type { Catalog } from "./catalog";
-import { field, point, type ElevatorPose, type EntityElevator, type EntityPart, type Vector } from "./entity-model";
+import { field, point, type DoorTrack, type ElevatorPose, type EntityElevator, type EntityPart, type Vector } from "./entity-model";
 import { readEntityDefinition } from "./entity-selection";
 import type { IniSection, parse } from "./ini";
 import type { Materials } from "./materials";
@@ -72,31 +72,40 @@ export async function elevatorTravel(doc:ReturnType<typeof parse>, parts:EntityP
   }
   for (const elevator of elevators) {
     const mesh=value(elevator,"mesh") ?? elevator.name.replace(/^elevator/i,"Elevator_");
-    if (!mesh || /^dummy$/i.test(mesh)) continue;
     const warn=(text:string)=>warnings.add("["+elevator.name+"] "+text);
-    const part=partById.get(mesh.toLowerCase());
-    if (!part) { warn("Missing platform "+mesh+". The game attaches aircraft to the ship root."); continue; }
-    function track(key:string) {
+    const part=mesh && !/^dummy$/i.test(mesh) ? partById.get(mesh.toLowerCase()) : undefined;
+    function tracks(key:string,target?:EntityPart):DoorTrack[] {
       const name=value(elevator,key.toLowerCase());
       if (!name || /^(none|false)$/i.test(name)) return [];
       const local=clips.get(name.toLowerCase()), clip=local?.get(name.toLowerCase());
       if (!clip) { warn(key+"="+name+" is not a registered animation."); return []; }
+      const result:DoorTrack[]=[];
       for (const i of numbered(clip,/^sequence(\d+)_model$/i,Number(value(clip,"numberofsequencestoplay") ?? 1))) {
-        if (value(clip,"sequence"+i+"_model").toLowerCase()!==part.id) continue;
-        const sequence=local.get(value(clip,"sequence"+i)?.toLowerCase());
-        if (!sequence) continue;
-        const steps=poses(sequence,part,warn);
-        if (steps.some(s=>s.position.some((v,i)=>v!==steps[0].position[i]) || s.rotation.some((v,i)=>v!==steps[0].rotation[i]))) return steps;
-        warn(name+" has no readable platform travel in ["+sequence.name+"].");
-        return steps;
+        const model=value(clip,"sequence"+i+"_model");
+        if (target && model.toLowerCase()!==target.id) continue;
+        const node=partById.get(model.toLowerCase()), seq=value(clip,"sequence"+i), sequence=local.get(seq?.toLowerCase());
+        if (!node) {warn(name+" targets missing model "+model+".");continue;}
+        if (!sequence) {warn(name+" cannot read Sequence"+i+"="+(seq ?? "")+".");continue;}
+        const steps=poses(sequence,node,warn);
+        if (!steps.length || steps.some((s,i)=>s.time<0 || i>0 && s.time<steps[i-1].time)) {
+          warn(name+" has no usable timeline in ["+sequence.name+"].");continue;
+        }
+        if (target && !steps.some(s=>s.position.some((v,i)=>v!==steps[0].position[i]) || s.rotation.some((v,i)=>v!==steps[0].rotation[i])))
+          warn(name+" has no readable platform travel in ["+sequence.name+"].");
+        result.push({part:node.id,steps});
       }
-      warn(name+" has no readable sequence targeting "+mesh+".");
-      return [];
+      if (!result.length) warn(target ? name+" has no readable sequence targeting "+mesh+"." : name+" has no readable door sequences.");
+      return result;
     }
-    const raise=track("MoveUpAnimation"), lower=track("MoveDownAnimation");
+    const open=tracks("HangarOpenAnimation"),close=tracks("HangarCloseAnimation");
+    const doors=open.length || close.length ? {id:[value(elevator,"hangaropenanimation"),value(elevator,"hangarcloseanimation")].join("|").toLowerCase(),open,close} : undefined;
+    if (!part && mesh && !/^dummy$/i.test(mesh)) warn("Missing platform "+mesh+". The game attaches aircraft to the ship root.");
+    if (!part && !doors) continue;
+    const raise=part ? tracks("MoveUpAnimation",part)[0]?.steps ?? [] : [];
+    const lower=part ? tracks("MoveDownAnimation",part)[0]?.steps ?? [] : [];
     const ride=point((field(elevator,"rideposition") ?? field(elevator,"spawnposition"))?.value ?? "0,0,0");
-    result.push({name:elevator.name,part:part.id,raise,lower,
-      raisedRide:ride && elevatorRidePath(ride,part,partById,raise,"endpoint")?.at(-1)});
+    result.push({name:elevator.name,part:part?.id,raise,lower,doors,
+      raisedRide:part && ride && elevatorRidePath(ride,part,partById,raise,"endpoint")?.at(-1)});
   }
   return result;
 }
