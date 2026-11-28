@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { entityObjects, entityParts, expandEntityIni, type EntityScene, type Vector } from "../src/entity-model";
 import { LoadingManager, Vector3 } from "three";
-import { assembledEntity, poseElevator } from "../src/entity-viewer";
+import { assembledEntity, poseDoors, poseElevator } from "../src/entity-viewer";
+import { elevatorTravel } from "../src/elevator-travel";
 import { parse } from "../src/ini";
 import { Catalog } from "../src/catalog";
 import { Materials } from "../src/materials";
@@ -52,6 +53,51 @@ function network(text:string) {
   const scene:EntityScene={parts,objects:entityObjects(doc,parts),warnings:[],geometry:[],textures:[]};
   return new FlightNetwork(flightDeckLayout(doc,scene),scene.objects);
 }
+test("hangar doors animate every panel without a platform and wait for taxi clearance",async()=>{
+  const doc=expandEntityIni(ini.replace("[FlightDeck]",[
+    "SubModel1=Left","SubModel2=Right","[Left]","Mesh=left","[Right]","Mesh=right","Parent=Left","[FlightDeck]"
+  ].join("\n")).replace("[Elevator1]","[Elevator1]\nMesh=Dummy\nHangarOpenAnimation=Open\nHangarCloseAnimation=Close\nCloseDoorsAfterTaxi=True")+
+    "\n[Animations]\nAnimationFile_1=doors");
+  const lib=parse(["[Animations]","Animation1=Open","Animation2=Close",...["Open","Close"].flatMap((name,i)=>[
+    "["+name+"]","NumberOfSequencesToPlay=2","Sequence1="+name+"Left","Sequence1_Model=Left","Sequence2="+name+"Right","Sequence2_Model=Right",
+    "["+name+"Left]","NumberOfSteps=2","PositionX1="+i,"Time2=2","PositionX2="+(1-i),"Smoothness2=Linear",
+    "["+name+"Right]","NumberOfSteps=2","RotationY1="+i*90,"Time2=4","RotationY2="+(1-i)*90,"Smoothness2=Linear"
+  ])].join("\n"));
+  const uri="file:///animations/doors.ini",catalog=new Catalog(),warnings=new Set<string>();
+  catalog.add({uri,rel:"animations/doors.ini",source:"Workspace"},lib);
+  const parts=entityParts(doc,warnings).map(r=>r.part);
+  const elevators=await elevatorTravel(doc,parts,catalog,new Materials(()=>lib),warnings);
+  const doors=elevators[0].doors;
+  assert.equal(elevators[0].part,undefined);
+  assert.deepEqual(doors.open.map(t=>t.part),["left","right"]);
+  const scene:EntityScene={parts,elevators,objects:entityObjects(doc,parts,elevators),warnings:[],textures:[],geometry:[]};
+  const view=assembledEntity(scene,new LoadingManager());
+  poseDoors(view.nodes,doors,"open",2);
+  assert.equal(view.nodes.get("left").position.x,-1);
+  assert.ok(Math.abs(view.nodes.get("right").rotation.y+Math.PI/4)<1e-6);
+  assert.equal(view.nodes.get("right").parent,view.nodes.get("left"));
+  poseDoors(view.nodes,doors,"close",4);
+  assert.equal(Math.abs(view.nodes.get("left").position.x),0);
+  const deck=flightDeckLayout(doc,scene),net=new FlightNetwork(deck,scene.objects,scene);
+  for (const operation of ["launch","recovery"]) {
+    const sim=new DeckPlayback(net,operation==="launch" ? "object:taxipath1" : "object:taxipath2",{holding:false,launch:operation==="launch",recovery:operation==="recovery"});
+    let opened=false,closed=false;
+    for (let i=0;i<10000 && !closed;i++) {
+      sim.tick(0.1);
+      const pose=sim.doors.get(doors.id);
+      if (pose?.motion==="open") {
+        if (operation==="launch" && pose.time<4) assert.deepEqual(sim.flights[0].position,[0,0,0]);
+        if (pose.time===4) opened=true;
+      }
+      if (pose?.motion==="close") {
+        assert.ok(opened);
+        if (operation==="launch") assert.deepEqual(sim.flights[0].position,[1,0,1]);
+        closed=pose.time===4;
+      }
+    }
+    assert.ok(closed,operation+" did not finish closing");
+  }
+});
 test("selected taxi paths highlight endpoints and select only connected, directed operations",()=>{
   const net=network(ini);
   const related=net.links.get("object:taxipath1");
