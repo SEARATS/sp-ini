@@ -32,7 +32,63 @@ async function radarAnimation(screen:Awaited<ReturnType<typeof camera>>) {
     canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:-3400,cancelable:true}));
     return "verified controls";
   });
-  await screen.radarGif();
+  await screen.gif("33-radar-animation.gif","Rotating search radars on the stock Spruance VLS");
+}
+
+async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
+  await screen.resize(940,620);
+  await command("workbench.action.closeSidebar");
+  await command("workbench.action.closeAuxiliaryBar");
+  const uri=vscode.Uri.joinPath(stockIni(),"../usn_lha_tarawa.ini");
+  await command("vscode.openWith",uri,"seapower-ini.entity",vscode.ViewColumn.One);
+  const port=Number(process.env.SP_GALLERY_PORT);
+  type Gallery={ready():boolean;aim(close:boolean):void;seekTaxi():boolean;step(seconds:number):number};
+  async function frame(input:{close:boolean;i:number}) {
+    const gallery=(window as Window & {flightGallery?:Gallery}).flightGallery;
+    if (!gallery?.ready()) return "waiting for stock Tarawa";
+    const get=<T extends HTMLElement>(selector:string)=>document.querySelector<T>(selector);
+    const checkbox=(selector:string,on:boolean)=>{
+      const el=get<HTMLInputElement>(selector);
+      if (el.checked!==on) el.click();
+    };
+    const recovery=get<HTMLElement>('[data-part-id="object:recoverypoint1"]');
+    const outline=get<HTMLDetailsElement>("#outline");
+    if (input.i===0) {
+      const mode=get<HTMLSelectElement>("#entity-mode");
+      mode.value="Flight";mode.dispatchEvent(new Event("change"));
+      checkbox("#colliders",false);
+      checkbox("#arcs",false);
+      checkbox("#objects",!input.close);
+      checkbox("#taxiPaths",!input.close);
+      checkbox('[data-flight-phase="holding"]',false);
+      outline.open=!input.close;
+      if (input.close) {recovery.click();gallery.seekTaxi();}
+      else {
+        for (let el:HTMLElement=recovery;el;el=el.parentElement)
+          if (el instanceof HTMLDetailsElement) el.open=true;
+        recovery.scrollIntoView({block:"center"});
+      }
+      gallery.aim(input.close);
+    }
+    if (!input.close) {
+      if (input.i===9) recovery.click();
+      if (input.i===24) {
+        get<HTMLDetailsElement>('details[data-branch="Objects"]').open=false;
+        get<HTMLDetailsElement>("#aircraft-filter details").open=true;
+        outline.scrollTop=outline.scrollHeight;
+      }
+      const button=get<HTMLButtonElement>('.aircraft-model-row button[aria-label^="Helo"]');
+      if (input.i===32 || input.i===57) button.click();
+      if (input.i===45) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
+    }
+    const riding=gallery.step(input.close ? 0.26 : 0.12);
+    if (input.close && riding>0) document.body.dataset.galleryRide="true";
+    if (input.close && input.i===71 && !document.body.dataset.galleryRide) throw Error("No aircraft rode the filmed elevator");
+    return "verified controls";
+  }
+  await renderedModel(port,()=>document.querySelector("canvas") && (window as any).flightGallery?.ready() ? "verified controls" : document.querySelector("[role=status]")?.textContent);
+  await screen.gif("34-flight-deck.gif","Tarawa recovery route and aircraft filters",66,i=>renderedModel(port,frame,{close:false,i}));
+  await screen.gif("35-elevator-recovery.gif","Tarawa side elevator carrying a returning aircraft",72,i=>renderedModel(port,frame,{close:true,i}));
 }
 
 async function capture(screen) {
@@ -218,7 +274,8 @@ async function capture(screen) {
 export const run = async () => {
   const screen = await camera();
   try {
-    if (process.env.SP_GALLERY_ANIMATION_ONLY==="True") await radarAnimation(screen);
+    if (process.env.SP_GALLERY_FLIGHT_DECK==="True") await tarawaAnimations(screen);
+    else if (process.env.SP_GALLERY_ANIMATION_ONLY==="True") await radarAnimation(screen);
     else await capture(screen);
     await fs.writeFile(process.env.SP_GALLERY_RESULT, "ok");
   } catch (error) {

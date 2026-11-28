@@ -182,6 +182,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       #filters { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 8px; margin:6px 0; }
       #filters label, #aircraft-filter label, .row { display:inline-flex; align-items:center; gap:4px; }
       .aircraft-model-row { display:flex; align-items:center; gap:5px; }
+      #aircraft-types > ul { padding-left:0; margin-top:5px; }
       .aircraft-model-row > button { display:inline-flex; align-items:center; justify-content:space-between; gap:4px;
         min-width:4em; max-width:10em; padding:1px 5px; font:inherit; color:var(--vscode-dropdown-foreground);
         background:var(--vscode-dropdown-background); border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border)); }
@@ -233,7 +234,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <ul><li><label><input data-flight-phase="launch" type="checkbox">Launch</label></li>
       <li><label><input data-flight-phase="recovery" type="checkbox">Recovery</label></li>
       <li><label><input data-flight-phase="holding" type="checkbox">Holding pattern</label></li>
-      <li id="aircraft-types" hidden><details><summary>Aircraft types</summary><ul></ul></details></li></ul></details></div></details>
+      <li id="aircraft-types" hidden><ul aria-label="Aircraft types"></ul></li></ul></details></div></details>
       <script nonce="${nonce}" src="${script}"></script></body></html>`;
     return (next: ModelNode[]) => { roots = next; return sendFlags(); };
   }
