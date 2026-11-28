@@ -1,6 +1,6 @@
 import { visibleRoutePoints } from "./entity-model";
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, ConeGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshPhongMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, RepeatWrapping, Sphere, SRGBColorSpace, TextureLoader, Vector3, type LoadingManager } from "three";
-import { deckPointSection, type EntityElevator, type EntityObject, type EntityPart, type EntityScene, type EntitySpin, type Vector } from "./entity-model";
+import { deckPointSection, type EntityElevator, type HangarDoors, type EntityObject, type EntityPart, type EntityScene, type EntitySpin, type Vector } from "./entity-model";
 import { sampleElevatorClip, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
 import type { OutlineNode } from "./model-outline";
 import { deckPointColor, flightPathColor, objectColor, previewColors, type PreviewColor } from "./preview-colors";
@@ -13,6 +13,21 @@ function transform(node:Group, position:Vector, rotation:Vector) {
   const [x,y,z]=position, [rx,ry,rz]=rotation.map(MathUtils.degToRad);
   node.position.set(-x,y,z);
   node.rotation.set(rx,-ry,-rz,"YXZ");
+}
+
+function sampleModelTrack(node:Group,steps:EntityElevator["raise"],time:number) {
+  sampleElevatorClip(node.position,node.quaternion,steps,time);
+  node.position.x *= -1;
+  node.quaternion.y *= -1;
+  node.quaternion.z *= -1;
+}
+
+export function poseDoors(nodes:Map<string,Group>,doors:HangarDoors,motion:"open"|"close",time:number) {
+  // Tracks share a clock. Shorter sequences hold their final local pose.
+  for (const track of doors[motion]) {
+    const node=nodes.get(track.part);
+    if (node) sampleModelTrack(node,track.steps,time);
+  }
 }
 
 export function elevatorClips(lift:EntityElevator) {
@@ -39,10 +54,7 @@ export function poseElevator(view:ReturnType<typeof assembledEntity>, part:Entit
       time-=clip.at(-1).time;
       clip=clips[1];
     }
-    sampleElevatorClip(node.position,node.quaternion,clip,time);
-    node.position.x *= -1;
-    node.quaternion.y *= -1;
-    node.quaternion.z *= -1;
+    sampleModelTrack(node,clip,time);
   };
 }
 
