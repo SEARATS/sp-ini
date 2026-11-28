@@ -127,22 +127,22 @@ async function camera() {
       if (region.canvas) await resize(1120, 800);
       images.push({ file:file+".png", title });
     },
-    async radarGif() {
-      const file = "33-radar-animation.gif";
+    async gif(file:string,title:string,frames=48,update?:(i:number)=>Promise<void>) {
       const clip = await evaluate("(" + measure.toString() + ")({preview:true})");
       const dir = await fs.mkdtemp(path.join(tmpdir(),"sp-ini-gif-"));
       try {
         const start = performance.now();
         const fps = 12;
-        for (let i=0;i<4*fps;i++) {
-          await delay(Math.max(0,start + i*1000/fps - performance.now()));
+        for (let i=0;i<frames;i++) {
+          if (update) {await update(i);await delay(65);}
+          else await delay(Math.max(0,start + i*1000/fps - performance.now()));
           const {data} = await call<{data:string}>("Page.captureScreenshot",{format:"png",fromSurface:true,clip});
           await fs.writeFile(path.join(dir,String(i).padStart(3,"0")+".png"),Buffer.from(data,"base64"));
         }
         execFileSync("ffmpeg",["-v","error","-y","-framerate",String(fps),"-i",path.join(dir,"%03d.png"),
           "-filter_complex","split[a][b];[a]palettegen[p];[b][p]paletteuse=dither=bayer","-loop","0",
           path.join(process.env.SP_GALLERY_OUTPUT,file)],{windowsHide:true});
-        images.push({file,title:"Rotating search radars on the stock Spruance VLS"});
+        images.push({file,title});
       } finally { await fs.rm(dir,{recursive:true,force:true}); }
     },
     async finish() {
