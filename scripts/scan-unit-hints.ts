@@ -64,6 +64,13 @@ async function scan(root: string) {
   }
   await visit(root);
   if (!files || !evidence.size) throw Error("No annotated vanilla INIs found in " + root);
+  // SilhouetteAreaBaker writes SI areas and volume. ObjectBaseLoader passes compartment height to the model transform.
+  for (const group of ["vessels","aircraft","land_units","biologic","ammunition"]) {
+    for (const [key,unit] of Object.entries({frontalarea:"m²",sidearea:"m²",bottomarea:"m²",volume:"m³",compartmentsheight:"uu"})) {
+      if (key==="compartmentsheight" && group==="ammunition") continue;
+      evidence.set(JSON.stringify([group,"general",key,"scalar"]), new Set([unit]));
+    }
+  }
   const rows = [...evidence.keys()].sort().filter(id => evidence.get(id).size === 1)
     .map(id => [...JSON.parse(id), ...evidence.get(id)]);
   const file = path.resolve(__dirname, "../src/unit-hints.json");
