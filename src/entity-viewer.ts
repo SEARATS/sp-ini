@@ -1,7 +1,9 @@
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, ConeGeometry, Group, MathUtils, Mesh, MeshBasicMaterial, MeshPhongMaterial, OctahedronGeometry, RepeatWrapping, SRGBColorSpace, TextureLoader, Vector3, type LoadingManager } from "three";
-import type { EntityPart, EntityScene, Vector } from "./entity-model";
+import { visibleRoutePoints } from "./entity-model";
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, ConeGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshPhongMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, RepeatWrapping, Sphere, SRGBColorSpace, TextureLoader, Vector3, type LoadingManager } from "three";
+import { deckPointSection, type EntityElevator, type EntityObject, type EntityPart, type EntityScene, type EntitySpin, type Vector } from "./entity-model";
+import { sampleElevatorClip, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
 import type { OutlineNode } from "./model-outline";
-import { objectColor, previewColors, type PreviewColor } from "./preview-colors";
+import { deckPointColor, flightPathColor, objectColor, previewColors, type PreviewColor } from "./preview-colors";
 
 function floats(encoded: string) {
   return new Float32Array(Uint8Array.from(atob(encoded), char=>char.charCodeAt(0)).buffer);
@@ -13,22 +15,165 @@ function transform(node:Group, position:Vector, rotation:Vector) {
   node.rotation.set(rx,-ry,-rz,"YXZ");
 }
 
+export function elevatorClips(lift:EntityElevator) {
+  return [lift.raise,lift.lower].filter(timedElevatorClip);
+}
+export function poseElevator(view:ReturnType<typeof assembledEntity>, part:EntityPart, lift:EntityElevator, selection:string) {
+  const node=view.nodes.get(part.id);
+  const platform=view.platforms.get(part.id);
+  if (platform) {
+    platform.outline.visible=!!selection;
+    platform.fill.visible=selection==="animate";
+  }
+  const [motion,index]=selection.split("/");
+  const steps=motion==="raise" || motion==="lower" ? lift[motion] : [];
+  const pose=steps[Number(index)] ?? part;
+  transform(node,pose.position,pose.rotation);
+  if (selection!=="animate") return;
+  const clips=elevatorClips(lift), duration=clips.reduce((sum,clip)=>sum+clip.at(-1).time,0);
+  if (!duration) return;
+  return (elapsed:number, motion?:ElevatorMotion)=>{
+    let time=motion ? elapsed : elapsed % duration;
+    let clip=motion ? lift[motion] : clips[0];
+    if (!motion && clips.length>1 && time>=clip.at(-1).time) {
+      time-=clip.at(-1).time;
+      clip=clips[1];
+    }
+    sampleElevatorClip(node.position,node.quaternion,clip,time);
+    node.position.x *= -1;
+    node.quaternion.y *= -1;
+    node.quaternion.z *= -1;
+  };
+}
+
 export function entityGeometry(data: EntityScene["geometry"][number]) {
   const geometry = new BufferGeometry();
   geometry.setAttribute("position",new BufferAttribute(floats(data.positions),3));
   geometry.setAttribute("uv",new BufferAttribute(floats(data.uvs),2));
-  geometry.computeVertexNormals();
+  if (data.normals) geometry.setAttribute("normal",new BufferAttribute(floats(data.normals),3));
+  else geometry.computeVertexNormals();
   return geometry;
 }
 
-export function assembledEntity(scene: EntityScene, manager: LoadingManager, meshes = scene.geometry.map(entityGeometry)) {
+/** Bind after applying the INI pose. Reflecting Unity's X flips rotation about Y and Z. */
+export function bindEntitySpins(nodes:Map<string,Group>, spins:EntitySpin[] = []) {
+  const axes = {x:new Vector3(1,0,0),y:new Vector3(0,-1,0),z:new Vector3(0,0,-1)};
+  const tracks = spins.flatMap(({part,axis,rpm})=>{
+    const node = nodes.get(part);
+    return node ? [{node,rest:node.quaternion.clone(),axis:axes[axis],rpm}] : [];
+  });
+  const turn = new Quaternion();
+  if (tracks.length) return (seconds:number)=>{
+    for (const {node,rest,axis,rpm} of tracks) {
+      turn.setFromAxisAngle(axis,((seconds * rpm / 60) % 1) * 2 * Math.PI);
+      node.quaternion.copy(rest).multiply(turn);
+    }
+  };
+}
+
+// Give each taxi segment a narrow, pickable surface in the deck plane.
+function taxiGeometry(points:Vector[], width:number) {
+  const geometry = new BufferGeometry(), vertices:number[] = [], indices:number[] = [];
+  const [x,y,z] = points[0];
+  for (let i=1;i<points.length;i++) {
+    const a = points[i-1], b = points[i];
+    const dx = a[0]-b[0], dz = b[2]-a[2], length = Math.hypot(dx,dz);
+    function ribbon(sideX:number,sideZ:number) {
+      const start = vertices.length/3;
+      for (const p of [a,b]) for (const sign of [-1,1])
+        vertices.push(x-p[0]+sign*sideX,p[1]-y,p[2]-z+sign*sideZ);
+      indices.push(start,start+1,start+2,start+1,start+3,start+2);
+    }
+    if (length>1e-9) ribbon(dz/length*width/2,-dx/length*width/2);
+    else if (a[1]!==b[1]) {
+      // A vertical ride needs width in both side views.
+      ribbon(width/2,0);
+      ribbon(0,width/2);
+    }
+  }
+  geometry.setAttribute("position",new Float32BufferAttribute(vertices,3));
+  geometry.setIndex(indices);
+  return geometry;
+}
+
+// The triangle points forward (+Z) from the edge of the square.
+function deckMarker(heading:number | undefined) {
+  if (heading===undefined) return new PlaneGeometry(1.7,1.7).rotateX(-Math.PI/2);
+  const geometry=new BufferGeometry();
+  geometry.setAttribute("position",new Float32BufferAttribute([
+    -0.85,0,-0.85, -0.85,0,0.85, 0.85,0,0.85, 0.85,0,-0.85,
+    -0.32,0,0.85, 0,0,2.15, 0.32,0,0.85
+  ],3));
+  geometry.setIndex([0,1,2,0,2,3,4,5,6]);
+  return geometry;
+}
+
+function routeGeometry(route:EntityObject["route"],width:number) {
+  const {kind}=route, points=visibleRoutePoints(route);
+  if (points.length===1) return new PlaneGeometry(width*4,width*4).rotateX(-Math.PI/2);
+  if (kind==="taxiPaths") return taxiGeometry(points,width);
+  const [x,y,z] = points[0];
+  return new BufferGeometry().setFromPoints(points.map(p=>new Vector3(x-p[0],p[1]-y,p[2]-z)));
+}
+
+export function entityBounds(model:Group, includeAir = false) {
+  const box = new Box3();
+  model.updateMatrixWorld(true);
+  model.traverse(node=>{
+    if ((node instanceof Mesh || node instanceof Line) &&
+      (node.userData.routeKind!=="airPaths" || (includeAir && node.layers.mask))) box.expandByObject(node);
+  });
+  return box.getBoundingSphere(new Sphere());
+}
+
+const decoding = new WeakMap<ReturnType<TextureLoader["load"]>,Promise<boolean>>();
+export function entityTexture(loader:TextureLoader, data:EntityScene["textures"][number]) {
+  let finish:(ok:boolean)=>void;
+  const ready=new Promise<boolean>(resolve=>{finish=resolve;});
+  const texture = loader.load("data:image/png;base64,"+data.png,()=>finish(true),undefined,()=>finish(false));
+  decoding.set(texture,ready);
+  texture.colorSpace = SRGBColorSpace;
+  texture.wrapS = texture.wrapT = RepeatWrapping;
+  return texture;
+}
+
+export function applyEntityTexture(material:MeshPhongMaterial, texture:ReturnType<typeof entityTexture>,
+    data:EntityScene["textures"][number]) {
+  const apply=(ok:boolean)=>{
+    if (material.userData.pendingMap!==texture) return;
+    delete material.userData.pendingMap;
+    material.map=ok ? texture : null;
+    material.color.setHex(ok ? 0xffffff : 0xaaaaaa);
+    material.userData.missingDiffuse=!ok;
+    material.alphaTest=ok && data.alpha==="cutout" ? 0.5 : 0;
+    material.transparent=ok && data.alpha==="blend";
+    material.depthWrite=!material.transparent;
+    material.needsUpdate=true;
+  };
+  material.userData.pendingMap=texture;
+  if (texture.image) apply(true);
+  else void decoding.get(texture)?.then(apply);
+}
+
+export function partNode(part:EntityPart) {
+  const node = new Group();
+  node.name = part.name;
+  transform(node,part.position,part.rotation);
+  node.scale.fromArray(part.scale);
+  return node;
+}
+
+export function assembledEntity(scene: EntityScene, manager: LoadingManager, meshes = scene.geometry.map(entityGeometry),
+    textures = scene.textures.map(t=>entityTexture(new TextureLoader(manager),t))) {
   const model = new Group();
   const tree = (name: string): OutlineNode => ({name, tree:true, children:[], parts:[]});
   const meshTree = tree("Meshes"), colliderTree = tree("Colliders"), objectTree = tree("Objects");
   const byId = new Map(scene.parts.map(part=>[part.id,part]));
   const nodes = new Map<string,Group>(), rows = new Map<string,OutlineNode>();
+  const platformIds=new Set(scene.elevators?.map(lift=>lift.part));
+  const platforms=new Map<string,{outline:LineSegments;fill:Mesh}>();
   const objectColliders = new Map<string,string[]>();
-  const widgets = new Map<string,Mesh>(), surfaces = new Map<string,Mesh<BufferGeometry,MeshBasicMaterial | MeshPhongMaterial>>();
+  const widgets = new Map<string,Mesh | Line>(), surfaces = new Map<string,Mesh<BufferGeometry,MeshBasicMaterial | MeshPhongMaterial>>();
   const objectGroups = new Map((scene.objects || []).map(obj=>[obj.name.toLowerCase(),obj.group]));
   function colliderColor(part: EntityPart): PreviewColor {
     const owners = part.referencedBy || [];
@@ -37,24 +182,14 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     if (part.hullCollider) return "hull";
     if (groups.includes("Magazines")) return "magazine";
     if (groups.includes("Sensors")) return "sensor";
+    if (groups.includes("Flight deck")) return "flight";
     if (owners.length) return "object";
     const magazineName = /(?:^|[^a-z])mag(?:azine)?(?:$|[^a-z])/i;
     if ([part.name,part.meshName].some(name=>name && magazineName.test(name))) return "magazine";
     return "unassigned";
   }
-  const loader = new TextureLoader(manager);
-  const textures = scene.textures.map(({png})=>{
-    const texture = loader.load("data:image/png;base64,"+png);
-    texture.colorSpace = SRGBColorSpace;
-    texture.wrapS = texture.wrapT = RepeatWrapping;
-    return texture;
-  });
   for (const part of scene.parts) {
-    const node = new Group();
-    node.name = part.name;
-    transform(node,part.position,part.rotation);
-    node.scale.fromArray(part.scale);
-    nodes.set(part.id,node);
+    nodes.set(part.id,partNode(part));
     rows.set(part.id,{name:part.name,meshName:part.meshName,entityId:part.id,children:[],parts:[],
       colliderStyle:part.collider ? colliderColor(part) : undefined});
   }
@@ -80,22 +215,35 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     }
     if (!shape) continue;
     const map = textures[part.texture];
-    const alpha = scene.textures[part.texture]?.alpha;
     const surface = new Mesh(shape,part.collider
       ? new MeshBasicMaterial({color:previewColors[rows.get(part.id).colliderStyle]})
-      : new MeshPhongMaterial({color:map ? 0xffffff : 0xaaaaaa, map:map || null, alphaTest:alpha === "cutout" ? 0.5 : 0,
-        transparent:alpha === "blend", depthWrite:alpha !== "blend"}));
+      : new MeshPhongMaterial({color:0xaaaaaa}));
+    if (map && surface.material instanceof MeshPhongMaterial) applyEntityTexture(surface.material,map,scene.textures[part.texture]);
     if (part.missingDiffuse && !part.collider) surface.material.userData.missingDiffuse = true;
     for (const name of part.referencedBy || []) {
       const key = name.toLowerCase();
       if (!objectColliders.has(key)) objectColliders.set(key,[]);
       objectColliders.get(key).push(part.id);
     }
+    surface.castShadow = !part.collider && part.castShadows !== false;
+    surface.receiveShadow = !part.collider;
     surface.name = part.name;
     surface.userData.partId = part.id;
     surface.userData.previewRole = rows.get(part.id).colliderStyle;
     if (part.collider) surfaces.set(part.id,surface);
     node.add(surface);
+    if (platformIds.has(part.id)) {
+      const outline=new LineSegments(new EdgesGeometry(shape),new LineBasicMaterial({color:previewColors.flight,depthTest:false,depthWrite:false}));
+      const fill=new Mesh(shape,new MeshBasicMaterial({color:previewColors.flight,transparent:true,opacity:0.42,depthTest:false,depthWrite:false}));
+      for (const overlay of [fill,outline]) {
+        overlay.userData.partId=part.id;
+        overlay.userData.platformOverlay=true;
+        overlay.visible=false;
+      }
+      node.add(fill);
+      node.add(outline);
+      platforms.set(part.id,{outline,fill});
+    }
     rows.get(part.id).parts.push({id:part.id,collider:part.collider});
   }
   const diameter = new Box3().setFromObject(model).getSize(new Vector3()).length() || 1;
@@ -110,39 +258,79 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     groups.get(obj.group).children.push(row);
     const parent = nodes.get(obj.anchor);
     if (!obj.position || !parent) continue;
-    const sensor = obj.group === "Sensors", weapon = obj.group === "Weapons";
-    const shape = sensor ? new OctahedronGeometry(1) : weapon ? new ConeGeometry(1,2,4) : new BoxGeometry(1.5,1.5,1.5);
-    const widget = new Mesh(shape,new MeshBasicMaterial({color:previewColors[objectColor(obj.group)],
-      depthTest:false,depthWrite:false}));
+    const role = objectColor(obj.group);
+    const deckPoint = deckPointSection.test(obj.name);
+    const size = diameter*0.009/(parent.matrixWorld.getMaxScaleOnAxis() || 1);
+    const shape = obj.route ? routeGeometry(obj.route,size*0.26) :
+      deckPoint ? deckMarker(obj.heading) :
+      role==="sensor" ? new OctahedronGeometry(1) : role==="weapon" ? new ConeGeometry(1,2,4) : new BoxGeometry(1.5,1.5,1.5);
+    const style = {color:obj.route ? flightPathColor : deckPoint ? deckPointColor : previewColors[role],depthTest:false,depthWrite:false};
+    const widget = obj.route?.kind==="airPaths" && obj.route.points.length>1
+      ? new Line(shape,new LineBasicMaterial(style))
+      : new Mesh(shape,new MeshBasicMaterial({...style,
+        ...(deckPoint || obj.route ? {side:DoubleSide} : {})}));
     const [x,y,z] = obj.position;
     widget.position.set(-x,y,z);
-    const scale = parent.matrixWorld.getMaxScaleOnAxis();
-    widget.scale.setScalar(diameter*0.009/(scale || 1));
+    if (obj.heading!==undefined) widget.rotation.y=-MathUtils.degToRad(obj.heading);
+    if (obj.route) {
+      widget.userData.pathWidth = size*0.26;
+      widget.userData.routeKind = obj.route.kind;
+    }
+    else widget.scale.setScalar(size);
     widget.userData.partId=obj.id;
     widget.userData.widget=true;
-    widget.userData.previewRole=objectColor(obj.group);
-    widget.userData.colliderIds=objectColliders.get(obj.name.toLowerCase());
+    widget.userData.previewRole=role;
+    if (!deckPoint && !obj.route) widget.userData.colliderIds=objectColliders.get(obj.name.toLowerCase());
     widget.userData.color=widget.material.color.getHex();
-    widget.renderOrder=10;
+    widget.userData.deckPoint=deckPoint;
+    widget.renderOrder=deckPoint ? 14 : obj.route ? 9 : 10;
     parent.add(widget);
     widgets.set(obj.id,widget);
-    row.parts.push({id:obj.id,collider:false,widget:true});
+    row.parts.push({id:obj.id,collider:false,widget:true,routeKind:obj.route?.kind});
   }
-  return {model,outline:[meshTree,colliderTree,objectTree],surfaces,nodes,widgets};
+  return {model,outline:[meshTree,colliderTree,objectTree],surfaces,nodes,widgets,platforms,meshes,textures};
 }
 
 // Most INI edits only move parts, toggle visibility or change source lines. Keep their GPU assets.
-export function patchEntity(view:ReturnType<typeof assembledEntity>, before:EntityScene, after:EntityScene) {
-  const partShape = ({source,position,rotation,visible,...rest}:EntityPart)=>rest;
-  const objectShape = ({source,position,placement,firingArcs,elevationArc,...rest}:NonNullable<EntityScene["objects"]>[number])=>({...rest,placed:!!position});
-  if (before.geometry.length!==after.geometry.length || before.textures.length!==after.textures.length ||
-    before.geometry.some((g,i)=>g.positions!==after.geometry[i].positions || g.uvs!==after.geometry[i].uvs) ||
-    before.textures.some((t,i)=>t.png!==after.textures[i].png || t.alpha!==after.textures[i].alpha) ||
+export function patchEntity(view:ReturnType<typeof assembledEntity>, before:EntityScene, after:EntityScene, loader?:TextureLoader) {
+  const partShape = ({source,position,rotation,visible,texture,missingDiffuse,...rest}:EntityPart)=>loader ? rest : {...rest,texture,missingDiffuse};
+  const objectShape = ({source,position,heading,placement,firingArcs,elevationArc,route,...rest}:EntityObject)=>({...rest,placed:!!position,directed:heading!==undefined,kind:route?.kind,single:route?.points.length===1});
+  if (before.geometry.length!==after.geometry.length || (!loader && before.textures.length!==after.textures.length) ||
+    JSON.stringify(before.elevators?.map(e=>e.part))!==JSON.stringify(after.elevators?.map(e=>e.part)) ||
+    before.geometry.some((g,i)=>g.positions!==after.geometry[i].positions || g.uvs!==after.geometry[i].uvs || g.normals!==after.geometry[i].normals) ||
+    (!loader && before.textures.some((t,i)=>t.png!==after.textures[i].png || t.alpha!==after.textures[i].alpha)) ||
     JSON.stringify(before.parts.map(partShape))!==JSON.stringify(after.parts.map(partShape)) ||
     JSON.stringify(before.objects?.map(objectShape))!==JSON.stringify(after.objects?.map(objectShape))) return false;
+  if (loader) {
+    const old=new Map(before.textures.map((t,i)=>[t,view.textures[i]]));
+    const maps=after.textures.map((t,i)=>old.get(t) ?? (t.png===before.textures[i]?.png && t.alpha===before.textures[i]?.alpha
+      ? view.textures[i] : entityTexture(loader,t)));
+    for (const [i,part] of after.parts.entries()) {
+      if (part.collider || (view.textures[before.parts[i].texture]===maps[part.texture] && part.missingDiffuse===before.parts[i].missingDiffuse)) continue;
+      const surface=view.nodes.get(part.id).children.find(c=>c instanceof Mesh && c.material instanceof MeshPhongMaterial) as Mesh<BufferGeometry,MeshPhongMaterial>;
+      if (!surface) continue;
+      const mat=surface.material;
+      if (maps[part.texture]) applyEntityTexture(mat,maps[part.texture],after.textures[part.texture]);
+      else {
+        delete mat.userData.pendingMap;
+        mat.map=null; mat.color.setHex(0xaaaaaa); mat.alphaTest=0; mat.transparent=false; mat.depthWrite=true;
+        mat.userData.missingDiffuse=part.missingDiffuse; mat.needsUpdate=true;
+      }
+    }
+    const keep=new Set(maps);
+    for (const t of view.textures) if (!keep.has(t)) t.dispose();
+    view.textures=maps;
+  }
   for (const part of after.parts) transform(view.nodes.get(part.id),part.position,part.rotation);
-  for (const obj of after.objects || []) {
-    if (obj.position) view.widgets.get(obj.id)?.position.set(-obj.position[0],obj.position[1],obj.position[2]);
+  for (const [i,obj] of (after.objects || []).entries()) {
+    const widget = view.widgets.get(obj.id);
+    if (!widget || !obj.position) continue;
+    widget.position.set(-obj.position[0],obj.position[1],obj.position[2]);
+    if (obj.heading!==undefined) widget.rotation.y=-MathUtils.degToRad(obj.heading);
+    if (obj.route && JSON.stringify(visibleRoutePoints(obj.route))!==JSON.stringify(visibleRoutePoints(before.objects[i].route))) {
+      widget.geometry.dispose();
+      widget.geometry = routeGeometry(obj.route,widget.userData.pathWidth);
+    }
   }
   return true;
 }
