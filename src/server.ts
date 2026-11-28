@@ -27,6 +27,7 @@ import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
 import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
+import {formValues,type FormValueRequest} from "./ini-form-values";
 import {formSuggestions} from "./ini-form";
 
 const connection = createConnection();
@@ -217,16 +218,14 @@ async function meshAt(params) {
   await building;
   return meshes.resolve(doc, uri, entry, catalog);
 }
-connection.onCompletion(async p => {
-  const uri = p.textDocument.uri, doc = parsed.get(uri);
-  const entry = doc?.entries.find(e => e.line === p.position.line);
-  if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && p.position.character > doc.lines[entry.line].indexOf("=")) {
-    await building;
-    return catalog.materialFolders.complete(entry,p.position.character);
+async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line:number;character:number}) {
+  const entry = doc?.entries.find(e => e.line === position.line);
+  if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && position.character > doc.lines[entry.line].indexOf("=")) {
+    return catalog.materialFolders.complete(entry,position.character);
   }
-  const info = await context(p);
-  if (entry && isMesh(entry, meshColliderSections(doc)) && p.position.character >= entry.valueStart &&
-      p.position.character <= entry.valueStart + entry.value.length) {
+  const info = doc && inspect(doc,uri,position,catalog);
+  if (entry && isMesh(entry, meshColliderSections(doc)) && position.character >= entry.valueStart &&
+      position.character <= entry.valueStart + entry.value.length) {
     const refs = await meshes.resolve(doc, uri, entry, catalog, undefined, undefined, true);
     const byModel = new Map<string, MeshTags>();
     const items = refs.map(r => {
@@ -238,9 +237,20 @@ connection.onCompletion(async p => {
     })
       .sort((a,b) => a.sortText.localeCompare(b.sortText));
     return completions({ raw: doc.lines[entry.line], start: entry.valueStart, end: entry.valueStart + entry.value.length,
-      kind: 18, suffix: "", items }, p.position);
+      kind: 18, suffix: "", items }, position);
   }
-  return completions(info, p.position);
+  return completions(info, position);
+}
+connection.onCompletion(async p=>{
+  await building;
+  return completeAt(p.textDocument.uri,parsed.get(p.textDocument.uri),p.position);
+});
+connection.onRequest("seapower/formValues",async (request:FormValueRequest)=>{
+  await building;
+  return formValues(request,catalog,async (uri,doc,position)=>{
+    const result=await completeAt(uri,doc,position);
+    return (Array.isArray(result) ? result : result.items).map(item=>item.label);
+  });
 });
 connection.onDefinition(async p => {
   const refs = await meshAt(p) ?? exact(await context(p));
