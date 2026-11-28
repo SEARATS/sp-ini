@@ -6,8 +6,10 @@ import * as vscode from "vscode";
 import { LanguageClient, ProgressType, TransportKind } from "vscode-languageclient/node";
 import { randomUUID } from "node:crypto";
 import type { EntityProgress } from "./entity-model";
-import { referencePatterns } from "./previews";
+import { referencePatterns,referenceRoots } from "./previews";
+import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
+import { registerIniForm } from "./ini-form-editor";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 let client;
@@ -57,9 +59,9 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { blenderPath:config.get("blenderPath"), unitHints: config.get("unitHints.enabled"), search: config.get("search"), searchPaths: config.get("searchPaths"),
-    gameDirectory: config.get("gameDirectory"), localModDirectories: config.get("localModDirectories"),
-    workshopDirectories: config.get("workshopDirectories") };
+  return { blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+    gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
+    workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
 
 async function activate(context) {
@@ -112,6 +114,8 @@ async function activate(context) {
         }
       } });
   await client.start();
+  context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
+    params=>client.sendRequest("seapower/formSuggestions",params)));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   const rebuild = async () => {

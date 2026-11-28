@@ -60,6 +60,12 @@
     },
     "customEditors": [
       {
+        "viewType": "seapower-ini.form",
+        "displayName": "Sea Power INI Editor",
+        "selector": [{ "filenamePattern": "*.[iI][nN][iI]" }],
+        "priority": "option"
+      },
+      {
         "viewType": "seapower-ini.obj",
         "displayName": "OBJ Preview",
         "selector": [
@@ -124,6 +130,7 @@
       }
     ],
     "commands": [
+      { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       { "command": "seapower-ini.exportIniData", "title": "Export INI Data…", "category": "Sea Power INI" },
       {
         "command": "seapower-ini.previewBlend",
@@ -228,6 +235,7 @@
         }
       ],
       "editor/title": [
+        { "command": "seapower-ini.editForm", "when": "resourceExtname =~ /[.]ini$/i && activeCustomEditorId != seapower-ini.form", "group": "navigation" },
         {
           "command": "seapower-ini.previewObj",
           "when": "resourceExtname =~ /[.]obj$/i && activeCustomEditorId != seapower-ini.obj",
@@ -245,6 +253,7 @@
         }
       ],
       "explorer/context": [
+        { "command": "seapower-ini.editForm", "when": "!explorerResourceIsFolder && resourceExtname =~ /[.]ini$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
         {
           "command": "seapower-ini.previewBlend",
