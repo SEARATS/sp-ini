@@ -9,7 +9,7 @@ import { unityPropertyDiagnostics } from "./material-properties";
 import { analyze } from "./analysis";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { roots } from "./roots";
-import { Catalog, buildCatalog, uriKey } from "./catalog";
+import { Catalog, buildCatalog, family, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
@@ -107,6 +107,11 @@ connection.onCodeAction(({ textDocument, context }) => {
   return context.diagnostics.map(diagnostic => moveMisplacedKey(document, doc, diagnostic, versionedEdits)).filter(Boolean);
 });
 connection.onInitialized(() => refresh().catch(error => connection.console.error(String(error))));
+connection.onRequest("seapower/formWarnings",async ({uri,text})=>{
+  await building;
+  const doc=parse(text);
+  return [...catalog.vanillaUsage.warnings(family(uri,doc),doc)].map(({section,message})=>({line:section.line,message}));
+});
 connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
   await building;
   return formSuggestions(catalog,uri,parse(text),line);

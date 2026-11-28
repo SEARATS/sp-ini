@@ -593,6 +593,7 @@
   "scripts": {
     "analyze": "tsx src/lint.ts",
     "icon": "tsx scripts/icon.ts",
+    "scan:common": "tsx scripts/scan-common.ts",
     "scan:units": "tsx scripts/scan-unit-hints.ts",
     "build": "tsx scripts/build.ts",
     "test:fbx": "tsx scripts/build-fbx.ts && tsx scripts/check-fbx.ts",
