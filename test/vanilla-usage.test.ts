@@ -1,11 +1,12 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {MissingEntries} from "../src/missing-entries";
 import {Catalog} from "../src/catalog";
 import {diagnostics} from "../src/features";
 import {parse} from "../src/ini";
 import {formSections,formSuggestions} from "../src/ini-form";
 
-test("rank and warn using distinct standalone vanilla files of the same unit type",()=>{
+test("stock ranking and configured omission severities are independent",()=>{
   const catalog=new Catalog(),uri="file:///mod/vessels/example.ini";
   function add(n:number,source:string,type:string,body:string) {
     const rel="vessels/"+type+n+".ini";
@@ -18,8 +19,11 @@ test("rank and warn using distinct standalone vanilla files of the same unit typ
   }
   const source="[General]\nUnitType=Vessel",suggestions=formSuggestions(catalog,uri,parse(source));
   assert.equal(suggestions[0].name,"Physics");
-  const missing=(text:string)=>diagnostics(parse(text),catalog,uri).filter(d=>d.code.startsWith("missing-common"));
-  assert.deepEqual(missing(source).map(d=>d.message),["Missing [Physics]. It appears in 25 of 25 standalone vanilla vessel files."]);
+  const rules=new MissingEntries({vessels:{vessel:{properties:{"Physics/Drag":"error","Physics/Test":"off"},sections:{Physics:"hint"}}}});
+  const missing=(text:string)=>diagnostics(parse(text),catalog,uri,rules).filter(d=>
+    d.message==="Missing [Physics]." || d.message==="Missing Drag in [Physics].");
+  assert.deepEqual(missing(source).map(d=>d.severity),[4]);
+  assert.deepEqual(missing(source+"\n[Physics]").map(d=>d.severity),[1]);
   assert.equal(missing(source+"\n[Physics]")[0].code,"missing-common-property");
   assert.equal(missing(source+"\n[Physics] ; sp-ini-ignore missing-common-property").length,0);
   assert.equal(missing("#!extend base.ini\n"+source).length,0);
@@ -35,6 +39,21 @@ test("the shipped profile supplies suggestions and warnings without a game direc
   assert.ok(formSuggestions(catalog,project,vessel,2).some(i=>i.name==="ASW_Capability"));
   assert.ok(diagnostics(vessel,catalog,project).some(d=>d.code==="missing-common-section" && d.message.includes("[Physics]")));
   assert.ok(!diagnostics(plane,catalog,"file:///mod/aircraft/example.ini").some(d=>d.message.includes("[Physics]")));
+});
+
+test("individual section and property rules support custom names, separate levels and off",()=>{
+  const rules=new MissingEntries({vessels:{vessel:{
+    sections:{physics:"off",SensorRig:"error"},properties:{"General/ArmorType":"off","sensorrig/Mode":"information"}
+  }}});
+  const check=(text:string)=>[...rules.check("vessels",parse(text))];
+  const header="[General]\nUnitType=Vessel";
+  const absent=check(header);
+  assert.ok(absent.some(d=>d.message==="Missing [SensorRig]." && d.severity===1));
+  assert.ok(!absent.some(d=>["Missing [Physics].","Missing ArmorType in [General].","Missing Mode in [SensorRig]."].includes(d.message)));
+  const present=check(header+"\n[SensorRig]");
+  assert.ok(present.some(d=>d.message==="Missing Mode in [SensorRig]." && d.severity===3));
+  assert.ok(!check(header+"\n[SensorRig]\n[SensorRig]\nmODe=On").some(d=>d.message==="Missing Mode in [SensorRig]."));
+  assert.ok(!check(header.replace("Vessel","Submarine")).some(d=>d.message.includes("SensorRig")));
 });
 
 test("fields expose typed choices, numeric steppers and optional unit labels",()=>{
