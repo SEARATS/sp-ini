@@ -11,6 +11,7 @@ import { applyDisplay, placeAircraftMarker, previewLayer, type DisplaySettings }
 import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseDoors, poseElevator } from "./entity-viewer";
 import { doorDuration,type HangarDoors,type EntityScene } from "./entity-model";
 import { EntityStream } from "./entity-stream";
+import { particlePreview } from "./particle-preview";
 import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
 import type { Craft } from "./flight-speeds";
 import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
@@ -22,7 +23,7 @@ import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lig
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; particles?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -187,6 +188,17 @@ function selectObject(id: string | undefined, reveal: boolean) {
 const saved = vscode.getState();
 const animationToggle = document.querySelector<HTMLInputElement>("#animations");
 animationToggle.checked = saved?.animations ?? true;
+const particleToggle = document.querySelector<HTMLInputElement>("#particles");
+particleToggle.checked = saved?.particles ?? true;
+let particles:ReturnType<typeof particlePreview>, particleKey:string;
+function setParticles(id?:string, data:EntityScene["particles"]=[]) {
+  const key=JSON.stringify([id,data]);
+  if (key===particleKey) return;
+  particleKey=key;
+  if (particles) { scene.remove(particles.group); dispose(particles.group); }
+  particles=data.length ? particlePreview(data) : undefined;
+  if (particles) scene.add(particles.group);
+}
 const aircraftToggle=document.querySelector<HTMLInputElement>("#aircraft");
 aircraftToggle.checked=saved?.aircraft ?? true;
 const trafficFilters:TrafficFilters=saved?.trafficFilters ?? {};
@@ -283,6 +295,7 @@ document.addEventListener("keydown",event=>{if (event.key==="Escape" && pickedOb
 function animate(now:number) {
   const delta=(now-previousFrame)/1000;
   if (animationToggle.checked) animationSeconds += delta;
+  if (particles && particleToggle.checked) particles.clock.value+=delta;
   drawTraffic(delta);
   previousFrame = now;
   if (animationToggle.checked) sampleSpins?.(animationSeconds);
@@ -295,7 +308,9 @@ function animate(now:number) {
   for (const state of doorStates.values()) if (state.value==="animate") drawDoors(state);
   if (settings.arcs) for (const [id,{guides}] of arcGuides)
     placeSystemArcs(guides,active.view.model,active.view.widgets.get(id));
-  if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
+  const movingParts = (animationToggle.checked && (sampleSpins || liftStates.size || doorStates.size)) ||
+    (trafficGroup.visible && (liftStates.size || doorStates.size));
+  if (sun.castShadow && movingParts) renderer.shadowMap.needsUpdate = true;
   render();
   animationFrame = requestAnimationFrame(animate);
 }
@@ -303,13 +318,15 @@ function syncPlayback() {
   cancelAnimationFrame(animationFrame);
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
+  const hasParticles=!!particles?.group.children.length;
+  document.getElementById("particle-filter").hidden = !hasParticles;
   document.getElementById("aircraft-filter").hidden=!network?.deck.spots.some(s=>s.types.length);
-  if (((playable && animationToggle.checked) || (traffic?.playable && trafficVisible())) && !document.hidden) {
+  if (((playable && animationToggle.checked) || (hasParticles && particleToggle.checked) || (traffic?.playable && trafficVisible())) && !document.hidden) {
     previousFrame = performance.now();
     animationFrame = requestAnimationFrame(animate);
   }
 }
-animationToggle.onchange = aircraftToggle.onchange = changed;
+animationToggle.onchange = particleToggle.onchange = aircraftToggle.onchange = changed;
 document.addEventListener("visibilitychange",syncPlayback);
 let mode: EntityMode = entityModes.includes(saved?.mode) ? saved.mode : "Everything";
 let excluded = new Set<string>();
@@ -455,7 +472,7 @@ function changed() {
   updateDisplay();
   const elevatorPoses=Object.fromEntries([...liftStates].map(([name,lift])=>[name,lift.value]));
   const doorPoses=Object.fromEntries([...doorStates].map(([id,s])=>[id,s.value]));
-  vscode.setState({...settings, mode, doorPoses, animations:animationToggle.checked, aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
+  vscode.setState({...settings, mode, doorPoses, animations:animationToggle.checked, particles:particleToggle.checked, aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
 }
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,modelSources:selectedSources});
@@ -658,6 +675,11 @@ function draw() {
   render();
 }
 function render() {
+  if (particles) {
+    particles.group.visible=!!model?.visible && particleToggle.checked;
+    if (model) particles.group.position.copy(model.position);
+    particles.height.value=canvas.height;
+  }
   arcValues.hidden=!arcValues.childElementCount || !settings.arcs || hidden.has(pickedObject);
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
@@ -802,6 +824,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
     sampleSpins = bindEntitySpins(view.nodes,next.spins);
+    setParticles(id,next.particles);
     sampleSpins?.(animationSeconds);
     syncPlayback();
     excluded=excludedOverlays(next,mode);
@@ -843,6 +866,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
 async function load(data, layout?: ReturnType<typeof objLayout>) {
   const current = ++revision;
   sampleSpins = undefined;
+  setParticles();
   network=undefined; traffic=undefined; layoutKey=undefined; trafficGroup.visible=false;
   liftStates.clear();doorStates.clear();
   syncPlayback();
