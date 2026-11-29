@@ -132,7 +132,8 @@ class MeshFiles {
     return model;
   }
 
-  async resolve(doc, uri, entry, catalog, ctx = referenceContext(doc, uri, catalog), modelsByUri?: Map<string, Promise<ReturnType<typeof parseObj>>>, all = false) {
+  candidates(doc,entry,ctx,all=false) {
+    const catalog=ctx.catalog;
     if (!entry) return [];
     if (!isMesh(entry, ctx.meshColliders)) return [];
     const models = doc.sections.find(s => /^models$/i.test(s.name));
@@ -143,10 +144,13 @@ class MeshFiles {
     const context = { ...ctx, resources };
     const {file} = modelResourcePath(root.value);
     const explicit = /\.(obj|fbx)$/i.test(file);
-    const refs = explicit ? reference(root,file,context).refs : catalog.ordered([
+    return explicit ? reference(root,file,context).refs : catalog.ordered([
       ...reference(root,file+".obj",context).refs, ...reference(root,file+".fbx",context).refs,
       ...catalog.mirrorModels.get(file.toLowerCase()) || [], ...(!all && catalog.mirrorMeshes.get(entry.value.toLowerCase()) || [])
     ]);
+  }
+  async resolve(doc, uri, entry, catalog, ctx = referenceContext(doc, uri, catalog), modelsByUri?: Map<string, Promise<ReturnType<typeof parseObj>>>, all = false) {
+    const refs=this.candidates(doc,entry,ctx,all);
     const result = [];
     for (const { file } of refs) {
       let loading = modelsByUri?.get(file.uri);

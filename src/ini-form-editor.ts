@@ -1,6 +1,6 @@
 import {revealSourceDefinition} from "./source-navigation";
 import {randomUUID} from "node:crypto";
-import * as path from "node:path";
+import {referenceLocked} from "./reference-access";
 import * as vscode from "vscode";
 import type {FormValueRequest} from "./ini-form-values";
 import {unitHints} from "./unit-hints";
@@ -9,7 +9,7 @@ import {family} from "./catalog";
 import {parse} from "./ini";
 import {formEdits,formSections,type FormAction,type FormSuggestion} from "./ini-form";
 
-export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:()=>Promise<{dir:string}[]>,
+export function registerIniForm(context:vscode.ExtensionContext,
   suggest:(params:{uri:string;text:string;line?:number})=>Promise<FormSuggestion[]>,
   values:(params:FormValueRequest)=>Promise<string[]>) {
   const view="seapower-ini.form",dist=vscode.Uri.joinPath(context.extensionUri,"dist");
@@ -30,15 +30,11 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       const web=panel.webview, uri=document.uri;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const readRules=()=>new MissingEntries(vscode.workspace.getConfiguration("seapowerIni",uri).get<MissingSettings>("missingEntries"));
-      let missing=readRules(),references=await referenceFiles();
+      let missing=readRules();
       const matches=(patterns:Record<string,boolean>)=>Object.entries(patterns).some(([pattern,on])=>on && vscode.languages.match({pattern},document)>0);
       async function readOnly() {
         const files=vscode.workspace.getConfiguration("files",uri);
-        const fromReference=uri.scheme==="file" && references.some(root=>{
-          const rel=path.relative(root.dir,uri.fsPath);
-          return !path.isAbsolute(rel) && rel!==".." && !rel.startsWith(".."+path.sep);
-        });
-        if (fromReference || vscode.workspace.fs.isWritableFileSystem(uri.scheme)===false ||
+        if (referenceLocked(uri) || vscode.workspace.fs.isWritableFileSystem(uri.scheme)===false ||
             (matches(files.get("readonlyInclude",{})) && !matches(files.get("readonlyExclude",{})))) return true;
         if (uri.scheme==="untitled") return false;
         return vscode.workspace.fs.stat(uri).then(stat=>!!(stat.permissions & vscode.FilePermission.Readonly),()=>true);
@@ -61,8 +57,6 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       });
       const configs=vscode.workspace.onDidChangeConfiguration(async e=>{
         if (e.affectsConfiguration("seapowerIni.missingEntries",uri)) missing=readRules();
-        if (e.affectsConfiguration("seapowerIni.search",uri) || e.affectsConfiguration("seapowerIni.searchPaths",uri) ||
-            ["gameDirectory","localModDirectories","workshopDirectories"].some(key=>e.affectsConfiguration("seapowerIni."+key,uri))) references=await referenceFiles();
         if (e.affectsConfiguration("seapowerIni",uri) || e.affectsConfiguration("files",uri)) await snapshot();
       });
       let writing=false;

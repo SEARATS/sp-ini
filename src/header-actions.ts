@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {referenceLocked} from "./reference-access";
 import {promotedDivider} from "./ini-categories";
 
 export function registerHeaderActions() {
@@ -13,7 +14,7 @@ export function registerHeaderActions() {
   refresh();
   const command=vscode.commands.registerTextEditorCommand("seapower-ini.promoteHeader",(editor,edit,clicked)=>{
     const doc=editor.document,n=clicked?.lineNumber;
-    if (doc.languageId!=="seapower-ini" || clicked?.uri?.toString()!==doc.uri.toString() ||
+    if (referenceLocked(doc.uri) || doc.languageId!=="seapower-ini" || clicked?.uri?.toString()!==doc.uri.toString() ||
       !Number.isInteger(n) || n<1 || n>doc.lineCount) return;
     const line=doc.lineAt(n-1),text=promotedDivider(line.text);
     if (text!==undefined) edit.replace(line.range,text);
@@ -21,7 +22,7 @@ export function registerHeaderActions() {
   const kind=vscode.CodeActionKind.RefactorRewrite;
   const provider=vscode.languages.registerCodeActionsProvider("seapower-ini",{
     provideCodeActions(doc,range) {
-      if (!range.isSingleLine) return [];
+      if (!range.isSingleLine || referenceLocked(doc.uri)) return [];
       const line=doc.lineAt(range.start.line),text=promotedDivider(line.text);
       if (text===undefined) return [];
       const action=new vscode.CodeAction("Increase Header Priority",kind);
