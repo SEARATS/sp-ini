@@ -20,7 +20,7 @@ import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
 import { parse } from "./ini";
 import { unitHints } from "./unit-hints";
-import { moveMisplacedKey } from "./section-placement";
+import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
@@ -127,7 +127,7 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
 connection.onCodeAction(({ textDocument, context }) => {
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
   if (!document || !doc || (context.only && !context.only.includes("quickfix"))) return [];
-  return context.diagnostics.map(diagnostic => moveMisplacedKey(document, doc, diagnostic, versionedEdits)).filter(Boolean);
+  return context.diagnostics.flatMap(diagnostic => diagnosticFixes(document,doc,catalog,diagnostic,versionedEdits));
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -278,7 +278,10 @@ connection.onDefinition(async p => {
 });
 connection.onFoldingRanges(p => {
   const obj = openModels.get(uriKey(p.textDocument.uri));
-  if (!obj) return iniFolds(parsed.get(p.textDocument.uri)?.lines || []);
+  if (!obj) {
+    const doc=parsed.get(p.textDocument.uri);
+    return doc ? iniFolds(doc.lines,doc) : [];
+  }
   const lines = obj.getText().split(/\r\n|\r|\n/);
   return objFolds({ lineCount: lines.length, lineAt: i => ({ text: lines[i] }) });
 });

@@ -20,6 +20,15 @@ export const run = async () => {
   assert.ok(definitions.some(d => ("uri" in d ? d.uri : d.targetUri).fsPath.toLowerCase().endsWith(process.env.SEAPOWER_TEST_UNIT.toLowerCase() + ".ini")), "unit definition");
   assert.ok((await request<vscode.Hover[]>("Hover", pos.translate(0, -1))).length, "unit hover");
   assert.equal((await request<vscode.DocumentSymbol[]>("DocumentSymbol")).length, 2);
+  const links=await request<vscode.DocumentLink[]>("Link");
+  const source=links.find(link=>link.target?.scheme==="command" && link.target.path==="seapower-ini.openSource");
+  assert.ok(source,"unit link opens text source");
+  const args=JSON.parse(source.target.query);
+  await vscode.commands.executeCommand(source.target.path,...args);
+  const opened=vscode.window.activeTextEditor;
+  assert.equal(opened.document.uri.toString(),args[0]);
+  assert.equal(opened.selection.active.line,args[1]);
+  assert.ok(vscode.window.tabGroups.activeTabGroup.activeTab.input instanceof vscode.TabInputText);
   const vessel = await vscode.workspace.openTextDocument({ language: "seapower-ini",
     content: "[General]\nUnitType=Vessel\nArmorType=Heavyd\n[SensorSystem1]\nSystemName=SPS-48" });
   await vscode.window.showTextDocument(vessel);
