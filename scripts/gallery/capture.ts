@@ -336,7 +336,7 @@ export const run = async () => {
   const screen = await camera();
   try {
     if (process.env.SP_GALLERY_IMPORTS==="True") {
-      await screen.resize(1050,629);
+      await screen.resize(1050,702);
       await command("workbench.action.closeSidebar");
       await command("workbench.action.closeAuxiliaryBar");
       await command("seapower-ini.adjustImports");
