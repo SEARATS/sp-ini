@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Toggle **Particles** in the INI preview to see cavitation, wakes, and exhaust at their stock prefab emission points.
+- Expand **Particles** in the INI preview to toggle individual emitters. Choose **Debug widgets** to see their emission points, bounds, and velocity. The **Objects** checkbox controls object markers.
 
 - Right-click a Blender file and choose **Export Referenced Meshes…** to save the meshes used by project INIs in one OBJ or BLEND. The default format is configurable.
 
