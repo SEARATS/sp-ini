@@ -1,4 +1,9 @@
 import * as vscode from "vscode";
+import {family} from "./catalog";
+import {parse} from "./ini";
+import {formEdits,type FormAction} from "./ini-form";
+import {MissingEntries,type MissingSettings} from "./missing-entries";
+import {registerHeaderActions} from "./header-actions";
 import { suppression, sectionEdit } from "./ini-edits";
 
 function workspaceEdit(document, edits) {
@@ -26,7 +31,43 @@ function fixes(document, range, diagnostics) {
   return actions;
 }
 
+function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnostics:readonly vscode.Diagnostic[]) {
+  const active=diagnostics.filter(d=>d.source==="Sea Power INI" && d.range.intersection(range) &&
+    /^missing-common-(section|property)$/.test(String(typeof d.code==="object" ? d.code.value : d.code)));
+  if (!active.length) return [];
+  const parsed=parse(doc.getText()),settings=vscode.workspace.getConfiguration("seapowerIni",doc.uri);
+  const issues=new MissingEntries(settings.get<MissingSettings>("missingEntries")).check(family(doc.uri.toString(),parsed),parsed);
+  const actions:vscode.CodeAction[]=[];
+  for (const issue of issues) {
+    const diagnostic=active.find(d=>d.range.start.line===issue.section.line && d.message===issue.message);
+    if (!diagnostic) continue;
+    const {fix}=issue,title=fix.kind==="addSection" ? "Add ["+fix.name+"]" : "Set "+fix.name+" in ["+issue.section.name+"]…";
+    const action=new vscode.CodeAction(title,vscode.CodeActionKind.QuickFix);
+    action.diagnostics=[diagnostic];action.isPreferred=true;
+    action.command={title,command:"seapower-ini.applyMissingEntry",arguments:[doc.uri,doc.version,fix]};
+    actions.push(action);
+  }
+  return actions;
+}
+
 function registerIniActions() {
+  const applyMissing=vscode.commands.registerCommand("seapower-ini.applyMissingEntry",async (uri:vscode.Uri,version:number,fix:FormAction)=>{
+    const doc=await vscode.workspace.openTextDocument(uri);
+    if (fix.kind!=="addSection" && fix.kind!=="addProperty") return;
+    if (fix.kind==="addProperty") {
+      const value=await vscode.window.showInputBox({title:"Set "+fix.name,prompt:"Enter the INI value",
+        validateInput:input=>input.trim() ? undefined : "Enter a value."});
+      if (value===undefined) return;
+      fix={...fix,value};
+    }
+    if (doc.version!==version) return vscode.window.showInformationMessage("The INI changed. Run the Quick Fix again.");
+    try {
+      const edits=formEdits(parse(doc.getText()),fix,doc.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n");
+      const edit=new vscode.WorkspaceEdit();
+      for (const p of edits) edit.replace(uri,new vscode.Range(p.line,p.start,p.endLine,p.end),p.text);
+      return vscode.workspace.applyEdit(edit);
+    } catch(e) {await vscode.window.showErrorMessage(e.message);}
+  });
   const suppress = vscode.commands.registerTextEditorCommand("seapower-ini.suppress", async editor => {
     const doc = editor.document;
     const version = doc.version;
@@ -43,9 +84,9 @@ function registerIniActions() {
     if (section) return vscode.workspace.applyEdit(workspaceEdit(doc, section.edits));
   });
   const provider = vscode.languages.registerCodeActionsProvider("seapower-ini", {
-    provideCodeActions: (doc, range, context) => fixes(doc, range, context.diagnostics)
+    provideCodeActions: (doc, range, context) => [...missingFixes(doc,range,context.diagnostics),...fixes(doc,range,context.diagnostics)]
   }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] });
-  return vscode.Disposable.from(suppress, toggle, provider);
+  return vscode.Disposable.from(applyMissing, registerHeaderActions(), suppress, toggle, provider);
 }
 
 export { registerIniActions };

@@ -1,4 +1,11 @@
 import { ignoreSuffix } from "./ini-edits";
+export function tokens(value:string, offset:number) {
+  return [...value.matchAll(/[^,|]+/g)].map(match => {
+    const name = match[0].trim();
+    const start = offset + match.index + match[0].indexOf(name);
+    return { name, start, end: start + name.length };
+  }).filter(t => t.name);
+}
 const unitSection = /^(?:Taskforce\d+|Blue|Red|Neutral)(Vessel|Submarine|Aircraft|Helicopter|LandUnit|Biologic)\d+$/i;
 const directives = {
   extend: "Add entries to another INI file.",
@@ -14,9 +21,29 @@ function sectionGroup(name) {
     .replace(/\d+/g, "#");
 }
 
-export interface IniSource { uri: string; line: number; header: string }
-export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; source?: IniSource }
+export interface IniSource { uri: string; line: number; header: string; detail?: string }
+export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
+
+export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
+
+export function sectionDetail(section:IniSection) {
+  const label=field(section,"systemname")?.value || section.comment;
+  if (label || !/^taxipath\d+$/i.test(section.name)) return label;
+  const from=field(section,"from")?.value, to=field(section,"to")?.value;
+  return from && to ? from+" -> "+to : undefined;
+}
+
+export function isPlacementField(name:string) {
+  return /^(?:mount|attachmentpoint|spawn|despawn|(?:helicopter)?ride|local|mesh|collider)?(?:position|rotation)(?:offset)?$/i.test(name);
+}
+
+export function isColliderDeclaration(entry:IniEntry) {
+  return /^colliders$/i.test(entry.section?.name ?? "") && /^(?:mesh)?collider\d+$/i.test(entry.name);
+}
+export function isColliderBinding(entry:IniEntry) {
+  return isColliderDeclaration(entry) || /^(?:hold\d+_)?collider$/i.test(entry.name);
+}
 
 function parse(text: string) {
   const lines = text.split(/\r\n|\n|\r/);
@@ -48,7 +75,8 @@ function parse(text: string) {
       section = undefined;
       if (!match) issues.push({ line, message: "Expected a [section name]." });
       else if (!/^[ =*-]/.test(match[1])) {
-        section = { name: match[1], line, start: start + 1, keys: [] };
+        const comment = value.slice(content.length).replace(ignoreSuffix, "").replace(/^\s*(?:#|;|\/\/)/, "").trim();
+        section = { name: match[1], line, start: start + 1, keys: [], comment: comment || undefined };
         sections.push(section);
       }
       continue;

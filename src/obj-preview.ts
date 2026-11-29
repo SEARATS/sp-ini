@@ -1,3 +1,4 @@
+import {revealSourceDefinition} from "./source-navigation";
 import { randomBytes } from "node:crypto";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
@@ -33,9 +34,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
-  const openSource = vscode.commands.registerCommand("seapower-ini.openObjSource", async (url, line, column) => {
+  const openSource = vscode.commands.registerCommand("seapower-ini.openSource", async (url: string, line: number, column: number) => {
+    if (typeof url !== "string" || ![line,column].every(n => Number.isSafeInteger(n) && n >= 0)) return;
     const uri = vscode.Uri.parse(url);
-    if (uri.scheme !== "file" || !/\.obj$/i.test(uri.path)) return;
+    if (uri.scheme !== "file" || !/\.(ini|obj)$/i.test(uri.path)) return;
     const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, column, line, column), preview: true });
   });
@@ -45,22 +47,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     if (uri && /\.obj$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith", uri, viewType, vscode.ViewColumn.Beside);
   });
   function resolveCustomTextEditor(document, panel) {
-    // Definition navigation must open source even when OBJ defaults to the 3D editor.
-    const target = /^sp-ini-source=(\d+),(\d+),(\d+)$/.exec(document.uri.fragment);
-    if (target) {
-      const [, line, start, end] = target.map(Number);
-      const selection = new vscode.Range(line, start, line, end);
-      const column = panel.viewColumn;
-      setImmediate(async () => {
-        try {
-          const source = await vscode.workspace.openTextDocument(document.uri.with({ fragment: "" }));
-          await vscode.window.showTextDocument(source, { viewColumn: column, selection, preview: true });
-        } catch (error) {
-          vscode.window.showErrorMessage("Could not open OBJ source: " + error.message);
-        } finally { panel.dispose(); }
-      });
-      return;
-    }
+    if (revealSourceDefinition(document,panel)) return;
     panel.webview.options = { enableScripts: true, localResourceRoots: [dist, vscode.workspace.getWorkspaceFolder(document.uri)?.uri ?? vscode.Uri.joinPath(document.uri, "..")] };
     let timer;
     const send = () => {
@@ -219,7 +206,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
       <details id="model-sources" hidden><summary>Model sources</summary><ul></ul></details></div>
       <div id="filters"><div class="render-controls"><label><input id="meshes" aria-label="Meshes" type="checkbox" checked>Meshes</label>
-      <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option></select></div>
+      <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option>${/\.ini$/i.test(uri.path) ? '<option value="colored" selected>Colored</option>' : ""}</select></div>
       <div class="render-controls"><label><input id="colliders" aria-label="Colliders" type="checkbox" checked>Colliders</label>
       <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select></div>
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
@@ -295,6 +282,21 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
   const openEntity = vscode.commands.registerCommand("seapower-ini.previewEntity", resource => {
     const uri = resource || vscode.window.activeTextEditor?.document.uri;
     if (uri && /\.ini$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith",uri,entityType,vscode.ViewColumn.Beside);
+  });
+  const flightTarget=new Map<string,string>(), renderedPanels=new Map<string,vscode.WebviewPanel>();
+  const openFlight=vscode.commands.registerCommand("seapower-ini.openFlightSection",async (source:string,id:string)=>{
+    const document=vscode.window.activeTextEditor?.document;
+    if (!document || document.uri.scheme!=="file" || typeof source!=="string" ||
+        vscode.Uri.parse(source).toString()!==document.uri.toString() || !/\.ini$/i.test(document.uri.path) ||
+        !/^(?:flightdeck|(?:elevator|launchpoint|recoverypoint|taxipath|taxipoint)\d+)$/.test(id)) return;
+    const key=document.uri.toString(),panel=renderedPanels.get(key);
+    if (panel) {
+      panel.reveal(panel.viewColumn);
+      if(await panel.webview.postMessage({type:"focusFlight",id})) return;
+    }
+    flightTarget.set(key,id);
+    try {await vscode.commands.executeCommand("vscode.openWith",document.uri,entityType,vscode.ViewColumn.Beside);}
+    catch(error) {flightTarget.delete(key);throw error;}
   });
   const entity = vscode.window.registerCustomEditorProvider(entityType, {
     resolveCustomTextEditor(document,panel) {
@@ -376,7 +378,12 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         }
         if (message.type === "entityRendered") {
           const next=stagedSources.get(message.version);
-          if (message.applied && next) sources=next;
+          if (message.applied && next) {
+            sources=next;
+            const key=document.uri.toString(),id=flightTarget.get(key);
+            renderedPanels.set(key,panel);
+            if (id) {flightTarget.delete(key);void panel.webview.postMessage({type:"focusFlight",id});}
+          }
           stagedSources.delete(message.version);
           return;
         }
@@ -393,11 +400,14 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         cancel(); timer = setTimeout(update,350);
       });
       const indexed = onIndexChanged(()=>void update());
-      panel.onDidDispose(()=>{cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
+      panel.onDidDispose(()=>{
+        const key=document.uri.toString();
+        if(renderedPanels.get(key)===panel) renderedPanels.delete(key);
+        flightTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
       showViewer(panel, document.uri);
     }
   });
-  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
+  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
 }
 
 export { registerObjPreview };

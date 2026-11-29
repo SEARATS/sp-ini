@@ -23,6 +23,8 @@ export async function unitHints(doc: ReturnType<typeof parse>, file: string, ran
       if (line < range.start.line || line > range.end.line) continue;
       const key = name.toLowerCase();
       const end = valueStart + value.length;
+      if (context==="general" && /^(defaultcameradistance|mincameradistanceforeaft|mincameradistancebroadside|camerapivotheight)$/.test(key) &&
+          numericValue.test(value) && !value.includes(",")) {add(line,end,"uu");continue;}
       const deckUnit=(group==="vessels" || group==="land_units") && flightDeckUnit(context,key,value);
       if (deckUnit) { add(line,end,deckUnit); continue; }
       if (!numericValue.test(value)) continue;
