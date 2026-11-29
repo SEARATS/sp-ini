@@ -167,7 +167,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       :is(#entity-pickers,#elevators) li label { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:8px; align-items:center; }
       #entity-warnings { max-width:28rem; white-space:normal; }
       #filters { display:grid; grid-template-columns:auto auto; align-items:center; gap:4px 8px; margin:6px 0; }
-      #filters label, #aircraft-filter label, .row { display:inline-flex; align-items:center; gap:4px; }
+      #filters label, #aircraft-filter label, #particle-filter label, .row { display:inline-flex; align-items:center; gap:4px; }
       .aircraft-model-row { display:flex; align-items:center; gap:5px; }
       #aircraft-types > ul { padding-left:0; margin-top:5px; }
       .aircraft-model-row > button { display:inline-flex; align-items:center; justify-content:space-between; gap:4px;
@@ -191,7 +191,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       .render-controls:not([hidden]) { display:contents; }
       .render-branch > details, .render-branch > select { grid-area:1 / 2; }
       .render-branch > select { justify-self:end; font-size:inherit; width:8em; height:var(--branch-height); }
-      .render-branch > details > summary { padding-right:8.5em; }
+      .render-branch:has(> select) > details > summary { padding-right:8.5em; }
       input[type=checkbox] { margin:0; accent-color:var(--vscode-focusBorder); }
       ${Object.entries(previewColors).map(([name,color])=>`.row.${name} { color:${color}; }`).join("\n")}
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
@@ -210,13 +210,18 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div class="render-controls"><label><input id="colliders" aria-label="Colliders" type="checkbox" checked>Colliders</label>
       <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select></div>
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
-      <div id="object-filter" hidden><label><input id="objects" type="checkbox" checked>Object markers</label></div>
+      <div class="render-controls" hidden><label><input id="objects" type="checkbox" aria-label="Show object markers" checked>Object markers</label></div>
       <div id="arc-filter" hidden><label><input id="arcs" type="checkbox" checked>System arcs</label></div>
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
-      <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div>
-      <div id="particle-filter" hidden><label><input id="particles" type="checkbox">Particles</label></div></div>
+      <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div>
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details><ul></ul>
+      <div id="particle-filter" class="check-disclosure render-branch" hidden>
+        <input id="particles" type="checkbox" aria-label="Show particles">
+        <details><summary>Particles</summary><ul></ul></details>
+        <select id="particle-mode" aria-label="Particle render mode"><option value="particles">Particles</option>
+          <option value="debug" title="Emission points, bounds and mean velocity over one second">Debug widgets</option></select>
+      </div>
       <details id="elevators" hidden><summary>Elevators</summary><ul></ul></details>
       <div id="aircraft-filter" class="check-disclosure" hidden><input id="aircraft" aria-label="Simulate aircraft" type="checkbox"><details><summary>Aircraft</summary>
       <ul><li><label><input data-flight-phase="launch" type="checkbox">Launch</label></li>
