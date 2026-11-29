@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+## 0.14.0 - 2026-11-29
+
+- Unit previews can find stock assets from an open mod INI. The camera frames the hull, and arcs and aircraft markers use a consistent world scale.
+- The Problems panel flags distant system placements and allows more room for flight paths. A quick fix can create a missing flight-deck point or remove its index from the list.
+- Quick fixes and completion can estimate frontal, side and bottom area from the model silhouette.
+- Completion prioritizes missing common properties. Suppressing one adds a commented assignment in its section. Existing header-wide suppressions need a separate comment for each property you want to silence.
+- Variant hull-number textures and optical views resolve in more files. Section headers with trailing notes are indexed, and cavitation parameters have unit hints.
+
 ## 0.13.0 - 2026-11-29
 
 - The Marketplace screenshot gallery now uses two columns so previews are easier to read.
