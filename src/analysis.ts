@@ -28,7 +28,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
   const content = await roots(search, directories.map(d => ({uri:pathToFileURL(d).href})));
   if (vanilla) directories = content.filter(r => r.source === "Vanilla").map(r => r.dir);
   if (!directories.length) throw Error("Cannot find the vanilla original directory. Set seapowerIni.gameDirectory in VS Code or SEA_POWER_DIR in the terminal.");
-  const catalog = await buildCatalog(content), missing=new MissingEntries(settings.missingEntries);
+  const catalog = await buildCatalog(content,settings.dllMods), missing=new MissingEntries(settings.missingEntries);
   const seen = new Set<string>(), totals = [0,0,0,0,0];
   let skipped = 0, materials = 0;
   for (const directory of directories) {
