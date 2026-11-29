@@ -86,6 +86,7 @@ export const run = async () => {
     await vscode.commands.executeCommand("seapower-ini.previewEntity",ini);
     await renderedModel(port,()=>{
       const tree = document.querySelector("#outline > ul");
+      if (document.querySelector<HTMLSelectElement>("#meshWireframe")?.value!=="colored") return "waiting for default Colored mesh mode";
       if (document.querySelector("#entity-pickers:not([hidden])") && tree?.textContent.includes("MK45_Turret_1") &&
           tree.textContent.includes("VLS_Module_Fwd_L_1") && document.querySelector("#appearance option[value=Variant2]") &&
           tree.querySelectorAll("input").length > 35 && document.querySelector("[role=status]")?.textContent.includes("Drag to orbit")) return "verified controls";
