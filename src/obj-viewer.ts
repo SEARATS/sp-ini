@@ -426,11 +426,13 @@ function showElevators(next:EntityScene,same:boolean) {
   elevatorPanel.querySelector("ul").replaceChildren(...rows);
   elevatorPanel.hidden=!rows.length;
 }
+const meshWireframe=saved?.meshWireframe ?? saved?.wireframe ?? false;
+const meshSelect=document.querySelector<HTMLSelectElement>("#meshWireframe");
 const settings: DisplaySettings = {
   meshes: saved?.meshes ?? true, colliders: saved?.colliders ?? true, objects:saved?.objects ?? true, arcs:saved?.arcs ?? true,
   taxiPaths:saved?.taxiPaths ?? true, airPaths:saved?.airPaths ?? false,
-  meshColored:saved?.meshColored ?? false,
-  meshWireframe: saved?.meshWireframe ?? saved?.wireframe ?? false, colliderWireframe: saved?.colliderWireframe ?? true
+  meshColored:!meshWireframe && (saved?.meshColored ?? meshSelect.value==="colored"),
+  meshWireframe, colliderWireframe: saved?.colliderWireframe ?? true
 };
 const hidden = new Set<string>(saved?.hidden);
 const categories = new Map<string, boolean>();
