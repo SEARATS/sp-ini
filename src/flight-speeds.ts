@@ -5,7 +5,7 @@ export type Craft="vtol"|"helicopter"|"plane"|"stol";
 export type FlightPhase="forward"|"backward"|"slow"|"hold"|"circuit"|"approach"|"touchdown"|"departure";
 export interface AircraftPerformance {name?:string; craft:Craft; elevatorClearance:number; taxiSpacing:number; maxKnots:number; climb:number; stall:number; warmup:number}
 export interface DeckSpeeds {forward:number; backward:number; slow:number; hold:number; circuit:number; approach:number}
-const knot=0.0076554087;
+export const knot=0.0076554087;
 const positive=(value:string|undefined,fallback:number)=>Number(value)>0 && Number.isFinite(Number(value)) ? Number(value) : fallback;
 const numeric=(s:IniSection,key:string,fallback:number)=>{
   const raw=field(s,key)?.value;
