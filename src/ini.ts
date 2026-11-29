@@ -1,4 +1,11 @@
 import { ignoreSuffix } from "./ini-edits";
+export function tokens(value:string, offset:number) {
+  return [...value.matchAll(/[^,|]+/g)].map(match => {
+    const name = match[0].trim();
+    const start = offset + match.index + match[0].indexOf(name);
+    return { name, start, end: start + name.length };
+  }).filter(t => t.name);
+}
 const unitSection = /^(?:Taskforce\d+|Blue|Red|Neutral)(Vessel|Submarine|Aircraft|Helicopter|LandUnit|Biologic)\d+$/i;
 const directives = {
   extend: "Add entries to another INI file.",
