@@ -39,7 +39,8 @@ function compareList(keys: IniEntry[], list: IndexedList, partial: boolean, item
   const issues: Diagnostic[] = [];
   function warn(entry: CountField, code: string, message: string) {
     issues.push({range:Range.create(entry.line, entry.valueStart, entry.line, entry.valueStart + entry.value.length),
-      severity:DiagnosticSeverity.Warning, source:"Sea Power INI", code, message});
+      severity:DiagnosticSeverity.Warning, source:"Sea Power INI", code, message,
+      ...(key && !partial && indices.every((value,i)=>value===i+1) ? {data:{count:indices.length}} : {})});
   }
   const declared = key ? key.name + "=" + key.value : list.count + " defaults to " + count;
   // Compare actual indices, so a hole and a clipped entry can both be reported without iterating to the declared count.
