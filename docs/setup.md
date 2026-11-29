@@ -16,6 +16,12 @@ From a checkout of sp-ini, run `pnpm run analyze --vanilla` or `pnpm run analyze
 
 In VS Code Settings, filter by `@ext:searats.seapower-ini search`. Each source starts enabled. Changes rebuild the index and refresh open entity previews.
 
+Open **Adjust Imports** in the Explorer menu or Command Palette. The first workspace folder is the project being checked. **Add import…** includes a donor in the index. **Add to workspace** also makes its files available in Explorer and Ctrl+Shift+F.
+
+Clear **Static analysis** to check the project without that donor. Previews and navigation can still use it. Expand a count under **Used by analysis** to see example INI lines. Direct references come from the project, indirect references come from its dependencies, and ambiguous references match multiple projects at the same priority.
+
+Game and Workshop files stay read-only when added to the workspace. Select **Editable** in the import’s **Access** dropdown to allow edits for that folder in this workspace.
+
 Edit **Search: Order** to put preferred sources first. For example, `["workshop", "game"]` searches Workshop ahead of vanilla and then checks the remaining sources in their default order. The **Project Root** checkbox controls loose files under the workspace independently of the two subdirectories. Go to Definition opens the highest-priority match. It can list multiple definitions at the same priority.
 
 ```json

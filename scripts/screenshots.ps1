@@ -5,11 +5,12 @@ param(
     [switch]$FlightDeckOnly,
     [switch]$EntityOverviewOnly,
     [switch]$NavigationOnly,
+    [switch]$ImportsOnly,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'sp-ini-feature-gallery')
 )
 $ErrorActionPreference = 'Stop'
 $repo = (Resolve-Path (Join-Path $PSScriptRoot '..')).Path
-$game = (Resolve-Path -LiteralPath $GameDirectory).Path
+$game = if (!$ImportsOnly) { (Resolve-Path -LiteralPath $GameDirectory).Path }
 $out = [IO.Path]::GetFullPath($OutputDirectory)
 $session = Join-Path ([IO.Path]::GetTempPath()) ('sp-ini-gallery-' + [guid]::NewGuid())
 $folder = Join-Path $session 'workspace'
@@ -18,7 +19,7 @@ Push-Location $repo
 try {
     pnpm run build
     if ($LASTEXITCODE) { throw 'Extension build failed.' }
-    if (!(Test-Path -LiteralPath "$repo/dist/stock-reader/stock-reader.exe")) {
+    if (!$ImportsOnly -and !(Test-Path -LiteralPath "$repo/dist/stock-reader/stock-reader.exe")) {
         $readerPython = 'python'
         if (Get-Command uv -ErrorAction SilentlyContinue) {
             $readerPython = uv run --python 3.12 --with UnityPy==1.25.4 --with pyinstaller==6.16.0 python -c 'import sys; print(sys.executable)'
@@ -26,7 +27,7 @@ try {
         }
         & "$PSScriptRoot/build-reader.ps1" -Python $readerPython
     }
-    if (!$AnimationOnly -and !$FlightDeckOnly -and !$EntityOverviewOnly -and !$NavigationOnly) {
+    if (!$AnimationOnly -and !$FlightDeckOnly -and !$EntityOverviewOnly -and !$NavigationOnly -and !$ImportsOnly) {
         if (Get-Command uv -ErrorAction SilentlyContinue) {
             uv run scripts/gallery/stock_assets.py "$game" "$folder"
         } else {
@@ -48,7 +49,7 @@ try {
     }
 
     $workspace = Join-Path $session 'Gallery.code-workspace'
-    @{folders=@(@{path=$folder});settings=@{
+    $gallerySettings=@{
         'files.associations'=@{'*.ini'='seapower-ini'}
         'seapowerIni.gameDirectory'=$game
         'editor.fontSize'=16
@@ -56,7 +57,11 @@ try {
         'editor.stickyScroll.enabled'=$false
         'workbench.colorTheme'='Default Dark Modern'
         'workbench.startupEditor'='none'
-    }} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $workspace
+    }
+    if ($ImportsOnly) {
+        foreach ($source in 'game','installedMods','userMods','workshop','localMods') { $gallerySettings["seapowerIni.search.$source"]=$false }
+    }
+    @{folders=@(@{path=$folder});settings=$gallerySettings} | ConvertTo-Json -Depth 6 | Set-Content -LiteralPath $workspace
     $listener = [Net.Sockets.TcpListener]::new([Net.IPAddress]::Loopback, 0)
     $listener.Start()
     $port = $listener.LocalEndpoint.Port
@@ -66,6 +71,7 @@ try {
     $env:SP_GALLERY_FLIGHT_DECK = [string]$FlightDeckOnly.IsPresent
     $env:SP_GALLERY_ENTITY_OVERVIEW = [string]$EntityOverviewOnly.IsPresent
     $env:SP_GALLERY_NAVIGATION = [string]$NavigationOnly.IsPresent
+    $env:SP_GALLERY_IMPORTS = [string]$ImportsOnly.IsPresent
     $env:SP_GALLERY_OUTPUT = $out
     $env:SP_GALLERY_GAME = $game
     $env:SP_GALLERY_RESULT = Join-Path $session 'result'
@@ -83,7 +89,7 @@ try {
     if (!(Test-Path -LiteralPath $env:SP_GALLERY_RESULT)) { throw "Capture stopped. See $session/profile/logs." }
     $result = Get-Content -LiteralPath $env:SP_GALLERY_RESULT -Raw
     if ($result -ne 'ok') { throw $result }
-    $resultFile = if ($FlightDeckOnly) { '35-elevator-recovery.gif' } elseif ($EntityOverviewOnly) { '26-entity-preview.png' } elseif ($NavigationOnly) { '38-angle-hover.png' } elseif ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
+    $resultFile = if ($ImportsOnly) { '39-adjust-imports.png' } elseif ($FlightDeckOnly) { '35-elevator-recovery.gif' } elseif ($EntityOverviewOnly) { '26-entity-preview.png' } elseif ($NavigationOnly) { '38-angle-hover.png' } elseif ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
     Write-Output (Join-Path $out $resultFile)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
     $target = (Resolve-Path -LiteralPath $session).Path
