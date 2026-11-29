@@ -241,7 +241,6 @@
         }
       ],
       "editor/title": [
-        { "command": "seapower-ini.editForm", "when": "resourceExtname =~ /[.]ini$/i && activeCustomEditorId != seapower-ini.form", "group": "navigation" },
         {
           "command": "seapower-ini.previewObj",
           "when": "resourceExtname =~ /[.]obj$/i && activeCustomEditorId != seapower-ini.obj",
