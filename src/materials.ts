@@ -12,9 +12,9 @@ import { materialSwatch } from "./material-swatch";
 import type { PreviewCache } from "./preview-cache";
 
 const escape = text => text.replace(/[^\p{L}\p{N} _-]/gu, ch => "\\" + ch);
-function imageUri(image, budget = 42000) {
+function imageUri(image, budget = 42000, preserveAlpha = false) {
   let png = PNG.sync.write(image);
-  if (png.length * 4 / 3 > budget) {
+  if (!preserveAlpha && png.length * 4 / 3 > budget) {
     const pixels = Buffer.from(image.data);
     // JPEG has no alpha channel. Composite transparent texels on a checkerboard.
     for (let i = 0; i < pixels.length; i += 4) {
@@ -35,8 +35,8 @@ function imageUri(image, budget = 42000) {
   }
   return "data:image/png;base64," + png.toString("base64");
 }
-function imageMarkdown(name, image, budget = 42000) {
-  return "![" + name + "](" + imageUri(image,budget) + ")";
+function imageMarkdown(name, image, budget = 42000, preserveAlpha = false) {
+  return "![" + name + "](" + imageUri(image,budget,preserveAlpha) + ")";
 }
 
 function resize(source, limit) {
