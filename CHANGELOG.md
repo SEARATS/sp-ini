@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+## 0.13.0 - 2026-11-29
+
+- The Marketplace screenshot gallery now uses two columns so previews are easier to read.
+
 ## 0.12.0 - 2026-11-29
 
 - Choose the graphical INI editor from the editor dropdown to edit sections, categories, colliders, lists and waypoints. Section and property suggestions use bundled vanilla data.
