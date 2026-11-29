@@ -21,9 +21,18 @@ function sectionGroup(name) {
     .replace(/\d+/g, "#");
 }
 
-export interface IniSource { uri: string; line: number; header: string }
+export interface IniSource { uri: string; line: number; header: string; detail?: string }
 export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
+
+export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
+
+export function sectionDetail(section:IniSection) {
+  const label=field(section,"systemname")?.value || section.comment;
+  if (label || !/^taxipath\d+$/i.test(section.name)) return label;
+  const from=field(section,"from")?.value, to=field(section,"to")?.value;
+  return from && to ? from+" -> "+to : undefined;
+}
 
 export function isPlacementField(name:string) {
   return /^(?:mount|attachmentpoint|spawn|despawn|(?:helicopter)?ride|local|mesh|collider)?(?:position|rotation)(?:offset)?$/i.test(name);
