@@ -80,7 +80,13 @@ export const run = async () => {
   assert.equal((await vscode.commands.executeCommand<vscode.DocumentHighlight[]>("vscode.executeDocumentHighlights",rig.uri,part)).length,3);
   const rename=await exec<vscode.WorkspaceEdit>("DocumentRename",part,"NewPart");
   assert.deepEqual(rename.get(rig.uri).map(e=>e.range.start.line).sort(),[2,3,7]);
-  assert.ok((await exec<vscode.CodeLens[]>("CodeLens")).some(l=>l.command?.command==="seapower-ini.findReferences"));
+  const lens=(await exec<vscode.CodeLens[]>("CodeLens")).find(l=>l.command?.command==="seapower-ini.showReferences");
+  assert.equal(lens.command.title,"2 references");
+  assert.deepEqual(lens.command.arguments[2].map(hit=>hit.range.start.line),[2,7]);
+  await vscode.commands.executeCommand(lens.command.command,...lens.command.arguments);
+  assert.equal(vscode.window.activeTextEditor?.document.uri.toString(),rig.uri.toString());
+  await vscode.commands.executeCommand("closeReferenceSearch");
+  assert.equal(vscode.workspace.getConfiguration("outline",rig).get("showProperties"),false);
   assert.equal((await exec<vscode.SignatureHelp>("SignatureHelp",new vscode.Position(5,15))).signatures[0].parameters.length,3);
   const colors=await exec<vscode.ColorInformation[]>("DocumentColor");
   assert.equal(colors.length,1);
@@ -111,7 +117,7 @@ export const run = async () => {
   assert.ok(referenceLines.every(r=>r.uri.toString()===ship.uri.toString()));
   const header=referenceLines.find(r=>ship.lineAt(r.range.start.line).text.startsWith("["));
   const lenses=await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider",ship.uri);
-  assert.ok(lenses.some(l=>l.range.start.line===header.range.start.line && l.command?.command==="seapower-ini.findReferences"));
+  assert.ok(lenses.some(l=>l.range.start.line===header.range.start.line && l.command?.command==="seapower-ini.showReferences"));
   const shipRename=await vscode.commands.executeCommand<vscode.WorkspaceEdit>("vscode.executeDocumentRenameProvider",
     ship.uri,new vscode.Position(radarLine,12),"test_radar_collider");
   assert.deepEqual(shipRename.get(ship.uri).map(e=>ship.lineAt(e.range.start.line).text.trim()).sort(),
