@@ -19,7 +19,7 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import { isSilhouetteArea, parse } from "./ini";
+import { field, isSilhouetteArea, parse } from "./ini";
 import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
@@ -27,7 +27,8 @@ import { entityResourceSources } from "./entity-resources";
 import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from "./section-targets";
 import {arcField,arcHover} from "./arc-hover";
 import {sectionImage} from "./section-preview";
-import {sectionDetails,propertyDetails,markdown} from "./ini-hover";
+import {particleField,particleDetails} from "./entity-particles";
+import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
 import {unitCard} from "./unit-card";
@@ -459,8 +460,9 @@ connection.onHover(async (p,token) => {
     }
     return arcHover(section,options.imagePreviews!==false);
   }
-  if (overKey) return propertyDetails(doc,uri,entry,catalog);
-  let header=doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
+  const emitter=(overKey || overValue) && /^particles$/i.test(entry.section?.name) ? particleField(entry.name) : undefined;
+  if (overKey && !emitter) return propertyDetails(doc,uri,entry,catalog);
+  let header=emitter ? entry.section : doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
   if (overValue && (isSystemAssociation(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
       /^submodels$/i.test(entry.section?.name))) {
     await building;
@@ -474,9 +476,10 @@ connection.onHover(async (p,token) => {
     const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
     const link=options.flightHoverLink && uri.startsWith("file:") && flightSection.test(id) ?
       "[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")" : undefined;
-    const describe=(image?:string)=>{
+    const describe=(image?:string,stats?:string)=>{
+      if (emitter) return markdown([sectionHeading(section),iniCode(emitter+"="+(field(section,emitter.toLowerCase())?.value ?? "")),image,stats].filter(Boolean).join("\n\n"));
       const [heading,...rows]=sectionDetails(effective,section,!!image).split("\n");
-      return markdown([heading.trimEnd(),image,rows.join("\n"),link].filter(Boolean).join("\n\n"));
+      return markdown([heading.trimEnd(),image,stats ?? rows.join("\n"),link].filter(Boolean).join("\n\n"));
     };
     if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return describe();
     const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
@@ -484,9 +487,11 @@ connection.onHover(async (p,token) => {
       if (token.isCancellationRequested) return null;
       const sources=await entityResourceSources(effective,uri,catalog,{},options.blenderPath);
       const targets=sectionTargets(effective,section);
+      targets.emitter=emitter;
       const scene=await entityAssets(effective,uri,catalog,meshes,materials,stock,{},sources,stop.signal,undefined,undefined,targets);
       stop.signal.throwIfAborted();
-      return describe(sectionImage(scene,targets));
+      const stats=scene.particles?.map(p=>emitter ? particleDetails(p) : iniCode(p.name)+" · "+particleDetails(p)).join("\n\n");
+      return describe(sectionImage(scene,targets),stats || undefined);
     } catch(error) {
       if (stop.signal.aborted) return null;
       connection.console.warn("Section preview ["+section.name+"]: "+error.message);

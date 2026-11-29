@@ -178,6 +178,11 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     for (const definition of definitions) await loadGeometry(definition);
     if (mode==="silhouette") return scene;
     if (hoverSection) {
+      if (hoverSection==="particles") {
+        scene.particles=await entityParticles(doc,stock,warnings,hover.emitter);
+        scene.warnings=[...warnings];
+        return scene;
+      }
       const objects=entityObjects(doc,scene.parts,scene.elevators);
       scene.objects=flightHover || hoverSection==="colliders" ? objects : objects.filter(o=>hover.roles.has(o.id));
       if (flightHover) scene.flightDeck=flightDeckLayout(doc,scene);

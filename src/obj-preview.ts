@@ -219,8 +219,8 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="particle-filter" class="check-disclosure render-branch" hidden>
         <input id="particles" type="checkbox" aria-label="Show particles">
         <details><summary>Particles</summary><ul></ul></details>
-        <select id="particle-mode" aria-label="Particle render mode"><option value="particles">Particles</option>
-          <option value="debug" title="Emission points, bounds and mean velocity over one second">Debug widgets</option></select>
+        <select id="particle-mode" aria-label="Particle render mode"><option value="debug" title="Emission points, bounds and mean velocity over one second">Widget</option>
+          <option value="particles">Particles</option></select>
       </div>
       <details id="elevators" hidden><summary>Elevators</summary><ul></ul></details>
       <div id="aircraft-filter" class="check-disclosure" hidden><input id="aircraft" aria-label="Simulate aircraft" type="checkbox"><details><summary>Aircraft</summary>
@@ -370,7 +370,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           if (token.isCancellationRequested) return;
           const next=new Map<string,IniSource>();
           syncWatches(scene.dependencies ?? []);
-          for (const part of [...scene.parts,...(scene.objects || [])]) if (part.source) next.set(part.id,part.source);
+          for (const part of [...scene.parts,...(scene.objects || []),...(scene.particles || [])]) if (part.source) next.set(part.id,part.source);
           stagedSources.set(version,next);
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri})) stagedSources.delete(version);
         } catch (error) {
