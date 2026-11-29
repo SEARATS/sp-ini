@@ -1,3 +1,4 @@
+import {revealSourceDefinition} from "./source-navigation";
 import {randomUUID} from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -16,6 +17,7 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
   });
   const provider=vscode.window.registerCustomEditorProvider(view,{
     async resolveCustomTextEditor(document,panel) {
+      if (revealSourceDefinition(document,panel)) return;
       const web=panel.webview, uri=document.uri;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const readRules=()=>new MissingEntries(vscode.workspace.getConfiguration("seapowerIni",uri).get<MissingSettings>("missingEntries"));
