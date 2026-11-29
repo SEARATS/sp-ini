@@ -33,6 +33,16 @@ export async function unitHints(doc: ReturnType<typeof parse>, file: string, ran
       const deckUnit=(group==="vessels" || group==="land_units") && flightDeckUnit(context,key,value);
       if (deckUnit) { add(line,end,deckUnit); continue; }
       if (!numericValue.test(value)) continue;
+      if (group==="vessels" && context==="physics" && key==="cavitationparameters") {
+        const parts=value.split(",");
+        if (parts.length<=2) {
+          // A zero or omitted second component selects the scalar rated-speed form.
+          const legacy=parts.length===2 && Number(parts[1])!==0;
+          add(line,valueStart+parts[0].trimEnd().length,legacy ? "ft/kt" : "kt");
+          if (legacy) add(line,end,"ft");
+        }
+        continue;
+      }
       if (group === "aircraft" && context === "performance" && key === "speedandrange_cruise") {
         const parts = value.split(",");
         if (parts.length !== 2) continue;

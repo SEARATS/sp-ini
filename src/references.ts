@@ -1,5 +1,5 @@
 import { posix as path } from "node:path";
-import { isColliderBinding, isColliderDeclaration, tokens, unitSection } from "./ini";
+import { field, isColliderBinding, isColliderDeclaration, tokens, unitSection } from "./ini";
 import { normalize, submodelNames, uriKey, type IndexedRef } from "./catalog";
 
 const explicitFile = /\.(?:ini|png|jpe?g|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|json|txt)$/i;
@@ -43,7 +43,8 @@ function referenceContext(doc, uri, catalog) {
     .map(name=>Number(name.slice(11))).filter(i=>i<=Number(launchCount?.value)).sort((a,b)=>a-b);
   const rootMesh = doc.sections.find(s => /^models$/i.test(s.name))?.keys.find(k => /^resourcesmesh$/i.test(k.name));
   const deckTemplate=doc.sections.some(s=>/^(?:LaunchPoint|RecoveryPoint|Elevator).*\{/.test(s.name));
-  return { catalog, folder, resources, locals, meshColliders, parts: submodelNames(doc), rootMesh, uri, inheritedParts, inheritedDeck, colliderNames, inheritedColliders,
+  const defaultAppearance=doc.sections.find(s=>/^default$/i.test(s.name));
+  return { catalog, folder, resources, defaultAppearance, locals, meshColliders, parts: submodelNames(doc), rootMesh, uri, inheritedParts, inheritedDeck, colliderNames, inheritedColliders,
     launches:launchCount && !bases.length && !deckTemplate ? launches : undefined, deckTemplate, inherited: !!bases.length };
 }
 
@@ -67,7 +68,7 @@ function domainFor(section, key) {
   }
   if (/^ammunition\d*$/i.test(key)) return "ammunition";
   if (/^animationfile_?\d+$/i.test(key)) return "animations";
-  if (/^opticalview$/i.test(name) && /^(views|default)$/i.test(key)) return "optical_views";
+  if (/^opticalview$/i.test(name) && /^(views|default|defaultview)$/i.test(key)) return "optical_views";
   const unit = unitSection.exec(name);
   if (unit && /^(variantreference|squadronreference)$/i.test(key)) {
     const id = section.keys.find(k => /^type$/i.test(k.name))?.value.toLowerCase();
@@ -86,7 +87,7 @@ function reference(entry, token, ctx) {
     const number=ordinal ? ordinal[index-1] : index;
     const prefix=points ? points[1].slice(0,-1).toLowerCase() : "launchpoint";
     const name=prefix+number;
-    return {refs:ctx.locals.get(name) || ctx.inheritedDeck.filter(r=>r.name.toLowerCase()===name),
+    return {refs:ctx.locals.get(name) || ctx.inheritedDeck.filter(r=>r.name.toLowerCase()===name),deckPoint:prefix,
       missing:!ctx.inherited && !ctx.deckTemplate && "No matching flight-deck point for "+key+" index "+token+"."};
   }
   if (isMesh(entry, ctx.meshColliders) && !/\.(obj|fbx)$/i.test(value)) return { refs: [] };
@@ -110,11 +111,12 @@ function reference(entry, token, ctx) {
   const modelRoot = /^(resourcesroot|rootmesh)$/i.test(key);
   if (modelRoot && entry.value?.split(",").slice(1).some(flag=>flag.trim()===token)) return {refs:[]};
   const material = /^(resourcesmaterial|material)$/i.test(key);
-  const texture = /^textures$/i.test(entry.section?.name || "");
-  const folderKey = material ? "resourcesmaterialfolder" : modelRoot ? "resourcesmeshfolder" : "";
-  const folder = entry.section?.keys.find(k=>k.name.toLowerCase() === folderKey)?.value || ctx.resources;
+  const slot=/^(hullnumber|serialnumber|emblem|livery|flag)texture$/i.exec(key)?.[1].toLowerCase();
+  const texture = !!slot || /^textures$/i.test(entry.section?.name || "");
+  const folderKey = slot ? "resources"+slot+"folder" : material ? "resourcesmaterialfolder" : modelRoot ? "resourcesmeshfolder" : "";
+  const folder = field(entry.section,folderKey)?.value ?? (slot ? field(ctx.defaultAppearance,folderKey)?.value : ctx.resources);
   if (explicitFile.test(value)) {
-    const candidates = [path.join(ctx.folder, value), path.normalize(value)];
+    const candidates = slot && folder ? [] : [path.join(ctx.folder, value), path.normalize(value)];
     if (folder) candidates.unshift(path.join(normalize(folder), value));
     const refs = ctx.catalog.ordered(candidates.flatMap(candidate=>ctx.catalog.paths.get(candidate) || ctx.catalog.assets.get(candidate) || []));
     if (refs.length) return { refs };

@@ -153,10 +153,15 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
   options.unitHints = enabled;
   if (canRefreshHints) await connection.languages.inlayHint.refresh();
 });
-connection.onCodeAction(({ textDocument, context }) => {
+connection.onCodeAction(({ textDocument, context, range }) => {
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
   if (!document || !doc || (context.only && !context.only.includes("quickfix"))) return [];
-  return context.diagnostics.flatMap(diagnostic => diagnosticFixes(document,doc,catalog,diagnostic,versionedEdits));
+  const start=document.offsetAt(range.start),end=document.offsetAt(range.end);
+  return context.diagnostics.filter(d=>{
+    if (d.code!=="missing-reference") return true;
+    const from=document.offsetAt(d.range.start),to=document.offsetAt(d.range.end);
+    return start===end ? from<=start && start<=to : from<end && start<to;
+  }).flatMap(diagnostic => diagnosticFixes(document,doc,catalog,diagnostic,versionedEdits));
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -334,7 +339,7 @@ async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line
   if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && position.character > doc.lines[entry.line].indexOf("=")) {
     return catalog.materialFolders.complete(entry,position.character);
   }
-  const info = doc && inspect(doc,uri,position,catalog);
+  const info = doc && inspect(doc,uri,position,catalog,missing);
   if (entry && isMesh(entry, meshColliderSections(doc)) && position.character >= entry.valueStart &&
       position.character <= entry.valueStart + entry.value.length) {
     const refs = await meshes.resolve(doc, uri, entry, catalog, undefined, undefined, true);
