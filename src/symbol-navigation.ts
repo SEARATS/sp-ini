@@ -7,6 +7,7 @@ import { Catalog, uriKey, type CatalogFile as File, type IndexedRef as Ref } fro
 import { isColliderBinding, isColliderDeclaration, parse, unitSection, type IniEntry } from "./ini";
 import { domainFor, isMesh, reference, referenceContext, tokens } from "./references";
 import type { MeshFiles } from "./meshes";
+import {isReferenceLocked,referenceOrigin} from "./previews";
 
 type Doc = ReturnType<typeof parse>;
 type Occurrence = Location & { declaration: boolean; ambiguous?: boolean };
@@ -35,7 +36,7 @@ function overlay(base: Map<any, any[]>, updates: Map<any, any[]>, open: Set<stri
 export class SymbolNavigation {
   private readonly live: Catalog;
   private readonly buffers = new Map<string, { uri: string; doc: Doc }>();
-  constructor(base: Catalog, documents: ReadonlyMap<string, Doc>) {
+  constructor(base: Catalog, documents: ReadonlyMap<string, Doc>,private access:{workshopDirectories?:string[];referenceExceptions?:Record<string,boolean>}={}) {
     const updates = new Catalog();
     for (const [uri, doc] of documents) {
       this.buffers.set(uriKey(uri), { uri, doc });
@@ -267,8 +268,13 @@ export class SymbolNavigation {
   }
 
   private writable(file: File) {
-    return !/^(Vanilla$|Workshop )/i.test(file.source) &&
-      !/(?:\/steamapps\/workshop\/content\/1286220\/|\/sea power_data\/streamingassets\/original\/)/i.test(decodeURI(file.uri));
+    if (file.uri.startsWith("file:")) {
+      const url=new URL(file.uri);
+      const full=file.full ?? (process.platform==="win32" && !url.host && !/^\/[a-z]:\//i.test(url.pathname) ?
+        decodeURIComponent(url.pathname) : fileURLToPath(url));
+      if (referenceOrigin(full,this.access.workshopDirectories)) return !isReferenceLocked(full,this.access.workshopDirectories,this.access.referenceExceptions);
+    }
+    return !/^(Vanilla$|Workshop )/i.test(file.source);
   }
 
   async renameTarget(uri: string, pos: Position) {

@@ -450,14 +450,19 @@ export const run = async () => {
       }
     } finally { await hintConfig.update("unitHints.enabled",original,vscode.ConfigurationTarget.Global); }
     outcomes.push("Verified the Victor K2 unit hints and toggled them off and on");
-    await vscode.commands.executeCommand("workbench.action.openSettings","@id:seapowerIni.search.order");
+    await vscode.commands.executeCommand("workbench.action.openSettings","@id:seapowerIni.imports.onlyProject");
     await renderedModel(port,()=>{
-      const list=document.querySelector<HTMLElement>(".settings-editor .settings-tree-container");
-      return list?.innerText.includes("projectRoot") && list.innerText.includes("workshop") ? "verified controls" : "waiting for search order list";
+      const link=Array.from(document.querySelectorAll<HTMLElement>(".settings-editor a")).find(a=>a.textContent==="Open Adjust Imports");
+      if (!link) return "waiting for Settings link";
+      link.click();return "verified controls";
     });
-    await vscode.commands.executeCommand("workbench.action.openSettings","@id:seapowerIni.search.projectRoot");
-    await renderedModel(port,()=>document.querySelector('.settings-editor .settings-tree-container [role="checkbox"]') ? "verified controls" : "waiting for project root checkbox");
-    outcomes.push("Search order list and project root checkbox displayed in VS Code Settings");
+    await renderedModel(port,()=>{
+      const list=document.getElementById("source-list"),mode=document.getElementById("only-project");
+      if (!list?.textContent.includes("Steam Workshop") || !mode) return "waiting for Adjust Imports";
+      const details=list.closest("details");details.open=true;
+      return list.querySelectorAll("input").length===9 && !!list.querySelector('[aria-label="Move Resources up"]') ? "verified controls" : "missing source controls";
+    });
+    outcomes.push("Opened Adjust Imports from Settings and verified the source controls");
     const analysis = vscode.commands.executeCommand("seapower-ini.analyze");
     await renderedModel(port,()=>document.querySelector<HTMLElement>(".quick-input-widget")?.innerText.includes("Vanilla game") ? "verified controls" : "waiting for analysis scopes");
     await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");

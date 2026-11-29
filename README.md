@@ -72,7 +72,7 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 | Sphere colliders at different in-game sizes<br>[![Sphere wireframes and collider tooltip][sphere-colliders]][sphere-colliders] | Shift+click a collider to open its definition<br>[![Selected collider section beside the preview][preview-definition]][preview-definition] |
 | Search radars in motion<br>[![Spruance VLS radar animation in the INI hierarchy preview][radar-animation]][radar-animation] | Follow a unit card link to its sensor and source INI<br>[![SPS-40 sensor reference][sensor-card]][sensor-card] |
 | Hover a system header to see where it sits on the ship<br>[![Tarawa gun mount in context and close-up][system-hover]][system-hover] | The Outline provides a quick overview of the ini.<br>[![Tarawa recovery points in the Outline][ini-outline]][ini-outline] |
-| Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] |  |
+| Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] | Adjust Imports with example projects<br>[![Import types, reference counts and read-only controls][adjust-imports]][adjust-imports] |
 
 | System markers | Collider highlights |
 | --- | --- |
@@ -97,6 +97,7 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 | Box collider shape and dimensions<br>[![Box collider shape and dimensions][box-collider]][box-collider] | Spruance VLS in the 3D preview<br>[![Spruance VLS in the 3D preview][obj-preview]][obj-preview] |
 | Collapsed OBJ objects<br>[![Collapsed OBJ objects][obj-folding]][obj-folding] | Spruance VLS in the FBX viewer<br>[![Spruance VLS in the FBX viewer][fbx-preview]][fbx-preview] |
 
+[adjust-imports]: https://raw.githubusercontent.com/SEARATS/binaries/6176774db1213ce4ffa26a0e64ad4d8e5d6bb7a6/sp-ini/39-adjust-imports.png
 [ini-outline]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/36-ini-outline.png
 [system-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/37-system-hover.png
 [angle-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/38-angle-hover.png
