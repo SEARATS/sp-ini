@@ -6,7 +6,7 @@ import {expected,valueRule} from "./values";
 
 type Doc=ReturnType<typeof parse>;
 // Keep user-authored labels, values and comments literal in Markdown.
-function code(value:string) {
+export function code(value:string) {
   const fence="\x60".repeat(1+Math.max(0,...(value.match(/\x60+/g) ?? []).map(s=>s.length)));
   return fence+" "+value+" "+fence;
 }

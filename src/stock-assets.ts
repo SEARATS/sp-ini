@@ -7,10 +7,11 @@ import { parse, IniEntry } from "./ini";
 import { Materials, diffusePreview, imageMarkdown } from "./materials";
 import { parseObj } from "./meshes";
 import { meshHover } from "./mesh-hover";
+import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
-type StockTypes = { Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage };
+type StockTypes = { Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;

@@ -14,6 +14,7 @@ import { entityResourceSources, modelResource } from "./entity-resources";
 import { type parse } from "./ini";
 import { readEntityDefinition, paintTexture, type Appearance } from "./entity-selection";
 import { entitySpins } from "./entity-spins";
+import { entityParticles } from "./entity-particles";
 import { elevatorTravel } from "./elevator-travel";
 import { airGroupPerformance } from "./flight-speeds";
 import { flightDeckLayout } from "./flight-traffic";
@@ -177,6 +178,11 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     for (const definition of definitions) await loadGeometry(definition);
     if (mode==="silhouette") return scene;
     if (hoverSection) {
+      if (hoverSection==="particles") {
+        scene.particles=await entityParticles(doc,stock,warnings,hover.emitter);
+        scene.warnings=[...warnings];
+        return scene;
+      }
       const objects=entityObjects(doc,scene.parts,scene.elevators);
       scene.objects=flightHover || hoverSection==="colliders" ? objects : objects.filter(o=>hover.roles.has(o.id));
       if (flightHover) scene.flightDeck=flightDeckLayout(doc,scene);
@@ -188,6 +194,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     scene.flightDeck = flightDeckLayout(doc,scene);
     if (scene.flightDeck) scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
     scene.spins = await entitySpins(doc,scene.parts,catalog,materials);
+    scene.particles = await entityParticles(doc,stock,warnings);
     await textureWork;
     if (textureFailure) throw textureFailure;
     signal.throwIfAborted();

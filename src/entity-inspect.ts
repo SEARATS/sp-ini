@@ -4,8 +4,9 @@ import { previewLayer } from "./preview-display";
 import type { EntityPart, EntityObject } from "./entity-model";
 import {objectColor,type PreviewColor} from "./preview-colors";
 import { isPlacementField,type IniSource } from "./ini";
+import {particleDetails,type EntityEmitter} from "./entity-particles";
 
-type Inspectable = EntityPart | EntityObject;
+type Inspectable = EntityPart | EntityObject | EntityEmitter;
 
 export function sourceLocation(source: IniSource, documentUri: string) {
   const line="line "+(source.line+1);
@@ -78,7 +79,8 @@ export function nearbyFlightWidgets(widgets:Iterable<Object3D>, parts:ReadonlyMa
 }
 
 export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCamera, model: () => Object3D, widgets:()=>Iterable<Object3D>, open: (id: string) => void,
-  select: (id: string) => void, highlight: (ids:string[])=>void, inMode: (id:string)=>boolean) {
+  select: (id: string) => void, highlight: (ids:string[])=>void, inMode: (id:string)=>boolean,
+  particleAt:(pointer:Vector2,width:number,height:number)=>string | undefined) {
   const tip = document.querySelector<HTMLElement>("#part-tip");
   const parts = new Map<string,Inspectable>();
   const ray = new Raycaster(), pointer = new Vector2();
@@ -108,8 +110,9 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     return [obj.firingArcs && "FiringArcs="+obj.firingArcs,obj.elevationArc && "ElevationArc="+obj.elevationArc].filter(Boolean);
   }
 
-  function description(part: EntityPart | EntityObject) {
+  function description(part: Inspectable) {
     const {source} = part;
+    if ("systems" in part) return [part.name,part.resource,particleDetails(part),source && sourceLocation(source,documentUri)].filter(Boolean).join("\n");
     const label=source.detail || ("group" in part ? part.system : undefined);
     const detail = "group" in part ? [isPlacementField(part.placement.split("=",1)[0]) ? "" : part.placement,...arcText(part)]
       .filter(line=>line && line.replace(/\s/g,"")!==label?.replace(/\s/g,"")).join("\n") :
@@ -126,6 +129,8 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     if (!parts.size || !model()) return [];
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX-rect.left)/rect.width*2-1, 1-(event.clientY-rect.top)/rect.height*2);
+    const emitter=parts.get(particleAt(pointer,rect.width,rect.height));
+    if (emitter) return [emitter];
     ray.setFromCamera(pointer,camera);
     ray.params.Line.threshold = 0;
     const exact=ray.intersectObject(model(),true).filter(({object})=>{
@@ -182,7 +187,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     else select(part?.id);
   });
   return {
-    setParts(next: (EntityPart | EntityObject)[], uri: string) {
+    setParts(next: Inspectable[], uri: string) {
       documentUri=uri;
       hide(); press=undefined; parts.clear();
       for (const part of next) if (part.source) parts.set(part.id,part);
