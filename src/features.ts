@@ -45,14 +45,20 @@ function inspect(doc, uri, pos, catalog) {
   if (before.trimStart().startsWith("[")) {
     let schemas = [...catalog.sections.values()].map(groups => groups.get(group)).filter(Boolean);
     if (!schemas.length) schemas = [...catalog.sections.values()].map(groups => groups.values().next().value);
+    const modSections=catalog.dllMods.sections(group);
+    const active=modSections.filter(s=>catalog.dllMods.enabled(s.profile));
+    const hidden=new Set(modSections.filter(s=>!catalog.dllMods.enabled(s.profile)).map(s=>s.name.toLowerCase()));
+    schemas=schemas.filter(s=>!hidden.has(s.name.toLowerCase()) || s.file?.source==="Vanilla");
     return result(CompletionItemKind.Module, raw.indexOf("[") + 1, raw.indexOf("]") < 0 ? raw.trimEnd().length : raw.indexOf("]"),
-      schemas, raw.includes("]") ? "" : "]");
+      [...active,...schemas], raw.includes("]") ? "" : "]");
   }
   if (!section) return;
   const equals = raw.indexOf("=");
   if (equals < 0 || pos.character <= equals) {
     const schemas = catalog.schemas(section.name, group);
-    const keys = schemas.flatMap(s => [...s.keys.values()]);
+    const modKeys=catalog.dllMods.keys(group,section,before.trim()),active=modKeys.filter(k=>catalog.dllMods.enabled(k.profile));
+    const hidden=new Set(modKeys.filter(k=>!catalog.dllMods.enabled(k.profile)).map(k=>k.name.toLowerCase()));
+    const keys=[...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
     return result(CompletionItemKind.Property, raw.match(/^\s*/)[0].length, (equals < 0 ? raw : raw.slice(0, equals)).trimEnd().length,
       keys, equals < 0 ? "=" : "");
   }
@@ -60,7 +66,7 @@ function inspect(doc, uri, pos, catalog) {
   const kind = unitSection.exec(section.name)?.[1].toLowerCase();
   const start = equals + 1 + before.slice(equals + 1).match(/^\s*/)[0].length;
   const end = equals + 1 + raw.slice(equals + 1).split(/;|#|(?<!:)\/\//, 1)[0].trimEnd().length;
-  const rule = valueRule(group, section.name, key, catalog);
+  const rule = valueRule(group, section.name, key, catalog,section);
   const options = rule && choices(rule.type);
   if (options?.length) return result(CompletionItemKind.EnumMember, start, end,
     options.map(name => ({ name, detail: section.name + "." + raw.slice(0, equals).trim() })));
@@ -120,7 +126,9 @@ function diagnostics(doc, catalog, uri = "") {
     for (const key of section.keys) {
       if (key.repeated || key.name.includes("{")) continue;
       const name = key.name.toLowerCase();
-      const placement = misplacedKey(key, parts);
+      const mod=catalog?.dllMods?.key(group,section.name,name,section);
+      const modKey=mod && catalog.dllMods.enabled(mod.profile);
+      const placement = !modKey && misplacedKey(key, parts);
       if (placement) {
         result.push({ range: span(key.line, key.start, key.start + key.name.length), severity: DiagnosticSeverity.Warning,
           source: "Sea Power INI", code: placementCode,
@@ -128,7 +136,7 @@ function diagnostics(doc, catalog, uri = "") {
       }
       const prior = seen.get(name);
       let message, code, relatedInformation, severity: DiagnosticSeverity = DiagnosticSeverity.Warning;
-      if (prior) {
+      if (prior && !(modKey && mod.profile==="keel" && /^requires\d*$/.test(name))) {
         const conflict = prior.first.value !== key.value ? prior.first : prior.different;
         if (conflict) {
           code = "conflicting-duplicate-key";
@@ -142,7 +150,7 @@ function diagnostics(doc, catalog, uri = "") {
           message = key.name + " repeats the value on line " + (prior.first.line + 1) + " of this section.";
         }
       }
-      else if (schema && /^[a-z]{5,}$/.test(name) && !schema.keys.get(name)?.stock) {
+      else if (!modKey && schema && /^[a-z]{5,}$/.test(name) && !schema.keys.get(name)?.stock) {
         const similar = [...schema.keys.values()].filter(k => k.stock && closeSpelling(name, k.name.toLowerCase()));
         if (similar.length === 1) {
           message = "Similar vanilla key in [" + section.name + "]: " + similar[0].name + ".";
@@ -160,7 +168,7 @@ function diagnostics(doc, catalog, uri = "") {
     if (/[{}]/.test(key.value)) continue;
     const report = (code, severity, message, start = key.valueStart, end = start + key.value.length) =>
       result.push({ range: span(key.line, start, end), severity, source: "Sea Power INI", code, message });
-    const rule = valueRule(group, key.section?.name, key.name, catalog);
+    const rule = valueRule(group, key.section?.name, key.name, catalog,key.section);
     if (rule && !validValue(rule.type, key.value)) {
       const message = rule.inferred ? "Vanilla examples use " + expected(rule.type) + " for " + key.name + "."
         : "Invalid " + key.name + " '" + key.value + "'. Expected " + expected(rule.type) + ".";
