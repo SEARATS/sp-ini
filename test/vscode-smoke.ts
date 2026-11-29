@@ -97,6 +97,18 @@ export const run = async () => {
   formatted.set(rig.uri,edits);
   assert.ok(await vscode.workspace.applyEdit(formatted));
   assert.equal(rig.lineAt(5).text,"Position=1,2,3");
+  const colliders=await vscode.workspace.openTextDocument({language:"seapower-ini",content:
+    "[Colliders]\nMeshCollider1=DeckCol\n[DeckCol]\nCollider=DeckCol\n[FlightDeck]\nCollider=DeckCol"});
+  const colliderRename=await vscode.commands.executeCommand<vscode.WorkspaceEdit>("vscode.executeDocumentRenameProvider",
+    colliders.uri,new vscode.Position(5,11),"FlightDeckCol");
+  assert.deepEqual(colliderRename.get(colliders.uri).map(e=>e.range.start.line).sort(),[1,2,5]);
+  const ship=await vscode.workspace.openTextDocument({language:"seapower-ini",content:opened.document.getText()});
+  const radarLine=ship.getText().split(/\r?\n/).findIndex(s=>/^Collider=coll_sps52\s*$/i.test(s));
+  assert.ok(radarLine>=0,"stock Tarawa radar collider");
+  const shipRename=await vscode.commands.executeCommand<vscode.WorkspaceEdit>("vscode.executeDocumentRenameProvider",
+    ship.uri,new vscode.Position(radarLine,12),"test_radar_collider");
+  assert.deepEqual(shipRename.get(ship.uri).map(e=>ship.lineAt(e.range.start.line).text.trim()).sort(),
+    ["Collider=coll_sps52","[coll_sps52]",ship.getText().match(/^Collider\d+=coll_sps52\s*$/im)[0].trim()].sort());
   const nested=await vscode.workspace.openTextDocument({language:"seapower-ini",content:"[ === Flight === ]\n[ --- Taxi --- ]\n[TaxiPoint1]\nPosition=1,2,3"});
   const promoteAt=(line:number)=>vscode.commands.executeCommand<vscode.CodeAction[]>(query+"CodeActionProvider",
     nested.uri,nested.lineAt(line).range,vscode.CodeActionKind.RefactorRewrite.value);
