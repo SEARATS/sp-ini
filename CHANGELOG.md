@@ -2,13 +2,14 @@
 
 ## Unreleased
 
-- Reference counts open a peek list of uses. The INI Outline hides properties by default. Section hovers show mounted meshes, collider layouts and flight deck plans. Camera distance and pivot height fields show uu.
+## 0.12.0 - 2026-11-29
 
-- INI source links open in the text editor. Right-click a nested divider to increase its priority. Quick Fix can resolve duplicate assignments, invalid enum values and mismatched counts for contiguous numbered entries.
-
-- Find references to INI symbols with Shift+F12, highlight their uses in the current file, and rename declared submodels and colliders with F2. The Outline groups sections under the file’s category headings. Ctrl+T searches indexed units and sections across enabled content folders.
-- Jump from a mission unit or system to its type, or find INIs that extend a base file. The text editor adds reference CodeLens links, inline completions, parameter hints for structured values, material color pickers, smart selection, and document, selection, and on-type formatting.
-- **Open Graphical INI Editor** adds section and property controls. The **+ Add property** picker suggests keys missing from the selected section.
+- Choose the graphical INI editor from the editor dropdown to edit sections, categories, colliders, lists and waypoints. Section and property suggestions use bundled vanilla data.
+- The Outline groups sections and shows system names, header comments and taxi path endpoints. Click a reference count to see uses, press F2 to rename a declared collider or submodel, or use Ctrl+T to search across files.
+- Section tooltips show mesh placement, linked systems, collider layouts and flight deck plans. Hover an angle for bearing and elevation diagrams. Taxi path tooltips highlight the route and its waypoints in yellow.
+- Unit previews open in Colored mode to show which meshes belong to each system. INI source links open in the text editor.
+- Configure missing-section and property diagnostics. Quick fixes can add missing entries, resolve duplicate keys, correct invalid choices and repair numbered counts. Supported DLL mods can supply additional INI completions and checks.
+- The text editor adds formatting, parameter hints, inline completions, material color pickers and divider promotion. Unit hints cover camera distances, vessel speeds, rudder turn rate and trim.
 
 ## 0.11.0 - 2026-11-29
 
