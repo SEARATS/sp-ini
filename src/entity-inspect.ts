@@ -128,7 +128,10 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     pointer.set((event.clientX-rect.left)/rect.width*2-1, 1-(event.clientY-rect.top)/rect.height*2);
     ray.setFromCamera(pointer,camera);
     ray.params.Line.threshold = 0;
-    const exact=ray.intersectObject(model(),true);
+    const exact=ray.intersectObject(model(),true).filter(({object})=>{
+      for (let node=object;node;node=node.parent) if (!node.visible) return false;
+      return true;
+    });
     if (exact.some(({object})=>object.userData.deckPoint || object.userData.routeKind)) return hoverStack(exact,parts);
     return hoverStack([...nearbyFlightWidgets(widgets(),parts,camera,pointer,rect.width,rect.height),...exact],parts);
   }
