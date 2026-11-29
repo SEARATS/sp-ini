@@ -14,7 +14,7 @@ import { EntityStream } from "./entity-stream";
 import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
 import type { Craft } from "./flight-speeds";
 import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
-import { previewColors, weaponArcColors } from "./preview-colors";
+import { previewColors, selectedWidgetColor, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
 import { Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
@@ -148,7 +148,7 @@ const connectedBlue=new Color(0x85c4ff);
 function styleWidget(node) {
   const {partId,deckPoint,pathWidth,color}=node.userData;
   const selected=partId===pickedObject, hovered=partId===hoveredWidget, connected=connectedObjects?.has(partId);
-  node.material.color.set(selected ? 0xffff77 : color);
+  node.material.color.set(selected ? selectedWidgetColor : color);
   if (hovered) node.material.color.lerp(white,0.55);
   else if (!selected && connected) node.material.color.lerp(connectedBlue,0.48);
   // Shared routes often overlap exactly. Paint the active states over their idle siblings.

@@ -1,5 +1,5 @@
 import type {PreviewColor} from "./preview-colors";
-import { parse, type IniSection, type IniSource } from "./ini";
+import { field, parse, sectionDetail, type IniSection, type IniSource } from "./ini";
 import { elevatorRidePath } from "./elevator-motion";
 import type { FlightDeckLayout } from "./flight-traffic";
 
@@ -54,7 +54,7 @@ export type EntityChunk =
   | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
 export type EntityProgress = EntityChunk | {kind:"watch";uri:string};
-export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
+export {field};
 export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
 
 export function point(text:string | undefined):Vector | undefined {
@@ -223,6 +223,8 @@ export function expandEntityIni(text: string, uri?: string) {
     const line = originalLines[section.line] ?? start + section.line - output.length;
     const header = doc.lines[line].trimStart().split("]",1)[0].slice(1);
     section.source = {uri,line,header};
+    const detail=sectionDetail(section);
+    if (detail) section.source.detail=detail;
   }
   return expanded;
 }
@@ -384,7 +386,7 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
         queueClearance:/^true$/i.test(field(section,"allowqueue")?.value) ? Number(field(section,"queueclearance")?.value) || 0 : undefined,
         taxiSpeed:/^true$/i.test(field(section,"isbackwards")?.value) ? "backward" :
         /^true$/i.test(field(section,"isslow")?.value) ? "slow" : "forward",from:from.toLowerCase(),to:to.toLowerCase()};
-      obj.placement = [from,to].filter(Boolean).join(" → ");
+      obj.placement = [from,to].filter(Boolean).join(" -> ");
       obj.position = obj.route?.points[0];
       obj.anchor = root?.id;
       const elevator=/^elevator([1-9]\d*)$/i.exec(to);

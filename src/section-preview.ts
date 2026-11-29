@@ -1,10 +1,10 @@
 import {Box2, Box3, Color, LoadingManager, Mesh, Vector2, Vector3} from "three";
 import {PNG} from "pngjs";
-import type {EntityScene} from "./entity-model";
+import {visibleRoutePoints,type EntityScene} from "./entity-model";
 import {assembledEntity} from "./entity-viewer";
 import {FlightNetwork} from "./flight-traffic";
 import {imageMarkdown} from "./materials";
-import {objectColor,previewColors} from "./preview-colors";
+import {objectColor,previewColors,selectedWidgetColor} from "./preview-colors";
 import {flightSection,type SectionTargets} from "./section-targets";
 
 interface Face {a:Vector3;b:Vector3;c:Vector3;color:number;layer:number;wire:boolean}
@@ -35,7 +35,7 @@ function segment(image:PNG,a:Vector3,b:Vector3,color:number) {
   }
 }
 
-function render(faces:Face[],center:Vector2,scale:number,ring?:{center:Vector2;radius:number}) {
+function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],ring?:{center:Vector2;radius:number}) {
   const image=new PNG({width,height}),depth=new Float64Array(width*height).fill(-Infinity),layers=new Int8Array(width*height).fill(-1);
   const project=(p:Vector3)=>new Vector3(width/2+(p.x-center.x)*scale,height/2+(p.y-center.y)*scale,p.z);
   for (const face of faces) {
@@ -53,6 +53,15 @@ function render(faces:Face[],center:Vector2,scale:number,ring?:{center:Vector2;r
         if (face.layer===layers[at] && z<depth[at]) continue;
         layers[at]=face.layer;depth[at]=z;image.data.writeUInt32BE(face.color,4*at);
       }
+    }
+  }
+  const screenPath=path.map(project);
+  const yellow=selectedWidgetColor*256+255;
+  for (let i=1;i<screenPath.length;i++) segment(image,screenPath[i-1],screenPath[i],yellow);
+  for (const p of screenPath.slice(1,-1)) {
+    for (let dy=-3;dy<=3;dy++) {
+      const dx=3-Math.abs(dy);
+      segment(image,new Vector3(p.x-dx,p.y+dy),new Vector3(p.x+dx,p.y+dy),yellow);
     }
   }
   if (ring) {
@@ -87,7 +96,7 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
     const primary=role==="selected", linked=related?.has(part) || (id==="flightdeck" && deck);
     const layer=primary ? 3 : (role || all || linked) ? 2 : 0;
     const meshRole=node.userData.meshRole ?? (primary ? primaryRole : role);
-    const tint=collider || node.userData.widget ? node.material.color.getHex() :
+    const tint=primary && flight && node.userData.widget ? selectedWidgetColor : collider || node.userData.widget ? node.material.color.getHex() :
       meshRole ? color.set(previewColors[meshRole]).getHex() : primary ? cyan : 0x94a1ad;
     meshes.push({node,layer,tint,wire:collider,primary});
     if (primary) {
@@ -123,8 +132,13 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
   const aggregate=focus.isEmpty() || id==="models",mid=aggregate ? center : focus.getCenter(new Vector2());
   const zoom=aggregate ? scale*2 : Math.max(scale,Math.min(scale*32,fit(focus)*0.82));
   const radius=focus.isEmpty() ? 0 : Math.max(8,focus.getSize(new Vector2()).length()*scale/2+2);
-  const overview=render(faces,center,scale,!aggregate && radius<height/2 ? {center:mid,radius} : undefined);
-  const detail=render(faces,mid,zoom);
+  const anchor=view.nodes.get(system?.anchor);
+  const path=system?.route?.from && system.route.to && anchor ? visibleRoutePoints(system.route).map(([x,y,z])=>{
+    const p=anchor.localToWorld(new Vector3(-x,y,z));
+    return new Vector3(p.dot(camera.right),p.dot(camera.down),p.dot(camera.eye));
+  }) : [];
+  const overview=render(faces,center,scale,path,!aggregate && radius<height/2 ? {center:mid,radius} : undefined);
+  const detail=render(faces,mid,zoom,path);
   const placement=flight ? "Deck plan" : all ? "Collider layout" : "Placement";
   return "| "+placement+" | Close-up |\n| --- | --- |\n| "+imageMarkdown(placement,overview,14000,true)+" | "+imageMarkdown("Close-up",detail,14000,true)+" |";
 }
