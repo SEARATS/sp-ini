@@ -7,7 +7,7 @@ import { meshFlagMatcher } from "./mesh-flags";
 import { orderedSiblings } from "./mesh-order";
 import { meshMoveButtons } from "./mesh-move-buttons";
 import { colliderType, type MeshTags } from "./mesh-names";
-import { applyDisplay, previewLayer, type DisplaySettings } from "./preview-display";
+import { applyDisplay, placeAircraftMarker, previewLayer, type DisplaySettings } from "./preview-display";
 import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseDoors, poseElevator } from "./entity-viewer";
 import { doorDuration,type HangarDoors,type EntityScene } from "./entity-model";
 import { EntityStream } from "./entity-stream";
@@ -43,7 +43,6 @@ const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:ne
 const activity=document.getElementById("flight-activity");
 const craftLabels:Record<Craft,string>={vtol:"VTOL",stol:"STOL",helicopter:"Helo",plane:"Plane"};
 scene.add(trafficGroup);
-trafficGroup.matrixAutoUpdate=false;
 let network:FlightNetwork, traffic:DeckPlayback, layoutKey:string;
 let connectedObjects:ReadonlySet<string>;
 function trafficVisible() {
@@ -54,12 +53,8 @@ function drawTraffic(dt:number) {
   if (!trafficGroup.visible) {activity.hidden=true;return;}
   const root=active.view.nodes.get("models");
   if (!root) return;
-  root.updateWorldMatrix(true,false);
-  trafficGroup.matrix.copy(root.matrixWorld);
-  trafficGroup.matrixWorldNeedsUpdate=true;
   traffic.tick(dt);
   const flights=traffic.visibleFlights;
-  const size=bounds.radius*0.022/(root.matrixWorld.getMaxScaleOnAxis() || 1);
   while (trafficGroup.children.length<flights.length) {
     const cube=new Mesh(tokenShape,tokenMaterials.launch);
     cube.layers.set(previewLayer.aircraft);
@@ -71,9 +66,7 @@ function drawTraffic(dt:number) {
     cube.visible=!!flight && (flight.trip.operation==="recovery" || flight.returnTime===undefined);
     if (!flight) return;
     cube.material=tokenMaterials[flight.trip.operation];
-    const [x,y,z]=flight.position;
-    cube.position.set(-x,y+size/2,z);
-    cube.scale.setScalar(size);
+    placeAircraftMarker(cube,root,flight.position);
   });
   activity.hidden=!traffic.focus || !flights.length;
   if (!activity.hidden) {
@@ -121,7 +114,7 @@ function syncArcs() {
       arcGuides.set(obj.id,entry);
       for (const {line} of guides) scene.add(line);
     }
-    placeSystemArcs(entry.guides,active.view.model,anchor,bounds.radius*0.17);
+    placeSystemArcs(entry.guides,active.view.model,anchor);
   }
   unused.forEach(removeArc);
 }
@@ -301,7 +294,7 @@ function animate(now:number) {
   }
   for (const state of doorStates.values()) if (state.value==="animate") drawDoors(state);
   if (settings.arcs) for (const [id,{guides}] of arcGuides)
-    placeSystemArcs(guides,active.view.model,active.view.widgets.get(id),bounds.radius*0.17);
+    placeSystemArcs(guides,active.view.model,active.view.widgets.get(id));
   if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
   render();
   animationFrame = requestAnimationFrame(animate);

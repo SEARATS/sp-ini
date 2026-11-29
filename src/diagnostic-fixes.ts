@@ -6,6 +6,7 @@ import type { parse } from "./ini";
 import { ignoredRules } from "./ini-edits";
 import { choices, validValue, valueRule } from "./values";
 import { moveMisplacedKey, placementCode } from "./section-placement";
+import {deckPointFixes} from "./deck-point-fixes";
 
 export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof parse>,catalog:Catalog,issue:Diagnostic,versioned:boolean):CodeAction[] {
   if (issue.source!=="Sea Power INI") return [];
@@ -16,8 +17,8 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
   const line=issue.range.start.line,key=doc.entries.find(e=>e.line===line);
   if (!key?.section || key.repeated || ignoredRules(doc.lines[line]).includes(String(issue.code))) return [];
   const actions:CodeAction[]=[];
-  function offer(title:string,edit:TextEdit,preferred=false) {
-    const id={uri:document.uri,version:document.version}, edits=[edit];
+  function offer(title:string,edit:TextEdit|TextEdit[],preferred=false) {
+    const id={uri:document.uri,version:document.version}, edits=Array.isArray(edit) ? edit : [edit];
     actions.push({title,kind:CodeActionKind.QuickFix,diagnostics:[issue],isPreferred:preferred,
       edit:versioned ? {documentChanges:[{textDocument:id,edits}]} : {changes:{[id.uri]:edits}}});
   }
@@ -25,6 +26,9 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
   const replaceValue=(value:string,preferred=false)=>offer("Set "+key.name+" to "+value,
     TextEdit.replace(Range.create(line,key.valueStart,line,key.valueStart+key.value.length),value),preferred);
   switch(issue.code) {
+    case "missing-reference":
+      for (const fix of deckPointFixes(document,doc,catalog,key,issue)) offer(fix.title,fix.edits);
+      break;
     case "duplicate-key":
     case "conflicting-duplicate-key": {
       const earlier=key.section.keys.filter(e=>e.line<line && e.name.toLowerCase()===key.name.toLowerCase());

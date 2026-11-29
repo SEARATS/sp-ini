@@ -10,13 +10,26 @@ import { entitySpins } from "../src/entity-spins";
 import { elevatorTravel } from "../src/elevator-travel";
 import { Box3, BoxGeometry, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector2, Vector3 } from "three";
 import type { EntityPart, Vector } from "../src/entity-model";
-import { applyDisplay, previewLayer } from "../src/preview-display";
+import { applyDisplay, placeAircraftMarker, previewLayer, previewSize } from "../src/preview-display";
 import { hoverStack, nearbyFlightWidgets, sourceLocation } from "../src/entity-inspect";
 import {unitCard} from "../src/unit-card";
 import {CardReferences} from "../src/card-references";
 import {StockAssets} from "../src/stock-assets";
 import {placeSystemArcs,systemArcs} from "../src/system-arcs";
 import { entityModes, excludedOverlays } from "../src/entity-mode";
+
+test("a distant dummy mount does not change the hull framing or overlay scale",()=>{
+  const model=new Group(), hull=new Mesh(new BoxGeometry(0.25,0.7,2.53));
+  model.add(hull);
+  const bounds=entityBounds(model), marker=new Mesh(new BoxGeometry(0.01,0.01,0.01));
+  marker.userData.widget=true;
+  marker.position.set(0.044,3500,0.41);
+  model.add(marker);
+  assert.ok(entityBounds(model).equals(bounds));
+  assert.ok(entityBounds(model,true).equals(bounds));
+  model.remove(hull);
+  assert.ok(entityBounds(model).center.equals(marker.position));
+});
 
 test("Colored mesh mode follows system references and their children and restores shaded materials",()=>{
   const doc=parse("[Models]\nMesh=Hull\n[Submodels]\nA=Turret\nB=Barrel\nC=Door\nD=Radar\nE=Mast\n"+
@@ -310,7 +323,8 @@ test("system arc guides preserve separate firing sectors, wrap past 180 and show
   const aft=systemArcs({...obj,firingArcs:"60,-60"});
   const unit=new Group(), mount=new Group();
   unit.position.set(2,0,3); mount.position.set(0,1,-2); mount.rotation.y=Math.PI; unit.add(mount);
-  placeSystemArcs(aft,unit,mount,1);
+  placeSystemArcs(aft,unit,mount);
+  assert.ok(aft.every(({line})=>line.scale.equals(new Vector3().setScalar(previewSize.arcRadius))));
   assert.ok(aft[0].line.position.equals(new Vector3(2,1,1)));
   assert.ok(aft[1].line.position.equals(new Vector3(2,1,1)));
   assert.ok(vertices(aft[0].line).some(p=>p.applyQuaternion(aft[0].line.quaternion).z < -0.999));
@@ -321,6 +335,19 @@ test("system arc guides preserve separate firing sectors, wrap past 180 and show
   assert.equal(vertices(systemArcs({...obj,firingArcs:"0"})[0].line).length,vertices(ring.line).length);
   const laterZero=systemArcs({...obj,firingArcs:"330,30|0,0"})[0];
   assert.ok(vertices(laterZero.line).every(p=>p.z>=0));
+});
+
+test("aircraft markers keep their world size on scaled decks and follow the deck pose",()=>{
+  const deck=new Group(), cube=new Mesh(new BoxGeometry());
+  deck.position.set(8,2,-1);
+  deck.rotation.set(0.2,0.6,0.1);
+  for (const scale of [[1,1,1],[2,3,0.5]]) {
+    deck.scale.fromArray(scale);
+    placeAircraftMarker(cube,deck,[1,2,3]);
+    const contact=cube.localToWorld(new Vector3(0,-0.5,0));
+    assert.ok(contact.distanceTo(deck.localToWorld(new Vector3(-1,2,3)))<1e-10);
+    assert.ok(cube.getWorldScale(new Vector3()).distanceTo(new Vector3().setScalar(previewSize.aircraftSide))<1e-10);
+  }
 });
 
 test("unit cards use mod names, inherited particulars and variant profile art in game lookup order",async()=>{

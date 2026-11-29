@@ -2,7 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {MissingEntries} from "../src/missing-entries";
 import {Catalog} from "../src/catalog";
-import {diagnostics} from "../src/features";
+import {completions,diagnostics,inspect} from "../src/features";
+import {suppressProperty} from "../src/ini-edits";
 import {parse} from "../src/ini";
 import {formSections,formSuggestions} from "../src/ini-form";
 
@@ -25,9 +26,32 @@ test("stock ranking and configured omission severities are independent",()=>{
   assert.deepEqual(missing(source).map(d=>d.severity),[4]);
   assert.deepEqual(missing(source+"\n[Physics]").map(d=>d.severity),[1]);
   assert.equal(missing(source+"\n[Physics]")[0].code,"missing-common-property");
-  assert.equal(missing(source+"\n[Physics] ; sp-ini-ignore missing-common-property").length,0);
+  assert.equal(missing(source+"\n[Physics] ; sp-ini-ignore missing-common-property").length,1);
+  assert.equal(missing(source+"\n[Physics]\n#Drag= ; sp-ini-ignore missing-common-property").length,0);
   assert.equal(missing("#!extend base.ini\n"+source).length,0);
   assert.equal(missing(source+"\n[Physics]\nDrag=0").length,0);
+});
+
+test("suppressing one missing property leaves its siblings actionable and first in completion",()=>{
+  const uri="file:///workspace/vessels/test.ini", catalog=new Catalog();
+  const rules=new MissingEntries({vessels:{vessel:{properties:{"General/ZCustom":"error","Physics/BottomArea":"warning"}}}});
+  const original="[General]\r\nUnitType=Vessel // keep\r\n\r\n[Physics]\r\n#BottomArea=\r\n";
+  const parsed=parse(original);
+  const edit=suppressProperty(parsed.lines,parsed.sections[0],"BottomArea","\r\n");
+  assert.equal(edit.start,parsed.lines[edit.line].length);
+  parsed.lines[edit.line]+=edit.text;
+  const doc=parse(parsed.lines.join("\r\n"));
+  assert.equal(doc.lines[2],"#BottomArea= ; sp-ini-ignore missing-common-property");
+  const problems=[...rules.check("vessels",doc)].map(d=>d.message);
+  assert.ok(!problems.includes("Missing BottomArea in [General]."));
+  assert.ok(problems.includes("Missing FrontalArea in [General]."));
+  assert.ok(problems.includes("Missing BottomArea in [Physics]."));
+  const pos={line:3,character:0};
+  const result=completions(inspect(doc,uri,pos,catalog,rules),pos);
+  const items=Array.isArray(result) ? result : result.items;
+  assert.equal(items[0].textEdit.newText,"ZCustom=");
+  assert.ok(items.some(i=>i.label==="FrontalArea"));
+  assert.ok(!items.some(i=>i.label==="BottomArea" || i.label==="UnitType"));
 });
 
 test("the shipped profile supplies suggestions and warnings without a game directory",()=>{

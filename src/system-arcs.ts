@@ -1,6 +1,6 @@
 import {BufferGeometry,Float32BufferAttribute,LineBasicMaterial,LineSegments,MathUtils,type Object3D} from "three";
 import type {EntityObject} from "./entity-model";
-import {previewLayer} from "./preview-display";
+import {previewLayer,previewSize} from "./preview-display";
 import {weaponArcColors} from "./preview-colors";
 
 type Range = [number,number];
@@ -58,6 +58,7 @@ export function systemArcs(system:EntityObject) {
     const color=vertical ? weaponArcColors.elevation : weaponArcColors.bearing;
     const line=new LineSegments(geometry,new LineBasicMaterial({color,depthTest:false,depthWrite:false}));
     line.layers.set(previewLayer.arc);
+    line.scale.setScalar(previewSize.arcRadius);
     return {frame,line,color};
   }
   const arcs:ReturnType<typeof guide>[]=[];
@@ -67,12 +68,11 @@ export function systemArcs(system:EntityObject) {
   return arcs;
 }
 
-export function placeSystemArcs(arcs:ReturnType<typeof systemArcs>,unit:Object3D,mount:Object3D,radius:number) {
+export function placeSystemArcs(arcs:ReturnType<typeof systemArcs>,unit:Object3D,mount:Object3D) {
   for (const {frame,line} of arcs) {
     const origin=frame==="unit" ? unit : mount;
     // Show each sector at its mount while keeping the unit-relative bearing axes.
     mount.getWorldPosition(line.position);
     origin.getWorldQuaternion(line.quaternion);
-    line.scale.setScalar(radius);
   }
 }
