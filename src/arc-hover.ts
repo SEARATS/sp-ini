@@ -1,0 +1,56 @@
+import {PNG} from "pngjs";
+import {field} from "./entity-model";
+import type {IniSection} from "./ini";
+import {markdown} from "./ini-hover";
+import {imageMarkdown} from "./materials";
+import {angles,bearingRanges} from "./system-arcs";
+
+export const arcField=/^(?:firingarcs|elevationarc|restangles)$/i;
+type Range=[number,number];
+const degrees=180/Math.PI;
+const signed=(n:number)=>((n+180)%360+360)%360-180;
+
+function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
+  const size=124,r=50,mid=(size-1)/2,image=new PNG({width:size,height:size});
+  const spans=(angle:number)=>ranges.some(([start,end])=>[angle,angle+360,angle-360].some(a=>a>=start && a<=end));
+  const edges=ranges.flatMap(([start,end])=>end-start>=360 ? [] : [start,end]);
+  for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+    const dx=x-mid,dy=y-mid,d=Math.hypot(dx,dy);
+    if (d>r+3) continue;
+    const angle=Math.atan2(vertical ? -dy : dx,vertical ? dx : -dy)*degrees;
+    const ray=(at:number,width:number)=>Math.abs(signed(angle-at))<=90 && Math.abs(Math.sin((angle-at)/degrees))*d<=width;
+    let color=0;
+    if (d<=r && spans(angle)) color=0xf299404c;
+    if (Math.min(Math.abs(dx),Math.abs(dy))<.65 || Math.abs(d-r)<.7) color=0x9ea9b4b8;
+    if ((Math.abs(d-r)<1.65 && spans(angle)) || (d<=r && edges.some(a=>ray(a,.8)))) color=0xffa348ff;
+    if (rest!==undefined && ((d<=r && ray(rest,1.2)) || (d>r-8 && d<=r+2 && ray(rest,(r+3-d)*.5)))) color=0x45cafaff;
+    if (d<=2) color=0xe8edf1ff;
+    image.data.writeUInt32BE(color,4*(y*size+x));
+  }
+  return imageMarkdown(vertical ? "Elevation viewed from the side" : "Bearing viewed from above",image,8000,true);
+}
+
+export function arcHover(section:IniSection,images:boolean) {
+  const bearing=field(section,"firingarcs")?.value,elevation=field(section,"elevationarc")?.value;
+  const rest=field(section,"restangles")?.value;
+  const numbers=(s:string)=>s.split(",").map(v=>v.trim() ? Number(v) : NaN);
+  const restValues=rest===undefined ? [0,0] : numbers(rest);
+  const validRest=restValues.length<=2 && restValues.every(Number.isFinite);
+  const [heading,pitch=0]=restValues;
+  const validPair=(s:string)=>numbers(s).length===2 && numbers(s).every(Number.isFinite);
+  const bearings=bearing?.split("|").every(validPair) ? bearingRanges(bearing) : [];
+  const pair=elevation && validPair(elevation) ? angles(elevation) : undefined;
+  const rangeText=(s:string)=>s===undefined ? "unspecified" : s.split("|").map(range=>validPair(range) ?
+    numbers(range).map(v=>v+"°").join(" to ") : "invalid range").join(" / ");
+  const lines=["**"+section.name.replace(/[^\w -]/g,ch=>"\\"+ch)+"**"];
+  if (images) {
+    lines.push("| Bearing · bow ↑ | Elevation · level → |\n| --- | --- |\n| "+
+      diagram(false,bearings,validRest ? heading : undefined)+" | "+
+      diagram(true,pair && pair[0]<=pair[1] ? [pair] : [],validRest ? pitch : undefined)+" |");
+  }
+  lines.push("Firing arc "+rangeText(bearing)+"  \nElevation arc "+rangeText(elevation));
+  lines.push(validRest ? "**Rest position** "+heading+"° bearing, "+pitch+"° elevation"+(rest===undefined ? " (default)" : "") :
+    "**Rest position** invalid value");
+  if (images) lines.push("Orange shows the arcs. Blue shows the rest position.");
+  return markdown(lines.join("\n\n"));
+}

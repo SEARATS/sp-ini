@@ -22,6 +22,8 @@ import { parse } from "./ini";
 import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
+import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from "./section-targets";
+import {arcField,arcHover} from "./arc-hover";
 import {sectionImage} from "./section-preview";
 import {sectionDetails,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
@@ -376,31 +378,40 @@ connection.onHover(async (p,token) => {
   const entry=doc.entries.find(e=>e.line===line);
   const overKey=entry && character>=entry.start && character<=entry.start+entry.name.length;
   const overValue=entry && character>=entry.valueStart && character<=entry.valueStart+entry.value.length;
+  if ((overKey || overValue) && entry.section && arcField.test(entry.name)) {
+    let section=entry.section;
+    if (doc.modifiers.length) {
+      await building;
+      const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
+      section=effective.sections.find(s=>s.name.toLowerCase()===section.name.toLowerCase()) ?? section;
+    }
+    return arcHover(section,options.imagePreviews!==false);
+  }
   if (overKey) return propertyDetails(doc,uri,entry,catalog);
   let header=doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
-  if (overValue && (/^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
+  if (overValue && (isSystemAssociation(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
       /^submodels$/i.test(entry.section?.name))) {
     await building;
     const target=symbolsIndex().at(uri,p.position)?.ref;
     if (target && uriKey(target.file.uri)===uriKey(uri)) header=doc.sections.find(s=>s.line===target.line);
   }
   const id=header?.name.toLowerCase();
-  if (header && (/^(?:models|colliders|flightdeck|(?:elevator|launchpoint|recoverypoint|taxipoint|taxipath)\d+)$/.test(id) ||
-      header.keys.some(k=>/^mesh$/i.test(k.name)))) {
+  if (header && hasSectionPreview(header)) {
     await building;
     const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
     const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
     let details=sectionDetails(effective,section);
-    if (options.flightHoverLink && uri.startsWith("file:") && /^(?:flightdeck|(?:elevator|launchpoint|recoverypoint|taxipath|taxipoint)\d+)$/.test(id))
+    if (options.flightHoverLink && uri.startsWith("file:") && flightSection.test(id))
       details+="\n\n[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")";
     if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return markdown(details);
     const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
     try {
       if (token.isCancellationRequested) return null;
       const sources=await entityResourceSources(effective,uri,catalog,{},options.blenderPath);
-      const scene=await entityAssets(effective,uri,catalog,meshes,materials,stock,{},sources,stop.signal,undefined,undefined,id);
+      const targets=sectionTargets(effective,section);
+      const scene=await entityAssets(effective,uri,catalog,meshes,materials,stock,{},sources,stop.signal,undefined,undefined,targets);
       stop.signal.throwIfAborted();
-      const image=sectionImage(scene,id);
+      const image=sectionImage(scene,targets);
       if (image) return markdown(image+"\n\n"+details);
     } catch(error) {
       if (stop.signal.aborted) return null;
