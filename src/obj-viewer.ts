@@ -216,6 +216,7 @@ function setParticles(id?:string, data:EntityScene["particles"]=[]) {
     };
     label.title=row.description;
     label.append(check,name);
+    inspector.link(label,"particle:"+name);
     item.append(label);
     list.append(item);
   }
@@ -854,13 +855,13 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
     sampleSpins = bindEntitySpins(view.nodes,next.spins);
+    inspector.setParts([...next.parts,...(next.objects || []),...(next.particles || [])],documentUri);
     setParticles(id,next.particles);
     sampleSpins?.(animationSeconds);
     syncPlayback();
     excluded=excludedOverlays(next,mode);
     if (excluded.has(pickedObject)) pickedObject=undefined;
     syncArcs();
-    inspector.setParts([...next.parts,...(next.objects || []),...(next.particles || [])],documentUri);
     if (staged) {
       showOutline(view.outline,"",undefined,same);
       if (!same || !objectLabels.has(pickedObject)) pickedObject=undefined;
