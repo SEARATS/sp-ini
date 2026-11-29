@@ -4,6 +4,7 @@ import {field} from "./entity-model";
 import type {IniSection} from "./ini";
 import {markdown} from "./ini-hover";
 import {imageMarkdown} from "./materials";
+import {weaponArcColors} from "./preview-colors";
 import {angles,bearingRanges} from "./system-arcs";
 
 export const arcField=/^(?:firingarcs|elevationarc|restangles)$/i;
@@ -13,6 +14,7 @@ const signed=(n:number)=>((n+180)%360+360)%360-180;
 
 function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
   const size=124,r=50,mid=(size-1)/2,image=new PNG({width:size,height:size});
+  const tint=vertical ? weaponArcColors.elevation : weaponArcColors.bearing;
   const spans=(angle:number)=>ranges.some(([start,end])=>[angle,angle+360,angle-360].some(a=>a>=start && a<=end));
   const edges=ranges.flatMap(([start,end])=>end-start>=360 ? [] : [start,end]);
   for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
@@ -21,9 +23,9 @@ function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
     const angle=Math.atan2(vertical ? -dy : dx,vertical ? dx : -dy)*degrees;
     const ray=(at:number,width:number)=>Math.abs(signed(angle-at))<=90 && Math.abs(Math.sin((angle-at)/degrees))*d<=width;
     let color=0;
-    if (d<=r && spans(angle)) color=0xf299404c;
+    if (d<=r && spans(angle)) color=tint*256+0x4c;
     if (Math.min(Math.abs(dx),Math.abs(dy))<.65 || Math.abs(d-r)<.7) color=0x9ea9b4b8;
-    if ((Math.abs(d-r)<1.65 && spans(angle)) || (d<=r && edges.some(a=>ray(a,.8)))) color=0xffa348ff;
+    if ((Math.abs(d-r)<1.65 && spans(angle)) || (d<=r && edges.some(a=>ray(a,.8)))) color=tint*256+255;
     if (rest!==undefined && ((d<=r && ray(rest,1.2)) || (d>r-8 && d<=r+2 && ray(rest,(r+3-d)*.5)))) color=0x45cafaff;
     if (d<=2) color=0xe8edf1ff;
     image.data.writeUInt32BE(color,4*(y*size+x));
@@ -33,6 +35,7 @@ function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
 
 function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | undefined) {
   const size=154,mid=(size-1)/2,r=65,image=new PNG({width:size,height:size});
+  const bearingColor=weaponArcColors.bearing*256+255,elevationColor=weaponArcColors.elevation*256+255;
   const origin=new Vector3(),eye=new Vector3(1,.88,1).normalize();
   const right=new Vector3(eye.z,0,-eye.x).normalize(),down=new Vector3().crossVectors(right,eye);
   function direction(bearing:number,pitch:number) {
@@ -52,7 +55,7 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
         const heading=Math.atan2(-point.x,point.z)*degrees;
         if (pitch<elevation[0] || pitch>elevation[1] || !bearings.some(([a,b])=>
           (heading>=a && heading<=b) || (heading+360>=a && heading+360<=b))) continue;
-        image.data.writeUInt32BE(side>0 ? 0xffa34869 : 0xffa34838,4*(y*size+x));
+        image.data.writeUInt32BE(weaponArcColors.bearing*256+(side>0 ? 0x69 : 0x38),4*(y*size+x));
         break;
       }
     }
@@ -77,13 +80,13 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
   line(origin,new Vector3(0,1,0),0x96a3ad99);
   line(origin,direction(0,0),0xe3e8edff);
   for (const [start,end] of bearings) {
-    for (const pitch of new Set(elevation ?? [0])) curve(start,end,a=>direction(a,pitch),0xffa348ff);
+    for (const pitch of new Set(elevation ?? [0])) curve(start,end,a=>direction(a,pitch),bearingColor);
     if (end-start<360) for (const heading of [start,end]) {
-      line(origin,direction(heading,elevation?.[0] ?? 0),0xffa348ff);
-      if (elevation) curve(...elevation,v=>direction(heading,v),0xffa348ff);
+      line(origin,direction(heading,elevation?.[0] ?? 0),bearingColor);
+      if (elevation) curve(...elevation,v=>direction(heading,v),elevationColor);
     }
   }
-  if (elevation) curve(...elevation,v=>direction(rest?.[0] ?? 0,v),0xffb368ff);
+  if (elevation) curve(...elevation,v=>direction(rest?.[0] ?? 0,v),elevationColor);
   if (rest) {
     const tip=direction(...rest),base=tip.clone().multiplyScalar(.84);
     line(origin,tip,0x45cafaff);

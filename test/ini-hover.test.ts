@@ -4,6 +4,7 @@ import {PNG} from "pngjs";
 import {Vector3} from "three";
 import {arcHover} from "../src/arc-hover";
 import {hasSectionPreview,sectionTargets} from "../src/section-targets";
+import {primitiveHover} from "../src/colliders";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {propertyDetails,sectionDetails} from "../src/ini-hover";
@@ -14,6 +15,19 @@ test("camera fields show world units on keys and values, including without a van
   const keys=["DefaultCameraDistance","MinCameraDistanceForeAft","MinCameraDistanceBroadside","CameraPivotHeight"];
   const doc=parse("[General]\n"+keys.map(k=>k+"=0.25").join("\n"));
   for (const entry of doc.entries) assert.match((await propertyDetails(doc,"file:///mod/vessels/test.ini",entry,new Catalog())).contents.value,/\buu\b/);
+});
+
+test("visual hovers omit placement fields and text fallbacks preserve them",()=>{
+  const doc=parse("[Elevator1]\nSpawnPosition=1,2,3\nHelicopterRidePosition=4,5,6\nRotation=90\nAssociatedLaunchPoints=2");
+  const summary=sectionDetails(doc,doc.sections[0],true);
+  assert.doesNotMatch(summary,/Position=|Rotation=/);
+  assert.match(summary,/4 properties/);
+  assert.match(summary,/AssociatedLaunchPoints=2/);
+  assert.match(sectionDetails(doc,doc.sections[0]),/SpawnPosition=1,2,3/);
+  const shape=parse("[Box1]\nCollider=Box\nScale=2,3,4\nPosition=1,2,3\nRotation=0,90,0").sections[0];
+  assert.doesNotMatch(primitiveHover(shape).contents.value,/Position:|Rotation:/);
+  assert.match(primitiveHover(shape).contents.value,/Scale:.*2 × 3 × 4/);
+  assert.match(primitiveHover(shape,false).contents.value,/Position: 1, 2, 3/);
 });
 
 test("collider hover lists missing definitions and renders only collider geometry",()=>{

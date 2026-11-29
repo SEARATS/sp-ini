@@ -1,3 +1,4 @@
+import {systemMeshKey} from "./entity-model";
 import type {IniSection, parse} from "./ini";
 
 export const flightSection = /^(?:flightdeck|(?:elevator|launchpoint|recoverypoint|taxipoint|taxipath)\d+)$/i;
@@ -26,7 +27,7 @@ export function sectionTargets(doc:ReturnType<typeof parse>, section:IniSection)
     add("object:"+name,role);
     if (flightSection.test(name)) return;
     for (const key of s.keys) {
-      if (!/^(?:mount|containerbase|(?:gun|container)\d+|collider)$/i.test(key.name)) continue;
+      if (!systemMeshKey.test(key.name) && !/^collider$/i.test(key.name)) continue;
       for (const value of key.value.toLowerCase().split(",")) {
         const part=value.trim();
         if (part && part!=="dummy" && part!=="models" && sections.has(part)) add(part,role);
