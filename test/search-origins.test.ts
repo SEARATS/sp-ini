@@ -5,11 +5,28 @@ import * as os from "node:os";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildCatalog } from "../src/catalog";
-import { orderedSources, roots, type SearchOptions } from "../src/roots";
+import { containingGame, orderedSources, roots, type SearchOptions } from "../src/roots";
 import { parse } from "../src/ini";
 import { Materials } from "../src/materials";
 import { MeshFiles } from "../src/meshes";
 import { reference, referenceContext } from "../src/references";
+
+test("loose mod INIs and workspace folders discover their enclosing game install", async t => {
+  const game = await fs.mkdtemp(path.join(os.tmpdir(),"sp-install-"));
+  t.after(()=>fs.rm(game,{recursive:true,force:true}));
+  const assets = path.join(game,"Sea Power_Data","StreamingAssets"), mod = path.join(assets,"Example");
+  await fs.mkdir(path.join(assets,"original"),{recursive:true});
+  await fs.mkdir(mod);
+  const uri = pathToFileURL(path.join(mod,"vessels","ship.ini")).href;
+  assert.equal(containingGame(uri),game);
+  assert.equal(containingGame(pathToFileURL(path.join(game,"Assets","StreamingAssets","ship.ini")).href),undefined);
+  assert.equal(containingGame("untitled:ship.ini"),undefined);
+  const inGame = (items: Awaited<ReturnType<typeof roots>>) => items.filter(r=>r.dir.startsWith(assets+path.sep));
+  for (const items of [await roots({},[],[game]),await roots({},[{uri:pathToFileURL(mod).href}])])
+    assert.deepEqual(inGame(items).filter(r=>r.origin==="game" || r.origin==="installedMods").map(r=>r.source),["Installed mod Example","Vanilla"]);
+  assert.deepEqual(inGame(await roots({gameDirectory:path.join(game,"different")},[],[game])),[]);
+  assert.deepEqual(inGame(await roots({search:{game:false,installedMods:false}},[],[game])),[]);
+});
 
 test("Data and Resources use independent paths and switches, including in multi-root workspaces", async t => {
   const temp = await fs.mkdtemp(path.join(os.tmpdir(),"sp-search-"));
