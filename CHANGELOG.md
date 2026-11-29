@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Expand **Particles** in the INI preview to toggle individual emitters. Choose **Debug widgets** to see their emission points, bounds, and velocity. The **Objects** checkbox controls object markers.
+- Expand **Particles** to toggle emitters. **Widget** is the default and shows emission points, bounds, and velocity. Hover an emitter in the INI to see its widget on the hull. The **Objects** checkbox controls object markers.
 
 - Right-click a Blender file and choose **Export Referenced Meshes…** to save the meshes used by project INIs in one OBJ or BLEND. The default format is configurable.
 
