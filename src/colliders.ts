@@ -1,4 +1,4 @@
-import { isColliderBinding, isColliderDeclaration, tokens } from "./ini";
+import { isColliderBinding, isColliderDeclaration, sectionDetail, tokens } from "./ini";
 import { thumbnail } from "./mesh-hover";
 import { escape, imageMarkdown } from "./materials";
 
@@ -18,7 +18,8 @@ function primitiveHover(section, images = true) {
   if (!/^(box|sphere)$/i.test(type)) return;
   const vector = name => (field(name) || "0,0,0").split(",").map(Number);
   const scale = vector("scale"), rotation = vector("rotation");
-  const text = "**" + escape(section.name) + "** · " + type + "\n\nScale: " + scale.join(" × ");
+  const name = [section.name,sectionDetail(section)].filter(Boolean).join(" ");
+  const text = "**" + escape(name) + "** · " + type + "\n\nScale: " + scale.join(" × ");
   const fallback = text + "  \nPosition: " + vector("position").join(", ") + "  \nRotation: " + rotation.join(", ");
   if (!images) return { contents: { kind: "plaintext" as const, value: fallback.replaceAll("**", "") } };
   if (![scale, rotation].every(v => v.length === 3 && v.every(Number.isFinite))) return { contents: { kind: "markdown" as const, value: fallback } };
