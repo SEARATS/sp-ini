@@ -211,8 +211,10 @@
       }
     ],
     "menus": {
+      "editor/lineNumber/context": [
+        {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
+      ],
       "editor/context": [
-        {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && seapowerIni.promotableHeader","group":"seapower@0"},
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
