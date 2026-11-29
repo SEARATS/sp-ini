@@ -60,26 +60,35 @@ async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
       checkbox("#arcs",false);
       checkbox("#objects",!input.close);
       checkbox("#taxiPaths",!input.close);
+      checkbox("#airPaths",!input.close);
       checkbox('[data-flight-phase="holding"]',false);
       outline.open=!input.close;
       if (input.close) {recovery.click();gallery.seekTaxi();}
       else {
         for (let el:HTMLElement=recovery;el;el=el.parentElement)
           if (el instanceof HTMLDetailsElement) el.open=true;
-        recovery.scrollIntoView({block:"center"});
+        outline.scrollTop=0;
       }
       gallery.aim(input.close);
+      if (!input.close) {
+        get<HTMLButtonElement>("aside button").click();
+        get("canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:-420,cancelable:true}));
+      }
     }
     if (!input.close) {
-      if (input.i===9) recovery.click();
-      if (input.i===24) {
+      if (input.i===18) {
+        recovery.scrollIntoView({block:"center"});
+        recovery.click();
+      }
+      if (input.i===32) gallery.aim(false);
+      if (input.i===48) {
         get<HTMLDetailsElement>('details[data-branch="Objects"]').open=false;
         get<HTMLDetailsElement>("#aircraft-filter details").open=true;
         outline.scrollTop=outline.scrollHeight;
       }
       const button=get<HTMLButtonElement>('.aircraft-model-row button[aria-label^="Helo"]');
-      if (input.i===32 || input.i===57) button.click();
-      if (input.i===45) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
+      if (input.i===56 || input.i===81) button.click();
+      if (input.i===69) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
     }
     const pose=gallery.step(input.close ? 0.30 : 0.12);
     if (pose.riding) document.body.dataset.galleryRide="true";
@@ -88,9 +97,68 @@ async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
     return "verified controls";
   }
   await renderedModel(port,()=>document.querySelector("canvas") && (window as any).flightGallery?.ready() ? "verified controls" : document.querySelector("[role=status]")?.textContent);
-  await screen.gif("34-flight-deck.gif","Tarawa recovery route and aircraft filters",66,i=>renderedModel(port,frame,{close:false,i}));
+  await screen.gif("34-flight-deck.gif","Tarawa airborne paths, deck taxi routes and aircraft filters",90,i=>renderedModel(port,frame,{close:false,i}));
   const frames=112;
   await screen.gif("35-elevator-recovery.gif","Tarawa side elevator carrying a returning aircraft",frames,i=>renderedModel(port,frame,{close:true,i,last:i===frames-1}));
+}
+
+async function entityOverview(screen:Awaited<ReturnType<typeof camera>>) {
+  await screen.resize(1160,625);
+  await command("workbench.action.closeSidebar");
+  await command("workbench.action.closeAuxiliaryBar");
+  await command("vscode.openWith",stockIni(),"seapower-ini.entity",vscode.ViewColumn.One);
+  const port=Number(process.env.SP_GALLERY_PORT);
+  await renderedModel(port,inspectSpruance,"overview");
+  await renderedModel(port,()=>{
+    const outline=document.querySelector<HTMLDetailsElement>("#outline");
+    outline.open=true;
+    for (const branch of outline.querySelectorAll<HTMLDetailsElement>("details")) branch.open=false;
+    outline.scrollTop=0;
+    return document.querySelector<HTMLSelectElement>("#meshWireframe")?.value==="colored" ? "verified controls" : "waiting for Colored meshes";
+  });
+  await screen.pan(575,310,105,-90);
+  await screen.capture("26-entity-preview","Spruance VLS with wireframe colliders and system arcs",{preview:true});
+}
+
+async function navigationGallery(screen:Awaited<ReturnType<typeof camera>>) {
+  await screen.resize(1080,810);
+  await command("workbench.action.closeAuxiliaryBar");
+  const uri=vscode.Uri.joinPath(stockIni(),"../usn_lha_tarawa.ini");
+  const doc=await vscode.workspace.openTextDocument(uri);
+  const editor=await vscode.window.showTextDocument(doc);
+  await vscode.extensions.getExtension("searats.seapower-ini").activate();
+  const lines=doc.getText().split(/\r?\n/);
+  const point=(prefix:string,from=0)=>{
+    const line=lines.findIndex((text,i)=>i>=from && text.startsWith(prefix));
+    assert.ok(line>=0,"Missing Tarawa line "+prefix);
+    return new vscode.Position(line,2);
+  };
+  await command("vscode.executeDocumentSymbolProvider",uri);
+  await command("outline.focus");
+  await command("outline.followCursor");
+  await vscode.window.showTextDocument(doc);
+  const recovery=point("[RecoveryPoint2]");
+  select(editor,recovery);
+  // Align the source header with its selected Outline row near the bottom of the sidebar.
+  const context=recovery.translate(-13);
+  editor.revealRange(new vscode.Range(context,context),vscode.TextEditorRevealType.InCenter);
+  await screen.capture("36-ini-outline","Tarawa recovery points in the Outline",{
+    lines:["[RecoveryPoint2]"],after:4,outlineName:"RecoveryPoint2"
+  });
+  await command("workbench.action.closeSidebar");
+  const system=point("[WeaponSystem3]");
+  for (const [file,pos,alt] of [
+    ["37-system-hover",system,"Close-up"],
+    ["38-angle-hover",point("ElevationArc=",system.line),"Combined bearing, elevation and rest position"]
+  ] as const) {
+    await command("editor.action.hideHover");
+    select(editor,pos);
+    await command("vscode.executeHoverProvider",uri,pos);
+    await command("editor.action.showHover");
+    await screen.rendered(alt);
+    await screen.capture(file,alt,{lines:[lines[pos.line].trim()],widget:".monaco-hover"});
+  }
+  await command("editor.action.hideHover");
 }
 
 async function capture(screen) {
@@ -221,9 +289,7 @@ async function capture(screen) {
   await screen.capture("18-entity-mesh-hover", "Mesh tooltip on the assembled Spruance", { preview: [0,0.40,0.85,1] });
   await renderedModel(port, inspectSpruance, "trees");
   await screen.capture("22-entity-trees", "Meshes, colliders and system markers on the Spruance", { preview: [0,0,0.82,0.92] });
-  await renderedModel(port, inspectSpruance, "overview");
-  await screen.pan(470,310,-40,-119);
-  await screen.capture("26-entity-preview","Spruance VLS with wireframe colliders and system arcs",{preview:true});
+  await entityOverview(screen);
   await radarAnimation(screen);
   await screen.resize(920,600);
   await renderedModel(port,inspectSpruance,"overview");
@@ -270,6 +336,7 @@ async function capture(screen) {
   const hints=await command<vscode.InlayHint[]>("vscode.executeInlayHintProvider",victor.uri,new vscode.Range(line,0,line+5,0));
   assert.deepEqual(hints.map(h=>h.label),["kg","kg","N","Mach","nmi"]);
   await screen.capture("28-unit-hints","Unit hints on the stock Victor K2",{lines:["EmptyMass=51710","SpeedAndRange_Cruise=0.8"]});
+  await navigationGallery(screen);
   await screen.finish();
 }
 
@@ -277,6 +344,8 @@ export const run = async () => {
   const screen = await camera();
   try {
     if (process.env.SP_GALLERY_FLIGHT_DECK==="True") await tarawaAnimations(screen);
+    else if (process.env.SP_GALLERY_ENTITY_OVERVIEW==="True") await entityOverview(screen);
+    else if (process.env.SP_GALLERY_NAVIGATION==="True") await navigationGallery(screen);
     else if (process.env.SP_GALLERY_ANIMATION_ONLY==="True") await radarAnimation(screen);
     else await capture(screen);
     await fs.writeFile(process.env.SP_GALLERY_RESULT, "ok");
