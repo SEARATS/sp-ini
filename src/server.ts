@@ -9,7 +9,7 @@ import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
 import { analyze } from "./analysis";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
-import { roots } from "./roots";
+import { containingGame, roots } from "./roots";
 import { Catalog, buildCatalog, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
@@ -51,6 +51,7 @@ const materials = new Materials(uri => {
   for (const [key, doc] of parsed) if (uriKey(key) === uriKey(uri)) return doc;
 });
 let catalog = new Catalog(), options, folders;
+const documentGames = new Set<string>();
 let building, requested = 0;
 let missing=defaultMissingEntries;
 let versionedEdits = false;
@@ -77,7 +78,7 @@ function refresh() {
     let summary;
     do {
       const revision = requested;
-      const content = await roots(options, folders);
+      const content = await roots(options, folders, [...documentGames]);
       const next = await buildCatalog(content,options?.dllMods);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (revision !== requested) continue;
@@ -94,6 +95,14 @@ function refresh() {
     return summary;
   })().finally(() => { building = undefined; });
   return building;
+}
+
+function discoverDocumentGame(uri: string) {
+  if (options.gameDirectory || process.env.SEA_POWER_DIR) return;
+  const game = containingGame(uri);
+  if (!game || documentGames.has(game)) return;
+  documentGames.add(game);
+  if (stock.directory !== path.join(game,"Sea Power_Data")) return refresh();
 }
 
 connection.onInitialize(params => {
@@ -167,6 +176,7 @@ connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => 
   return materials.preview(file,catalog,true,true);
 });
 connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, token) => {
+  await discoverDocumentGame(request.uri);
   await building;
   if (request.card) return unitCard(request,catalog,materials,stock);
   const dependencies=new Set<string>();
@@ -219,6 +229,9 @@ connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, t
   for (const [key,result] of next) if (!opened.has(key)) connection.sendDiagnostics(result);
   scanned = next;
   return summary;
+});
+documents.onDidOpen(({document}) => {
+  void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
 documents.onDidSave(({document}) => scanned.delete(uriKey(document.uri)));
 documents.onDidChangeContent(({ document }) => {
