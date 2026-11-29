@@ -13,6 +13,12 @@ function edit(text:string,action:FormAction,eol="\n") {
     text=text.slice(0,offset(p.line,p.start))+p.text+text.slice(offset(p.endLine,p.end));
   return text;
 }
+test("promoting a graphical heading edits just the bracketed divider",()=>{
+  const input="[ === Helicopter Taxi === ]\r\n[ --- Takeoff --- ] // note\r\n[TaxiPath1]";
+  assert.equal(edit(input,{kind:"promoteCategory",line:1,name:"Takeoff"},"\r\n"),input.replace("--- Takeoff ---","=== Takeoff ==="));
+  assert.throws(()=>edit(input,{kind:"promoteCategory",line:2,name:"TaxiPath1"}));
+  assert.throws(()=>edit(input,{kind:"promoteCategory",line:1,name:"Stale"}));
+});
 test("section and property buttons preserve unrelated source, duplicate entries and CRLF",()=>{
   const source="; note\r\n[AI] # original\r\n  Role = ASW   // first\r\nRole=CVS\r\n#!repeat 2\r\n[Band{x}]\r\nRate=2\r\n#!end\r\n";
   const apply=(s:string,a:FormAction)=>edit(s,a,"\r\n");
