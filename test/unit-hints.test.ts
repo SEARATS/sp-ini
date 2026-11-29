@@ -16,6 +16,12 @@ test("Spruance cavitation and flow noise show their distinct units", async () =>
   const hints = await unitHints(doc, "vessels/usn_dd_spruance_vls.ini", all);
   assert.deepEqual(hints.map(h => [h.position.line, h.position.character, h.label]), [[1, 17, "dB"], [2, 11, "dB/kt"]]);
 });
+test("cavitation parameters distinguish rated speed from a legacy coefficient pair",async()=>{
+  const doc=parse("[Physics]\nCavitationParameters=10\nCavitationParameters=20, -100\nCavitationParameters=10,0");
+  const hints=await unitHints(doc,"vessels/sub.ini",all);
+  assert.deepEqual(hints.map(h=>[h.position.line,h.position.character,h.label]),
+    [[1,23,"kt"],[2,23,"ft/kt"],[2,29,"ft"],[3,23,"kt"]]);
+});
 test("hints follow vanilla field context and end at the numeric value", async () => {
   const doc = parse("[Performance]\n EmptyMass = 51710  // in kg\nMaxFuel=5e4\nPerEngineMaxThrust=91600\nBypassRatio=0.3\nAltitudes=100, 200\nMaxFuel=unknown\n[Other]\nEmptyMass=51710");
   const hints = await unitHints(doc, "aircraft/mod.ini", all);

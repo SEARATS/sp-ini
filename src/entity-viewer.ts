@@ -1,4 +1,5 @@
 import { visibleRoutePoints } from "./entity-model";
+import {previewSize} from "./preview-display";
 import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, ConeGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshPhongMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, RepeatWrapping, Sphere, SRGBColorSpace, TextureLoader, Vector3, type LoadingManager } from "three";
 import { deckPointSection, type EntityElevator, type HangarDoors, type EntityObject, type EntityPart, type EntityScene, type EntitySpin, type Vector } from "./entity-model";
 import { sampleElevatorClip, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
@@ -134,13 +135,18 @@ function routeGeometry(route:EntityObject["route"],width:number) {
 }
 
 export function entityBounds(model:Group, includeAir = false) {
-  const box = new Box3();
+  const box = new Box3(), markers = new Box3(), routes = new Box3();
   model.updateMatrixWorld(true);
   model.traverse(node=>{
-    if ((node instanceof Mesh || node instanceof Line) &&
-      (node.userData.routeKind!=="airPaths" || (includeAir && node.layers.mask))) box.expandByObject(node);
+    if (!(node instanceof Mesh || node instanceof Line)) return;
+    if (node.userData.routeKind==="airPaths") {
+      if (includeAir && node.layers.mask) routes.expandByObject(node);
+    } else if (node.userData.widget) markers.expandByObject(node);
+    else box.expandByObject(node);
   });
-  return box.getBoundingSphere(new Sphere());
+  // A remote dummy mount is a valid location, but its offset doesn't describe the size of the ship.
+  if (box.isEmpty()) box.copy(markers);
+  return box.union(routes).getBoundingSphere(new Sphere());
 }
 
 const decoding = new WeakMap<ReturnType<TextureLoader["load"]>,Promise<boolean>>();
@@ -264,7 +270,6 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     }
     rows.get(part.id).parts.push({id:part.id,collider:part.collider});
   }
-  const diameter = new Box3().setFromObject(model).getSize(new Vector3()).length() || 1;
   const groups = new Map<string,OutlineNode>();
   for (const obj of scene.objects || []) {
     if (!groups.has(obj.group)) {
@@ -278,8 +283,9 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     if (!obj.position || !parent) continue;
     const role = objectColor(obj.group);
     const deckPoint = deckPointSection.test(obj.name);
-    const size = diameter*0.009/(parent.matrixWorld.getMaxScaleOnAxis() || 1);
-    const shape = obj.route ? routeGeometry(obj.route,size*0.26) :
+    const parentScale = parent.matrixWorld.getMaxScaleOnAxis() || 1;
+    const pathWidth = previewSize.taxiWidth/parentScale;
+    const shape = obj.route ? routeGeometry(obj.route,pathWidth) :
       deckPoint ? deckMarker(obj.heading) :
       role==="sensor" ? new OctahedronGeometry(1) : role==="weapon" ? new ConeGeometry(1,2,4) : new BoxGeometry(1.5,1.5,1.5);
     const style = {color:obj.route ? flightPathColor : deckPoint ? deckPointColor : previewColors[role],depthTest:false,depthWrite:false};
@@ -291,10 +297,10 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     widget.position.set(-x,y,z);
     if (obj.heading!==undefined) widget.rotation.y=-MathUtils.degToRad(obj.heading);
     if (obj.route) {
-      widget.userData.pathWidth = size*0.26;
+      widget.userData.pathWidth = pathWidth;
       widget.userData.routeKind = obj.route.kind;
     }
-    else widget.scale.setScalar(size);
+    else widget.scale.setScalar(previewSize.widget/parentScale);
     widget.userData.partId=obj.id;
     widget.userData.widget=true;
     widget.userData.previewRole=role;

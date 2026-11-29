@@ -1,9 +1,9 @@
 import {Vector3} from "three";
 import {partNode} from "./entity-viewer";
 import type {EntityPart, EntityScene} from "./entity-model";
+import {metresPerUnit} from "./unit-context";
 
 const resolution = 512;
-const metresPerUnit = 67.200066;
 export type AreaValues = Record<"frontalarea"|"sidearea"|"bottomarea",string>;
 
 export function silhouettePart(part:EntityPart) {
