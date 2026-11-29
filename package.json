@@ -537,6 +537,126 @@
           "scope": "window",
           "description": "Search Steam Workshop items in detected libraries and Workshop Directories."
         },
+        "seapowerIni.dllMods.anchorChainPack": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Anchor Chain Expansion Pack INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.crimeanTom": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Crimean Tom INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.amphibs": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Amphibs INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.airdrop": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Airdrop INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.boatOps": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Boat Ops INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.deckTweaks": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Deck Tweaks INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.deckpark": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Deckpark INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.unrep": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "UNREP INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.spacewar": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Spacewar INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.keel": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Keel INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.observer": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "Observer INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
+        "seapowerIni.dllMods.ooda": {
+          "type": "string",
+          "enum": [
+            "auto",
+            "on",
+            "off"
+          ],
+          "default": "auto",
+          "description": "OODA INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
+        },
         "seapowerIni.search.game": {
           "order": 10,
           "type": "boolean",

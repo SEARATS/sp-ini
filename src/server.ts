@@ -74,7 +74,7 @@ function refresh() {
     do {
       const revision = requested;
       const content = await roots(options, folders);
-      const next = await buildCatalog(content);
+      const next = await buildCatalog(content,options?.dllMods);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (revision !== requested) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
