@@ -1,17 +1,9 @@
 import { posix as path } from "node:path";
-import { unitSection } from "./ini";
-import { normalize, submodelNames, uriKey } from "./catalog";
+import { tokens, unitSection } from "./ini";
+import { normalize, submodelNames, uriKey, type IndexedRef } from "./catalog";
 
 const explicitFile = /\.(?:ini|png|jpe?g|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|json|txt)$/i;
 const unitDirs = { aircraft: "aircraft", helicopter: "aircraft", vessel: "vessels", submarine: "vessels", landunit: "land_units", biologic: "biologic" };
-
-function tokens(value, offset) {
-  return [...value.matchAll(/[^,|]+/g)].map(match => {
-    const name = match[0].trim();
-    const start = offset + match.index + match[0].indexOf(name);
-    return { name, start, end: start + name.length };
-  }).filter(t => t.name);
-}
 
 function referenceContext(doc, uri, catalog) {
   const current = catalog.filesByUri.get(uriKey(uri));
@@ -25,9 +17,25 @@ function referenceContext(doc, uri, catalog) {
     locals.get(name).push({ name: s.name, start: s.start, line: s.line, file: { uri, source: "Document", rel: s.name } });
   }
   const bases = doc.modifiers.filter(m => /^(alias|extend|prepend|copy)$/.test(m.name));
-  const inheritedParts = bases.flatMap(m => tokens(m.args, 0).flatMap(t => catalog.modelParts.get(normalize(t.name)) || []));
-  const inheritedDeck = bases.flatMap(m=>tokens(m.args,0).flatMap(t=>catalog.deckSections.get(normalize(t.name)) ||
-    catalog.deckSections.get(path.join(folder,normalize(t.name))) || [])).filter(r=>uriKey(r.file.uri)!==uriKey(uri));
+  const inheritedFrom = index => {
+    function collect(target:string,dir:string,ancestors:Set<string>):IndexedRef[] {
+      const rel=normalize(target), paths=catalog.paths.get(rel) ?? catalog.paths.get(path.join(dir,rel)) ?? [];
+      const refs:IndexedRef[]=[];
+      for (const {file} of catalog.preferred(paths.filter(r=>!ancestors.has(uriKey(r.file.uri))))) {
+        const key=uriKey(file.uri), own=(index.get(normalize(file.rel)) ?? []).filter(r=>uriKey(r.file.uri)===key);
+        const names=new Set(own.map(r=>normalize(r.name)));
+        refs.push(...own);
+        const parents=catalog.symbolFiles.get(key)?.bases ?? [];
+        const next=new Set(ancestors).add(key);
+        for (const parent of parents) refs.push(...collect(parent.path,path.dirname(normalize(file.rel)),next).filter(r=>!names.has(normalize(r.name))));
+      }
+      return refs;
+    }
+    const refs:IndexedRef[]=bases.flatMap(m=>tokens(m.args,0).flatMap(t=>collect(t.name,folder,new Set([uriKey(uri)]))));
+    return [...new Map(refs.map(r=>[uriKey(r.file.uri)+"#"+r.line,r])).values()];
+  };
+  const inheritedParts = inheritedFrom(catalog.modelParts);
+  const inheritedDeck = inheritedFrom(catalog.deckSections);
   const launchCount=doc.sections.find(s=>/^flightdeck$/i.test(s.name))?.keys.find(k=>/^numberoflaunchpoints$/i.test(k.name));
   const launches=[...locals.keys()].filter(name=>/^launchpoint[1-9]\d*$/.test(name))
     .map(name=>Number(name.slice(11))).filter(i=>i<=Number(launchCount?.value)).sort((a,b)=>a-b);
@@ -121,7 +129,8 @@ function reference(entry, token, ctx) {
     return { refs: names?.get(value) || [], missing: names?.size && !/^(random|default|none|dummy)$/i.test(value)
       && "No indexed " + domain + " definition for '" + token + "'." };
   }
-  const refs = ctx.locals.get(value) || [];
+  const refs = ctx.locals.get(value) || (/^(?:mount|parent|submodel\d+)$/i.test(key)
+    ? ctx.inheritedParts.filter(r=>r.name.toLowerCase()===value) : []);
   const local = /^(associatedsensors|associatedmagazine|homebase)$/i.test(key) ||
     (/^submodels$/i.test(entry.section?.name) && /^submodel\d+$/i.test(key));
   return { refs: local || !/^(type|systemname)$/i.test(key) ? refs : [],

@@ -3,7 +3,8 @@ import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
-import { LanguageClient, ProgressType, TransportKind } from "vscode-languageclient/node";
+import { CompletionRequest, LanguageClient, ProgressType, TransportKind } from "vscode-languageclient/node";
+import type { CompletionItem, CompletionList } from "vscode-languageclient/node";
 import { randomUUID } from "node:crypto";
 import type { EntityProgress } from "./entity-model";
 import { referencePatterns,referenceRoots } from "./previews";
@@ -117,6 +118,25 @@ async function activate(context) {
   await client.start();
   context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
     params=>client.sendRequest("seapower/formSuggestions",params)));
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.findReferences",(uri:string,at:{line:number;character:number})=>
+    vscode.commands.executeCommand("editor.action.findReferences",vscode.Uri.parse(uri),new vscode.Position(at.line,at.character))),
+    vscode.languages.registerInlineCompletionItemProvider("seapower-ini",{
+      async provideInlineCompletionItems(doc,position,context,token) {
+        const prefix=doc.lineAt(position.line).text.slice(0,position.character);
+        if (!/[\w.-]$/.test(prefix)) return [];
+        const result:CompletionItem[]|CompletionList=await client.sendRequest(CompletionRequest.type,{
+          textDocument:{uri:doc.uri.toString()},position:{line:position.line,character:position.character}},token);
+        if (!result || token.isCancellationRequested || (!Array.isArray(result) && result.isIncomplete)) return [];
+        const items=Array.isArray(result)?result:result.items;
+        const choices=context.selectedCompletionInfo ? items.filter(i=>i.label===context.selectedCompletionInfo.text) : items;
+        if (choices.length!==1) return [];
+        const edit=choices[0].textEdit;
+        if (!edit || !("range" in edit)) return [];
+        const r=edit.range,range=new vscode.Range(r.start.line,r.start.character,r.end.line,r.end.character);
+        if (doc.getText(range)===edit.newText || !edit.newText.toLowerCase().startsWith(prefix.slice(r.start.character).toLowerCase())) return [];
+        return [new vscode.InlineCompletionItem(edit.newText,range)];
+      }
+    }));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   const rebuild = async () => {

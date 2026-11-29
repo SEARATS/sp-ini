@@ -1,4 +1,4 @@
-import { field, point, type EntityScene, type EntityObject, type EntityPart, type Vector } from "./entity-model";
+import { doorDuration, type DoorMotion, field, point, type EntityScene, type EntityObject, type EntityPart, type Vector } from "./entity-model";
 import type { IniSection, parse } from "./ini";
 import { elevatorRidePath, elevatorRider, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
 
@@ -21,6 +21,7 @@ function number(s:IniSection,k:string,fallback:number) {
 interface Spot {
   name:string; role:string; position?:Vector; types:Craft[]; elevators:string[]; launches:string[];
   blocks:string[]; free:string[]; interval:number; heading:number; vtolHeading:number; ascend:number;
+  doors?:{id:string;open:number;close:number};
   roll:number; ride?:Vector[]; heliRide?:Vector[];
   single:boolean; startsLowered:boolean; closeAfterTaxi:boolean; requiresFree:boolean; ridePosition?:Vector; exit?:Vector;
 }
@@ -52,6 +53,7 @@ export function flightDeckLayout(doc:ReturnType<typeof parse>,scene:EntityScene)
     if (role==="elevator") {
       if ((get(s,"associatedlaunchpoints") ?? "").includes("-1")) spot.launches=[];
       const lift=scene.elevators?.find(l=>l.name.toLowerCase()===name), part=parts.get(lift?.part);
+      if (lift?.doors) spot.doors={id:lift.doors.id,open:doorDuration(lift.doors,"open"),close:doorDuration(lift.doors,"close")};
       const ride=spot.ridePosition=point(get(s,"rideposition")) ?? spot.position;
       function rise(board:Vector) {
         return board && spot.position && [spot.position,...(part && elevatorRidePath(board,part,parts,lift.raise,"path") || [board])];
@@ -296,11 +298,14 @@ export class FlightNetwork {
 interface Flight {
   stationHeld:boolean; liftHeld:boolean; holding:boolean; platform:boolean; departed:boolean; restoreTime?:number;
   trip:Trip; aircraft:AircraftPerformance; start:number; warmup:number; leg:number; segment:number; distance:number;
+  doorStage?:"opened"|"closed"; doorTime?:number;
   position:Vector; rideTime:number; returnTime?:number;
 }
 export class DeckPlayback {
   readonly flights:Flight[]=[];
   private readonly outbound:{flight:Flight;velocity:Vector;until:number}[]=[];
+  readonly doors=new Map<string,{motion:DoorMotion;time:number}>();
+  private readonly doorOwners=new Map<string,Flight>();
   readonly elevators=new Map<string,{motion:ElevatorMotion;time:number}>();
   private readonly stations:Trip[][];
   private readonly next=new Map<string,number>();
@@ -343,8 +348,15 @@ export class DeckPlayback {
     // The game hands off to flight AI. Show a short level departure beyond that handoff.
     this.outbound.push({flight,velocity:[Math.sin(heading)*speed,0,Math.cos(heading)*speed],until:this.time-elapsed+outboundSeconds});
   }
+  private doorsBusy(spot:Spot,flight?:Flight) {
+    const id=spot.doors?.id;
+    if (!id) return false;
+    const owner=this.doorOwners.get(id);
+    return !!owner && owner!==flight || this.flights.some(other=>other!==flight && other.platform && other.trip.lift?.doors?.id===id);
+  }
   private busy(point:Spot,owner?:Flight,allowSame=false) {
     if (!point) return false;
+    if (this.doorsBusy(point,owner)) return true;
     const conflicts=(held:Spot)=>held.name===point.name ? !allowSame || point.blocks.includes(point.name) :
       point.blocks.includes(held.name) || held.blocks.includes(point.name);
     if (this.network.deck.spots.some(lift=>!(owner?.liftHeld && lift===owner.trip.lift) && lift.role==="elevator" && conflicts(lift) && this.awayFromHome(lift))) return true;
@@ -365,6 +377,7 @@ export class DeckPlayback {
   private board(f:Flight) {
     const {lift,ride}=f.trip;
     if (!lift || f.platform) return true;
+    if (this.doorsBusy(lift,f)) return false;
     if (this.flights.some(other=>other!==f && other.platform && other.trip.lift===lift)) return false;
     f.platform=true;
     if (ride) {
@@ -379,6 +392,20 @@ export class DeckPlayback {
   private releaseLift(f:Flight) {
     f.liftHeld=false;
     f.platform=false;
+  }
+  private moveDoors(f:Flight,motion:DoorMotion,elapsed:number) {
+    const doors=f.trip.lift?.doors;
+    if (!doors || f.doorStage==="closed" || (motion==="open" && f.doorStage==="opened")) return elapsed;
+    if (this.doorsBusy(f.trip.lift,f)) return;
+    this.doorOwners.set(doors.id,f);
+    const time=f.doorTime ?? 0,step=Math.min(elapsed,doors[motion]-time);
+    f.doorTime=time+step;
+    this.doors.set(doors.id,{motion,time:f.doorTime});
+    if (f.doorTime<doors[motion]) return;
+    f.doorTime=0;
+    f.doorStage=motion==="open" ? "opened" : "closed";
+    if (motion==="close") this.doorOwners.delete(doors.id);
+    return elapsed-step;
   }
   private restoreLift(f:Flight,elapsed:number) {
     const {ride,lift}=f.trip;
@@ -521,6 +548,20 @@ export class DeckPlayback {
           f.returnTime=undefined;
           this.elevators.set(lift.name,{motion:ride.motion,time:0});
         }
+        if (lift?.doors) {
+          const ready=launch || (lift.closeAfterTaxi ? f.leg>=trip.taxiStart :
+            ride ? f.leg>ride.leg : f.leg===trip.clearLeg && f.segment>=(trip.legs[trip.clearLeg].length===1 ? 0 : trip.clearSegment+1));
+          if (ready) {
+            const opening=this.moveDoors(f,"open",elapsed);
+            if (opening===undefined) break;
+            elapsed=opening;
+            if (launch && (lift.closeAfterTaxi ? phase==="departure" : f.leg>=(ride?.leg ?? trip.taxiStart))) {
+              const closing=this.moveDoors(f,"close",elapsed);
+              if (closing===undefined) break;
+              elapsed=closing;
+            }
+          }
+        }
         if (ride && f.leg===ride.leg) {
           const step=Math.min(elapsed,ride.duration-f.rideTime);
           f.rideTime+=step;
@@ -565,6 +606,13 @@ export class DeckPlayback {
       }
       if (f.leg===f.trip.legs.length) {
         const {ride,lift}=f.trip;
+        if (lift?.doors && f.trip.operation==="recovery") {
+          const opening=this.moveDoors(f,"open",elapsed);
+          if (opening===undefined) continue;
+          const closing=this.moveDoors(f,"close",opening);
+          if (closing===undefined) continue;
+          elapsed=closing;
+        }
         if (ride && f.platform && !lift.startsLowered && f.trip.operation==="recovery" && !this.restoreLift(f,elapsed)) continue;
         if (f.trip.operation==="recovery" && f.trip.lift?.single) this.launchedFrom.delete(f.trip.lift.name);
         if (f.trip.operation==="launch") this.continueDeparture(f,elapsed);
