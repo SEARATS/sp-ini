@@ -83,6 +83,45 @@ test("active spins resolve sensor overrides, skip stationary mounts and turn rot
   assert.equal(bindEntitySpins(view.nodes,[]),undefined);
 });
 
+test("numbered propulsion mounts follow the game's full-ahead local shaft rotation",async()=>{
+  const source=["[Models]","Mesh=Hull","[Submodels]","SubModel1=Port","SubModel2=Starboard","SubModel3=Blade","[Port]","Rotation=0,90,0",
+    "[Starboard]","[Blade]","Parent=Port","Position=1,0,0","[PropulsionSystems]","NumberOfPropulsionSystems=4",
+    "[PropulsionSystem1]","Mount=Port","[PropulsionSystem2]","Mount=Starboard","RotationDirection=Right",
+    "[PropulsionSystem3]","Mount=Dummy","[PropulsionSystem4]","Mount=Missing","[PropulsionSystem5]","Mount=Blade"].join("\n");
+  const doc=parse(source),parts=entityParts(doc,new Set()).map(row=>row.part), catalog=new Catalog(), materials=new Materials(()=>undefined);
+  const spins=await entitySpins(doc,parts,catalog,materials);
+  assert.deepEqual(spins,[{part:"port",shaft:1},{part:"starboard",shaft:-1}]);
+  const view=assembledEntity({parts,geometry:[],textures:[],warnings:[]},new LoadingManager());
+  const sample=bindEntitySpins(view.nodes,spins), port=view.nodes.get("port"), starboard=view.nodes.get("starboard");
+  const expectedPort=port.clone(false), expectedStarboard=starboard.clone(false);
+  let step=0;
+  for (let i=0;i<120;i++) {
+    step=(step+10/60)*Math.pow(0.7,3/60);
+    expectedPort.rotateZ(-step*Math.PI/180);
+    expectedStarboard.rotateZ(step*Math.PI/180);
+  }
+  sample(2);
+  assert.ok(port.quaternion.angleTo(expectedPort.quaternion)<1e-6);
+  assert.ok(starboard.quaternion.angleTo(expectedStarboard.quaternion)<1e-6);
+  assert.equal(view.nodes.get("blade").parent,port);
+  const defaultCount=parse(source.replace("NumberOfPropulsionSystems=4",""));
+  assert.deepEqual(await entitySpins(defaultCount,parts,catalog,materials),[spins[0]]);
+});
+
+test("aircraft spin the configured idle blades before activating their flight mesh",async()=>{
+  const doc=parse("[Models]\nMesh=Body\n[Submodels]\nSubModel1=Blade\nSubModel2=Disc\n[Blade]\nRotationAxis=X\nRotationDirection=Right\n[Disc]\n[FlightControls]\nPropsIdle=Blade\nPropsInFlight=Disc");
+  const parts=entityParts(doc,new Set()).map(row=>row.part),spins=await entitySpins(doc,parts,new Catalog(),new Materials(()=>undefined));
+  const view=assembledEntity({parts,geometry:[],textures:[],warnings:[]},new LoadingManager());
+  const sample=bindEntitySpins(view.nodes,spins), blade=view.nodes.get("blade"), disc=view.nodes.get("disc");
+  sample(1);
+  assert.ok(blade.visible && !disc.visible);
+  assert.ok(blade.rotation.x<0);
+  sample(15.1);
+  assert.ok(!blade.visible && disc.visible);
+  sample(0);
+  assert.ok(blade.visible && !disc.visible && blade.rotation.x===0);
+});
+
 test("preview modes keep the model and match shared colliders to each owning system", () => {
   const doc = expandEntityIni(["[Models]", "Mesh=hull", "[Colliders]", "Collider1=Shared", "Collider2=Deck",
     "Collider3=Unassigned", "[Shared]", "Collider=Box", "[Deck]", "Collider=Box", "[Unassigned]", "Collider=Box",

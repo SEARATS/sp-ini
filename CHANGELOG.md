@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Ship and submarine propellers turn in their configured directions. Fixed-wing aircraft spin their idle blades during engine startup, then switch to their in-flight propeller meshes.
+
 ## 0.14.0 - 2026-11-29
 
 - Unit previews can find stock assets from an open mod INI. The camera frames the hull, and arcs and aircraft markers use a consistent world scale.
