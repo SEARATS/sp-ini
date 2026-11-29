@@ -1,3 +1,4 @@
+import type {PreviewColor} from "./preview-colors";
 import { parse, type IniSection, type IniSource } from "./ini";
 import { elevatorRidePath } from "./elevator-motion";
 import type { FlightDeckLayout } from "./flight-traffic";
@@ -33,6 +34,7 @@ export interface EntityPart {
   source?: IniSource; meshName?: string;
   missingDiffuse?: boolean;
   castShadows?:boolean;
+  meshRole?: PreviewColor;
   referencedBy?: string[];
   hullCollider?: boolean;
 }
@@ -225,6 +227,8 @@ export function expandEntityIni(text: string, uri?: string) {
   return expanded;
 }
 
+export const systemMeshKey=/^(?:mount|containerbase|(?:gun|container)\d+)$/i;
+
 export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>) {
   const sections = new Map(doc.sections.map(s => [s.name.toLowerCase(),s]));
   const models = sections.get("models");
@@ -272,6 +276,11 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
   });
   const byId = new Map(parts.map(({part}) => [part.id,part]));
   for (const section of doc.sections) {
+    const role=/^WeaponSystem\d+$/i.test(section.name) ? "weapon" : /^SensorSystem\d+$/i.test(section.name) ? "sensor" : undefined;
+    if (role) for (const key of section.keys.filter(k=>systemMeshKey.test(k.name))) {
+      const name=key.value.toLowerCase(),part=byId.get(name);
+      if (part && !part.collider && part.id!=="models" && name!=="dummy" && part.meshRole!=="weapon") part.meshRole=role;
+    }
     // In a collider definition, Collider names the shape or mesh. Elsewhere it links to definitions.
     if (byId.get(section.name.toLowerCase())?.collider) continue;
     const refs = field(section,"collider")?.value;
@@ -292,6 +301,12 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
       }
       ancestors.add(parent);
       parent = byId.get(parent).parent;
+    }
+  }
+  for (const {part} of parts) {
+    if (part.collider || part.meshRole) continue;
+    for (let parent=byId.get(part.parent); parent; parent=byId.get(parent.parent)) {
+      if (parent.meshRole) { part.meshRole=parent.meshRole; break; }
     }
   }
   return parts;

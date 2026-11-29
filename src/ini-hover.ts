@@ -1,5 +1,5 @@
 import {family,type Catalog} from "./catalog";
-import {isColliderDeclaration,type IniEntry,type IniSection,type parse} from "./ini";
+import {isColliderDeclaration,isPlacementField,type IniEntry,type IniSection,type parse} from "./ini";
 import {unitHints} from "./unit-hints";
 import {isSystemAssociation} from "./section-targets";
 import {expected,valueRule} from "./values";
@@ -12,7 +12,7 @@ function code(value:string) {
 }
 export const markdown=(value:string)=>({contents:{kind:"markdown" as const,value}});
 
-export function sectionDetails(doc:Doc,s:IniSection) {
+export function sectionDetails(doc:Doc,s:IniSection,hasPreview=false) {
   if (/^colliders$/i.test(s.name)) {
     const defs=new Map(doc.sections.map(item=>[item.name.toLowerCase(),item]));
     const list=s.keys.filter(isColliderDeclaration);
@@ -24,8 +24,9 @@ export function sectionDetails(doc:Doc,s:IniSection) {
     return [code("[Colliders]")+" · "+list.length+" listed",...rows].join("\n");
   }
   const keys=s.keys,heading=code("["+s.name+"]");
-  const important=keys.filter(e=>isSystemAssociation(e.name) || /^(?:type|systemname|mesh|resourcesmesh|material|parent|position|rotation|mount|containerbase|gun\d+|collider|spawnposition|rideposition|associatedlaunchpoints|associatedrecoverypoints)$/i.test(e.name));
-  const fields=important.length ? important : keys.slice(0,5);
+  const visible=hasPreview ? keys.filter(e=>!isPlacementField(e.name)) : keys;
+  const important=visible.filter(e=>isPlacementField(e.name) || isSystemAssociation(e.name) || /^(?:type|systemname|mesh|resourcesmesh|material|parent|mount|containerbase|gun\d+|collider|associatedlaunchpoints|associatedrecoverypoints)$/i.test(e.name));
+  const fields=important.length ? important : visible.slice(0,5);
   const describe=(entry:IniEntry)=>{
     const value=code(entry.name+"="+entry.value);
     if (!isSystemAssociation(entry.name)) return value;
