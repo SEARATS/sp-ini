@@ -1,15 +1,19 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse, sectionGroup } from "./ini";
+import { isColliderDeclaration, parse, sectionGroup, tokens } from "./ini";
 import { children, type ContentRoot } from "./roots";
+import { VanillaUsage } from "./vanilla-usage";
 import { scalarType } from "./values";
+import {DllMods,type DllSettings} from "./dll-mods";
 import { MaterialFolders } from "./material-folders";
 import { modelResourcePath } from "./model-resource-path";
 
 const unitFolders = { aircraft: ["aircraft", "helicopter"], vessels: ["vessel", "submarine"], land_units: ["landunit"], biologic: ["biologic"] };
 const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
 const normalize = value => value.replaceAll("\\", "/").toLowerCase();
+export interface CatalogFile {uri:string;rel:string;source:string;full?:string}
+export interface IndexedRef {name:string;line:number;start:number;file:CatalogFile}
 function within(root: string, full: string) {
   const rel = path.relative(root,full);
   return rel !== ".." && !rel.startsWith(".."+path.sep) && !path.isAbsolute(rel);
@@ -51,6 +55,9 @@ function getOrCreate(map, key, make) {
 }
 
 class Catalog {
+  readonly vanillaUsage = new VanillaUsage();
+  readonly dllMods:DllMods;
+  constructor(settings?:DllSettings) { this.dllMods=new DllMods(settings); }
   readonly materialFolders = new MaterialFolders();
   sourceRanks = new Map<string,number>();
   rank(source?: string) { return this.sourceRanks.get(source) ?? Number.MAX_SAFE_INTEGER; }
@@ -81,6 +88,9 @@ class Catalog {
     return (local.length ? local : files).reduce((best,f) => !best || this.rank(f.source) < this.rank(best.source) ? f : best, undefined);
   }
   modelParts = new Map();
+  colliderSections = new Map();
+  symbolFiles = new Map<string,{file:CatalogFile;headers:{name:string;line:number;start:number}[];words:Set<string>;
+    bases:{path:string;line:number;start:number}[]}>();
   deckSections = new Map();
   objOwners = new Map();
   sections = new Map();
@@ -95,10 +105,25 @@ class Catalog {
 
   add(file, doc) {
     const group = family(file.rel, doc);
+    if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
+    const words = new Set<string>();
+    for (const entry of doc.entries) for (const field of entry.value.split(/[,|]/)) {
+      const word=field.trim().toLowerCase();
+      if (word) {
+        words.add(word);
+        if (/[\\/]/.test(word)) words.add(path.posix.basename(normalize(word)));
+      }
+    }
+    const bases=doc.modifiers.filter(m=>/^(alias|copy|extend|prepend)$/.test(m.name)).flatMap(m=>
+      tokens(m.args,m.argsStart).map(t=>({path:normalize(t.name),line:m.line,start:t.start})));
+    this.symbolFiles.set(uriKey(file.uri),{file,headers:doc.sections.map(({name,line,start})=>({name,line,start})),words,bases});
     const ref = (name, line, start = 0) => ({ name, line, start, file });
     for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)) {
       getOrCreate(this.deckSections,normalize(file.rel),()=>[]).push(ref(s.name,s.line,s.start));
     }
+    const colliderNames=new Set(doc.entries.filter(isColliderDeclaration).map(e=>e.value.toLowerCase()));
+    if (colliderNames.size) getOrCreate(this.colliderSections,normalize(file.rel),()=>[]).push(
+      ...doc.sections.filter(s=>colliderNames.has(s.name.toLowerCase())).map(s=>ref(s.name,s.line,s.start)));
     const names = submodelNames(doc);
     const models = doc.entries.filter(e=>/^(resourcesroot|rootmesh)$/i.test(e.name)).map(e=>modelResourcePath(e.value).file);
     for (const name of new Set(models.filter(file=>/\.obj$/i.test(file)).map(file=>path.posix.basename(normalize(file))))) {
@@ -160,6 +185,11 @@ class Catalog {
         const item = getOrCreate(schema.keys, key.name.toLowerCase(), () => ({
           ...ref(key.name, key.line, key.start), example: key.value.slice(0, 100)
         }));
+        if (file.source==="Vanilla" && !item.comment) {
+          const tail=doc.lines[key.line].slice(key.valueStart+key.value.length);
+          const note=/^\s*(?:\/\/|;|#)\s*(.+?)\s*$/.exec(tail)?.[1];
+          if (note) item.comment=note.slice(0,320);
+        }
         if (file.source === "Vanilla" && item.stock?.type !== "text") {
           const type = scalarType(key.value);
           if (!item.stock) item.stock = { type, first: file, multiple: false };
@@ -179,8 +209,8 @@ class Catalog {
   }
 }
 
-async function buildCatalog(roots: ContentRoot[]) {
-  const catalog = new Catalog(), seen = new Set();
+async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
+  const catalog = new Catalog(dllSettings), seen = new Set();
   const originRanks = new Map([...new Set(roots.map(r=>r.origin || r.source))].map((origin,i)=>[origin,i]));
   const resourceRoots = roots.filter(r=>r.source === "Resources");
   const useResources = (await Promise.all(resourceRoots.map(r=>fs.stat(r.dir).then(s=>s.isDirectory(),()=>false)))).some(Boolean);
@@ -207,6 +237,7 @@ async function buildCatalog(roots: ContentRoot[]) {
       catalog.materialFolders.add(path.relative(base,dir),source,catalog.rank(source));
     for (const entry of childrenHere.sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
+      if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) catalog.dllMods.detect(entry.name);
       if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) await walk(full, base, source, omit);
       else if (entry.isFile() && /\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|json|txt)$/i.test(entry.name) && !seen.has(full)) {
         seen.add(full);
@@ -223,7 +254,14 @@ async function buildCatalog(roots: ContentRoot[]) {
       }
     }
   }
-  for (const { dir, source, origin, omit = [] } of roots) {
+  async function detectPlugins(dir:string) {
+    for (const item of await children(dir)) {
+      if (item.isFile()) catalog.dllMods.detect(item.name);
+      else if (item.isDirectory()) await detectPlugins(path.join(dir,item.name));
+    }
+  }
+  for (const { dir, source, origin, omit = [],dllOnly } of roots) {
+    if (dllOnly) { await detectPlugins(dir); continue; }
     catalog.sourceRanks.set(source,originRanks.get(origin || source));
     const mirrorOnly = source === "Unity mirror";
     const manifest = manifests.get(dir);

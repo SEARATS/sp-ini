@@ -1,7 +1,7 @@
 import { posix as path } from "node:path";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { Materials } from "./materials";
-import { IniSection, unitSection } from "./ini";
+import { IniSection, sectionDetail, unitSection } from "./ini";
 import { field, expandEntityIni } from "./entity-model";
 
 export interface Choice { id: string; label: string }
@@ -32,6 +32,8 @@ export async function entityDocument(text: string, uri: string, catalog: Catalog
     const prior = sections.get(s.name.toLowerCase());
     const overridden = new Set(s.keys.map(k => k.name.toLowerCase()));
     const merged = {...s, keys: [...s.keys,...(prior?.keys || []).filter(k => !overridden.has(k.name.toLowerCase()))]};
+    const detail=sectionDetail(merged);
+    if (merged.source && merged.source.detail!==detail) merged.source={...merged.source,detail};
     merged.keys = merged.keys.map(k => ({...k,section:merged}));
     sections.set(s.name.toLowerCase(),merged);
   }

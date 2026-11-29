@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+- Reference counts open a peek list of uses. The INI Outline hides properties by default. Section hovers show mounted meshes, collider layouts and flight deck plans. Camera distance and pivot height fields show uu.
+
+- INI source links open in the text editor. Right-click a nested divider to increase its priority. Quick Fix can resolve duplicate assignments, invalid enum values and mismatched counts for contiguous numbered entries.
+
+- Find references to INI symbols with Shift+F12, highlight their uses in the current file, and rename declared submodels and colliders with F2. The Outline groups sections under the file’s category headings. Ctrl+T searches indexed units and sections across enabled content folders.
+- Jump from a mission unit or system to its type, or find INIs that extend a base file. The text editor adds reference CodeLens links, inline completions, parameter hints for structured values, material color pickers, smart selection, and document, selection, and on-type formatting.
+- **Open Graphical INI Editor** adds section and property controls. The **+ Add property** picker suggests keys missing from the selected section.
+
 ## 0.11.0 - 2026-11-29
 
 - Hangar doors follow aircraft during launch and recovery. Expand **Elevators** to animate each set of doors or park it open or closed.
