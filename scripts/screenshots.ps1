@@ -3,6 +3,8 @@ param(
     [string]$BlenderPath,
     [switch]$AnimationOnly,
     [switch]$FlightDeckOnly,
+    [switch]$EntityOverviewOnly,
+    [switch]$NavigationOnly,
     [string]$OutputDirectory = (Join-Path ([IO.Path]::GetTempPath()) 'sp-ini-feature-gallery')
 )
 $ErrorActionPreference = 'Stop'
@@ -24,7 +26,7 @@ try {
         }
         & "$PSScriptRoot/build-reader.ps1" -Python $readerPython
     }
-    if (!$AnimationOnly -and !$FlightDeckOnly) {
+    if (!$AnimationOnly -and !$FlightDeckOnly -and !$EntityOverviewOnly -and !$NavigationOnly) {
         if (Get-Command uv -ErrorAction SilentlyContinue) {
             uv run scripts/gallery/stock_assets.py "$game" "$folder"
         } else {
@@ -62,6 +64,8 @@ try {
     $env:SP_GALLERY_PORT = "$port"
     $env:SP_GALLERY_ANIMATION_ONLY = [string]$AnimationOnly.IsPresent
     $env:SP_GALLERY_FLIGHT_DECK = [string]$FlightDeckOnly.IsPresent
+    $env:SP_GALLERY_ENTITY_OVERVIEW = [string]$EntityOverviewOnly.IsPresent
+    $env:SP_GALLERY_NAVIGATION = [string]$NavigationOnly.IsPresent
     $env:SP_GALLERY_OUTPUT = $out
     $env:SP_GALLERY_GAME = $game
     $env:SP_GALLERY_RESULT = Join-Path $session 'result'
@@ -79,7 +83,7 @@ try {
     if (!(Test-Path -LiteralPath $env:SP_GALLERY_RESULT)) { throw "Capture stopped. See $session/profile/logs." }
     $result = Get-Content -LiteralPath $env:SP_GALLERY_RESULT -Raw
     if ($result -ne 'ok') { throw $result }
-    $resultFile = if ($FlightDeckOnly) { '35-elevator-recovery.gif' } elseif ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
+    $resultFile = if ($FlightDeckOnly) { '35-elevator-recovery.gif' } elseif ($EntityOverviewOnly) { '26-entity-preview.png' } elseif ($NavigationOnly) { '38-angle-hover.png' } elseif ($AnimationOnly) { '33-radar-animation.gif' } else { 'index.html' }
     Write-Output (Join-Path $out $resultFile)
     $tempRoot = [IO.Path]::GetFullPath([IO.Path]::GetTempPath()).TrimEnd('\','/')
     $target = (Resolve-Path -LiteralPath $session).Path
