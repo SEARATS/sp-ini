@@ -1,9 +1,13 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
+import {PNG} from "pngjs";
+import {Vector3} from "three";
+import {arcHover} from "../src/arc-hover";
+import {hasSectionPreview,sectionTargets} from "../src/section-targets";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {propertyDetails,sectionDetails} from "../src/ini-hover";
-import {sectionImage} from "../src/section-preview";
+import {hoverCamera,sectionImage} from "../src/section-preview";
 import type {EntityPart,EntityScene} from "../src/entity-model";
 
 test("camera fields show world units on keys and values, including without a vanilla index",async()=>{
@@ -19,9 +23,58 @@ test("collider hover lists missing definitions and renders only collider geometr
   const base:EntityPart={id:"models",name:"Hull",collider:false,visible:true,position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]};
   const collider:EntityPart={...base,id:"bow",name:"Bow",parent:"models",collider:true,primitive:"box"};
   const scene:EntityScene={parts:[base,collider],geometry:[],textures:[],warnings:[]};
-  const image=sectionImage(scene,"colliders");
+  const targets={id:"colliders",roles:new Map()};
+  const image=sectionImage(scene,targets);
   assert.match(image,/data:image/);
   base.primitive="sphere";
-  assert.equal(sectionImage(scene,"colliders"),image);
-  assert.equal(sectionImage({...scene,parts:[base]},"colliders"),undefined);
+  assert.equal(sectionImage(scene,targets),image);
+  assert.equal(sectionImage({...scene,parts:[base]},targets),undefined);
+});
+
+test("system hovers resolve the mount, gun, sensor and magazine sections case-insensitively",()=>{
+  const doc=parse("[WeaponSystem5]\nMount=Turret\nGun1=Gun\nAssociatedSensors=SensorSystem6,Missing\nAssociatedMagazine=Mag\n"+
+    "[SensorSystem6]\nMount=Director\n[Mag]\nModuleType=MediumMagazine\nCollider=BoxA\n[RudderSystem1]\nMount=Turret\n"+
+    "[Turret]\n[Gun]\n[director]\n[BoxA]");
+  const targets=sectionTargets(doc,doc.sections[0]);
+  for (const id of ["weaponsystem5","turret","gun"]) assert.equal(targets.roles.get(id),"selected");
+  assert.equal(targets.roles.get("director"),"sensor");
+  assert.equal(targets.roles.get("boxa"),"magazine");
+  assert.match(sectionDetails(doc,doc.sections[0]),/Missing.*missing section/);
+  for (const s of doc.sections.slice(0,4)) assert.ok(hasSectionPreview(s));
+});
+
+test("isometric cameras face the target quadrant and deck plans keep a fixed overhead camera",()=>{
+  for (const x of [-1,1]) for (const z of [-1,1]) {
+    const offset=new Vector3(x,0,z),camera=hoverCamera(offset,false);
+    assert.equal(Math.sign(camera.eye.x),x);
+    assert.equal(Math.sign(camera.eye.z),z);
+    assert.ok(Math.abs(camera.down.dot(camera.eye))<1e-10);
+    assert.deepEqual(hoverCamera(offset,true).eye.toArray(),[0,1,0]);
+  }
+});
+
+test("both system hover panels fade context pixels and preserve opaque selected geometry",()=>{
+  const hull:EntityPart={id:"models",name:"Hull",primitive:"box",collider:false,visible:true,position:[0,0,0],rotation:[0,0,0],scale:[1,1,3]};
+  const rudder:EntityPart={...hull,id:"rudder",name:"Rudder",scale:[.1,.2,.1],position:[-.2,0,-1.5]};
+  const scene:EntityScene={parts:[hull,rudder],geometry:[],textures:[],warnings:[]};
+  const md=sectionImage(scene,{id:"ruddersystem1",roles:new Map([["rudder","selected"]])});
+  const panels=[...md.matchAll(/data:image\/png;base64,([^)]*)/g)];
+  assert.equal(panels.length,2);
+  assert.notEqual(panels[0][1],panels[1][1]);
+  for (const [,data] of panels) {
+    const png=PNG.sync.read(Buffer.from(data,"base64"));
+    const alpha=png.data.filter((_,i)=>i%4===3);
+    assert.ok(alpha.some(a=>a>0 && a<255));
+    assert.ok(alpha.includes(255));
+  }
+});
+
+test("angle hovers show a wrapped arc and a scalar or paired rest position without requiring meshes",()=>{
+  const scalar=parse("[WeaponSystem5]\nFiringArcs=70,-160\nElevationArc=-15,85\nRestAngles=180").sections[0];
+  const hover=arcHover(scalar,true).contents.value;
+  assert.equal((hover.match(/data:image\/png/g)||[]).length,2);
+  assert.match(hover,/180° bearing, 0° elevation/);
+  const pair=parse("[SensorSystem6]\nRestAngles=-90,25").sections[0];
+  assert.match(arcHover(pair,false).contents.value,/-90° bearing, 25° elevation/);
+  assert.doesNotMatch(arcHover(pair,false).contents.value,/data:image/);
 });
