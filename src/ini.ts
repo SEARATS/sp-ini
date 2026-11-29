@@ -1,4 +1,4 @@
-import { ignoreSuffix } from "./ini-edits";
+import { ignoredRules, ignoreSuffix } from "./ini-edits";
 export function tokens(value:string, offset:number) {
   return [...value.matchAll(/[^,|]+/g)].map(match => {
     const name = match[0].trim();
@@ -22,7 +22,7 @@ function sectionGroup(name) {
 }
 
 export interface IniSource { uri: string; line: number; header: string; detail?: string }
-export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource }
+export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource; ignoredProperties?: Set<string> }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
 
 export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
@@ -72,13 +72,19 @@ function parse(text: string) {
       continue;
     }
     const content = value.split(/;|#|(?<!:)\/\//, 1)[0].trimEnd();
-    if (!content) continue;
+    if (!content) {
+      if (section && value.startsWith("#") && ignoredRules(value).includes("missing-common-property")) {
+        const key=/^#\s*([^#;=]+?)\s*=/.exec(value)?.[1];
+        if (key) (section.ignoredProperties ??= new Set()).add(key.toLowerCase());
+      }
+      continue;
+    }
     if (content.startsWith("[")) {
-      const match = /^\[([^\]]+)\]$/.exec(content);
+      const match = /^\[(.+)\]/.exec(content);
       section = undefined;
       if (!match) issues.push({ line, message: "Expected a [section name]." });
       else if (!/^[ =*-]/.test(match[1])) {
-        const comment = value.slice(content.length).replace(ignoreSuffix, "").replace(/^\s*(?:#|;|\/\/)/, "").trim();
+        const comment = value.slice(match[0].length).replace(ignoreSuffix, "").replace(/^\s*(?:#|;|\/\/)/, "").trim();
         section = { name: match[1], line, start: start + 1, keys: [], comment: comment || undefined };
         sections.push(section);
       }
