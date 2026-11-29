@@ -42,11 +42,15 @@ export function sectionDetails(doc:Doc,s:IniSection) {
 export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:Catalog) {
   const tail=doc.lines[entry.line].slice(entry.valueStart+entry.value.length).trimStart();
   const comment=tail.replace(/^(?:\/\/|;|#)\s*/,"").replace(/sp-ini-ignore.*$/i,"").trim();
-  const group=family(uri,doc),rule=valueRule(group,entry.section?.name,entry.name,catalog);
+  const group=family(uri,doc),rule=valueRule(group,entry.section?.name,entry.name,catalog,entry.section);
   const units=await unitHints(doc,uri,{start:{line:entry.line,character:0},end:{line:entry.line,character:doc.lines[entry.line].length}});
   const unit=units.map(h=>h.label).join(", ");
-  const item=catalog.schemas(entry.section?.name ?? "",group).map(s=>s.keys.get(entry.name.toLowerCase())).find(Boolean);
+  const indexed=catalog.schemas(entry.section?.name ?? "",group).map(s=>s.keys.get(entry.name.toLowerCase())).find(Boolean);
   const rows=[code(entry.name+"="+entry.value)+(unit ? " · "+unit : "")];
+  const mod=entry.section && catalog.dllMods.key(group,entry.section.name,entry.name,entry.section);
+  const enabled=mod && catalog.dllMods.enabled(mod.profile);
+  const item=mod && !enabled && !indexed?.stock ? undefined : indexed;
+  if (enabled) rows.push("Provided by "+mod.detail+".");
   const description=comment || item?.comment;
   if(description) rows.push(description.replace(/[\\\x60*_{}[\]()<>#!|]/g,"\\$&"));
   if(rule) rows.push((rule.inferred ? "Vanilla examples use " : "Expected ")+expected(rule.type)+".");
