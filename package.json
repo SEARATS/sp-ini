@@ -141,6 +141,11 @@
         "category": "Sea Power INI"
       },
       {
+        "command": "seapower-ini.exportReferencedBlendMeshes",
+        "title": "Export Referenced Meshes…",
+        "category": "Sea Power INI"
+      },
+      {
         "command": "seapower-ini.exportBlendFBX",
         "title": "Export Blender Scene as FBX…",
         "category": "Sea Power INI"
@@ -258,6 +263,7 @@
         }
       ],
       "explorer/context": [
+        { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
         { "command": "seapower-ini.editForm", "when": "!explorerResourceIsFolder && resourceExtname =~ /[.]ini$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
         {
@@ -297,6 +303,7 @@
         }
       ],
       "commandPalette": [
+        { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
         {"command":"seapower-ini.promoteHeader","when":"false"},
         {
@@ -356,6 +363,7 @@
         }
       ],
       "editor/title/context": [
+        { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
         {
           "command": "seapower-ini.copyHierarchy",
@@ -367,6 +375,7 @@
         }
       ],
       "webview/context": [
+        { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "spIniExportUri =~ /[.]blend$/i", "group": "seapower@0" },
         {"command":"seapower-ini.promoteFormHeader","when":"spIniFormHeading","group":"seapower@0"},
         { "command": "seapower-ini.exportIniData", "when": "spIniExportUri", "group": "seapower@0" },
         {
@@ -424,6 +433,13 @@
             { "label": "Dummy", "icon": "symbol-field", "patterns": ["(?:^|_)dummy(?:$|_)"] },
             { "label": "Shadow", "icon": "circle-filled", "patterns": ["(?:^|_)shadow(?:$|_)"] }
           ]
+        },
+        "seapowerIni.referencedMeshExportFormat": {
+          "type": "string",
+          "enum": ["obj", "blend"],
+          "default": "obj",
+          "scope": "resource",
+          "description": "Default format for exporting INI-referenced meshes from a Blender file."
         },
         "seapowerIni.blenderPath": {
           "type": "string",
