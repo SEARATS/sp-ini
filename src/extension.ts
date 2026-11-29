@@ -3,11 +3,15 @@ import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
-import { LanguageClient, ProgressType, TransportKind } from "vscode-languageclient/node";
+import { CompletionRequest, LanguageClient, ProgressType, TransportKind } from "vscode-languageclient/node";
+import type { CompletionItem, CompletionList } from "vscode-languageclient/node";
 import { randomUUID } from "node:crypto";
 import type { EntityProgress } from "./entity-model";
-import { referencePatterns } from "./previews";
+import { referencePatterns,referenceRoots } from "./previews";
+import type {MissingSettings} from "./missing-entries";
+import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
+import { registerIniForm } from "./ini-form-editor";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 let client;
@@ -57,9 +61,9 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { blenderPath:config.get("blenderPath"), unitHints: config.get("unitHints.enabled"), search: config.get("search"), searchPaths: config.get("searchPaths"),
-    gameDirectory: config.get("gameDirectory"), localModDirectories: config.get("localModDirectories"),
-    workshopDirectories: config.get("workshopDirectories") };
+  return { dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+    gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
+    workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
 
 async function activate(context) {
@@ -89,22 +93,34 @@ async function activate(context) {
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
     { documentSelector: [{ language: "seapower-ini", scheme: "file" }, { language: "seapower-ini", scheme: "untitled" },
         { language: "wavefront-obj", scheme: "file" }, {scheme:"file",pattern:"**/*.[mM][aA][tT]"}],
-      initializationOptions: {...options(),previewCacheDirectory:vscode.Uri.joinPath(context.globalStorageUri,"entity-assets-v1").fsPath}, middleware: {
+      markdown:{isTrusted:{enabledCommands:["seapower-ini.openFlightSection"]}},
+      initializationOptions: {...options(),flightHoverLink:true,previewCacheDirectory:vscode.Uri.joinPath(context.globalStorageUri,"entity-assets-v1").fsPath}, middleware: {
         async provideDocumentLinks(doc, token, next) {
           const links = await next(doc, token);
           for (const link of links || []) {
             const target = link.target;
-            const line = target?.path.toLowerCase().endsWith(".obj") && /^L(\d+),(\d+)$/.exec(target.fragment);
-            if (!line) continue;
-            const args = [target.with({ fragment: "" }).toString(), Number(line[1]) - 1, Number(line[2]) - 1];
-            link.target = vscode.Uri.parse("command:seapower-ini.openObjSource?" + encodeURIComponent(JSON.stringify(args)));
+            if (target?.scheme !== "file" || !/\.(ini|obj)$/i.test(target.path)) continue;
+            const location = /^L(\d+)(?:,(\d+))?$/.exec(target.fragment);
+            if (!location && (target.fragment || /\.obj$/i.test(target.path))) continue;
+            const args = [target.with({ fragment: "" }).toString(), Number(location?.[1] ?? 1) - 1, Number(location?.[2] ?? 1) - 1];
+            link.target = vscode.Uri.parse("command:seapower-ini.openSource?" + encodeURIComponent(JSON.stringify(args)));
           }
           return links;
         },
         async provideDefinition(doc, pos, token, next) {
           const result = await next(doc, pos, token);
           for (const location of Array.isArray(result) ? result : [result]) {
-            if (!location || !('uri' in location) || !location.uri.path.toLowerCase().endsWith(".obj")) continue;
+            if (!location || !("uri" in location) || location.uri.scheme!=="file") continue;
+            const path=location.uri.path.toLowerCase();
+            if (!path.endsWith(".obj")) {
+              if (!path.endsWith(".ini") || location.uri.toString()===doc.uri.toString()) continue;
+              const associations=vscode.workspace.getConfiguration("workbench").get<Record<string,string>>("editorAssociations",{});
+              if (!Object.values(associations).includes("seapower-ini.form")) continue;
+              const target=await vscode.workspace.openTextDocument(location.uri);
+              const match=Object.entries(associations).sort(([a],[b])=>b.length-a.length).find(([pattern])=>
+                vscode.languages.match({pattern:pattern.includes("/") ? pattern : "**/"+pattern},target)>0);
+              if (match?.[1]!=="seapower-ini.form") continue;
+            }
             const { start, end } = location.range;
             location.uri = location.uri.with({ fragment: "sp-ini-source=" + [start.line, start.character, end.character].join(",") });
           }
@@ -112,6 +128,30 @@ async function activate(context) {
         }
       } });
   await client.start();
+  context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
+    params=>client.sendRequest("seapower/formSuggestions",params),params=>client.sendRequest("seapower/formValues",params)));
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.showReferences",(uri:string,at:{line:number;character:number},hits:import("vscode-languageserver").Location[])=>{
+    const locations=hits.map(({uri,range:{start,end}})=>new vscode.Location(vscode.Uri.parse(uri),
+      new vscode.Range(start.line,start.character,end.line,end.character)));
+    return vscode.commands.executeCommand("editor.action.peekLocations",vscode.Uri.parse(uri),new vscode.Position(at.line,at.character),locations,"peek");
+  }),
+    vscode.languages.registerInlineCompletionItemProvider("seapower-ini",{
+      async provideInlineCompletionItems(doc,position,context,token) {
+        const prefix=doc.lineAt(position.line).text.slice(0,position.character);
+        if (!/[\w.-]$/.test(prefix)) return [];
+        const result:CompletionItem[]|CompletionList=await client.sendRequest(CompletionRequest.type,{
+          textDocument:{uri:doc.uri.toString()},position:{line:position.line,character:position.character}},token);
+        if (!result || token.isCancellationRequested || (!Array.isArray(result) && result.isIncomplete)) return [];
+        const items=Array.isArray(result)?result:result.items;
+        const choices=context.selectedCompletionInfo ? items.filter(i=>i.label===context.selectedCompletionInfo.text) : items;
+        if (choices.length!==1) return [];
+        const edit=choices[0].textEdit;
+        if (!edit || !("range" in edit)) return [];
+        const r=edit.range,range=new vscode.Range(r.start.line,r.start.character,r.end.line,r.end.character);
+        if (doc.getText(range)===edit.newText || !edit.newText.toLowerCase().startsWith(prefix.slice(r.start.character).toLowerCase())) return [];
+        return [new vscode.InlineCompletionItem(edit.newText,range)];
+      }
+    }));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   const rebuild = async () => {
@@ -122,7 +162,7 @@ async function activate(context) {
   };
   const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
   const textures = ["[pP][nN][gG]","[jJ][pP][gG]","[jJ][pP][eE][gG]","[tT][gG][aA]","[dD][dD][sS]"];
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
   const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT]," + textures.join(",") + "}", false, true, false);
   let timer;
   const schedule = () => {
@@ -162,9 +202,11 @@ async function activate(context) {
     }),
     vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("seapowerIni.missingEntries"))
+        void client.sendNotification("seapower/missingEntries",options().missingEntries);
       if (event.affectsConfiguration("seapowerIni.unitHints.enabled"))
         void client.sendNotification("seapower/unitHints", options().unitHints);
-      if (["blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]
+      if (["dllMods","blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]
         .some(key => event.affectsConfiguration("seapowerIni." + key))) update();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(update)

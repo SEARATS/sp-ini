@@ -27,8 +27,8 @@ const armor = ["None", "Minor", "Moderate", "Heavy"];
 const boolean = ["True", "False"];
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const isNumber = text => decimal.test(text.trim()) && Number.isFinite(Number(text));
-const choices = type => type === "armor" ? armor : type === "boolean" ? boolean : [];
-const descriptions = { armor: armor.join(", "), boolean: "True or False", integer: "an integer", number: "a number",
+const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActive"] : type === "armor" ? armor : type === "boolean" ? boolean : [];
+const descriptions = { stabilizationMode:"FlightOps or SystemActive", armor: armor.join(", "), boolean: "True or False", integer: "an integer", number: "a number",
   count: "a whole-number count", step: "time|position|rotation|smoothness with a numeric time",
   latitude: "a latitude from -90 to 90", longitude: "a longitude from -180 to 180" };
 
@@ -40,7 +40,7 @@ function scalarType(value) {
   return "text";
 }
 
-function valueRule(group, section, key, catalog) {
+function valueRule(group, section, key, catalog, owner?:import("./ini").IniSection) {
   if (!section) return;
   const name = key.toLowerCase(), id = sectionGroup(section) + "/" + name;
   const unit = unitFamilies.has(group);
@@ -56,6 +56,8 @@ function valueRule(group, section, key, catalog) {
   if (id === "models/numberofsubmodels" || /^colliders\/numberof(?:mesh)?colliders$/.test(id)) return { type: "count" };
   if (type === "integer" && name.startsWith("numberof")) return { type: "count" };
   if (type) return { type };
+  const mod=catalog?.dllMods?.key(group,section,name,owner);
+  if (mod && catalog.dllMods.enabled(mod.profile) && mod.type!=="text") return {type:mod.type};
   const sample = catalog?.sections.get(sectionGroup(section))?.get(group)?.keys.get(name)?.stock;
   if (sample?.multiple && sample.type !== "text") return { type: sample.type, inferred: true };
 }

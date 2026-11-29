@@ -84,7 +84,7 @@ export function bindEntitySpins(nodes:Map<string,Group>, spins:EntitySpin[] = []
 }
 
 // Give each taxi segment a narrow, pickable surface in the deck plane.
-function taxiGeometry(points:Vector[], width:number) {
+function taxiGeometry(points:Vector[], width:number, markWaypoints:boolean) {
   const geometry = new BufferGeometry(), vertices:number[] = [], indices:number[] = [];
   const [x,y,z] = points[0];
   for (let i=1;i<points.length;i++) {
@@ -102,6 +102,11 @@ function taxiGeometry(points:Vector[], width:number) {
       ribbon(width/2,0);
       ribbon(0,width/2);
     }
+  }
+  if (markWaypoints) for (const [px,py,pz] of points.slice(1,-1)) {
+    const start=vertices.length/3, r=width*2;
+    for (const [dx,dz] of [[-r,0],[0,r],[r,0],[0,-r]]) vertices.push(x-px+dx,py-y,pz-z+dz);
+    indices.push(start,start+1,start+2,start,start+2,start+3);
   }
   geometry.setAttribute("position",new Float32BufferAttribute(vertices,3));
   geometry.setIndex(indices);
@@ -123,7 +128,7 @@ function deckMarker(heading:number | undefined) {
 function routeGeometry(route:EntityObject["route"],width:number) {
   const {kind}=route, points=visibleRoutePoints(route);
   if (points.length===1) return new PlaneGeometry(width*4,width*4).rotateX(-Math.PI/2);
-  if (kind==="taxiPaths") return taxiGeometry(points,width);
+  if (kind==="taxiPaths") return taxiGeometry(points,width,!!(route.from && route.to));
   const [x,y,z] = points[0];
   return new BufferGeometry().setFromPoints(points.map(p=>new Vector3(x-p[0],p[1]-y,p[2]-z)));
 }
@@ -155,7 +160,7 @@ export function applyEntityTexture(material:MeshPhongMaterial, texture:ReturnTyp
     if (material.userData.pendingMap!==texture) return;
     delete material.userData.pendingMap;
     material.map=ok ? texture : null;
-    material.color.setHex(ok ? 0xffffff : 0xaaaaaa);
+    material.color.set(material.userData.systemTint ?? (ok ? 0xffffff : 0xaaaaaa));
     material.userData.missingDiffuse=!ok;
     material.alphaTest=ok && data.alpha==="cutout" ? 0.5 : 0;
     material.transparent=ok && data.alpha==="blend";
@@ -241,6 +246,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     surface.receiveShadow = !part.collider;
     surface.name = part.name;
     surface.userData.partId = part.id;
+    surface.userData.meshRole = part.meshRole;
     surface.userData.previewRole = rows.get(part.id).colliderStyle;
     if (part.collider) surfaces.set(part.id,surface);
     node.add(surface);
@@ -266,7 +272,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
       groups.set(obj.group,group);
       objectTree.children.push(group);
     }
-    const row: OutlineNode = {name:[obj.name,obj.system].filter(Boolean).join(" · "),entityId:obj.id,children:[],parts:[]};
+    const row: OutlineNode = {name:[obj.name,obj.source?.detail || obj.system].filter(Boolean).join(" · "),entityId:obj.id,children:[],parts:[]};
     groups.get(obj.group).children.push(row);
     const parent = nodes.get(obj.anchor);
     if (!obj.position || !parent) continue;
@@ -306,7 +312,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
 // Most INI edits only move parts, toggle visibility or change source lines. Keep their GPU assets.
 export function patchEntity(view:ReturnType<typeof assembledEntity>, before:EntityScene, after:EntityScene, loader?:TextureLoader) {
   const partShape = ({source,position,rotation,visible,texture,missingDiffuse,...rest}:EntityPart)=>loader ? rest : {...rest,texture,missingDiffuse};
-  const objectShape = ({source,position,heading,placement,firingArcs,elevationArc,route,...rest}:EntityObject)=>({...rest,placed:!!position,directed:heading!==undefined,kind:route?.kind,single:route?.points.length===1});
+  const objectShape = ({source,position,heading,placement,firingArcs,elevationArc,route,...rest}:EntityObject)=>({...rest,detail:source?.detail,placed:!!position,directed:heading!==undefined,kind:route?.kind,single:route?.points.length===1});
   if (before.geometry.length!==after.geometry.length || (!loader && before.textures.length!==after.textures.length) ||
     JSON.stringify(before.elevators?.map(e=>e.part))!==JSON.stringify(after.elevators?.map(e=>e.part)) ||
     before.geometry.some((g,i)=>g.positions!==after.geometry[i].positions || g.uvs!==after.geometry[i].uvs || g.normals!==after.geometry[i].normals) ||

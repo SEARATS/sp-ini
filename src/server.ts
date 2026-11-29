@@ -1,11 +1,12 @@
-import { createConnection, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
+import { BulkRegistration, createConnection, DocumentFormattingRequest, DocumentHighlightKind, DocumentOnTypeFormattingRequest,
+  DocumentRangeFormattingRequest, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
 import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
-import { unityPropertyDiagnostics } from "./material-properties";
+import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
 import { analyze } from "./analysis";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { roots } from "./roots";
@@ -19,13 +20,22 @@ import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
 import { parse } from "./ini";
 import { unitHints } from "./unit-hints";
-import { moveMisplacedKey } from "./section-placement";
+import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
+import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from "./section-targets";
+import {arcField,arcHover} from "./arc-hover";
+import {sectionImage} from "./section-preview";
+import {sectionDetails,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
+import { SymbolNavigation } from "./symbol-navigation";
+import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
 import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
+import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
+import {formValues,type FormValueRequest} from "./ini-form-values";
+import {formSuggestions} from "./ini-form";
 
 const connection = createConnection();
 const documents = new TextDocuments(TextDocument);
@@ -42,11 +52,23 @@ const materials = new Materials(uri => {
 });
 let catalog = new Catalog(), options, folders;
 let building, requested = 0;
+let missing=defaultMissingEntries;
 let versionedEdits = false;
-let canRefreshHints = false;
+let canRefreshHints=false,canRefreshLenses=false;
+let lensTimer:ReturnType<typeof setTimeout>;
+function invalidateNavigation() {
+  navigation=undefined;
+  if (canRefreshLenses) {
+    clearTimeout(lensTimer);
+    lensTimer=setTimeout(()=>void connection.sendRequest("workspace/codeLens/refresh").catch(()=>undefined),300);
+  }
+}
+let navigation:SymbolNavigation;
+let formatterRegistrations:BulkRegistration;
+function symbolsIndex() { return navigation ??= new SymbolNavigation(catalog,parsed); }
 
 function publish(uri) {
-  if (parsed.has(uri)) connection.sendDiagnostics({ uri, version: documents.get(uri)?.version, diagnostics: diagnostics(parsed.get(uri), catalog, uri) });
+  if (parsed.has(uri)) connection.sendDiagnostics({ uri, version: documents.get(uri)?.version, diagnostics: diagnostics(parsed.get(uri), catalog, uri, missing) });
 }
 
 function refresh() {
@@ -56,12 +78,13 @@ function refresh() {
     do {
       const revision = requested;
       const content = await roots(options, folders);
-      const next = await buildCatalog(content);
+      const next = await buildCatalog(content,options?.dllMods);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (revision !== requested) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
       catalog = next;
+      invalidateNavigation();
       parsed.forEach((_, uri) => publish(uri));
       const total = [...next.counts.values()].reduce((sum, count) => sum + count, 0);
       summary = "Indexed " + total + " INIs and " + next.units.size + " unit IDs.";
@@ -74,14 +97,33 @@ function refresh() {
 }
 
 connection.onInitialize(params => {
+  const iniSelector={documentSelector:[{language:"seapower-ini"}]};
+  const onType={firstTriggerCharacter:"\n",moreTriggerCharacter:["="]};
+  const textFeatures=params.capabilities.textDocument;
+  if (textFeatures?.formatting?.dynamicRegistration || textFeatures?.rangeFormatting?.dynamicRegistration ||
+      textFeatures?.onTypeFormatting?.dynamicRegistration) {
+    formatterRegistrations=BulkRegistration.create();
+    if (textFeatures.formatting?.dynamicRegistration) formatterRegistrations.add(DocumentFormattingRequest.type,iniSelector);
+    if (textFeatures.rangeFormatting?.dynamicRegistration) formatterRegistrations.add(DocumentRangeFormattingRequest.type,iniSelector);
+    if (textFeatures.onTypeFormatting?.dynamicRegistration) formatterRegistrations.add(DocumentOnTypeFormattingRequest.type,{...iniSelector,...onType});
+  }
+  canRefreshLenses=!!params.capabilities.workspace?.codeLens?.refreshSupport;
   canRefreshHints = !!params.capabilities.workspace?.inlayHint?.refreshSupport;
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
+  missing=new MissingEntries(options.missingEntries);
   meshes.previewCache = new PreviewCache(options.previewCacheDirectory);
   folders = params.workspaceFolders || (params.rootUri ? [{ uri: params.rootUri }] : []);
   return { capabilities: { textDocumentSync: TextDocumentSyncKind.Incremental,
     completionProvider: { triggerCharacters: ["[", "=", "/", "!"] }, hoverProvider: true,
     definitionProvider: true, documentLinkProvider: {}, documentSymbolProvider: true, foldingRangeProvider: true, inlayHintProvider: true,
+    referencesProvider:true,documentHighlightProvider:true,workspaceSymbolProvider:true,renameProvider:{prepareProvider:true},
+    typeDefinitionProvider:iniSelector,implementationProvider:iniSelector,codeLensProvider:{resolveProvider:false},
+    colorProvider:{documentSelector:[{language:"seapower-ini"},{scheme:"file",pattern:"**/*.[mM][aA][tT]"}]},
+    signatureHelpProvider:{triggerCharacters:["=",",","|"]},selectionRangeProvider:iniSelector,
+    documentFormattingProvider:!textFeatures?.formatting?.dynamicRegistration,
+    documentRangeFormattingProvider:!textFeatures?.rangeFormatting?.dynamicRegistration,
+    documentOnTypeFormattingProvider:textFeatures?.onTypeFormatting?.dynamicRegistration ? undefined : onType,
     codeActionProvider: { codeActionKinds: ["quickfix"] } } };
 });
 connection.languages.inlayHint.on(({ textDocument, range }, token) => {
@@ -103,9 +145,21 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
 connection.onCodeAction(({ textDocument, context }) => {
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
   if (!document || !doc || (context.only && !context.only.includes("quickfix"))) return [];
-  return context.diagnostics.map(diagnostic => moveMisplacedKey(document, doc, diagnostic, versionedEdits)).filter(Boolean);
+  return context.diagnostics.flatMap(diagnostic => diagnosticFixes(document,doc,catalog,diagnostic,versionedEdits));
 });
-connection.onInitialized(() => refresh().catch(error => connection.console.error(String(error))));
+connection.onInitialized(() => {
+  if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
+  return refresh().catch(error => connection.console.error(String(error)));
+});
+connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>{
+  options.missingEntries=settings;
+  missing=new MissingEntries(settings);
+  parsed.forEach((_,uri)=>publish(uri));
+});
+connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
+  await building;
+  return formSuggestions(catalog,uri,parse(text),line);
+});
 connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
   await building;
   const full = fileURLToPath(uri);
@@ -147,7 +201,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   finally { listener.dispose(); }
 });
 connection.onRequest("seapower/rebuild", params => {
-  if (params) { options = params.options; folders = params.folders; }
+  if (params) { options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries); }
   return refresh();
 });
 connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, token) => {
@@ -177,6 +231,7 @@ documents.onDidChangeContent(({ document }) => {
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
+  invalidateNavigation();
   publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
@@ -186,6 +241,7 @@ documents.onDidClose(({ document }) => {
     return;
   }
   parsed.delete(document.uri);
+  invalidateNavigation();
   connection.sendDiagnostics({ uri: document.uri, diagnostics: scanned.get(uriKey(document.uri))?.diagnostics || [] });
 });
 
@@ -204,16 +260,28 @@ async function meshAt(params) {
   await building;
   return meshes.resolve(doc, uri, entry, catalog);
 }
-connection.onCompletion(async p => {
-  const uri = p.textDocument.uri, doc = parsed.get(uri);
-  const entry = doc?.entries.find(e => e.line === p.position.line);
-  if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && p.position.character > doc.lines[entry.line].indexOf("=")) {
-    await building;
-    return catalog.materialFolders.complete(entry,p.position.character);
+async function navigationMesh(params) {
+  const uri=params.textDocument.uri, obj=openModels.get(uriKey(uri));
+  if (obj) {
+    const {line,character}=params.position;
+    const raw=obj.getText({start:{line,character:0},end:{line:line+1,character:0}}).trimEnd();
+    const name=objectHeader.exec(raw)?.[1];
+    const start=name ? raw.indexOf(name,raw.indexOf("o")+1) : -1;
+    if (start>=0 && character>=start && character<=start+name.length)
+      return {name,line,start,file:catalog.filesByUri.get(uriKey(uri)) ?? {uri,rel:uri,source:"Document"}};
+    return;
   }
-  const info = await context(p);
-  if (entry && isMesh(entry, meshColliderSections(doc)) && p.position.character >= entry.valueStart &&
-      p.position.character <= entry.valueStart + entry.value.length) {
+  const refs=catalog.preferred(await meshAt(params) ?? []);
+  if (refs.length===1) return refs[0];
+}
+async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line:number;character:number}) {
+  const entry = doc?.entries.find(e => e.line === position.line);
+  if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && position.character > doc.lines[entry.line].indexOf("=")) {
+    return catalog.materialFolders.complete(entry,position.character);
+  }
+  const info = doc && inspect(doc,uri,position,catalog);
+  if (entry && isMesh(entry, meshColliderSections(doc)) && position.character >= entry.valueStart &&
+      position.character <= entry.valueStart + entry.value.length) {
     const refs = await meshes.resolve(doc, uri, entry, catalog, undefined, undefined, true);
     const byModel = new Map<string, MeshTags>();
     const items = refs.map(r => {
@@ -225,9 +293,20 @@ connection.onCompletion(async p => {
     })
       .sort((a,b) => a.sortText.localeCompare(b.sortText));
     return completions({ raw: doc.lines[entry.line], start: entry.valueStart, end: entry.valueStart + entry.value.length,
-      kind: 18, suffix: "", items }, p.position);
+      kind: 18, suffix: "", items }, position);
   }
-  return completions(info, p.position);
+  return completions(info, position);
+}
+connection.onCompletion(async p=>{
+  await building;
+  return completeAt(p.textDocument.uri,parsed.get(p.textDocument.uri),p.position);
+});
+connection.onRequest("seapower/formValues",async (request:FormValueRequest)=>{
+  await building;
+  return formValues(request,catalog,async (uri,doc,position)=>{
+    const result=await completeAt(uri,doc,position);
+    return (Array.isArray(result) ? result : result.items).map(item=>item.label);
+  });
 });
 connection.onDefinition(async p => {
   const refs = await meshAt(p) ?? exact(await context(p));
@@ -235,7 +314,10 @@ connection.onDefinition(async p => {
 });
 connection.onFoldingRanges(p => {
   const obj = openModels.get(uriKey(p.textDocument.uri));
-  if (!obj) return iniFolds(parsed.get(p.textDocument.uri)?.lines || []);
+  if (!obj) {
+    const doc=parsed.get(p.textDocument.uri);
+    return doc ? iniFolds(doc.lines,doc) : [];
+  }
   const lines = obj.getText().split(/\r\n|\r|\n/);
   return objFolds({ lineCount: lines.length, lineAt: i => ({ text: lines[i] }) });
 });
@@ -287,7 +369,7 @@ async function objectHover(file, model, object, doc?, uri?, entry?) {
   return meshHover(model, object, textures);
 }
 
-connection.onHover(async p => {
+connection.onHover(async (p,token) => {
   const uri = p.textDocument.uri;
   const obj = openModels.get(uriKey(uri));
   if (obj) {
@@ -301,8 +383,55 @@ connection.onHover(async p => {
     await building;
     return objectHover(catalog.filesByUri.get(uriKey(uri)), model, object);
   }
+  const doc=parsed.get(uri),{line,character}=p.position;
+  if (!doc) return null;
+  const entry=doc.entries.find(e=>e.line===line);
+  const overKey=entry && character>=entry.start && character<=entry.start+entry.name.length;
+  const overValue=entry && character>=entry.valueStart && character<=entry.valueStart+entry.value.length;
+  if ((overKey || overValue) && entry.section && arcField.test(entry.name)) {
+    let section=entry.section;
+    if (doc.modifiers.length) {
+      await building;
+      const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
+      section=effective.sections.find(s=>s.name.toLowerCase()===section.name.toLowerCase()) ?? section;
+    }
+    return arcHover(section,options.imagePreviews!==false);
+  }
+  if (overKey) return propertyDetails(doc,uri,entry,catalog);
+  let header=doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
+  if (overValue && (isSystemAssociation(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
+      /^submodels$/i.test(entry.section?.name))) {
+    await building;
+    const target=symbolsIndex().at(uri,p.position)?.ref;
+    if (target && uriKey(target.file.uri)===uriKey(uri)) header=doc.sections.find(s=>s.line===target.line);
+  }
+  const id=header?.name.toLowerCase();
+  if (header && hasSectionPreview(header)) {
+    await building;
+    const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
+    const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
+    const link=options.flightHoverLink && uri.startsWith("file:") && flightSection.test(id) ?
+      "[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")" : undefined;
+    const describe=(image?:string)=>{
+      const [heading,...rows]=sectionDetails(effective,section,!!image).split("\n");
+      return markdown([heading.trimEnd(),image,rows.join("\n"),link].filter(Boolean).join("\n\n"));
+    };
+    if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return describe();
+    const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
+    try {
+      if (token.isCancellationRequested) return null;
+      const sources=await entityResourceSources(effective,uri,catalog,{},options.blenderPath);
+      const targets=sectionTargets(effective,section);
+      const scene=await entityAssets(effective,uri,catalog,meshes,materials,stock,{},sources,stop.signal,undefined,undefined,targets);
+      stop.signal.throwIfAborted();
+      return describe(sectionImage(scene,targets));
+    } catch(error) {
+      if (stop.signal.aborted) return null;
+      connection.console.warn("Section preview ["+section.name+"]: "+error.message);
+    } finally {listener.dispose();}
+    return describe();
+  }
   const refsToMesh = await meshAt(p);
-  const doc = parsed.get(uri), entry = doc?.entries.find(e => e.line === p.position.line);
   const packedHover = (field,mesh=false)=>stockHover(stock,materials,doc,uri,field,catalog,options.imagePreviews !== false,mesh);
   const meshPreview = (ref,field)=>catalog.withPacked(ref?.file,()=>objectHover(ref.file,ref.model,ref.object,doc,uri,field),()=>packedHover(field,true));
   if (refsToMesh) {
@@ -333,8 +462,9 @@ connection.onHover(async p => {
     const packed = await stockHover(stock,materials,doc,uri,entry,catalog,options.imagePreviews !== false);
     if (packed) return packed;
   }
+  if (header) return markdown(sectionDetails(doc,header));
   const refs = exact(await context(p));
-  if (!refs.length) return null;
+  if (!refs.length) return overValue ? propertyDetails(doc,uri,entry,catalog) : null;
   const first = refs[0];
   const lines = [first.name + (first.example ? "=" + first.example : ""), ...refs.map(ref => ref.detail || source(ref))];
   return { contents: { kind: "plaintext" as const, value: lines.join("\n") } };
@@ -342,6 +472,83 @@ connection.onHover(async p => {
 connection.onDocumentSymbol(p => {
   const doc = parsed.get(p.textDocument.uri);
   return doc ? symbols(doc) : [];
+});
+connection.onWorkspaceSymbol(async ({query},token)=>{
+  await building;
+  return symbolsIndex().workspace(query,()=>token.isCancellationRequested);
+});
+connection.onTypeDefinition(async ({textDocument,position})=>{
+  await building;
+  return symbolsIndex().typeDefinitions(textDocument.uri,position);
+});
+connection.onImplementation(async ({textDocument,position})=>{
+  await building;
+  return symbolsIndex().implementations(textDocument.uri,position);
+});
+connection.onSignatureHelp(({textDocument,position})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? signature(doc,textDocument.uri,position,catalog) : null;
+});
+connection.onSelectionRanges(({textDocument,positions})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? selectionRanges(doc,positions) : [];
+});
+connection.onCodeLens(async ({textDocument},token)=>{
+  await building;
+  return symbolsIndex().sectionLenses(textDocument.uri,()=>token.isCancellationRequested);
+});
+connection.onDocumentColor(({textDocument})=>{
+  const document=documents.get(textDocument.uri);
+  if (/\.mat$/i.test(textDocument.uri) && document) return unityColors(document);
+  const doc=parsed.get(textDocument.uri);
+  return doc ? materialColors(doc) : [];
+});
+connection.onColorPresentation(({textDocument,color,range})=>{
+  const document=documents.get(textDocument.uri);
+  if (document && /\.mat$/i.test(textDocument.uri)) return unityColorPresentation(color,range,document);
+  const original=document?.getText(range);
+  return original ? presentColor(color,range,original) : [];
+});
+connection.onDocumentFormatting(({textDocument})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? formatIni(doc) : [];
+});
+connection.onDocumentRangeFormatting(({textDocument,range})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? formatIni(doc,range) : [];
+});
+connection.onDocumentOnTypeFormatting(({textDocument,position,ch})=>{
+  const doc=parsed.get(textDocument.uri), line=position.line-(ch==="\n"?1:0);
+  if (!doc || line<0) return [];
+  return formatIni(doc,{start:{line,character:0},end:{line,character:doc.lines[line].length}});
+});
+connection.onDocumentHighlight(async (params,token)=>{
+  await building;
+  const {textDocument,position}=params,mesh=await navigationMesh(params);
+  if (!mesh) return symbolsIndex().highlights(textDocument.uri,position);
+  return (await symbolsIndex().meshUses(mesh,meshes,true,()=>token.isCancellationRequested,textDocument.uri))
+    .map(hit=>({range:hit.range,kind:hit.declaration ? DocumentHighlightKind.Write : DocumentHighlightKind.Read}));
+});
+connection.onReferences(async (params,token)=>{
+  await building;
+  const {textDocument,position,context}=params,mesh=await navigationMesh(params);
+  const cancelled=()=>token.isCancellationRequested;
+  if (mesh) return (await symbolsIndex().meshUses(mesh,meshes,context.includeDeclaration,cancelled)).map(({uri,range})=>({uri,range}));
+  return symbolsIndex().references(textDocument.uri,position,context.includeDeclaration,cancelled);
+});
+connection.onPrepareRename(async ({textDocument,position})=>{
+  await building;
+  const target=await symbolsIndex().renameTarget(textDocument.uri,position);
+  return target ? {range:target.range,placeholder:target.ref.name} : null;
+});
+connection.onRenameRequest(async ({textDocument,position,newName},token)=>{
+  await building;
+  const index=symbolsIndex();
+  const versions=new Map(documents.all().map(d=>[uriKey(d.uri),d.version]));
+  const edit=await index.rename(textDocument.uri,position,newName,uri=>versions.get(uriKey(uri)) ?? null,
+    ()=>index!==navigation || token.isCancellationRequested);
+  if (versionedEdits) return edit;
+  return {changes:Object.fromEntries(edit.documentChanges.map(e=>[e.textDocument.uri,e.edits]))};
 });
 documents.listen(connection);
 connection.listen();

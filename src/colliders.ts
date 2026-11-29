@@ -1,13 +1,11 @@
-import { tokens } from "./references";
+import { isColliderBinding, isColliderDeclaration, sectionDetail, tokens } from "./ini";
 import { thumbnail } from "./mesh-hover";
 import { escape, imageMarkdown } from "./materials";
 
 function colliderSection(doc, pos, entry) {
-  const list = doc.sections.find(s => /^colliders$/i.test(s.name));
-  if (!list) return;
-  const names = new Set(list.keys.filter(k => /^(?:mesh)?collider\d+$/i.test(k.name)).map(k => k.value.toLowerCase()));
+  const names = new Set(doc.entries.filter(isColliderDeclaration).map(k => k.value.toLowerCase()));
   let name = doc.sections.find(s => s.line === pos.line)?.name;
-  if (entry && /^(?:mesh)?collider\d*$/i.test(entry.name)) {
+  if (entry && isColliderBinding(entry)) {
     const token = tokens(entry.value, entry.valueStart).find(t => t.start <= pos.character && pos.character <= t.end);
     if (token) name = /^(box|sphere)$/i.test(token.name) ? entry.section?.name : token.name;
   }
@@ -20,10 +18,11 @@ function primitiveHover(section, images = true) {
   if (!/^(box|sphere)$/i.test(type)) return;
   const vector = name => (field(name) || "0,0,0").split(",").map(Number);
   const scale = vector("scale"), rotation = vector("rotation");
-  const text = "**" + escape(section.name) + "** · " + type + "\n\nScale: " + scale.join(" × ") +
-    "  \nPosition: " + vector("position").join(", ") + "  \nRotation: " + rotation.join(", ");
-  if (!images) return { contents: { kind: "plaintext" as const, value: text.replaceAll("**", "") } };
-  if (![scale, rotation].every(v => v.length === 3 && v.every(Number.isFinite))) return { contents: { kind: "markdown" as const, value: text } };
+  const name = [section.name,sectionDetail(section)].filter(Boolean).join(" ");
+  const text = "**" + escape(name) + "** · " + type + "\n\nScale: " + scale.join(" × ");
+  const fallback = text + "  \nPosition: " + vector("position").join(", ") + "  \nRotation: " + rotation.join(", ");
+  if (!images) return { contents: { kind: "plaintext" as const, value: fallback.replaceAll("**", "") } };
+  if (![scale, rotation].every(v => v.length === 3 && v.every(Number.isFinite))) return { contents: { kind: "markdown" as const, value: fallback } };
   const vertices = [], faces = [];
   function loop(points) {
     const indices = points.map(p => {

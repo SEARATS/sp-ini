@@ -1,6 +1,6 @@
 # Sea Power INI
 
-[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [How releases work](docs/release-process.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [PSPad](https://github.com/SEARATS/sp-ini/blob/main/pspad/README.txt) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
+[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [PSPad](https://github.com/SEARATS/sp-ini/blob/main/pspad/README.txt) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
 
 Ctrl+click an underlined INI value to open its source. 
 Collider tooltips show its shape / wireframe. 
@@ -66,11 +66,11 @@ To comment out or restore a whole section, including its header, right-click any
 
 The examples use the stock Spruance VLS destroyer. Select a screenshot to view it at full size.
 
-| Entity preview | Go to INI section |
-| --- | --- |
-| Hover over an assembled mesh<br>[![Mesh tooltip on the Spruance][entity-mesh]][entity-mesh] | Ctrl+click a hierarchy row to open its repeat template<br>[![Repeated mesh and its INI template][hierarchy-definition]][hierarchy-definition] |
-| Sphere colliders at different in-game sizes<br>[![Sphere wireframes and collider tooltip][sphere-colliders]][sphere-colliders] | Shift+click a collider to open its definition<br>[![Selected collider section beside the preview][preview-definition]][preview-definition] |
-| Search radars in motion<br>[![Spruance VLS radar animation in the INI hierarchy preview][radar-animation]][radar-animation] | Follow a unit card link to its sensor and source INI<br>[![SPS-40 sensor reference][sensor-card]][sensor-card] |
+| Entity preview | Go to INI section | Outline and tooltips |
+| --- | --- | --- |
+| Hover over an assembled mesh<br>[![Mesh tooltip on the Spruance][entity-mesh]][entity-mesh] | Ctrl+click a hierarchy row to open its repeat template<br>[![Repeated mesh and its INI template][hierarchy-definition]][hierarchy-definition] | The Outline provides a quick overview of the ini.<br>[![Tarawa recovery points in the Outline][ini-outline]][ini-outline] |
+| Sphere colliders at different in-game sizes<br>[![Sphere wireframes and collider tooltip][sphere-colliders]][sphere-colliders] | Shift+click a collider to open its definition<br>[![Selected collider section beside the preview][preview-definition]][preview-definition] | Hover a system header to see where it sits on the ship<br>[![Tarawa gun mount in context and close-up][system-hover]][system-hover] |
+| Search radars in motion<br>[![Spruance VLS radar animation in the INI hierarchy preview][radar-animation]][radar-animation] | Follow a unit card link to its sensor and source INI<br>[![SPS-40 sensor reference][sensor-card]][sensor-card] | Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] |
 
 | System markers | Collider highlights |
 | --- | --- |
@@ -95,7 +95,10 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 | Box collider shape and dimensions<br>[![Box collider shape and dimensions][box-collider]][box-collider] | Spruance VLS in the 3D preview<br>[![Spruance VLS in the 3D preview][obj-preview]][obj-preview] |
 | Collapsed OBJ objects<br>[![Collapsed OBJ objects][obj-folding]][obj-folding] | Spruance VLS in the FBX viewer<br>[![Spruance VLS in the FBX viewer][fbx-preview]][fbx-preview] |
 
-[flight-deck]: https://raw.githubusercontent.com/SEARATS/binaries/91b6768cbe1de969a988d234e3e7db8a4ba8627e/sp-ini/34-flight-deck.gif
+[ini-outline]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/36-ini-outline.png
+[system-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/37-system-hover.png
+[angle-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/38-angle-hover.png
+[flight-deck]: https://raw.githubusercontent.com/SEARATS/binaries/349aec5e47a83c44863a1bee5e444f796ec8c4f5/sp-ini/34-flight-deck.gif
 [elevator-recovery]: https://raw.githubusercontent.com/SEARATS/binaries/91b6768cbe1de969a988d234e3e7db8a4ba8627e/sp-ini/35-elevator-recovery.gif
 [radar-animation]: https://raw.githubusercontent.com/SEARATS/binaries/d8a8609151211bd93fe7750bcc68adbda2f5b8fb/sp-ini/33-radar-animation.gif
 [mesh-links]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/01-mesh-links.png
@@ -124,7 +127,7 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 [unit-card]: https://raw.githubusercontent.com/SEARATS/binaries/d3c7f1d94c0459cdf9137c0940ae3e925cf5837e/sp-ini/24-unit-card.png
 [unit-hints]: https://raw.githubusercontent.com/SEARATS/binaries/9ba4ee59a3e5e838c6eccb9c7b9363c87011f765/sp-ini/28-unit-hints.png
 [sensor-card]: https://raw.githubusercontent.com/SEARATS/binaries/d3c7f1d94c0459cdf9137c0940ae3e925cf5837e/sp-ini/27-sensor-card.png
-[entity-overview]: https://raw.githubusercontent.com/SEARATS/binaries/8e825c667761c3d323d7b1facdc1870f76e1d300/sp-ini/26-entity-preview.png
+[entity-overview]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/26-entity-preview.png
 [workspace-analysis]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/31-workspace-analysis.png
 [unity-material]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/32-unity-material.png
 [export-ini]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/29-export-ini.png

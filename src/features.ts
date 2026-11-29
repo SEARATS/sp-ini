@@ -1,12 +1,15 @@
 import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscode-languageserver/node";
 import { family, normalize, submodelNames } from "./catalog";
 import { misplacedKey, placementCode } from "./section-placement";
-import { directives, sectionGroup, unitSection } from "./ini";
+import { directives, sectionDetail, sectionGroup, unitSection } from "./ini";
 import { materialProperties } from "./material-properties";
 import { countDiagnostics } from "./count-diagnostics";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
+import {defaultMissingEntries} from "./missing-entries";
 import { ignoredRules } from "./ini-edits";
+import { iniCategories } from "./ini-categories";
+import type { DocumentSymbol } from "vscode-languageserver";
 
 const span = (line, start, end) => Range.create(line, start, line, end);
 const location = ref => ({ uri: ref.file.uri, range: span(ref.line, ref.start, ref.start + ref.name.length) });
@@ -43,14 +46,20 @@ function inspect(doc, uri, pos, catalog) {
   if (before.trimStart().startsWith("[")) {
     let schemas = [...catalog.sections.values()].map(groups => groups.get(group)).filter(Boolean);
     if (!schemas.length) schemas = [...catalog.sections.values()].map(groups => groups.values().next().value);
+    const modSections=catalog.dllMods.sections(group);
+    const active=modSections.filter(s=>catalog.dllMods.enabled(s.profile));
+    const hidden=new Set(modSections.filter(s=>!catalog.dllMods.enabled(s.profile)).map(s=>s.name.toLowerCase()));
+    schemas=schemas.filter(s=>!hidden.has(s.name.toLowerCase()) || s.file?.source==="Vanilla");
     return result(CompletionItemKind.Module, raw.indexOf("[") + 1, raw.indexOf("]") < 0 ? raw.trimEnd().length : raw.indexOf("]"),
-      schemas, raw.includes("]") ? "" : "]");
+      [...active,...schemas], raw.includes("]") ? "" : "]");
   }
   if (!section) return;
   const equals = raw.indexOf("=");
   if (equals < 0 || pos.character <= equals) {
     const schemas = catalog.schemas(section.name, group);
-    const keys = schemas.flatMap(s => [...s.keys.values()]);
+    const modKeys=catalog.dllMods.keys(group,section,before.trim()),active=modKeys.filter(k=>catalog.dllMods.enabled(k.profile));
+    const hidden=new Set(modKeys.filter(k=>!catalog.dllMods.enabled(k.profile)).map(k=>k.name.toLowerCase()));
+    const keys=[...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
     return result(CompletionItemKind.Property, raw.match(/^\s*/)[0].length, (equals < 0 ? raw : raw.slice(0, equals)).trimEnd().length,
       keys, equals < 0 ? "=" : "");
   }
@@ -58,7 +67,7 @@ function inspect(doc, uri, pos, catalog) {
   const kind = unitSection.exec(section.name)?.[1].toLowerCase();
   const start = equals + 1 + before.slice(equals + 1).match(/^\s*/)[0].length;
   const end = equals + 1 + raw.slice(equals + 1).split(/;|#|(?<!:)\/\//, 1)[0].trimEnd().length;
-  const rule = valueRule(group, section.name, key, catalog);
+  const rule = valueRule(group, section.name, key, catalog,section);
   const options = rule && choices(rule.type);
   if (options?.length) return result(CompletionItemKind.EnumMember, start, end,
     options.map(name => ({ name, detail: section.name + "." + raw.slice(0, equals).trim() })));
@@ -103,12 +112,14 @@ function exact(context) {
   return context.items.filter(ref => normalize(ref.name) === token);
 }
 
-function diagnostics(doc, catalog, uri = "") {
+function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
   const result = doc.issues.map(({ line, message }) => ({
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
   }));
   const group = family(uri, doc);
   result.push(...countDiagnostics(doc, group));
+  for (const {section,code,message,severity} of missing.check(group,doc))
+    result.push({range:span(section.line,section.start,section.start+section.name.length),severity,source:"Sea Power INI",code,message});
   const ctx = catalog && referenceContext(doc, uri, catalog);
   const parts = ctx?.parts ?? submodelNames(doc);
   for (const ref of ctx?.inheritedParts || []) parts.add(ref.name.toLowerCase());
@@ -118,7 +129,9 @@ function diagnostics(doc, catalog, uri = "") {
     for (const key of section.keys) {
       if (key.repeated || key.name.includes("{")) continue;
       const name = key.name.toLowerCase();
-      const placement = misplacedKey(key, parts);
+      const mod=catalog?.dllMods?.key(group,section.name,name,section);
+      const modKey=mod && catalog.dllMods.enabled(mod.profile);
+      const placement = !modKey && misplacedKey(key, parts);
       if (placement) {
         result.push({ range: span(key.line, key.start, key.start + key.name.length), severity: DiagnosticSeverity.Warning,
           source: "Sea Power INI", code: placementCode,
@@ -126,7 +139,7 @@ function diagnostics(doc, catalog, uri = "") {
       }
       const prior = seen.get(name);
       let message, code, relatedInformation, severity: DiagnosticSeverity = DiagnosticSeverity.Warning;
-      if (prior) {
+      if (prior && !(modKey && mod.profile==="keel" && /^requires\d*$/.test(name))) {
         const conflict = prior.first.value !== key.value ? prior.first : prior.different;
         if (conflict) {
           code = "conflicting-duplicate-key";
@@ -140,7 +153,7 @@ function diagnostics(doc, catalog, uri = "") {
           message = key.name + " repeats the value on line " + (prior.first.line + 1) + " of this section.";
         }
       }
-      else if (schema && /^[a-z]{5,}$/.test(name) && !schema.keys.get(name)?.stock) {
+      else if (!modKey && schema && /^[a-z]{5,}$/.test(name) && !schema.keys.get(name)?.stock) {
         const similar = [...schema.keys.values()].filter(k => k.stock && closeSpelling(name, k.name.toLowerCase()));
         if (similar.length === 1) {
           message = "Similar vanilla key in [" + section.name + "]: " + similar[0].name + ".";
@@ -158,7 +171,7 @@ function diagnostics(doc, catalog, uri = "") {
     if (/[{}]/.test(key.value)) continue;
     const report = (code, severity, message, start = key.valueStart, end = start + key.value.length) =>
       result.push({ range: span(key.line, start, end), severity, source: "Sea Power INI", code, message });
-    const rule = valueRule(group, key.section?.name, key.name, catalog);
+    const rule = valueRule(group, key.section?.name, key.name, catalog,key.section);
     if (rule && !validValue(rule.type, key.value)) {
       const message = rule.inferred ? "Vanilla examples use " + expected(rule.type) + " for " + key.name + "."
         : "Invalid " + key.name + " '" + key.value + "'. Expected " + expected(rule.type) + ".";
@@ -214,16 +227,33 @@ function documentLinks(doc, uri, catalog) {
   return links;
 }
 
-function symbols(doc) {
-  return doc.sections.map((section, i) => {
-    const { name, line, start } = section;
-    const last = (doc.sections[i + 1]?.line ?? doc.lines.length) - 1;
-    return { name, kind: SymbolKind.Namespace, selectionRange: span(line, start, start + name.length),
-      range: Range.create(line, 0, last, doc.lines[last].length), children: section.keys.map(key => ({
+function symbols(doc): DocumentSymbol[] {
+  const {categories} = iniCategories(doc);
+  const roots:DocumentSymbol[] = [], parents:{level:number;symbol:DocumentSymbol}[] = [];
+  const headers = [...categories, ...doc.sections].sort((a,b)=>a.line-b.line);
+  for (const [i,section] of headers.entries()) {
+    const { name, line } = section;
+    if ("level" in section) {
+      while (parents.length && parents.at(-1).level >= section.level) parents.pop();
+      const at=doc.lines[line].indexOf(name);
+      const symbol:DocumentSymbol={name,kind:SymbolKind.Namespace,range:span(line,0,doc.lines[line].length),
+        selectionRange:span(line,at,at+name.length),children:[]};
+      (parents.at(-1)?.symbol.children ?? roots).push(symbol);
+      parents.push({level:section.level,symbol});
+    } else {
+      const start=section.start;
+      const last = (headers[i + 1]?.line ?? doc.lines.length) - 1;
+      const detail = sectionDetail(section);
+      (parents.at(-1)?.symbol.children ?? roots).push({ name, detail, kind: SymbolKind.Namespace, selectionRange: span(line, start, start + name.length),
+        range: Range.create(line, 0, last, doc.lines[last].length), children: section.keys.map(key => ({
         name: key.name, kind: SymbolKind.Property, range: span(key.line, key.start, doc.lines[key.line].length),
         selectionRange: span(key.line, key.start, key.start + key.name.length)
-      })) };
-  });
+      })) });
+    }
+    const last=(headers[i+1]?.line ?? doc.lines.length)-1;
+    for (const parent of parents) parent.symbol.range.end={line:last,character:doc.lines[last].length};
+  }
+  return roots;
 }
 
 export { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols };

@@ -1,4 +1,5 @@
-import { Mesh, type Color, type Material, type Object3D } from "three";
+import {previewColors,type PreviewColor} from "./preview-colors";
+import { MeshPhongMaterial, Mesh, type Color, type Material, type Object3D } from "three";
 import { isColliderName } from "./mesh-names";
 import { missingTextureColors, type MissingTextureColor } from "./missing-textures";
 
@@ -12,8 +13,17 @@ export interface DisplaySettings {
   taxiPaths?: boolean;
   airPaths?: boolean;
   meshWireframe: boolean;
+  meshColored?: boolean;
   colliderWireframe: boolean;
   missingTextureColor?: MissingTextureColor;
+}
+
+export function colorEntityMesh(material:MeshPhongMaterial, role:PreviewColor, colored:boolean, missing?:MissingTextureColor) {
+  const tint=colored ? previewColors[role] : undefined;
+  material.userData.systemTint=tint;
+  material.emissive.set(tint ?? 0).multiplyScalar(0.20);
+  if (tint) material.color.set(tint);
+  else material.color.setHex(material.userData.missingDiffuse ? missingTextureColors[missing ?? "grey"] : material.map ? 0xffffff : 0xaaaaaa);
 }
 
 export function applyDisplay(model: Object3D, categories: Map<string, boolean>, hidden: Set<string>, settings: DisplaySettings) {
@@ -25,7 +35,7 @@ export function applyDisplay(model: Object3D, categories: Map<string, boolean>, 
       const base = material.userData.objBaseColor;
       const color = collider && base !== undefined ? 0xff833d : material.userData.missingDiffuse
         ? missingTextureColors[settings.missingTextureColor ?? "grey"] : base;
-      if (color !== undefined) (material.color as Color).setHex(color);
+      if (color !== undefined && !material.userData.systemTint) (material.color as Color).setHex(color);
     }
     // An FBX may assign the same material to a visible surface and its collider.
     if (used.has(material) && material.wireframe !== wireframe) {
@@ -54,6 +64,8 @@ export function applyDisplay(model: Object3D, categories: Map<string, boolean>, 
       widget ? previewLayer.widget : collider ? previewLayer.collider : previewLayer.mesh);
     else node.layers.disableAll();
     if (!widget && node instanceof Mesh) {
+      if (node.userData.meshRole && node.material instanceof MeshPhongMaterial)
+        colorEntityMesh(node.material,node.userData.meshRole,!!settings.meshColored,settings.missingTextureColor);
       const wireframe = collider ? settings.colliderWireframe : settings.meshWireframe;
       node.material = Array.isArray(node.material) ? node.material.map(m => styled(m, wireframe, collider)) : styled(node.material, wireframe, collider);
     }
