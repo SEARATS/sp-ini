@@ -68,17 +68,38 @@ export function entityGeometry(data: EntityScene["geometry"][number]) {
   return geometry;
 }
 
+// The game adds a damped angular step once per rendered frame. Sample its recurrence
+// at 60 Hz and full ahead so scrubbing or drawing on a faster display preserves the pose.
+function shaftDegrees(seconds:number) {
+  const hz=60, damping=0.7**(3/hz), steadyStep=(10/hz)*damping/(1-damping);
+  const frame=seconds*hz, wholeFrames=Math.floor(frame), decay=damping**wholeFrames;
+  const accumulated=steadyStep*(wholeFrames-damping*(1-decay)/(1-damping));
+  const nextStep=steadyStep*(1-decay*damping);
+  return accumulated+(frame-wholeFrames)*nextStep;
+}
+
 /** Bind after applying the INI pose. Reflecting Unity's X flips rotation about Y and Z. */
 export function bindEntitySpins(nodes:Map<string,Group>, spins:EntitySpin[] = []) {
   const axes = {x:new Vector3(1,0,0),y:new Vector3(0,-1,0),z:new Vector3(0,0,-1)};
-  const tracks = spins.flatMap(({part,axis,rpm})=>{
-    const node = nodes.get(part);
-    return node ? [{node,rest:node.quaternion.clone(),axis:axes[axis],rpm}] : [];
+  const tracks = spins.flatMap(spin=>{
+    const node = nodes.get(spin.part);
+    return node ? [{node,rest:node.quaternion.clone(),spin}] : [];
   });
   const turn = new Quaternion();
   if (tracks.length) return (seconds:number)=>{
-    for (const {node,rest,axis,rpm} of tracks) {
-      turn.setFromAxisAngle(axis,((seconds * rpm / 60) % 1) * 2 * Math.PI);
+    let shaftAngle:number;
+    for (const {node,rest,spin} of tracks) {
+      let degrees:number;
+      if ("shaft" in spin) {
+        shaftAngle ??= shaftDegrees(seconds);
+        degrees=spin.shaft*shaftAngle;
+      } else if ("aircraftProp" in spin) {
+        // StartEnginesOnFlightDeck swaps the meshes halfway through its 30-second startup.
+        if (spin.aircraftProp==="flight") {node.visible=seconds>15;continue;}
+        node.visible=seconds<=15 || spin.inFlight;
+        degrees=spin.direction*(2500/60)*Math.min(seconds,15)**2;
+      } else degrees=seconds*spin.rpm*6;
+      turn.setFromAxisAngle(axes["shaft" in spin ? "z" : spin.axis],MathUtils.degToRad(degrees%360));
       node.quaternion.copy(rest).multiply(turn);
     }
   };
@@ -345,6 +366,8 @@ export function patchEntity(view:ReturnType<typeof assembledEntity>, before:Enti
     for (const t of view.textures) if (!keep.has(t)) t.dispose();
     view.textures=maps;
   }
+  for (const spin of before.spins ?? [])
+    if ("aircraftProp" in spin && view.nodes.has(spin.part)) view.nodes.get(spin.part).visible=true;
   for (const part of after.parts) transform(view.nodes.get(part.id),part.position,part.rotation);
   for (const [i,obj] of (after.objects || []).entries()) {
     const widget = view.widgets.get(obj.id);
