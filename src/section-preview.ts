@@ -4,12 +4,12 @@ import type {EntityScene} from "./entity-model";
 import {assembledEntity} from "./entity-viewer";
 import {FlightNetwork} from "./flight-traffic";
 import {imageMarkdown} from "./materials";
-import {previewColors} from "./preview-colors";
+import {objectColor,previewColors} from "./preview-colors";
 import {flightSection,type SectionTargets} from "./section-targets";
 
 interface Face {a:Vector3;b:Vector3;c:Vector3;color:number;layer:number;wire:boolean}
 const width=238, height=154;
-const cyan=0x45cafa, sensorTint=new Color(previewColors.sensor).getHex(), magazineTint=new Color(previewColors.magazine).getHex();
+const cyan=0x45cafa;
 
 export function hoverCamera(offset:Vector3,plan:boolean) {
   if (plan) return {right:new Vector3(0,0,1),down:new Vector3(-1,0,0),eye:new Vector3(0,1,0)};
@@ -67,6 +67,9 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
   const view=assembledEntity(scene,new LoadingManager()), flight=flightSection.test(id), all=id==="colliders";
   const lift=scene.elevators?.find(e=>e.name.toLowerCase()===id);
   const related=scene.flightDeck && new FlightNetwork(scene.flightDeck,scene.objects ?? [],scene).related("object:"+id);
+  const system=scene.objects?.find(o=>o.id==="object:"+id);
+  const primaryRole=system && objectColor(system.group);
+  const color=new Color();
   const meshes: {node:Mesh;layer:number;tint:number;wire:boolean;primary:boolean}[]=[];
   const target=new Box3(), origin=new Vector3();
   view.model.updateMatrixWorld(true);
@@ -83,9 +86,9 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
     if (!all && !role && part!=="models" && !deck) return;
     const primary=role==="selected", linked=related?.has(part) || (id==="flightdeck" && deck);
     const layer=primary ? 3 : (role || all || linked) ? 2 : 0;
-    const tint=primary ? cyan : role==="sensor" ? sensorTint :
-      role==="magazine" ? magazineTint : all ? node.material.color.getHex() :
-      deck ? (linked ? 0x64a9fa : 0x4865a3) : 0x94a1ad;
+    const meshRole=node.userData.meshRole ?? (primary ? primaryRole : role);
+    const tint=collider || node.userData.widget ? node.material.color.getHex() :
+      meshRole ? color.set(previewColors[meshRole]).getHex() : primary ? cyan : 0x94a1ad;
     meshes.push({node,layer,tint,wire:collider,primary});
     if (primary) {
       const g=node.geometry;
