@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse, sectionGroup } from "./ini";
+import { parse, sectionGroup, tokens } from "./ini";
 import { children, type ContentRoot } from "./roots";
 import { scalarType } from "./values";
 import { MaterialFolders } from "./material-folders";
@@ -10,6 +10,8 @@ import { modelResourcePath } from "./model-resource-path";
 const unitFolders = { aircraft: ["aircraft", "helicopter"], vessels: ["vessel", "submarine"], land_units: ["landunit"], biologic: ["biologic"] };
 const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
 const normalize = value => value.replaceAll("\\", "/").toLowerCase();
+export interface CatalogFile {uri:string;rel:string;source:string;full?:string}
+export interface IndexedRef {name:string;line:number;start:number;file:CatalogFile}
 function within(root: string, full: string) {
   const rel = path.relative(root,full);
   return rel !== ".." && !rel.startsWith(".."+path.sep) && !path.isAbsolute(rel);
@@ -81,6 +83,8 @@ class Catalog {
     return (local.length ? local : files).reduce((best,f) => !best || this.rank(f.source) < this.rank(best.source) ? f : best, undefined);
   }
   modelParts = new Map();
+  symbolFiles = new Map<string,{file:CatalogFile;headers:{name:string;line:number;start:number}[];words:Set<string>;
+    bases:{path:string;line:number;start:number}[]}>();
   deckSections = new Map();
   objOwners = new Map();
   sections = new Map();
@@ -95,6 +99,17 @@ class Catalog {
 
   add(file, doc) {
     const group = family(file.rel, doc);
+    const words = new Set<string>();
+    for (const entry of doc.entries) for (const field of entry.value.split(/[,|]/)) {
+      const word=field.trim().toLowerCase();
+      if (word) {
+        words.add(word);
+        if (/[\\/]/.test(word)) words.add(path.posix.basename(normalize(word)));
+      }
+    }
+    const bases=doc.modifiers.filter(m=>/^(alias|copy|extend|prepend)$/.test(m.name)).flatMap(m=>
+      tokens(m.args,m.argsStart).map(t=>({path:normalize(t.name),line:m.line,start:t.start})));
+    this.symbolFiles.set(uriKey(file.uri),{file,headers:doc.sections.map(({name,line,start})=>({name,line,start})),words,bases});
     const ref = (name, line, start = 0) => ({ name, line, start, file });
     for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)) {
       getOrCreate(this.deckSections,normalize(file.rel),()=>[]).push(ref(s.name,s.line,s.start));

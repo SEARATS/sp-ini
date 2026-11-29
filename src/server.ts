@@ -1,15 +1,15 @@
-import { createConnection, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
+import { createConnection, DocumentHighlightKind, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
 import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
-import { unityPropertyDiagnostics } from "./material-properties";
+import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
 import { analyze } from "./analysis";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { roots } from "./roots";
-import { Catalog, buildCatalog, uriKey } from "./catalog";
+import { Catalog, buildCatalog, submodelNames, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
@@ -25,6 +25,8 @@ import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
+import { SymbolNavigation } from "./symbol-navigation";
+import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
 import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
 
 const connection = createConnection();
@@ -44,6 +46,8 @@ let catalog = new Catalog(), options, folders;
 let building, requested = 0;
 let versionedEdits = false;
 let canRefreshHints = false;
+let navigation:SymbolNavigation;
+function symbolsIndex() { return navigation ??= new SymbolNavigation(catalog,parsed); }
 
 function publish(uri) {
   if (parsed.has(uri)) connection.sendDiagnostics({ uri, version: documents.get(uri)?.version, diagnostics: diagnostics(parsed.get(uri), catalog, uri) });
@@ -62,6 +66,7 @@ function refresh() {
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
       catalog = next;
+      navigation = undefined;
       parsed.forEach((_, uri) => publish(uri));
       const total = [...next.counts.values()].reduce((sum, count) => sum + count, 0);
       summary = "Indexed " + total + " INIs and " + next.units.size + " unit IDs.";
@@ -82,6 +87,10 @@ connection.onInitialize(params => {
   return { capabilities: { textDocumentSync: TextDocumentSyncKind.Incremental,
     completionProvider: { triggerCharacters: ["[", "=", "/", "!"] }, hoverProvider: true,
     definitionProvider: true, documentLinkProvider: {}, documentSymbolProvider: true, foldingRangeProvider: true, inlayHintProvider: true,
+    referencesProvider:true,documentHighlightProvider:true,workspaceSymbolProvider:true,renameProvider:{prepareProvider:true},
+    typeDefinitionProvider:true,implementationProvider:true,codeLensProvider:{resolveProvider:false},colorProvider:true,
+    signatureHelpProvider:{triggerCharacters:["=",",","|"]},selectionRangeProvider:true,
+    documentFormattingProvider:true,documentRangeFormattingProvider:true,documentOnTypeFormattingProvider:{firstTriggerCharacter:"\n",moreTriggerCharacter:["="]},
     codeActionProvider: { codeActionKinds: ["quickfix"] } } };
 });
 connection.languages.inlayHint.on(({ textDocument, range }, token) => {
@@ -177,6 +186,7 @@ documents.onDidChangeContent(({ document }) => {
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
+  navigation=undefined;
   publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
@@ -186,6 +196,7 @@ documents.onDidClose(({ document }) => {
     return;
   }
   parsed.delete(document.uri);
+  navigation=undefined;
   connection.sendDiagnostics({ uri: document.uri, diagnostics: scanned.get(uriKey(document.uri))?.diagnostics || [] });
 });
 
@@ -203,6 +214,20 @@ async function meshAt(params) {
   if (!entry || /\.(obj|fbx)$/i.test(entry.value) || character < entry.valueStart || character > entry.valueStart + entry.value.length || !isMesh(entry, meshColliderSections(doc))) return;
   await building;
   return meshes.resolve(doc, uri, entry, catalog);
+}
+async function navigationMesh(params) {
+  const uri=params.textDocument.uri, obj=openModels.get(uriKey(uri));
+  if (obj) {
+    const {line,character}=params.position;
+    const raw=obj.getText({start:{line,character:0},end:{line:line+1,character:0}}).trimEnd();
+    const name=objectHeader.exec(raw)?.[1];
+    const start=name ? raw.indexOf(name,raw.indexOf("o")+1) : -1;
+    if (start>=0 && character>=start && character<start+name.length)
+      return {name,line,start,file:catalog.filesByUri.get(uriKey(uri)) ?? {uri,rel:uri,source:"Document"}};
+    return;
+  }
+  const refs=catalog.preferred(await meshAt(params) ?? []);
+  if (refs.length===1) return refs[0];
 }
 connection.onCompletion(async p => {
   const uri = p.textDocument.uri, doc = parsed.get(uri);
@@ -342,6 +367,89 @@ connection.onHover(async p => {
 connection.onDocumentSymbol(p => {
   const doc = parsed.get(p.textDocument.uri);
   return doc ? symbols(doc) : [];
+});
+connection.onWorkspaceSymbol(async ({query},token)=>{
+  await building;
+  return symbolsIndex().workspace(query,()=>token.isCancellationRequested);
+});
+connection.onTypeDefinition(async ({textDocument,position})=>{
+  await building;
+  return symbolsIndex().typeDefinitions(textDocument.uri,position);
+});
+connection.onImplementation(async ({textDocument,position})=>{
+  await building;
+  return symbolsIndex().implementations(textDocument.uri,position);
+});
+connection.onSignatureHelp(({textDocument,position})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? signature(doc,textDocument.uri,position,catalog) : null;
+});
+connection.onSelectionRanges(({textDocument,positions})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? selectionRanges(doc,positions) : [];
+});
+connection.onCodeLens(({textDocument})=>{
+  const doc=parsed.get(textDocument.uri);
+  if (!doc) return [];
+  const parts=submodelNames(doc);
+  return doc.sections.filter(s=>parts.has(s.name.toLowerCase()) || /^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)).map(s=>{
+    const start={line:s.line,character:s.start};
+    return {range:{start,end:{...start,character:s.start+s.name.length}},command:{title:"Find references",
+      command:"seapower-ini.findReferences",arguments:[textDocument.uri,start]}};
+  });
+});
+connection.onDocumentColor(({textDocument})=>{
+  const document=documents.get(textDocument.uri);
+  if (/\.mat$/i.test(textDocument.uri) && document) return unityColors(document);
+  const doc=parsed.get(textDocument.uri);
+  return doc ? materialColors(doc) : [];
+});
+connection.onColorPresentation(({textDocument,color,range})=>{
+  const document=documents.get(textDocument.uri);
+  if (document && /\.mat$/i.test(textDocument.uri)) return unityColorPresentation(color,range,document);
+  const original=document?.getText(range);
+  return original ? presentColor(color,range,original) : [];
+});
+connection.onDocumentFormatting(({textDocument})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? formatIni(doc) : [];
+});
+connection.onDocumentRangeFormatting(({textDocument,range})=>{
+  const doc=parsed.get(textDocument.uri);
+  return doc ? formatIni(doc,range) : [];
+});
+connection.onDocumentOnTypeFormatting(({textDocument,position,ch})=>{
+  const doc=parsed.get(textDocument.uri), line=position.line-(ch==="\n"?1:0);
+  if (!doc || line<0) return [];
+  return formatIni(doc,{start:{line,character:0},end:{line,character:doc.lines[line].length}});
+});
+connection.onDocumentHighlight(async (params,token)=>{
+  await building;
+  const {textDocument,position}=params,mesh=await navigationMesh(params);
+  if (!mesh) return symbolsIndex().highlights(textDocument.uri,position);
+  return (await symbolsIndex().meshUses(mesh,meshes,true,()=>token.isCancellationRequested,textDocument.uri))
+    .map(hit=>({range:hit.range,kind:hit.declaration ? DocumentHighlightKind.Write : DocumentHighlightKind.Read}));
+});
+connection.onReferences(async (params,token)=>{
+  await building;
+  const {textDocument,position,context}=params,mesh=await navigationMesh(params);
+  const cancelled=()=>token.isCancellationRequested;
+  if (mesh) return (await symbolsIndex().meshUses(mesh,meshes,context.includeDeclaration,cancelled)).map(({uri,range})=>({uri,range}));
+  return symbolsIndex().references(textDocument.uri,position,context.includeDeclaration,cancelled);
+});
+connection.onPrepareRename(async ({textDocument,position})=>{
+  await building;
+  const target=await symbolsIndex().renameTarget(textDocument.uri,position);
+  return target ? {range:target.range,placeholder:target.ref.name} : null;
+});
+connection.onRenameRequest(async ({textDocument,position,newName},token)=>{
+  await building;
+  const index=symbolsIndex();
+  const versions=new Map(documents.all().map(d=>[uriKey(d.uri),d.version]));
+  const edit=await index.rename(textDocument.uri,position,newName,uri=>versions.get(uriKey(uri)) ?? null,
+    ()=>index!==navigation || token.isCancellationRequested);
+  if (versionedEdits) return edit;
+  return {changes:Object.fromEntries(edit.documentChanges.map(e=>[e.textDocument.uri,e.edits]))};
 });
 documents.listen(connection);
 connection.listen();
