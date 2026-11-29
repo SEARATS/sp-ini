@@ -2,7 +2,15 @@
 
 ## Unreleased
 
+- Find references to INI symbols with Shift+F12, highlight their uses in the current file, and rename user-defined submodels with F2. The Outline groups sections under the file’s category headings. Ctrl+T searches indexed units and sections across enabled content folders.
+- Jump from a mission unit or system to its type, or find INIs that extend a base file. The text editor adds reference CodeLens links, inline completions, parameter hints for structured values, material color pickers, smart selection, and document, selection, and on-type formatting.
 - **Open Graphical INI Editor** adds section and property controls. The **+ Add property** picker suggests keys missing from the selected section.
+
+## 0.11.0 - 2026-11-29
+
+- Hangar doors follow aircraft during launch and recovery. Expand **Elevators** to animate each set of doors or park it open or closed.
+
+## 0.10.0 - 2026-11-28
 
 - Select a flight path or deck point to highlight its full route in the hierarchy and follow one aircraft cube. Selecting an elevator path highlights every connected launch and recovery branch. Clear the selection with Escape to see concurrent operations. Toggle the cubes with **Aircraft**. Each elevator set to **Animate** carries its aircraft during launch and recovery. Cubes use the carrier’s taxi speeds and the embarked aircraft’s performance when available.
 - Flight-deck traffic shares taxi routes. Departing aircraft free the elevator as they clear it. Returning aircraft wait in the holding pattern for deck clearance.
