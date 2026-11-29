@@ -38,6 +38,8 @@ Mesh names containing `coll` or tagged `_col` are marked as likely colliders.
 
 ## Export from FBX
 
+Right-click a `.blend` file and choose **Export Referenced Meshes…** to save the meshes used by your INIs in one OBJ or BLEND.
+
 Right-click an OBJ, FBX or Blend file and choose **Export INI Data…** to review object roles, the rig and the generated INI.
 
 [![Export INI window with mesh tags, rig preview and planned INI][export-ini]][export-ini]
@@ -72,7 +74,7 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 | Sphere colliders at different in-game sizes<br>[![Sphere wireframes and collider tooltip][sphere-colliders]][sphere-colliders] | Shift+click a collider to open its definition<br>[![Selected collider section beside the preview][preview-definition]][preview-definition] |
 | Search radars in motion<br>[![Spruance VLS radar animation in the INI hierarchy preview][radar-animation]][radar-animation] | Follow a unit card link to its sensor and source INI<br>[![SPS-40 sensor reference][sensor-card]][sensor-card] |
 | Hover a system header to see where it sits on the ship<br>[![Tarawa gun mount in context and close-up][system-hover]][system-hover] | The Outline provides a quick overview of the ini.<br>[![Tarawa recovery points in the Outline][ini-outline]][ini-outline] |
-| Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] | Adjust Imports with example projects<br>[![Import types, reference counts and read-only controls][adjust-imports]][adjust-imports] |
+| Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] | See which projects your INIs use. Turn on **Only project** to check the mod on its own.<br>[![Import types, reference counts and read-only controls][adjust-imports]][adjust-imports] |
 
 | System markers | Collider highlights |
 | --- | --- |
