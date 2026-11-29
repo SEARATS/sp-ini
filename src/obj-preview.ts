@@ -206,7 +206,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
       <details id="model-sources" hidden><summary>Model sources</summary><ul></ul></details></div>
       <div id="filters"><div class="render-controls"><label><input id="meshes" aria-label="Meshes" type="checkbox" checked>Meshes</label>
-      <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option>${/\.ini$/i.test(uri.path) ? '<option value="colored">Colored</option>' : ""}</select></div>
+      <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option>${/\.ini$/i.test(uri.path) ? '<option value="colored" selected>Colored</option>' : ""}</select></div>
       <div class="render-controls"><label><input id="colliders" aria-label="Colliders" type="checkbox" checked>Colliders</label>
       <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select></div>
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
