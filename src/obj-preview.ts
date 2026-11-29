@@ -8,7 +8,7 @@ import { sceneHierarchy, type ModelNode } from "./hierarchy";
 import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
-import type { IniSource } from "./ini";
+import { previewSourceRange,type IniSource } from "./ini";
 import type { EntityScene } from "./entity-model";
 import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
@@ -332,15 +332,13 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         if (!source) return;
         const uri=vscode.Uri.parse(source.uri);
         const doc=await vscode.workspace.openTextDocument(uri);
-        const header="["+source.header+"]";
-        let line=source.line;
-        if (line >= doc.lineCount || !doc.lineAt(line).text.trimStart().startsWith(header)) {
-          const matches=doc.getText().split(/\r\n|\n|\r/).flatMap((s,i)=>s.trimStart().startsWith(header) ? [i] : []);
-          if (!matches.length) { void vscode.window.showInformationMessage(header+" is no longer in this file."); return; }
-          line=matches.reduce((a,b)=>Math.abs(a-source.line)<=Math.abs(b-source.line) ? a : b);
+        const range=previewSourceRange(doc.getText(),source);
+        if (!range) {
+          const label=source.property ? source.property.name+" in ["+source.header+"]" : "["+source.header+"]";
+          void vscode.window.showInformationMessage("Could not find "+label+" in the current file.");
+          return;
         }
-        const start=doc.lineAt(line).firstNonWhitespaceCharacterIndex;
-        const selection=new vscode.Range(line,start,line,start+header.length);
+        const selection=new vscode.Range(range.line,range.start,range.line,range.start+range.length);
         const column=vscode.window.visibleTextEditors.find(e=>e.document.uri.toString()===uri.toString())?.viewColumn ||
           vscode.window.tabGroups.all.find(g=>g.viewColumn!==panel.viewColumn)?.viewColumn || vscode.ViewColumn.Beside;
         await vscode.window.showTextDocument(doc,{selection,viewColumn:column,preview:true});

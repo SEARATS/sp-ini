@@ -41,7 +41,8 @@ export async function entityParticles(doc:ReturnType<typeof parse>, stock:StockA
   const emitters:EntityEmitter[]=[];
   for (const name of names) {
     if (only && only!==name) continue;
-    const resource=field(section,name.toLowerCase())?.value;
+    const assignment=field(section,name.toLowerCase());
+    const resource=assignment?.value;
     if (!resource || /^(?:false|none|null)$/i.test(resource)) continue;
     const atRoot=name==="Bubbles" || name==="ExhaustSmoke";
     const offset=atRoot ? undefined : field(section,name.toLowerCase()+"position")?.value;
@@ -52,7 +53,7 @@ export async function entityParticles(doc:ReturnType<typeof parse>, stock:StockA
     }
     const path=resource.replaceAll("\\","/").replace(/\.prefab$/i,"");
     const systems=await stock.read("ParticlePrefab",path.split("/").pop(),path);
-    if (systems?.length) emitters.push({id:"particle:"+name, name,resource,source:section.source,position:position as Vector,speed,systems});
+    if (systems?.length) emitters.push({id:"particle:"+name, name,resource,source:assignment.source,position:position as Vector,speed,systems});
     else warnings.add("No particle preview for "+name+" ("+resource+")");
   }
   return emitters;

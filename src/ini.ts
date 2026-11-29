@@ -21,9 +21,9 @@ function sectionGroup(name) {
     .replace(/\d+/g, "#");
 }
 
-export interface IniSource { uri: string; line: number; header: string; detail?: string }
+export interface IniSource { uri: string; line: number; header: string; detail?: string; property?:{name:string; headerLine:number} }
 export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource; ignoredProperties?: Set<string> }
-export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
+export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean; source?:IniSource }
 
 export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
 export function isSilhouetteArea(section:string | undefined,key:string) {
@@ -107,3 +107,23 @@ function parse(text: string) {
 }
 
 export { parse, sectionGroup, unitSection, directives };
+
+// The document may have changed since the preview was rendered.
+export function previewSourceRange(text:string, source:IniSource) {
+  const doc=parse(text);
+  function nearest<T extends {line:number;name:string}>(items:T[], name:string, line:number) {
+    const wanted=name.toLowerCase();
+    let best:T | undefined;
+    for (const item of items) {
+      if (item.name.toLowerCase()!==wanted) continue;
+      if (!best || Math.abs(item.line-line)<Math.abs(best.line-line)) best=item;
+    }
+    return best;
+  }
+  const headerLine=source.property?.headerLine ?? source.line;
+  const section=nearest(doc.sections,source.header,headerLine);
+  if (!section) return;
+  if (!source.property) return {line:section.line,start:section.start-1,length:section.name.length+2};
+  const key=nearest(section.keys,source.property.name,section.line+source.line-headerLine);
+  if (key) return {line:key.line,start:key.start,length:key.name.length};
+}
