@@ -16,7 +16,13 @@ export function doorDuration(doors:HangarDoors,motion:DoorMotion) {
 export interface EntityElevator {
   name:string; part?:string; doors?:HangarDoors; raise:ElevatorPose[]; lower:ElevatorPose[]; raisedRide?:Vector;
 }
-export interface EntitySpin { part: string; axis: "x" | "y" | "z"; rpm: number }
+export type SpinAxis = "x" | "y" | "z";
+export type EntitySpin = {part:string} & (
+  {axis:SpinAxis; rpm:number} |
+  {shaft:1 | -1} |
+  {aircraftProp:"idle"; axis:SpinAxis; direction:1 | -1; inFlight:boolean} |
+  {aircraftProp:"flight"}
+);
 export type ObjectGroup = "Sensors" | "Weapons" | "Decoys" | "Combat systems" | "Ship systems" | "Flight deck" | "Magazines";
 export interface EntityObject {
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
