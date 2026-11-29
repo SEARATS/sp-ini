@@ -74,11 +74,11 @@ function parse(text: string) {
     const content = value.split(/;|#|(?<!:)\/\//, 1)[0].trimEnd();
     if (!content) continue;
     if (content.startsWith("[")) {
-      const match = /^\[([^\]]+)\]$/.exec(content);
+      const match = /^\[(.+)\]/.exec(content);
       section = undefined;
       if (!match) issues.push({ line, message: "Expected a [section name]." });
       else if (!/^[ =*-]/.test(match[1])) {
-        const comment = value.slice(content.length).replace(ignoreSuffix, "").replace(/^\s*(?:#|;|\/\/)/, "").trim();
+        const comment = value.slice(match[0].length).replace(ignoreSuffix, "").replace(/^\s*(?:#|;|\/\/)/, "").trim();
         section = { name: match[1], line, start: start + 1, keys: [], comment: comment || undefined };
         sections.push(section);
       }

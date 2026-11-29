@@ -12,6 +12,13 @@ import { MeshFiles } from "../src/meshes";
 import { reference, referenceContext } from "../src/references";
 import {documentLinks} from "../src/features";
 
+test("section headers accept vanilla's unmarked trailing notes",()=>{
+  const doc=parse("[MK-23_TAS] NOTE: stock definition\nKind=Radar\n[Other] # note about [MK-23_TAS]\n[Unclosed");
+  assert.deepEqual(doc.sections.map(s=>[s.name,s.comment,s.keys.length]),[
+    ["MK-23_TAS","NOTE: stock definition",1],["Other","note about [MK-23_TAS]",0]]);
+  assert.deepEqual(doc.issues.map(i=>i.line),[3]);
+});
+
 test("variant textures use their slot folder and DefaultView links to the same file as Views",async t=>{
   const dir=await fs.mkdtemp(path.join(os.tmpdir(),"sp-variant-links-"));
   t.after(()=>fs.rm(dir,{recursive:true,force:true}));
