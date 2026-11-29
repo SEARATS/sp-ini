@@ -10,7 +10,7 @@ import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from ".
 import { analyze } from "./analysis";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { roots } from "./roots";
-import { Catalog, buildCatalog, submodelNames, uriKey } from "./catalog";
+import { Catalog, buildCatalog, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
@@ -18,10 +18,12 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import { isColliderDeclaration, parse } from "./ini";
+import { parse } from "./ini";
 import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
+import {sectionImage} from "./section-preview";
+import {sectionDetails,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
 import {unitCard} from "./unit-card";
@@ -46,7 +48,15 @@ const materials = new Materials(uri => {
 let catalog = new Catalog(), options, folders;
 let building, requested = 0;
 let versionedEdits = false;
-let canRefreshHints = false;
+let canRefreshHints=false,canRefreshLenses=false;
+let lensTimer:ReturnType<typeof setTimeout>;
+function invalidateNavigation() {
+  navigation=undefined;
+  if (canRefreshLenses) {
+    clearTimeout(lensTimer);
+    lensTimer=setTimeout(()=>void connection.sendRequest("workspace/codeLens/refresh").catch(()=>undefined),300);
+  }
+}
 let navigation:SymbolNavigation;
 let formatterRegistrations:BulkRegistration;
 function symbolsIndex() { return navigation ??= new SymbolNavigation(catalog,parsed); }
@@ -68,7 +78,7 @@ function refresh() {
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
       catalog = next;
-      navigation = undefined;
+      invalidateNavigation();
       parsed.forEach((_, uri) => publish(uri));
       const total = [...next.counts.values()].reduce((sum, count) => sum + count, 0);
       summary = "Indexed " + total + " INIs and " + next.units.size + " unit IDs.";
@@ -91,6 +101,7 @@ connection.onInitialize(params => {
     if (textFeatures.rangeFormatting?.dynamicRegistration) formatterRegistrations.add(DocumentRangeFormattingRequest.type,iniSelector);
     if (textFeatures.onTypeFormatting?.dynamicRegistration) formatterRegistrations.add(DocumentOnTypeFormattingRequest.type,{...iniSelector,...onType});
   }
+  canRefreshLenses=!!params.capabilities.workspace?.codeLens?.refreshSupport;
   canRefreshHints = !!params.capabilities.workspace?.inlayHint?.refreshSupport;
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
@@ -204,7 +215,7 @@ documents.onDidChangeContent(({ document }) => {
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
-  navigation=undefined;
+  invalidateNavigation();
   publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
@@ -214,7 +225,7 @@ documents.onDidClose(({ document }) => {
     return;
   }
   parsed.delete(document.uri);
-  navigation=undefined;
+  invalidateNavigation();
   connection.sendDiagnostics({ uri: document.uri, diagnostics: scanned.get(uriKey(document.uri))?.diagnostics || [] });
 });
 
@@ -333,7 +344,7 @@ async function objectHover(file, model, object, doc?, uri?, entry?) {
   return meshHover(model, object, textures);
 }
 
-connection.onHover(async p => {
+connection.onHover(async (p,token) => {
   const uri = p.textDocument.uri;
   const obj = openModels.get(uriKey(uri));
   if (obj) {
@@ -347,8 +358,44 @@ connection.onHover(async p => {
     await building;
     return objectHover(catalog.filesByUri.get(uriKey(uri)), model, object);
   }
+  const doc=parsed.get(uri),{line,character}=p.position;
+  if (!doc) return null;
+  const entry=doc.entries.find(e=>e.line===line);
+  const overKey=entry && character>=entry.start && character<=entry.start+entry.name.length;
+  const overValue=entry && character>=entry.valueStart && character<=entry.valueStart+entry.value.length;
+  if (overKey) return propertyDetails(doc,uri,entry,catalog);
+  let header=doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
+  if (overValue && (/^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
+      /^submodels$/i.test(entry.section?.name))) {
+    await building;
+    const target=symbolsIndex().at(uri,p.position)?.ref;
+    if (target && uriKey(target.file.uri)===uriKey(uri)) header=doc.sections.find(s=>s.line===target.line);
+  }
+  const id=header?.name.toLowerCase();
+  if (header && (/^(?:models|colliders|flightdeck|(?:elevator|launchpoint|recoverypoint|taxipoint|taxipath)\d+)$/.test(id) ||
+      header.keys.some(k=>/^mesh$/i.test(k.name)))) {
+    await building;
+    const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
+    const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
+    let details=sectionDetails(effective,section);
+    if (options.flightHoverLink && uri.startsWith("file:") && /^(?:flightdeck|(?:elevator|launchpoint|recoverypoint|taxipath|taxipoint)\d+)$/.test(id))
+      details+="\n\n[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")";
+    if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return markdown(details);
+    const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
+    try {
+      if (token.isCancellationRequested) return null;
+      const sources=await entityResourceSources(effective,uri,catalog,{},options.blenderPath);
+      const scene=await entityAssets(effective,uri,catalog,meshes,materials,stock,{},sources,stop.signal,undefined,undefined,id);
+      stop.signal.throwIfAborted();
+      const image=sectionImage(scene,id);
+      if (image) return markdown(image+"\n\n"+details);
+    } catch(error) {
+      if (stop.signal.aborted) return null;
+      connection.console.warn("Section preview ["+section.name+"]: "+error.message);
+    } finally {listener.dispose();}
+    return markdown(details);
+  }
   const refsToMesh = await meshAt(p);
-  const doc = parsed.get(uri), entry = doc?.entries.find(e => e.line === p.position.line);
   const packedHover = (field,mesh=false)=>stockHover(stock,materials,doc,uri,field,catalog,options.imagePreviews !== false,mesh);
   const meshPreview = (ref,field)=>catalog.withPacked(ref?.file,()=>objectHover(ref.file,ref.model,ref.object,doc,uri,field),()=>packedHover(field,true));
   if (refsToMesh) {
@@ -379,8 +426,9 @@ connection.onHover(async p => {
     const packed = await stockHover(stock,materials,doc,uri,entry,catalog,options.imagePreviews !== false);
     if (packed) return packed;
   }
+  if (header) return markdown(sectionDetails(doc,header));
   const refs = exact(await context(p));
-  if (!refs.length) return null;
+  if (!refs.length) return overValue ? propertyDetails(doc,uri,entry,catalog) : null;
   const first = refs[0];
   const lines = [first.name + (first.example ? "=" + first.example : ""), ...refs.map(ref => ref.detail || source(ref))];
   return { contents: { kind: "plaintext" as const, value: lines.join("\n") } };
@@ -409,16 +457,9 @@ connection.onSelectionRanges(({textDocument,positions})=>{
   const doc=parsed.get(textDocument.uri);
   return doc ? selectionRanges(doc,positions) : [];
 });
-connection.onCodeLens(({textDocument})=>{
-  const doc=parsed.get(textDocument.uri);
-  if (!doc) return [];
-  const parts=submodelNames(doc);
-  for (const entry of doc.entries.filter(isColliderDeclaration)) parts.add(entry.value.toLowerCase());
-  return doc.sections.filter(s=>parts.has(s.name.toLowerCase()) || /^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)).map(s=>{
-    const start={line:s.line,character:s.start};
-    return {range:{start,end:{...start,character:s.start+s.name.length}},command:{title:"Find references",
-      command:"seapower-ini.findReferences",arguments:[textDocument.uri,start]}};
-  });
+connection.onCodeLens(async ({textDocument},token)=>{
+  await building;
+  return symbolsIndex().sectionLenses(textDocument.uri,()=>token.isCancellationRequested);
 });
 connection.onDocumentColor(({textDocument})=>{
   const document=documents.get(textDocument.uri);

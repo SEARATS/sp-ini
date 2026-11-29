@@ -60,10 +60,13 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void) {
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, hoverSection?:string) {
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
+  const flightHover=hoverSection && /^(flightdeck|elevator\d+|launchpoint\d+|recoverypoint\d+|taxi(?:path|point)\d+)$/i.test(hoverSection);
+  const parts=definitions.map(d=>d.part);
+  if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
   const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>(), modelFiles = new Map();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
   const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
@@ -85,6 +88,9 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
     scene.parts.push(part);
+    if (hoverSection==="colliders" && !part.collider) return;
+    if (hoverSection && part.id!=="models" && part.id!==hoverSection &&
+        !(hoverSection==="colliders" && part.collider) && !(flightHover && scene.elevators.some(e=>e.part===part.id))) return;
     if (part.primitive || !mesh || /^dummy$/i.test(mesh.value)) return;
     const {file:root,mirrorObjX} = modelResourcePath(field(mesh.section,"rootmesh")?.value || field(models,"resourcesroot")?.value || "");
     const folder = field(mesh.section,"resourcesmeshfolder")?.value || ctx.resources || "";
@@ -118,7 +124,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
     part.geometry = geometry.get(key);
     if (part.geometry!==undefined) await emit?.({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined});
-    if (part.geometry !== undefined && material) {
+    if (!hoverSection && part.geometry !== undefined && material) {
       // One background texture job at a time leaves the mesh lane free and bounds decoded image memory.
       textureWork=textureWork.then(async()=>{
         await yieldToIO();
@@ -165,6 +171,14 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   }
   try {
     for (const definition of definitions) await loadGeometry(definition);
+    if (hoverSection) {
+      if (flightHover) {
+        scene.objects=entityObjects(doc,scene.parts,scene.elevators);
+        scene.flightDeck=flightDeckLayout(doc,scene);
+      }
+      scene.warnings=[...warnings];
+      return scene;
+    }
     scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings);
     scene.objects = entityObjects(doc,scene.parts,scene.elevators);
     scene.flightDeck = flightDeckLayout(doc,scene);
