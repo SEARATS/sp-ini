@@ -5,6 +5,16 @@ import { missingTextureColors, type MissingTextureColor } from "./missing-textur
 
 export const previewLayer = { mesh:0, collider:1, widget:2, highlight:3, arc:4, route:5, elevator:6, aircraft:7 } as const;
 
+// World-space guide sizes in Sea Power units.
+export const previewSize = {arcRadius:0.225, aircraftSide:0.03, widget:0.024, taxiWidth:0.006} as const;
+
+export function placeAircraftMarker(cube:Object3D, root:Object3D, [x,y,z]:readonly number[]) {
+  root.localToWorld(cube.position.set(-x,y,z));
+  root.getWorldQuaternion(cube.quaternion);
+  cube.translateY(previewSize.aircraftSide/2);
+  cube.scale.setScalar(previewSize.aircraftSide);
+}
+
 export interface DisplaySettings {
   meshes: boolean;
   colliders: boolean;
