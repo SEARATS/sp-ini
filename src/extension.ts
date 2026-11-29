@@ -95,10 +95,11 @@ async function activate(context) {
           const links = await next(doc, token);
           for (const link of links || []) {
             const target = link.target;
-            const line = target?.path.toLowerCase().endsWith(".obj") && /^L(\d+),(\d+)$/.exec(target.fragment);
-            if (!line) continue;
-            const args = [target.with({ fragment: "" }).toString(), Number(line[1]) - 1, Number(line[2]) - 1];
-            link.target = vscode.Uri.parse("command:seapower-ini.openObjSource?" + encodeURIComponent(JSON.stringify(args)));
+            if (target?.scheme !== "file" || !/\.(ini|obj)$/i.test(target.path)) continue;
+            const location = /^L(\d+)(?:,(\d+))?$/.exec(target.fragment);
+            if (!location && (target.fragment || /\.obj$/i.test(target.path))) continue;
+            const args = [target.with({ fragment: "" }).toString(), Number(location?.[1] ?? 1) - 1, Number(location?.[2] ?? 1) - 1];
+            link.target = vscode.Uri.parse("command:seapower-ini.openSource?" + encodeURIComponent(JSON.stringify(args)));
           }
           return links;
         },

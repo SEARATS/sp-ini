@@ -124,6 +124,7 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.exportIniData", "title": "Export INI Data…", "category": "Sea Power INI" },
       {
         "command": "seapower-ini.previewBlend",
@@ -211,6 +212,7 @@
     ],
     "menus": {
       "editor/context": [
+        {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && seapowerIni.promotableHeader","group":"seapower@0"},
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
@@ -283,6 +285,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.promoteHeader","when":"false"},
         {
           "command": "seapower-ini.previewBlend",
           "when": "false"

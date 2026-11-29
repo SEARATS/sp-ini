@@ -33,9 +33,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
-  const openSource = vscode.commands.registerCommand("seapower-ini.openObjSource", async (url, line, column) => {
+  const openSource = vscode.commands.registerCommand("seapower-ini.openSource", async (url: string, line: number, column: number) => {
+    if (typeof url !== "string" || ![line,column].every(n => Number.isSafeInteger(n) && n >= 0)) return;
     const uri = vscode.Uri.parse(url);
-    if (uri.scheme !== "file" || !/\.obj$/i.test(uri.path)) return;
+    if (uri.scheme !== "file" || !/\.(ini|obj)$/i.test(uri.path)) return;
     const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, column, line, column), preview: true });
   });
