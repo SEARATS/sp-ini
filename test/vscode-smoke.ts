@@ -109,6 +109,11 @@ export const run = async () => {
     colliders.uri,new vscode.Position(5,11),"FlightDeckCol");
   assert.deepEqual(colliderRename.get(colliders.uri).map(e=>e.range.start.line).sort(),[1,2,5]);
   const ship=await vscode.workspace.openTextDocument({language:"seapower-ini",content:opened.document.getText()});
+  const anglesLine=ship.getText().split(/\r?\n/).findIndex(s=>/^FiringArcs=70,-160/i.test(s));
+  assert.ok(anglesLine>=0,"stock Tarawa aft mount");
+  const arcHover=await vscode.commands.executeCommand<vscode.Hover[]>("vscode.executeHoverProvider",ship.uri,new vscode.Position(anglesLine,3));
+  assert.ok(arcHover.some(h=>h.contents.some(c=>typeof c==="object" && "value" in c &&
+    c.value.includes("180° bearing, 0° elevation") && c.value.includes("![Elevation"))));
   const radarLine=ship.getText().split(/\r?\n/).findIndex(s=>/^Collider=coll_sps52\s*$/i.test(s));
   assert.ok(radarLine>=0,"stock Tarawa radar collider");
   const referenceLines=await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeReferenceProvider",

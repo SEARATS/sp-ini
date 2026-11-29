@@ -1,6 +1,7 @@
 import {family,type Catalog} from "./catalog";
 import {isColliderDeclaration,type IniEntry,type IniSection,type parse} from "./ini";
 import {unitHints} from "./unit-hints";
+import {isSystemAssociation} from "./section-targets";
 import {expected,valueRule} from "./values";
 
 type Doc=ReturnType<typeof parse>;
@@ -23,9 +24,19 @@ export function sectionDetails(doc:Doc,s:IniSection) {
     return [code("[Colliders]")+" · "+list.length+" listed",...rows].join("\n");
   }
   const keys=s.keys,heading=code("["+s.name+"]");
-  const important=keys.filter(e=>/^(?:type|systemname|mesh|resourcesmesh|material|parent|position|rotation|mount|collider|spawnposition|rideposition|associatedlaunchpoints|associatedrecoverypoints)$/i.test(e.name));
+  const important=keys.filter(e=>isSystemAssociation(e.name) || /^(?:type|systemname|mesh|resourcesmesh|material|parent|position|rotation|mount|containerbase|gun\d+|collider|spawnposition|rideposition|associatedlaunchpoints|associatedrecoverypoints)$/i.test(e.name));
   const fields=important.length ? important : keys.slice(0,5);
-  return [heading+" · "+keys.length+(keys.length===1 ? " property" : " properties"),...fields.map(e=>code(e.name+"="+e.value))].join("  \n");
+  const describe=(entry:IniEntry)=>{
+    const value=code(entry.name+"="+entry.value);
+    if (!isSystemAssociation(entry.name)) return value;
+    const labels=entry.value.split(",").map(name=>{
+      const target=doc.sections.find(s=>s.name.toLowerCase()===name.trim().toLowerCase());
+      const label=target?.keys.find(k=>/^(systemname|moduletype)$/i.test(k.name))?.value;
+      return label ? code(label) : target ? "" : code(name.trim())+" (missing section)";
+    }).filter(Boolean);
+    return [value,...labels].join(" · ");
+  };
+  return [heading+" · "+keys.length+(keys.length===1 ? " property" : " properties"),...fields.map(describe)].join("  \n");
 }
 
 export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:Catalog) {
