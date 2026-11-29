@@ -4,6 +4,7 @@ import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
+import {stat} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
@@ -18,7 +19,8 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import { parse } from "./ini";
+import { isSilhouetteArea, parse } from "./ini";
+import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
@@ -287,8 +289,48 @@ async function navigationMesh(params) {
   const refs=catalog.preferred(await meshAt(params) ?? []);
   if (refs.length===1) return refs[0];
 }
-async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line:number;character:number}) {
+let lastArea:{key:string; catalog:Catalog; files:string[]; stamps:string; values:AreaValues};
+async function assetStamps(files:string[]) {
+  return JSON.stringify(await Promise.all(files.map(async uri=>{
+    const s=await stat(fileURLToPath(uri)).catch(()=>undefined);
+    return [s?.size,s?.mtimeMs,s?.ctimeMs,openModels.get(uriKey(uri))?.version];
+  })));
+}
+async function estimatedAreas(uri:string,text:string,signal:AbortSignal) {
+  await building;
+  const index=catalog;
+  const doc=await entityDocument(text,uri,index,materials);
+  if (!doc.sections.some(s=>/^models$/i.test(s.name))) return;
+  const key=JSON.stringify([uri,doc.sections.filter(s=>!/^general$/i.test(s.name)).map(s=>[s.name,s.keys.map(k=>[k.name,k.value])])]);
+  const cached=lastArea;
+  if (cached?.catalog===index && cached.key===key && cached.stamps===await assetStamps(cached.files)) return cached.values;
+  signal.throwIfAborted();
+  const sources=await entityResourceSources(doc,uri,index,{},options.blenderPath);
+  const files=new Set<string>();
+  if (stock.directory) for (const file of ["resources.assets","resources.assets.resS","globalgamemanagers"])
+    files.add(pathToFileURL(path.join(stock.directory,file)).href);
+  const scene=await entityAssets(doc,uri,index,meshes,materials,stock,{},sources,signal,undefined,file=>files.add(file),"silhouette");
+  signal.throwIfAborted();
+  const values=measureSilhouette(scene);
+  const dependencies=[...files];
+  if (values && !dependencies.some(file=>/\.blend$/i.test(file)))
+    lastArea={key,catalog:index,files:dependencies,stamps:await assetStamps(dependencies),values};
+  return values;
+}
+connection.onRequest("seapower/areaEstimates",async ({uri,text},token)=>{
+  const stop=new AbortController(), listener=token.onCancellationRequested(()=>stop.abort());
+  try {return await estimatedAreas(uri,text,stop.signal) ?? null;}
+  finally {listener.dispose();}
+});
+async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line:number;character:number},signal?:AbortSignal) {
   const entry = doc?.entries.find(e => e.line === position.line);
+  if (signal && entry && !entry.value && isSilhouetteArea(entry.section?.name,entry.name) &&
+      position.character>=entry.valueStart && /^\s*$/.test(doc.lines[entry.line].slice(entry.valueStart,position.character))) {
+    const areas=await estimatedAreas(uri,doc.lines.join("\n"),signal).catch(()=>undefined);
+    const value=areas?.[entry.name.toLowerCase()];
+    if (value && !signal.aborted) return [{label:value,kind:12,detail:"Estimated silhouette area (m²)",sortText:"0",
+      preselect:true,textEdit:{range:{start:position,end:position},newText:value}}];
+  }
   if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && position.character > doc.lines[entry.line].indexOf("=")) {
     return catalog.materialFolders.complete(entry,position.character);
   }
@@ -310,9 +352,11 @@ async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line
   }
   return completions(info, position);
 }
-connection.onCompletion(async p=>{
+connection.onCompletion(async (p,token)=>{
   await building;
-  return completeAt(p.textDocument.uri,parsed.get(p.textDocument.uri),p.position);
+  const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
+  try {return await completeAt(p.textDocument.uri,parsed.get(p.textDocument.uri),p.position,stop.signal);}
+  finally {listener.dispose();}
 });
 connection.onRequest("seapower/formValues",async (request:FormValueRequest)=>{
   await building;
