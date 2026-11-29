@@ -1,15 +1,26 @@
-function iniFolds(lines) {
-  const ranges = [];
-  let start, end;
-  for (const [line, text] of lines.entries()) {
-    if (/^\s*\[/.test(text)) {
-      if (end > start) ranges.push({ startLine: start, endLine: end });
-      start = line;
+import { iniCategories } from "./ini-categories";
+import { parse } from "./ini";
+
+function iniFolds(lines:string[], doc=parse(lines.join("\n"))) {
+  const levels=new Map(iniCategories(doc).categories.map(c=>[c.line,c.level]));
+  const stack:{line:number;level:number}[]=[], ranges:{startLine:number;endLine:number}[]=[];
+  let end=-1;
+  function close(level:number) {
+    while (stack.length && stack.at(-1).level>=level) {
+      const {line}=stack.pop();
+      if (end>line) ranges.push({startLine:line,endLine:end});
     }
-    if (/\S/.test(text)) end = line;
   }
-  if (end > start) ranges.push({ startLine: start, endLine: end });
-  return ranges;
+  for (const [line,text] of lines.entries()) {
+    const level=levels.get(line) ?? (/^\s*\[/.test(text) ? 5 : undefined);
+    if (level!==undefined) {
+      close(level);
+      stack.push({line,level});
+    }
+    if (/\S/.test(text)) end=line;
+  }
+  close(0);
+  return ranges.sort((a,b)=>a.startLine-b.startLine);
 }
 
 function objFolds(document) {

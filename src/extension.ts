@@ -98,17 +98,28 @@ async function activate(context) {
           const links = await next(doc, token);
           for (const link of links || []) {
             const target = link.target;
-            const line = target?.path.toLowerCase().endsWith(".obj") && /^L(\d+),(\d+)$/.exec(target.fragment);
-            if (!line) continue;
-            const args = [target.with({ fragment: "" }).toString(), Number(line[1]) - 1, Number(line[2]) - 1];
-            link.target = vscode.Uri.parse("command:seapower-ini.openObjSource?" + encodeURIComponent(JSON.stringify(args)));
+            if (target?.scheme !== "file" || !/\.(ini|obj)$/i.test(target.path)) continue;
+            const location = /^L(\d+)(?:,(\d+))?$/.exec(target.fragment);
+            if (!location && (target.fragment || /\.obj$/i.test(target.path))) continue;
+            const args = [target.with({ fragment: "" }).toString(), Number(location?.[1] ?? 1) - 1, Number(location?.[2] ?? 1) - 1];
+            link.target = vscode.Uri.parse("command:seapower-ini.openSource?" + encodeURIComponent(JSON.stringify(args)));
           }
           return links;
         },
         async provideDefinition(doc, pos, token, next) {
           const result = await next(doc, pos, token);
           for (const location of Array.isArray(result) ? result : [result]) {
-            if (!location || !('uri' in location) || !location.uri.path.toLowerCase().endsWith(".obj")) continue;
+            if (!location || !("uri" in location) || location.uri.scheme!=="file") continue;
+            const path=location.uri.path.toLowerCase();
+            if (!path.endsWith(".obj")) {
+              if (!path.endsWith(".ini") || location.uri.toString()===doc.uri.toString()) continue;
+              const associations=vscode.workspace.getConfiguration("workbench").get<Record<string,string>>("editorAssociations",{});
+              if (!Object.values(associations).includes("seapower-ini.form")) continue;
+              const target=await vscode.workspace.openTextDocument(location.uri);
+              const match=Object.entries(associations).sort(([a],[b])=>b.length-a.length).find(([pattern])=>
+                vscode.languages.match({pattern:pattern.includes("/") ? pattern : "**/"+pattern},target)>0);
+              if (match?.[1]!=="seapower-ini.form") continue;
+            }
             const { start, end } = location.range;
             location.uri = location.uri.with({ fragment: "sp-ini-source=" + [start.line, start.character, end.character].join(",") });
           }

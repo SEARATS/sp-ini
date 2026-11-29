@@ -79,6 +79,10 @@ function begin(next:FormAction,title:string,warning="") {
   }
 }
 
+function headerMenu(node:HTMLElement,s:FormSection) {
+  if (!locked && (s.level===2 || s.level===3))
+    node.dataset.vscodeContext=JSON.stringify({spIniFormHeading:s.name,spIniFormLine:s.line});
+}
 const collapsed=new Set<number>();
 function sectionList() {
   const nav=document.querySelector("nav"),filter=search.value.toLowerCase();
@@ -92,6 +96,7 @@ function sectionList() {
       const details=document.createElement("details"),summary=document.createElement("summary");
       details.dataset.category=String(s.line);details.open=!!filter || !collapsed.has(s.line);
       summary.textContent=s.name;
+      headerMenu(summary,s);
       summary.onclick=()=>jump(s.line);
       details.ontoggle=()=>{if (!filter && details.isConnected) {if (details.open) collapsed.delete(s.line);else collapsed.add(s.line);}};
       details.append(summary);(tree.at(-1)?.node ?? nav).append(details);tree.push({level:s.level,node:details,matches:categoryMatches});
@@ -259,6 +264,7 @@ function mount(block:HTMLElement) {
   const header=document.createElement("header"),heading=document.createElement("h2"),actions=document.createElement("div");
   actions.className="actions";heading.textContent=s.name;header.append(heading,actions);block.append(header);
   if (s.category) {
+    headerMenu(heading,s);
     block.classList.add("category");
     actions.append(button("Rename category",()=>begin({kind:"renameCategory",line:s.line,name:s.name},"Rename category")));
     if (s.level<3) actions.append(button("+ Subcategory",()=>begin({kind:"addSubcategory",line:s.line,name:""},"Add subcategory to "+s.name)));
@@ -341,6 +347,7 @@ const observer=new IntersectionObserver(entries=>{
 },{root:main,rootMargin:"500px"});
 
 function render() {
+  document.body.dataset.vscodeContext=JSON.stringify({spIniFormVersion:version});
   model=new Map(sections.flatMap(s=>s.properties.map(p=>[p.line,p] as const)));
   const shape=JSON.stringify([locked,sections.map(s=>[s.line,s.name,s.category,s.level,s.colliderLists,s.embeddedIn,s.properties.map(p=>[p.line,p.name,p.numeric,p.options,p.unit,p.groups,p.collection])])]);
   addSection.disabled=get<HTMLButtonElement>("add-category").disabled=locked;get("access").hidden=!locked;
@@ -397,6 +404,13 @@ form.onsubmit=e=>{
   vscode.postMessage({type:"apply",action,version:editVersion});
 };
 window.addEventListener("message",({data})=>{
+  if (data.promoteLine!==undefined) {
+    if (!locked && !pending && data.version===version) {
+      pending=true;
+      vscode.postMessage({type:"apply",version,action:{kind:"promoteCategory",line:data.promoteLine,name:data.name}});
+    }
+    return;
+  }
   if (data.completion!==undefined) {completion.receive(data.completion,data.labels);return;}
   if (data.request!==undefined) {
     if (data.request===request && dialog.open) {

@@ -1,7 +1,7 @@
 import {parse,sectionGroup} from "./ini";
 import {formCollection,type Collection} from "./ini-collection";
 import {colliderEdits,mergeFormColliders,type ColliderAction,type ColliderList} from "./ini-form-colliders";
-import {iniCategories} from "./ini-categories";
+import {iniCategories,promotedDivider} from "./ini-categories";
 import {choices,scalarType,valueRule} from "./values";
 import {family,type Catalog} from "./catalog";
 
@@ -43,7 +43,7 @@ export interface FormSection {
 }
 export interface FormProperty {line:number;name:string;value:string;numeric:boolean;options:string[];unit?:string;groups?:string[];collection?:Collection}
 export type FormAction = ColliderAction
-  | {kind:"addCategory"|"addSubcategory"|"renameCategory"|"addSection"|"renameSection";line:number;name:string}
+  | {kind:"promoteCategory"|"addCategory"|"addSubcategory"|"renameCategory"|"addSection"|"renameSection";line:number;name:string}
   | {kind:"addProperty"|"editProperty";line:number;name:string;value:string;group?:string}
   | {kind:"removeProperty"|"removeSection";line:number};
 
@@ -74,6 +74,12 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
   if (action.kind==="removeSection" && section) return [erase(section.line),...section.keys.map(e=>erase(e.line))];
   if (!("name" in action) || typeof action.name!=="string" || /[\r\n]/.test(action.name)) throw Error("Invalid edit target.");
   const name=action.name.trim();
+  if (action.kind==="promoteCategory") {
+    const heading=iniCategories(doc).categories.find(c=>c.line===action.line && c.name===name);
+    const text=heading && promotedDivider(lines[heading.line]);
+    if (text===undefined) throw Error("This heading cannot be promoted.");
+    return [replace(heading.line,0,lines[heading.line].length,text)];
+  }
   const category=action.kind==="addCategory" || action.kind==="addSubcategory" || action.kind==="renameCategory";
   if (action.kind==="addSection" || action.kind==="renameSection" || category) {
     if (!name || /[\[\]#;]/.test(name) || name.includes("//") || (!category && parse("["+name+"]").sections[0]?.name!==name))
