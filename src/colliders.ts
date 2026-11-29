@@ -18,10 +18,10 @@ function primitiveHover(section, images = true) {
   if (!/^(box|sphere)$/i.test(type)) return;
   const vector = name => (field(name) || "0,0,0").split(",").map(Number);
   const scale = vector("scale"), rotation = vector("rotation");
-  const text = "**" + escape(section.name) + "** · " + type + "\n\nScale: " + scale.join(" × ") +
-    "  \nPosition: " + vector("position").join(", ") + "  \nRotation: " + rotation.join(", ");
-  if (!images) return { contents: { kind: "plaintext" as const, value: text.replaceAll("**", "") } };
-  if (![scale, rotation].every(v => v.length === 3 && v.every(Number.isFinite))) return { contents: { kind: "markdown" as const, value: text } };
+  const text = "**" + escape(section.name) + "** · " + type + "\n\nScale: " + scale.join(" × ");
+  const fallback = text + "  \nPosition: " + vector("position").join(", ") + "  \nRotation: " + rotation.join(", ");
+  if (!images) return { contents: { kind: "plaintext" as const, value: fallback.replaceAll("**", "") } };
+  if (![scale, rotation].every(v => v.length === 3 && v.every(Number.isFinite))) return { contents: { kind: "markdown" as const, value: fallback } };
   const vertices = [], faces = [];
   function loop(points) {
     const indices = points.map(p => {
