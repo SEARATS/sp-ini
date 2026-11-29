@@ -34,3 +34,25 @@ test("diagnostic repairs preserve comments and avoid guessing counts across gaps
   assert.ok(repairs(text,"count-too-large")[0].includes("NumberOfColliders=1"));
   assert.deepEqual(repairs(text+"\nCollider4=b","count-too-large"),[]);
 });
+
+test("each missing flight-deck index can be removed or defined with its count",()=>{
+  const uri="file:///mod/vessels/carrier.ini",catalog=new Catalog();
+  const text=["[FlightDeck]","NumberOfLaunchPoints=8 // deck count","[RecoveryPoint1]",
+    "BlocksLaunchPoints=1, 9, 10 // deck","AssociatedElevators=2"].join("\r\n");
+  const document=TextDocument.create(uri,"seapower-ini",7,text),doc=parse(text);
+  const fixes=(value:string)=>{
+    const issue=diagnostics(doc,catalog,uri).find(d=>d.code==="missing-reference" && document.getText(d.range)===value);
+    return diagnosticFixes(document,doc,catalog,issue,true).map(a=>{
+      const edit=a.edit.documentChanges[0];
+      assert.ok("textDocument" in edit && edit.textDocument.version===7);
+      return TextDocument.applyEdits(document,edit.edits as import("vscode-languageserver").TextEdit[]);
+    });
+  };
+  const [create,remove]=fixes("9");
+  assert.ok(create.includes("NumberOfLaunchPoints=9 // deck count") && create.endsWith("[LaunchPoint9]\r\n"));
+  assert.ok(remove.includes("BlocksLaunchPoints=1, 10 // deck"));
+  assert.ok(fixes("10")[1].includes("BlocksLaunchPoints=1, 9 // deck"));
+  const [elevator,empty]=fixes("2");
+  assert.ok(elevator.includes("[FlightDeck]\r\nNumberOfElevators=2") && elevator.endsWith("[Elevator2]\r\n"));
+  assert.ok(empty.endsWith("AssociatedElevators="));
+});

@@ -10,6 +10,21 @@ import { parse } from "../src/ini";
 import { Materials } from "../src/materials";
 import { MeshFiles } from "../src/meshes";
 import { reference, referenceContext } from "../src/references";
+import {documentLinks} from "../src/features";
+
+test("variant textures use their slot folder and DefaultView links to the same file as Views",async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"sp-variant-links-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  const number="ships/materials/hullnumbers/usn_cg-52.png",view="optical_views/binocular_7x50.ini";
+  for (const file of [number,view]) {
+    await fs.mkdir(path.dirname(path.join(dir,file)),{recursive:true});
+    await fs.writeFile(path.join(dir,file),"");
+  }
+  const catalog=await buildCatalog([{dir,source:"Workspace"}]),uri=pathToFileURL(path.join(dir,"vessels/test.ini")).href;
+  const doc=parse("[Default]\nResourcesHullnumberFolder=ships/materials/hullnumbers/\n[Variant1]\nHullnumberTexture=usn_cg-52.png\n[Variant2]\nHullnumberTexture=usn_cg-52\n[OpticalView]\nViews=binocular_7x50,\nDefaultView=binocular_7x50");
+  const links=documentLinks(doc,uri,catalog);
+  assert.deepEqual(links.map(l=>l.target),[number,number,view,view].map(file=>pathToFileURL(path.join(dir,file)).href));
+});
 
 test("loose mod INIs and workspace folders discover their enclosing game install", async t => {
   const game = await fs.mkdtemp(path.join(os.tmpdir(),"sp-install-"));
