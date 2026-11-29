@@ -51,6 +51,7 @@ export class MissingEntries {
     for (const section of doc.sections) {
       const id=section.name.toLowerCase(),local=present.get(id) ?? {section,keys:new Set<string>()};
       for (const key of section.keys) local.keys.add(key.name.toLowerCase());
+      for (const key of section.ignoredProperties ?? []) local.keys.add(key);
       present.set(id,local);
     }
     const anchor=present.get("general")?.section ?? doc.sections[0];
@@ -59,7 +60,7 @@ export class MissingEntries {
       if (!local) {
         if (rule.level && !ignoredRules(doc.lines[anchor.line]).includes("missing-common-section"))
           yield {section:anchor,fix:{kind:"addSection" as const,line:-1,name:rule.name},code:"missing-common-section",level:rule.level,severity:levels[rule.level],message:`Missing [${rule.name}].`};
-      } else if (!ignoredRules(doc.lines[local.section.line]).includes("missing-common-property")) {
+      } else {
         for (const [key,field] of rule.fields) if (!local.keys.has(key))
           yield {section:local.section,fix:{kind:"addProperty" as const,line:local.section.line,name:field.name,value:""},code:"missing-common-property",level:field.level,severity:levels[field.level],message:`Missing ${field.name} in [${local.section.name}].`};
       }

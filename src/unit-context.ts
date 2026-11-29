@@ -9,6 +9,7 @@ export function unitSectionId(family: string, section: IniSection) {
 }
 
 const number = /[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?/i.source;
+export const metresPerUnit = 67.200066;
 export const numericValue = new RegExp(`^${number}(?:\\s*,\\s*${number})*$`, "i");
 
 // Units of the INI inputs, before FlightDeck converts speeds and waypoint coordinates.
