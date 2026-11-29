@@ -25,6 +25,10 @@ export interface IniSource { uri: string; line: number; header: string }
 export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; source?: IniSource }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
 
+export function isPlacementField(name:string) {
+  return /^(?:mount|attachmentpoint|spawn|despawn|(?:helicopter)?ride|local|mesh|collider)?(?:position|rotation)(?:offset)?$/i.test(name);
+}
+
 export function isColliderDeclaration(entry:IniEntry) {
   return /^colliders$/i.test(entry.section?.name ?? "") && /^(?:mesh)?collider\d+$/i.test(entry.name);
 }
