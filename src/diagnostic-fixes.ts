@@ -36,7 +36,7 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
       break;
     }
     case "invalid-value": {
-      const rule=valueRule(group,key.section.name,key.name,catalog);
+      const rule=valueRule(group,key.section.name,key.name,catalog,key.section);
       if (rule && !validValue(rule.type,key.value)) choices(rule.type).forEach(value=>replaceValue(value));
       break;
     }
