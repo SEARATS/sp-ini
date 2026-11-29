@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import { mkdtemp, writeFile, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { Catalog } from "../src/catalog";
+import { parse } from "../src/ini";
+import { symbols } from "../src/features";
+import { SymbolNavigation } from "../src/symbol-navigation";
+import { MeshFiles } from "../src/meshes";
+
+const pos = (line: number, character = 2) => ({ line, character });
+const never = () => false;
+const base = "file:///mod/vessels/base.ini", other = "file:///mod/vessels/other.ini";
+const parts = "[Submodels]\nSubModel1=Dish\n[Dish]\nMesh=Dish\n[SensorSystem1]\nMount=Dish ; Dish\nNotes=Dish";
+
+test("Outline categories nest in source order and enclose their children", () => {
+  const result = symbols(parse("[General]\nUnitType=Vessel\n[----- Flight -----]\n[FlightDeck]\n[ === Deck points === ]\n[LaunchPoint1]\nPosition=1,2,3\n[----- Sensors -----]\n[SensorSystem1]"));
+  assert.deepEqual(result.map(s => s.name), ["General", "Flight", "Sensors"]);
+  assert.deepEqual(result[1].children.map(s => s.name), ["FlightDeck", "Deck points"]);
+  assert.equal(result[1].children[1].children[0].children[0].name, "Position");
+  assert.equal(result[1].range.end.line, 6);
+  assert.equal(result[0].range.end.line, 1);
+});
+
+test("references and highlights follow ordinal deck links without matching other ships or unrelated integers", async () => {
+  const carrier = "[FlightDeck]\nNumberOfLaunchPoints=3\n[LaunchPoint1]\n[LaunchPoint3]\n[Elevator1]\nAssociatedLaunchPoints=1,2\nValue=2";
+  const nav = new SymbolNavigation(new Catalog(), new Map([[base, parse(carrier)], [other, parse(carrier)]]));
+  const target = pos(3), links = await nav.references(base, target, false, never);
+  assert.deepEqual(links, [{ uri: base, range: { start: pos(5, 25), end: pos(5, 26) } }]);
+  assert.deepEqual(nav.highlights(base, pos(5, 25)).map(h => h.range.start.line), [3, 5]);
+  assert.equal((await nav.references(base, target, true, never)).length, 2);
+  assert.equal(await nav.renameTarget(base, target), undefined);
+});
+
+test("rename edits declarations and explicit bindings across a closed inheriting INI; preserves mesh names, comments and free text", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "sp-navigation-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const full = join(dir, "child.ini"), uri = pathToFileURL(full).href;
+  const child = "#!extend vessels/base.ini\n[SensorSystem3]\nMount=Dish";
+  await writeFile(full, child);
+  const catalog = new Catalog();
+  catalog.add({ uri: base, rel: "vessels/base.ini", source: "Workspace" }, parse(parts));
+  catalog.add({ uri, full, rel: "vessels/child.ini", source: "Workspace" }, parse(child));
+  // Open buffer moved the declared section one line below its position on disk.
+  const nav = new SymbolNavigation(catalog, new Map([[base, parse("\n" + parts)], [other, parse(parts)]]));
+  const edit = await nav.rename(base, pos(6, 7), "SearchDish", u => u === base ? 4 : null, never);
+  assert.deepEqual(edit.documentChanges.map(d => [d.textDocument, d.edits.map(e => e.range.start.line)]),
+    [[{ uri: base, version: 4 }, [3, 2, 6]], [{ uri, version: null }, [2]]]);
+  assert.equal((await nav.references(base, pos(3), true, never)).length, 4);
+  assert.equal(nav.at(base, pos(4, 6)), undefined);
+  assert.equal(nav.at(base, pos(7, 7)), undefined);
+  assert.deepEqual(nav.workspace("Dish").map(s => s.location.range.start.line).sort(), [2, 3]);
+  assert.ok(nav.workspace("base").some(s => s.name === "base" && s.containerName.includes("vessels/base.ini")));
+  await assert.rejects(nav.rename(base, pos(3), "SensorSystem1", () => null, never));
+  await assert.rejects(nav.rename(base, pos(3), "[oops]", () => null, never));
+  await assert.rejects(nav.rename(base, pos(3), "Other", () => null, () => true));
+  catalog.add({ uri: other, rel: "vessels/other.ini", source: "Workshop 42" }, parse(parts));
+  const protectedNav = new SymbolNavigation(catalog, new Map([[other, parse(parts)]]));
+  assert.equal(await protectedNav.renameTarget(other, pos(2)), undefined);
+});
+
+test("rename rejects duplicate declarations and name collisions", async () => {
+  const index = (extra: string) => new SymbolNavigation(new Catalog(), new Map([[base, parse(parts + extra)]]));
+  assert.equal(await index("\n[Dish]").renameTarget(base, pos(2)), undefined);
+  await assert.rejects(index("\n[Backup]").rename(base, pos(2), "backup", () => null, never), /already exists/);
+});
+
+test("multi-level and same-path overrides keep their scope and block ambiguous cross-file renames", async () => {
+  const catalog = new Catalog(), open = new Map<string, ReturnType<typeof parse>>();
+  const add = (uri: string, rel: string, text: string, source: string) => {
+    const doc = parse(text);
+    catalog.add({ uri, rel, source }, doc);
+    open.set(uri, doc);
+  };
+  add(base, "vessels/base.ini", parts, "Workspace");
+  add(other, "vessels/alias.ini", "#!copy base.ini\n[AI]", "Workspace");
+  const leaf = "file:///mods/custom.ini";
+  add(leaf, "vessels/custom.ini", "#!extend alias.ini\n[SensorSystem1]\nMount=Dish", "Workspace");
+  let nav = new SymbolNavigation(catalog, open);
+  assert.ok((await nav.references(base, pos(2), false, never)).some(r => r.uri === leaf));
+  const protectedFile = "file:///workshop/override.ini";
+  add(protectedFile, "vessels/base.ini", "#!extend vessels/base.ini\n[Dish]\nMesh=Replacement", "Workshop 5");
+  catalog.sourceRanks.set("Workshop 5", 0);
+  catalog.sourceRanks.set("Workspace", 1);
+  nav = new SymbolNavigation(catalog, open);
+  assert.ok(nav.implementations(base, pos(2)).some(r => r.uri === protectedFile));
+  await assert.rejects(nav.rename(base, pos(2), "DishB", () => null, never), /derived INI/);
+});
+
+test("reverse mesh links distinguish two OBJ files with the same object name", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "sp-model-navigation-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const catalog = new Catalog(), open = new Map<string, ReturnType<typeof parse>>();
+  const models = [];
+  for (const name of ["one", "two"]) {
+    const rel = name + ".obj", full = join(dir, rel), file = { uri: pathToFileURL(full).href, rel, full, source: "Workspace" };
+    await writeFile(full, "o Hull\nv 0 0 0");
+    catalog.assets.set(rel, [{ name: rel, file, line: 0, start: 0 }]);
+    const uri = pathToFileURL(join(dir, name + ".ini")).href;
+    const doc = parse("[Models]\nResourcesRoot=" + rel + "\n[Body]\nMesh=Hull");
+    catalog.add({ uri, rel: name + ".ini", source: "Workspace" }, doc);
+    open.set(uri, doc);
+    models.push({ file, uri });
+  }
+  const hits = await new SymbolNavigation(catalog, open).meshUses({ file: models[0].file, name: "Hull", line: 0, start: 2 }, new MeshFiles(), true, never);
+  assert.deepEqual(hits.map(hit => [hit.uri, hit.range.start.line]), [[models[0].file.uri, 0], [models[0].uri, 3]]);
+});
