@@ -12,6 +12,7 @@ export function orderedSources(order?: string[]): SourceId[] {
   return [...new Set([...overrides,...defaultOrder])];
 }
 export interface SearchOptions {
+  dllMods?:import("./dll-mods").DllSettings;
   search?: SearchSources;
   searchPaths?: {directory?: string; resourcesSubdirectory?: string; dataSubdirectory?: string};
   localModDirectories?: string[];
@@ -23,6 +24,7 @@ export interface ContentRoot {
   source: string;
   omit?: string[];
   origin?: SourceId;
+  dllOnly?:boolean;
 }
 
 async function children(dir) {
@@ -84,6 +86,9 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = []) 
   for (const game of games) {
     const assets = path.join(game, "Sea Power_Data/StreamingAssets");
     if (search.installedMods !== false) await addChildren(assets, "Installed mod","installedMods", name => name.toLowerCase() !== "original");
+    const plugins=path.join(game,"BepInEx/plugins");
+    if (search.installedMods!==false && (await fs.stat(plugins).catch(()=>undefined))?.isDirectory())
+      result.push({dir:plugins,source:"Installed DLLs",origin:"installedMods",dllOnly:true});
     const original = path.join(assets,"original");
     if (search.game !== false && (await fs.stat(original).catch(()=>undefined))?.isDirectory()) vanilla.push(original);
     workshops.add(path.resolve(game, "../../workshop/content/1286220"));
