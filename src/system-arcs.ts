@@ -5,7 +5,7 @@ import {weaponArcColors} from "./preview-colors";
 
 type Range = [number,number];
 
-function angles(text:string):Range | undefined {
+export function angles(text:string):Range | undefined {
   if (text===undefined) return;
   const pair=text.split(",");
   if (pair.length<2) return [0,0];
@@ -14,7 +14,7 @@ function angles(text:string):Range | undefined {
 }
 
 // IniHandler adapts each bearing once. WeaponSystem tests it against a signed relative heading.
-function bearingRanges(text:string):Range[] {
+export function bearingRanges(text:string):Range[] {
   const ranges:Range[]=[];
   const adapt=(value:number)=>value>180 ? value-360 : value < -180 ? value+360 : value;
   for (const [index,item] of (text?.split("|") || []).entries()) {
