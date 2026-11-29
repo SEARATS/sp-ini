@@ -429,6 +429,7 @@ function showElevators(next:EntityScene,same:boolean) {
 const settings: DisplaySettings = {
   meshes: saved?.meshes ?? true, colliders: saved?.colliders ?? true, objects:saved?.objects ?? true, arcs:saved?.arcs ?? true,
   taxiPaths:saved?.taxiPaths ?? true, airPaths:saved?.airPaths ?? false,
+  meshColored:saved?.meshColored ?? false,
   meshWireframe: saved?.meshWireframe ?? saved?.wireframe ?? false, colliderWireframe: saved?.colliderWireframe ?? true
 };
 const hidden = new Set<string>(saved?.hidden);
@@ -497,8 +498,13 @@ for (const category of ["meshes","colliders","objects","arcs","taxiPaths","airPa
 }
 for (const key of ["meshWireframe","colliderWireframe"] as const) {
   const mode = document.querySelector<HTMLSelectElement>("#"+key);
-  mode.value = settings[key] ? "wireframe" : "shaded";
-  mode.onchange = () => { settings[key] = mode.value === "wireframe"; changed(); };
+  mode.value = key==="meshWireframe" && settings.meshColored ? "colored" : settings[key] ? "wireframe" : "shaded";
+  mode.onchange = () => {
+    settings[key] = mode.value === "wireframe";
+    if (key==="meshWireframe") settings.meshColored=mode.value==="colored";
+    if (streamFramed) { stream.updateRenderMode({...settings,missingTextureColor}); paintStream(); }
+    changed();
+  };
 }
 
 const renderControls=new Map([...document.querySelectorAll<HTMLElement>(".render-controls")].map(home=>{
