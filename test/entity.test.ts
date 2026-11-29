@@ -18,6 +18,19 @@ import {StockAssets} from "../src/stock-assets";
 import {placeSystemArcs,systemArcs} from "../src/system-arcs";
 import { entityModes, excludedOverlays } from "../src/entity-mode";
 
+test("a distant dummy mount does not change the hull framing or overlay scale",()=>{
+  const model=new Group(), hull=new Mesh(new BoxGeometry(0.25,0.7,2.53));
+  model.add(hull);
+  const bounds=entityBounds(model), marker=new Mesh(new BoxGeometry(0.01,0.01,0.01));
+  marker.userData.widget=true;
+  marker.position.set(0.044,3500,0.41);
+  model.add(marker);
+  assert.ok(entityBounds(model).equals(bounds));
+  assert.ok(entityBounds(model,true).equals(bounds));
+  model.remove(hull);
+  assert.ok(entityBounds(model).center.equals(marker.position));
+});
+
 test("Colored mesh mode follows system references and their children and restores shaded materials",()=>{
   const doc=parse("[Models]\nMesh=Hull\n[Submodels]\nA=Turret\nB=Barrel\nC=Door\nD=Radar\nE=Mast\n"+
     "[WeaponSystem5]\nMount=Turret\nGun1=Barrel\n[SensorSystem6]\nMount=Radar\n"+
