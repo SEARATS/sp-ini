@@ -926,6 +926,12 @@ try {
 
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
+  if (data.type==="focusFlight") {
+    modeSelect.value="Flight";
+    modeSelect.dispatchEvent(new Event("change"));
+    selectObject(data.id==="flightdeck" ? undefined : "object:"+data.id,true);
+    return;
+  }
   if (data.type === "missingTextureColor" && isMissingTextureColor(data.value)) {
     textureSelect.value = missingTextureColor = data.value;
     textureSelect.title = data.project ? "Saved in project settings" : "Applies to this window. Open a folder to save a project setting.";
