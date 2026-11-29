@@ -114,6 +114,7 @@ function render() {
   status.textContent=!home ? "Open a local project folder to adjust its imports." : shown.length ? "" :
     items.length ? "No matching imports." : "No imports found.";
 }
+for (const action of ["codeMods","missingRules"]) document.getElementById(action).onclick=()=>api.postMessage({action});
 browse.onclick=()=>api.postMessage({action:"browse"});
 filter.oninput=()=>{api.setState({filter:filter.value});render();};
 window.addEventListener("message",({data})=>{
