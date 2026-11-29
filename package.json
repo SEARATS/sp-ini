@@ -54,6 +54,7 @@
       }
     ],
     "configurationDefaults": {
+      "[seapower-ini]": { "outline.showProperties": false },
       "[wavefront-obj]": {
         "editor.showFoldingControls": "always"
       }
