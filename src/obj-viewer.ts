@@ -14,7 +14,7 @@ import { EntityStream } from "./entity-stream";
 import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
 import type { Craft } from "./flight-speeds";
 import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
-import { previewColors, weaponArcColors } from "./preview-colors";
+import { previewColors, selectedWidgetColor, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
 import { Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
@@ -148,7 +148,7 @@ const connectedBlue=new Color(0x85c4ff);
 function styleWidget(node) {
   const {partId,deckPoint,pathWidth,color}=node.userData;
   const selected=partId===pickedObject, hovered=partId===hoveredWidget, connected=connectedObjects?.has(partId);
-  node.material.color.set(selected ? 0xffff77 : color);
+  node.material.color.set(selected ? selectedWidgetColor : color);
   if (hovered) node.material.color.lerp(white,0.55);
   else if (!selected && connected) node.material.color.lerp(connectedBlue,0.48);
   // Shared routes often overlap exactly. Paint the active states over their idle siblings.
@@ -426,10 +426,13 @@ function showElevators(next:EntityScene,same:boolean) {
   elevatorPanel.querySelector("ul").replaceChildren(...rows);
   elevatorPanel.hidden=!rows.length;
 }
+const meshWireframe=saved?.meshWireframe ?? saved?.wireframe ?? false;
+const meshSelect=document.querySelector<HTMLSelectElement>("#meshWireframe");
 const settings: DisplaySettings = {
   meshes: saved?.meshes ?? true, colliders: saved?.colliders ?? true, objects:saved?.objects ?? true, arcs:saved?.arcs ?? true,
   taxiPaths:saved?.taxiPaths ?? true, airPaths:saved?.airPaths ?? false,
-  meshWireframe: saved?.meshWireframe ?? saved?.wireframe ?? false, colliderWireframe: saved?.colliderWireframe ?? true
+  meshColored:!meshWireframe && (saved?.meshColored ?? meshSelect.value==="colored"),
+  meshWireframe, colliderWireframe: saved?.colliderWireframe ?? true
 };
 const hidden = new Set<string>(saved?.hidden);
 const categories = new Map<string, boolean>();
@@ -497,8 +500,13 @@ for (const category of ["meshes","colliders","objects","arcs","taxiPaths","airPa
 }
 for (const key of ["meshWireframe","colliderWireframe"] as const) {
   const mode = document.querySelector<HTMLSelectElement>("#"+key);
-  mode.value = settings[key] ? "wireframe" : "shaded";
-  mode.onchange = () => { settings[key] = mode.value === "wireframe"; changed(); };
+  mode.value = key==="meshWireframe" && settings.meshColored ? "colored" : settings[key] ? "wireframe" : "shaded";
+  mode.onchange = () => {
+    settings[key] = mode.value === "wireframe";
+    if (key==="meshWireframe") settings.meshColored=mode.value==="colored";
+    if (streamFramed) { stream.updateRenderMode({...settings,missingTextureColor}); paintStream(); }
+    changed();
+  };
 }
 
 const renderControls=new Map([...document.querySelectorAll<HTMLElement>(".render-controls")].map(home=>{
@@ -926,6 +934,12 @@ try {
 
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
+  if (data.type==="focusFlight") {
+    modeSelect.value="Flight";
+    modeSelect.dispatchEvent(new Event("change"));
+    selectObject(data.id==="flightdeck" ? undefined : "object:"+data.id,true);
+    return;
+  }
   if (data.type === "missingTextureColor" && isMissingTextureColor(data.value)) {
     textureSelect.value = missingTextureColor = data.value;
     textureSelect.title = data.project ? "Saved in project settings" : "Applies to this window. Open a folder to save a project setting.";

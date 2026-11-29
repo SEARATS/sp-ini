@@ -14,7 +14,7 @@ async function waitFor(check, message) {
 }
 
 // Runs inside the workbench renderer. Measure the visible glyphs and widget, not the editor pane.
-function measure({ lines, after = 0, widget, tab, canvas, preview }) {
+function measure({ lines, after = 0, widget, tab, canvas, preview, outlineName }) {
   const editor = document.querySelector(".part.editor");
   const viewport = editor.getBoundingClientRect();
   if (canvas || preview) {
@@ -23,6 +23,14 @@ function measure({ lines, after = 0, widget, tab, canvas, preview }) {
       width:(right-left)*viewport.width, height:(bottom-top)*viewport.height, scale:1};
   }
   const boxes = [];
+  if (outlineName) {
+    const row=Array.from(document.querySelectorAll<HTMLElement>(".outline-element")).find(el=>
+      el.querySelector(".label-name")?.textContent===outlineName && el.querySelector(".label-description")?.textContent);
+    if (!row) return null;
+    const pane=row.closest(".pane"), tree=row.closest(".monaco-list").getBoundingClientRect(), r=row.getBoundingClientRect();
+    if (r.top<tree.top || r.bottom>tree.bottom) return null;
+    boxes.push({left:pane.getBoundingClientRect().left,top:Math.max(tree.top,r.top-76),right:r.right,bottom:Math.min(tree.bottom,r.bottom+90)});
+  }
   const visible = el => {
     const r = el.getBoundingClientRect();
     return r.width && r.height && r.bottom > viewport.top && r.top < viewport.bottom && getComputedStyle(el).visibility !== "hidden";
