@@ -1,13 +1,11 @@
-import { tokens } from "./references";
+import { isColliderBinding, isColliderDeclaration, tokens } from "./ini";
 import { thumbnail } from "./mesh-hover";
 import { escape, imageMarkdown } from "./materials";
 
 function colliderSection(doc, pos, entry) {
-  const list = doc.sections.find(s => /^colliders$/i.test(s.name));
-  if (!list) return;
-  const names = new Set(list.keys.filter(k => /^(?:mesh)?collider\d+$/i.test(k.name)).map(k => k.value.toLowerCase()));
+  const names = new Set(doc.entries.filter(isColliderDeclaration).map(k => k.value.toLowerCase()));
   let name = doc.sections.find(s => s.line === pos.line)?.name;
-  if (entry && /^(?:mesh)?collider\d*$/i.test(entry.name)) {
+  if (entry && isColliderBinding(entry)) {
     const token = tokens(entry.value, entry.valueStart).find(t => t.start <= pos.character && pos.character <= t.end);
     if (token) name = /^(box|sphere)$/i.test(token.name) ? entry.section?.name : token.name;
   }
