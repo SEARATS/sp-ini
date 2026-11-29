@@ -10,7 +10,7 @@ import { entitySpins } from "../src/entity-spins";
 import { elevatorTravel } from "../src/elevator-travel";
 import { Box3, BoxGeometry, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector2, Vector3 } from "three";
 import type { EntityPart, Vector } from "../src/entity-model";
-import { applyDisplay, previewLayer } from "../src/preview-display";
+import { applyDisplay, placeAircraftMarker, previewLayer, previewSize } from "../src/preview-display";
 import { hoverStack, nearbyFlightWidgets, sourceLocation } from "../src/entity-inspect";
 import {unitCard} from "../src/unit-card";
 import {CardReferences} from "../src/card-references";
@@ -323,7 +323,8 @@ test("system arc guides preserve separate firing sectors, wrap past 180 and show
   const aft=systemArcs({...obj,firingArcs:"60,-60"});
   const unit=new Group(), mount=new Group();
   unit.position.set(2,0,3); mount.position.set(0,1,-2); mount.rotation.y=Math.PI; unit.add(mount);
-  placeSystemArcs(aft,unit,mount,1);
+  placeSystemArcs(aft,unit,mount);
+  assert.ok(aft.every(({line})=>line.scale.equals(new Vector3().setScalar(previewSize.arcRadius))));
   assert.ok(aft[0].line.position.equals(new Vector3(2,1,1)));
   assert.ok(aft[1].line.position.equals(new Vector3(2,1,1)));
   assert.ok(vertices(aft[0].line).some(p=>p.applyQuaternion(aft[0].line.quaternion).z < -0.999));
@@ -334,6 +335,19 @@ test("system arc guides preserve separate firing sectors, wrap past 180 and show
   assert.equal(vertices(systemArcs({...obj,firingArcs:"0"})[0].line).length,vertices(ring.line).length);
   const laterZero=systemArcs({...obj,firingArcs:"330,30|0,0"})[0];
   assert.ok(vertices(laterZero.line).every(p=>p.z>=0));
+});
+
+test("aircraft markers keep their world size on scaled decks and follow the deck pose",()=>{
+  const deck=new Group(), cube=new Mesh(new BoxGeometry());
+  deck.position.set(8,2,-1);
+  deck.rotation.set(0.2,0.6,0.1);
+  for (const scale of [[1,1,1],[2,3,0.5]]) {
+    deck.scale.fromArray(scale);
+    placeAircraftMarker(cube,deck,[1,2,3]);
+    const contact=cube.localToWorld(new Vector3(0,-0.5,0));
+    assert.ok(contact.distanceTo(deck.localToWorld(new Vector3(-1,2,3)))<1e-10);
+    assert.ok(cube.getWorldScale(new Vector3()).distanceTo(new Vector3().setScalar(previewSize.aircraftSide))<1e-10);
+  }
 });
 
 test("unit cards use mod names, inherited particulars and variant profile art in game lookup order",async()=>{
