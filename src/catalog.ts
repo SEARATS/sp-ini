@@ -182,6 +182,11 @@ class Catalog {
         const item = getOrCreate(schema.keys, key.name.toLowerCase(), () => ({
           ...ref(key.name, key.line, key.start), example: key.value.slice(0, 100)
         }));
+        if (file.source==="Vanilla" && !item.comment) {
+          const tail=doc.lines[key.line].slice(key.valueStart+key.value.length);
+          const note=/^\s*(?:\/\/|;|#)\s*(.+?)\s*$/.exec(tail)?.[1];
+          if (note) item.comment=note.slice(0,320);
+        }
         if (file.source === "Vanilla" && item.stock?.type !== "text") {
           const type = scalarType(key.value);
           if (!item.stock) item.stock = { type, first: file, multiple: false };
