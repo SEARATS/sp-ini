@@ -13,6 +13,7 @@ import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
 import { registerIniForm } from "./ini-form-editor";
+import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
@@ -133,6 +134,7 @@ async function activate(context) {
       } });
   await client.start();
   await protectCustomWorkshopFolders();
+  registerAnalysisPages(context,indexed.event,()=>client.sendRequest("seapower/detectedDllMods"));
   registerAdjustImports(context,options,indexed.event,
     (project,donors)=>client.sendRequest("seapower/importData",{project,donors}),
     (project,donors,token)=>client.sendRequest("seapower/importUsage",{project,donors},token));

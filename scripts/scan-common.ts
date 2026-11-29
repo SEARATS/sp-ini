@@ -48,7 +48,7 @@ async function writeMissingSettings(profiles:ReturnType<VanillaUsage["commonProf
         if (Object.hasOwn(entries,name) && typeof level==="string" && levels.includes(level)) entries[name]=level;
       const group=type==="untyped" ? `${family} files without UnitType` : `${type} units`;
       const example=kind==="sections" ? "Physics" : "Physics/Displacement";
-      const schema={type:"object",scope:"window",description:`Severity for missing ${kind} in ${group}. Edit or add a rule by name, for example ${example}. Choose off to disable it.`,
+      const schema={type:"object",scope:"window",markdownDeprecationMessage:"Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",description:`Severity for missing ${kind} in ${group}. Edit or add a rule by name, for example ${example}. Choose off to disable it.`,
         additionalProperties:{type:"string",enum:levels},default:entries};
       generated.push("        "+JSON.stringify(key)+": "+JSON.stringify(schema,null,2).replaceAll("\n","\n        ")+",\n");
     }

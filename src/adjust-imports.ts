@@ -101,6 +101,10 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
     }
     async function act(message:{action:string;dir?:string;enabled?:boolean;key?:string;step?:number}) {
       const home=folders()[0]?.uri;
+      if (message.action==="codeMods" || message.action==="missingRules") {
+        await vscode.commands.executeCommand("seapower-ini."+message.action);
+        return;
+      }
       if (message.action==="ready" || !home) return;
       const settings=vscode.workspace.getConfiguration("seapowerIni");
       if (message.action==="mode" && typeof message.enabled==="boolean") {
@@ -202,7 +206,7 @@ tr.empty,tr.empty small,tr.empty .codicon{color:var(--vscode-disabledForeground,
 <div class="locations"><h3>Project folders</h3><div id="subpaths"></div><h3>Folders on this machine</h3><div id="locations"></div></div></details>
 <div class="toolbar"><input id="filter" type="search" placeholder="Filter by name, path or type" aria-label="Filter imports"><span id="total"></span></div>
 <div class="scroll"><table><thead><tr><th>Import</th><th>Type</th><th title="Allow this import to satisfy references during static analysis">Static analysis</th><th>Used by analysis</th><th>Access</th><th>Workspace</th></tr></thead><tbody></tbody></table></div>
-<p id="status" role="status">Loading imports…</p><script nonce="${nonce}" src="${asset("imports-viewer.js")}"></script></body></html>`;
+<p id="status" role="status">Loading imports…</p><nav aria-label="Analysis settings"><button id="codeMods">Supported Code Mods</button> <button id="missingRules">Missing Entry Rules</button></nav><script nonce="${nonce}" src="${asset("imports-viewer.js")}"></script></body></html>`;
   }
   context.subscriptions.push(vscode.commands.registerCommand(view,()=>{
     if (active) active.reveal();
