@@ -240,7 +240,8 @@ function symbols(doc): DocumentSymbol[] {
     } else {
       const start=section.start;
       const last = (headers[i + 1]?.line ?? doc.lines.length) - 1;
-      (parents.at(-1)?.symbol.children ?? roots).push({ name, kind: SymbolKind.Namespace, selectionRange: span(line, start, start + name.length),
+      const detail = section.keys.find(key => key.name.toLowerCase() === "systemname")?.value || undefined;
+      (parents.at(-1)?.symbol.children ?? roots).push({ name, detail, kind: SymbolKind.Namespace, selectionRange: span(line, start, start + name.length),
         range: Range.create(line, 0, last, doc.lines[last].length), children: section.keys.map(key => ({
         name: key.name, kind: SymbolKind.Property, range: span(key.line, key.start, doc.lines[key.line].length),
         selectionRange: span(key.line, key.start, key.start + key.name.length)
