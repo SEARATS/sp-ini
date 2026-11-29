@@ -2,9 +2,11 @@
 
 ## Unreleased
 
+## 0.15.0 - 2026-11-29
+
 - Open **Supported Code Mods** to check DLL detection and choose Auto, On or Off. **Missing Entry Rules** lets you filter, add and change section or property warnings by unit profile. Both pages are available from Settings and Adjust Imports.
 
-- Open **Adjust Imports** from the Explorer menu to see which projects your INIs use, exclude a donor from static analysis, or add its folder to the workspace for text search. Game and Workshop imports default to read-only. Use their **Access** dropdown to allow edits.
+- Open **Adjust Imports** from the Explorer menu to see which projects your INIs use, exclude a donor from static analysis, or add its folder to the workspace for text search. Turn on **Only project** to limit indexing to the first workspace folder. Game and Workshop imports default to read-only. Use their **Access** dropdown to allow edits.
 
 - Expand **Particles** to toggle emitters. **Widget** is the default and shows emission points, bounds, and velocity. Hover an emitter in the INI to see its widget on the hull. Ctrl+click an emitter in the preview to open its INI assignment. The **Objects** checkbox controls object markers.
 
