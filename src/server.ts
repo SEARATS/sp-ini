@@ -261,6 +261,10 @@ connection.onRequest("seapower/importUsage",async ({project,donors}:{project:str
   const selected=indexes;
   return importUsage(project,donors,selected.checked,materials,meshes,parsed.keys(),()=>token.isCancellationRequested || selected!==indexes);
 });
+connection.onRequest("seapower/detectedDllMods",async ()=>{
+  await building;
+  return [...new Set(indexes.checked.dllMods.files.values())];
+});
 connection.onRequest("seapower/importData",async ({project,donors}:{project:string;donors:string[]})=>{
   await building;
   return importData(project,donors,catalog);
