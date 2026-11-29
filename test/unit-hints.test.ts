@@ -4,6 +4,13 @@ import { parse } from "../src/ini";
 import { unitHints } from "../src/unit-hints";
 
 const all = { start: { line: 0, character: 0 }, end: { line: 100, character: 0 } };
+test("vessel motion hints use the INI input units and leave coefficients alone", async () => {
+  const doc = parse("[Physics]\nMaxForwardVelocity=30\nMaxBackwardVelocity=7\nRudderTurnRate=2.5\nTrimDepth=0\nTrimDepthEmpty=0\nTrimAngle=-1\nCenterToKeelDist=0.1\nLinearDrag=0.92\nRudderForce=0.35");
+  const hints = await unitHints(doc, "vessels/carrier.ini", all);
+  assert.deepEqual(hints.map(h => [h.position.line, h.label]), [
+    [1, "kt"], [2, "kt"], [3, "°/s"], [4, "ft"], [5, "ft"], [6, "°"], [7, "uu"]
+  ]);
+});
 test("Spruance cavitation and flow noise show their distinct units", async () => {
   const doc = parse("[SensorData]\nCavitationNoise=5\nFlowNoise=1");
   const hints = await unitHints(doc, "vessels/usn_dd_spruance_vls.ini", all);
