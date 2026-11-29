@@ -12,7 +12,7 @@ export function orderedSources(order?: string[]): SourceId[] {
   return [...new Set([...overrides,...defaultOrder])];
 }
 export interface SearchOptions {
-  imports?: {projects?: string[]; excludeFromAnalysis?: string[]};
+  imports?: {onlyProject?:boolean; projects?: string[]; excludeFromAnalysis?: string[]};
   dllMods?:import("./dll-mods").DllSettings;
   search?: SearchSources;
   searchPaths?: {directory?: string; resourcesSubdirectory?: string; dataSubdirectory?: string};
@@ -33,8 +33,16 @@ export function within(root:string, full:string) {
   return rel!==".." && !rel.startsWith(".."+path.sep) && !path.isAbsolute(rel);
 }
 
+function nestedImports(project:string, imports:SearchOptions["imports"], folders:string[]) {
+  return [...new Set([...folders,...imports?.projects ?? []])].filter(dir=>path.isAbsolute(dir) && within(project,dir) && path.relative(project,dir)!=="");
+}
+
 // An imported parent can surround the project being edited. Keep that project's own files.
-export function analysisScope(options:SearchOptions, project?:string, content:ContentRoot[]=[]) {
+export function analysisScope(options:SearchOptions, project?:string, content:ContentRoot[]=[], folders:string[]=[]) {
+  if (options.imports?.onlyProject && project) {
+    const nested=nestedImports(project,options.imports,folders);
+    return {active:false,excludes:(file:string)=>!within(project,file) || nested.some(dir=>within(dir,file))};
+  }
   const disabled=(options.imports?.excludeFromAnalysis ?? []).filter(dir=>path.isAbsolute(dir) && (!project || path.relative(dir,project)!==""));
   const boundaries=disabled.map(dir=>({dir,excluded:true}));
   const projects=[project,...options.imports?.projects ?? [],...content.filter(r=>r.source==="Workspace" || isModImport(r)).map(r=>r.dir)];
@@ -74,8 +82,10 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   const resolvePaths = (parents: string[], setting: string) => path.isAbsolute(setting)
     ? [path.resolve(setting)] : parents.map(dir => path.resolve(dir,setting));
   const settings = options.searchPaths || {};
-  const projects=[...workspaces];
-  for (const dir of options.imports?.projects ?? []) {
+  const only=options.imports?.onlyProject, primary=workspaces[0];
+  if (only && !primary) return [];
+  const projects=only ? [primary] : [...workspaces];
+  for (const dir of only ? [] : options.imports?.projects ?? []) {
     if (path.isAbsolute(dir) && !projects.some(p=>path.relative(p,dir)==="")) projects.push(dir);
   }
   const parents = resolvePaths(projects,settings.directory?.trim() || "Assets");
@@ -99,6 +109,11 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   }
   if (search.data !== false) for (const dir of data) add(dir,"Data","data");
   if (search.resources !== false) for (const dir of resources) add(dir,"Resources","resources");
+  if (only) {
+    const nested=nestedImports(primary,options.imports,workspaces);
+    return sorted().filter(r=>within(primary,r.dir) && !nested.some(dir=>within(dir,r.dir)))
+      .map(r=>({...r,omit:[...r.omit ?? [],...nested]}));
+  }
   if (search.localMods !== false) for (const dir of options.localModDirectories || []) add(dir, "Local " + path.basename(dir),"localMods");
   const addUserMods = async () => {
     if (search.userMods !== false && process.env.USERPROFILE)

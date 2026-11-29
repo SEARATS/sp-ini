@@ -22,7 +22,7 @@ export function isReferenceLocked(full:string,workshopDirectories:string[],excep
 }
 
 export async function referenceRoots(options:SearchOptions) {
-  const all=await roots({...options,search:{localMods:false,installedMods:false,userMods:false,resources:false,data:false}});
+  const all=await roots({...options,imports:undefined,search:{localMods:false,installedMods:false,userMods:false,resources:false,data:false}});
   return all.filter(r=>r.origin==="game" || r.origin==="workshop");
 }
 

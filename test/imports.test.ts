@@ -107,3 +107,33 @@ test("import inventory distinguishes metadata-only packs, supported DLLs and unu
   const index=await analysisIndexes(dirs.map(dir=>({dir,source:"Workspace"})),{imports:{excludeFromAnalysis:[art]}},project);
   assert.deepEqual(new Set(importData(project,dirs.slice(1),index.full)),new Set([art,plugin]));
 });
+
+test("only project indexes the primary folder and restores other sources when turned off",async t=>{
+  const temp=await fs.mkdtemp(path.join(tmpdir(),"sp-only-project-"));
+  t.after(()=>fs.rm(temp,{recursive:true,force:true}));
+  const [project,donor,shared,game]=["Project","Donor","Shared data","Game"].map(n=>path.join(temp,n));
+  const nested=path.join(project,"nested"),workshop=path.join(temp,"Workshop","123");
+  const stock=path.join(game,"Sea Power_Data","StreamingAssets","original");
+  const resource=path.join(project,"Assets","Resources");
+  const dirs=[project,nested,resource,donor,shared,stock,workshop];
+  for (const dir of dirs) {
+    await fs.mkdir(dir,{recursive:true});
+    await fs.writeFile(path.join(dir,"example.ini"),"[Section]\nTest=1\nTest=2");
+  }
+  const folders=[project,nested,donor], uris=folders.map(dir=>({uri:pathToFileURL(dir).href}));
+  const opts:SearchOptions={imports:{projects:[nested,donor],excludeFromAnalysis:[donor]},gameDirectory:game,
+    searchPaths:{dataSubdirectory:shared},workshopDirectories:[path.dirname(workshop)],search:{userMods:false}};
+  for (const onlyProject of [false,true,false]) {
+    opts.imports.onlyProject=onlyProject;
+    const content=await roots(opts,uris);
+    const index=await analysisIndexes(content,opts,project,folders);
+    const files=[...index.full.filesByUri.values()].map(f=>f.full);
+    for (const dir of dirs) assert.equal(files.includes(path.join(dir,"example.ini")),!onlyProject || dir===project || dir===resource,dir);
+    assert.equal(index.excludes(path.join(donor,"example.ini")),true);
+    if (onlyProject) {
+      const reported:string[]=[];
+      await analyze(folders,opts,file=>reported.push(file),()=>false,index);
+      assert.deepEqual(reported.sort(),[project,resource].map(d=>path.join(d,"example.ini")).sort());
+    }
+  }
+});

@@ -183,6 +183,7 @@
       {
         "command": "seapower-ini.adjustImports",
         "title": "Adjust Imports",
+        "icon": "$(references)",
         "category": "Sea Power INI",
         "enablement": "workspaceFolderCount > 0"
       },
@@ -262,6 +263,7 @@
         }
       ],
       "editor/title": [
+        { "command": "seapower-ini.adjustImports", "when": "activeEditor == workbench.editor.settings2 && workspaceFolderCount > 0", "group": "navigation" },
         {
           "command": "seapower-ini.previewObj",
           "when": "resourceExtname =~ /[.]obj$/i && activeCustomEditorId != seapower-ini.obj",
@@ -1681,7 +1683,15 @@
           "scope": "resource",
           "description": "Open the OBJ source beside its 3D preview."
         },
+        "seapowerIni.imports.onlyProject": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "order": 0,
+          "markdownDescription": "Limit indexing to the first workspace folder. [Open Adjust Imports](command:seapower-ini.adjustImports) to manage projects and search sources."
+        },
         "seapowerIni.imports.projects": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "array",
           "items": { "type": "string" },
           "scope": "resource",
@@ -1689,6 +1699,7 @@
           "description": "Additional projects to index. Relative paths start at the first workspace folder. Manage these in Adjust Imports."
         },
         "seapowerIni.imports.excludeFromAnalysis": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "array",
           "items": { "type": "string" },
           "scope": "resource",
@@ -1696,24 +1707,28 @@
           "description": "Skip these imports during static analysis. Navigation and previews can still use them. Relative paths start at the first workspace folder."
         },
         "seapowerIni.searchPaths.directory": {
+          "markdownDeprecationMessage": "Manage this folder in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "string",
           "default": "Assets",
           "scope": "window",
           "description": "Parent directory for the Resources and Data subdirectories. Relative paths start at each workspace folder. An absolute path uses one shared directory."
         },
         "seapowerIni.searchPaths.resourcesSubdirectory": {
+          "markdownDeprecationMessage": "Manage this folder in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "string",
           "default": "Resources",
           "scope": "window",
           "description": "Model, material and texture folder under the search directory."
         },
         "seapowerIni.searchPaths.dataSubdirectory": {
+          "markdownDeprecationMessage": "Manage this folder in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "string",
           "default": "StreamingAssets",
           "scope": "window",
           "description": "Sea Power content folder under the search directory."
         },
         "seapowerIni.search.order": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "array",
           "order": 1,
           "scope": "window",
@@ -1746,6 +1761,7 @@
           "description": "Search enabled sources from top to bottom. Unlisted sources follow in their default order. Use the Search checkboxes to disable a source."
         },
         "seapowerIni.search.data": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 3,
           "type": "boolean",
           "default": true,
@@ -1753,6 +1769,7 @@
           "description": "Search the data subdirectory for game content, including original and local mods."
         },
         "seapowerIni.search.resources": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 4,
           "type": "boolean",
           "default": true,
@@ -1760,6 +1777,7 @@
           "description": "Resolve model, material and texture paths from the resources subdirectory."
         },
         "seapowerIni.search.projectRoot": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 2,
           "type": "boolean",
           "default": true,
@@ -1767,6 +1785,7 @@
           "description": "Search loose files starting at each open project root. The Resources and Data subdirectories have separate switches."
         },
         "seapowerIni.search.localMods": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 6,
           "type": "boolean",
           "default": true,
@@ -1774,6 +1793,7 @@
           "description": "Search folders listed in Local Mod Directories."
         },
         "seapowerIni.search.installedMods": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 7,
           "type": "boolean",
           "default": true,
@@ -1781,6 +1801,7 @@
           "description": "Search mod folders beside original in the game’s StreamingAssets directory."
         },
         "seapowerIni.search.userMods": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 8,
           "type": "boolean",
           "default": true,
@@ -1788,6 +1809,7 @@
           "description": "Search the Sea Power Mods folder in the Windows user profile."
         },
         "seapowerIni.search.workshop": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 9,
           "type": "boolean",
           "default": true,
@@ -1915,6 +1937,7 @@
           "description": "OODA INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.search.game": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 10,
           "type": "boolean",
           "default": true,
@@ -1922,6 +1945,7 @@
           "description": "Search the vanilla game INIs and packed Unity assets."
         },
         "seapowerIni.search.mirror": {
+          "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "order": 5,
           "type": "boolean",
           "default": true,
@@ -1929,12 +1953,14 @@
           "description": "Use the model and texture manifest in generated Unity workspaces."
         },
         "seapowerIni.gameDirectory": {
+          "markdownDeprecationMessage": "Manage this folder in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "string",
           "default": "",
           "scope": "machine",
           "description": "Sea Power installation folder containing Sea Power_Data. Leave empty to search Steam libraries."
         },
         "seapowerIni.localModDirectories": {
+          "markdownDeprecationMessage": "Manage this folder in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "array",
           "items": {
             "type": "string"
@@ -1944,6 +1970,7 @@
           "description": "Additional absolute paths to local mod content folders."
         },
         "seapowerIni.workshopDirectories": {
+          "markdownDeprecationMessage": "Manage this folder in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
           "type": "array",
           "items": {
             "type": "string"

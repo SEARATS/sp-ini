@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {randomUUID} from "node:crypto";
-import {children,isModImport,roots,type SearchOptions} from "./roots";
+import {children,isModImport,orderedSources,roots,type SearchOptions} from "./roots";
 import type {ImportUsage} from "./import-usage";
 import {referenceOrigin} from "./previews";
 import {referenceLocked,setImportAccess} from "./reference-access";
@@ -11,13 +11,15 @@ const view="seapower-ini.adjustImports";
 const folders=()=>vscode.workspace.workspaceFolders?.filter(f=>f.uri.scheme==="file") ?? [];
 const same=(a:string,b:string)=>path.relative(a,b)==="";
 const config=(uri:vscode.Uri)=>vscode.workspace.getConfiguration("seapowerIni.imports",uri);
+const subpaths={directory:"Assets",resourcesSubdirectory:"Resources",dataSubdirectory:"StreamingAssets"};
+const machineFolders=["gameDirectory","localModDirectories","workshopDirectories"] as const;
 type ImportList="projects"|"excludeFromAnalysis";
 
 export function projectImports():SearchOptions["imports"] {
   const home=folders()[0]?.uri;
   if (!home) return {};
   const paths=(key:ImportList)=>config(home).get<string[]>(key,[]).filter(p=>typeof p==="string" && p.trim()).map(p=>path.resolve(home.fsPath,p));
-  return {projects:paths("projects"),excludeFromAnalysis:paths("excludeFromAnalysis")};
+  return {onlyProject:config(home).get<boolean>("onlyProject",false),projects:paths("projects"),excludeFromAnalysis:paths("excludeFromAnalysis")};
 }
 
 async function setPaths(home:vscode.Uri,key:ImportList,dirs:string[],include:boolean) {
@@ -53,7 +55,7 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
     function scheduleUsage() {
       stopScan();
       const home=folders()[0]?.uri;
-      if (!home || !rows.size || !panel.visible) return;
+      if (!home || !rows.size || !panel.visible || options().imports?.onlyProject) return;
       const request=scan=new vscode.CancellationTokenSource();
       timer=setTimeout(async ()=>{
         try {
@@ -84,20 +86,58 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
         const name=/^\s*Name\s*=\s*([^\r\n;#]+)/im.exec(info)?.[1].trim() || path.basename(dir);
         const origin=referenceOrigin(dir,opts.workshopDirectories);
         return {dir,name,type,workspace:current.some(f=>same(f.uri.fsPath,dir)),primary:same(dir,home.fsPath),
-          locked:origin ? referenceLocked(vscode.Uri.file(dir)) : undefined,
+          explicit:imports.projects?.some(p=>same(p,dir)),locked:origin ? referenceLocked(vscode.Uri.file(dir)) : undefined,
           analysis:!imports.excludeFromAnalysis?.some(p=>same(p,dir))};
       }));
       if (version!==revision || active!==panel) return;
       rows=names;
-      await panel.webview.postMessage({items:items.sort((a,b)=>a.name.localeCompare(b.name)),home:home.fsPath});
-      if (items.length) void inventory(home.fsPath,[...rows.keys()]).then(available=>{
+      await panel.webview.postMessage({items:items.sort((a,b)=>a.name.localeCompare(b.name)),home:home.fsPath,
+        onlyProject:!!imports.onlyProject,sources:orderedSources(opts.search?.order).map(id=>({id,enabled:opts.search?.[id]!==false})),
+        subpaths:{...subpaths,...opts.searchPaths},locations:Object.fromEntries(machineFolders.map(k=>[k,opts[k] ?? (k==="gameDirectory" ? "" : [])]))});
+      if (items.length && !imports.onlyProject) void inventory(home.fsPath,[...rows.keys()]).then(available=>{
         if (version===revision && active===panel) return panel.webview.postMessage({available});
       }).catch(e=>{if (active===panel) void vscode.window.showErrorMessage(String(e));});
       scheduleUsage();
     }
-    async function act(message:{action:string;dir?:string;enabled?:boolean}) {
+    async function act(message:{action:string;dir?:string;enabled?:boolean;key?:string;step?:number}) {
       const home=folders()[0]?.uri;
       if (message.action==="ready" || !home) return;
+      const settings=vscode.workspace.getConfiguration("seapowerIni");
+      if (message.action==="mode" && typeof message.enabled==="boolean") {
+        await config(home).update("onlyProject",message.enabled,vscode.ConfigurationTarget.WorkspaceFolder);
+        return;
+      }
+      const order=orderedSources(options().search?.order), id=order.find(v=>v===message.key);
+      if (message.action==="source" && id && typeof message.enabled==="boolean") {
+        await settings.update("search."+id,message.enabled,vscode.ConfigurationTarget.Workspace);
+        return;
+      }
+      if (message.action==="moveSource" && id && Math.abs(message.step)===1) {
+        const from=order.indexOf(id),to=from+message.step;
+        if (to>=0 && to<order.length) {
+          [order[from],order[to]]=[order[to],order[from]];
+          await settings.update("search.order",order,vscode.ConfigurationTarget.Workspace);
+        }
+        return;
+      }
+      if (message.action==="subpath" && Object.hasOwn(subpaths,message.key)) {
+        const key="searchPaths."+message.key;
+        const value=await vscode.window.showInputBox({title:"Set search folder",value:settings.get<string>(key),
+          prompt:"Enter a relative or absolute folder. Leave empty to use the default."});
+        if (value!==undefined) await settings.update(key,value.trim() || subpaths[message.key],vscode.ConfigurationTarget.Workspace);
+        return;
+      }
+      const location=machineFolders.find(k=>k===message.key);
+      if (location && (message.action==="pickFolder" || message.action==="clearFolder")) {
+        const multiple=location!=="gameDirectory", old=multiple ? settings.get<string[]>(location,[]) : [];
+        if (message.action==="clearFolder") {
+          await settings.update(location,multiple ? old.filter(d=>d!==message.dir) : "",vscode.ConfigurationTarget.Global);
+        } else {
+          const picked=await vscode.window.showOpenDialog({title:"Select search folder",canSelectFiles:false,canSelectFolders:true,canSelectMany:multiple});
+          if (picked?.length) await settings.update(location,multiple ? [...new Set([...old,...picked.map(u=>u.fsPath)])] : picked[0].fsPath,vscode.ConfigurationTarget.Global);
+        }
+        return;
+      }
       if (message.action==="browse") {
         const nearby=(await nearbyProjects(home.fsPath)).filter(p=>![...rows.keys()].some(dir=>same(p,dir)));
         let dirs:string[];
@@ -111,6 +151,7 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
         dirs=dirs?.filter(dir=>!same(dir,home.fsPath));
         if (dirs?.length) await setPaths(home,"projects",dirs,true);
       } else if (rows.has(message.dir)) {
+        if (message.action==="forget") await setPaths(home,"projects",[message.dir],false);
         if (message.action==="access" && typeof message.enabled==="boolean" && referenceOrigin(message.dir,options().workshopDirectories))
           await setImportAccess(message.dir,message.enabled);
         if (message.action==="analysis" && typeof message.enabled==="boolean" && !same(home.fsPath,message.dir))
@@ -151,8 +192,14 @@ td:first-child{max-width:220px;width:39%}td small,#home{display:block;overflow:h
 td:first-child strong{font-weight:600} .type{white-space:nowrap}.type .codicon{margin-right:6px;vertical-align:-2px;color:var(--vscode-symbolIcon-folderForeground,var(--vscode-descriptionForeground))}
 th:nth-child(3),td:nth-child(3){text-align:center}summary{color:var(--vscode-textLink-foreground)}details small{margin-top:4px}tbody tr:last-child td{border:0}
 tr.empty,tr.empty small,tr.empty .codicon{color:var(--vscode-disabledForeground,var(--vscode-descriptionForeground))}tr.empty button{color:var(--vscode-descriptionForeground)}tr.empty input{filter:grayscale(1)}
+.controls{display:flex;align-items:center;gap:1.5em;flex-wrap:wrap;margin-bottom:1em}.sources{margin:0 0 1em}.sources summary{width:fit-content}
+#source-list{list-style:none;margin:.5em 0;padding:0;max-width:36em}.settings-row{display:flex;align-items:center;gap:.5em;margin:3px 0}.settings-row label,.settings-row span:first-child{flex:1}
+.settings-row button{border-radius:3px}.settings-row button:disabled{cursor:default}.locations{max-width:42em}.locations h3{font-size:1em;margin:1em 0 .3em}.locations small{flex:1}.folder-path{padding-left:1em}
 </style></head><body><header><h1>Adjust Imports</h1><button id="browse"><i class="codicon codicon-add" aria-hidden="true"></i>Add import…</button></header>
 <div class="project"><i class="codicon codicon-root-folder" aria-hidden="true"></i><span id="home"></span></div>
+<div class="controls"><label><input type="checkbox" id="only-project"> Only project</label><small id="mode-note"></small></div>
+<details class="sources"><summary>Search sources and folders</summary><p>Sources are searched from top to bottom.</p><ol id="source-list"></ol>
+<div class="locations"><h3>Project folders</h3><div id="subpaths"></div><h3>Folders on this machine</h3><div id="locations"></div></div></details>
 <div class="toolbar"><input id="filter" type="search" placeholder="Filter by name, path or type" aria-label="Filter imports"><span id="total"></span></div>
 <div class="scroll"><table><thead><tr><th>Import</th><th>Type</th><th title="Allow this import to satisfy references during static analysis">Static analysis</th><th>Used by analysis</th><th>Access</th><th>Workspace</th></tr></thead><tbody></tbody></table></div>
 <p id="status" role="status">Loading imports…</p><script nonce="${nonce}" src="${asset("imports-viewer.js")}"></script></body></html>`;
