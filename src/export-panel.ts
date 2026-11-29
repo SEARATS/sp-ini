@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {requireWritableImport} from "./reference-access";
 import { basename, dirname, extname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { readBlendPreview } from "./blend-export";
@@ -131,12 +132,14 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
           const destination = await vscode.window.showSaveDialog({defaultUri:vscode.Uri.file(join(dirname(uri.fsPath),basename(name,extname(name)) + suffix)), filters:{INI:["ini"]}});
           if (destination && message.generation === generation) {
             if (!/\.ini$/i.test(destination.path)) throw Error("Choose an INI file.");
+            requireWritableImport(destination);
             if (vscode.workspace.textDocuments.some(doc => doc.isDirty && doc.uri.toString() === destination.toString())) throw Error("Save your edits to the destination INI first.");
             await vscode.workspace.fs.writeFile(destination, Buffer.from(plan.text));
           }
         } else if (message.type === "new" && !target) {
           await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({language:"seapower-ini", content:plan.text}));
         } else if (message.type === "apply" && target) {
+          requireWritableImport(target.uri);
           if (target.isClosed || target.version !== targetVersion) {
             target = await vscode.workspace.openTextDocument(target.uri);
             refresh();
