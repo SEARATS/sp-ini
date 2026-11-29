@@ -72,7 +72,14 @@ function invalidateNavigation() {
 }
 let navigation:SymbolNavigation;
 let formatterRegistrations:BulkRegistration;
-function symbolsIndex() { return navigation ??= new SymbolNavigation(catalog,parsed,options); }
+function symbolsIndex() {
+  if (!navigation) {
+    const buffers=options.imports?.onlyProject ? new Map([...parsed].filter(([uri])=>
+      !uri.startsWith("file:") || !indexes.excludes(fileURLToPath(uri)))) : parsed;
+    navigation=new SymbolNavigation(catalog,buffers,options);
+  }
+  return navigation;
+}
 connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,boolean>)=>{
   options.referenceExceptions=exceptions;
   invalidateNavigation();
@@ -99,8 +106,8 @@ function refresh() {
     do {
       const revision = requested;
       const content = await roots(options, folders, [...documentGames]);
-      const primary=folders.find(f=>f.uri.startsWith("file:"));
-      const nextIndexes=await analysisIndexes(content,options,primary && fileURLToPath(primary.uri));
+      const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
+      const nextIndexes=await analysisIndexes(content,options,local[0],local);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (revision !== requested) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
@@ -120,7 +127,7 @@ function refresh() {
 }
 
 function discoverDocumentGame(uri: string) {
-  if (options.gameDirectory || process.env.SEA_POWER_DIR) return;
+  if (options.imports?.onlyProject || options.gameDirectory || process.env.SEA_POWER_DIR) return;
   const game = containingGame(uri);
   if (!game || documentGames.has(game)) return;
   documentGames.add(game);

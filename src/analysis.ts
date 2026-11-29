@@ -12,8 +12,8 @@ import { analysisScope, roots, type ContentRoot, type SearchOptions } from "./ro
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import type { Diagnostic } from "vscode-languageserver";
 
-export async function analysisIndexes(content:ContentRoot[],options:SearchOptions,project?:string) {
-  const scope=analysisScope(options,project,content);
+export async function analysisIndexes(content:ContentRoot[],options:SearchOptions,project?:string,folders:string[]=[]) {
+  const scope=analysisScope(options,project,content,folders);
   const filtered=scope.active ? {index:new Catalog(options.dllMods),excludes:scope.excludes} : undefined;
   const full=await buildCatalog(content,options.dllMods,filtered);
   return {full,checked:filtered?.index ?? full,excludes:scope.excludes};
@@ -58,7 +58,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
   const content = vanilla || !workspaceIndex ? await roots(search, directories.map(d => ({uri:pathToFileURL(d).href}))) : [];
   if (vanilla) directories = content.filter(r => r.source === "Vanilla").map(r => r.dir);
   if (!directories.length) throw Error("Cannot find the vanilla original directory. Set seapowerIni.gameDirectory in VS Code or SEA_POWER_DIR in the terminal.");
-  const index=(!vanilla && workspaceIndex) || await analysisIndexes(content,search,directories[0]);
+  const index=(!vanilla && workspaceIndex) || await analysisIndexes(content,search,directories[0],directories);
   const meshes=new MeshFiles(), missing=new MissingEntries(settings.missingEntries);
   const seen = new Set<string>(), totals = [0,0,0,0,0];
   let skipped = 0, materials = 0;

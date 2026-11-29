@@ -97,7 +97,7 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 | Box collider shape and dimensions<br>[![Box collider shape and dimensions][box-collider]][box-collider] | Spruance VLS in the 3D preview<br>[![Spruance VLS in the 3D preview][obj-preview]][obj-preview] |
 | Collapsed OBJ objects<br>[![Collapsed OBJ objects][obj-folding]][obj-folding] | Spruance VLS in the FBX viewer<br>[![Spruance VLS in the FBX viewer][fbx-preview]][fbx-preview] |
 
-[adjust-imports]: https://raw.githubusercontent.com/SEARATS/binaries/0205dd4cb01b9f63a6155146393d36b4d496bc0a/sp-ini/39-adjust-imports.png
+[adjust-imports]: https://raw.githubusercontent.com/SEARATS/binaries/6176774db1213ce4ffa26a0e64ad4d8e5d6bb7a6/sp-ini/39-adjust-imports.png
 [ini-outline]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/36-ini-outline.png
 [system-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/37-system-hover.png
 [angle-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/38-angle-hover.png
