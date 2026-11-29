@@ -389,7 +389,10 @@ connection.onHover(async (p,token) => {
     const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
     const link=options.flightHoverLink && uri.startsWith("file:") && flightSection.test(id) ?
       "[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")" : undefined;
-    const describe=(image?:string)=>markdown([image,sectionDetails(effective,section,!!image),link].filter(Boolean).join("\n\n"));
+    const describe=(image?:string)=>{
+      const [heading,...rows]=sectionDetails(effective,section,!!image).split("\n");
+      return markdown([heading.trimEnd(),image,rows.join("\n"),link].filter(Boolean).join("\n\n"));
+    };
     if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return describe();
     const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
     try {

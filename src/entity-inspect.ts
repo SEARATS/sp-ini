@@ -110,14 +110,16 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
 
   function description(part: EntityPart | EntityObject) {
     const {source} = part;
-    const detail = "group" in part ? [part.system,isPlacementField(part.placement.split("=",1)[0]) ? "" : part.placement,...arcText(part)].filter(Boolean).join("\n") :
+    const label=source.detail || ("group" in part ? part.system : undefined);
+    const detail = "group" in part ? [isPlacementField(part.placement.split("=",1)[0]) ? "" : part.placement,...arcText(part)]
+      .filter(line=>line && line.replace(/\s/g,"")!==label?.replace(/\s/g,"")).join("\n") :
       geometryLabel(part);
     const references = "referencedBy" in part ? part.referencedBy?.filter(name=>inMode("object:"+name.toLowerCase())) : [];
     const usedBy = references?.length ? ["Used by "+references.map(name=>{
       const owner = parts.get("object:"+name.toLowerCase());
       return owner && "group" in owner ? [owner.system ? name+" ("+owner.system+")" : name,...arcText(owner)].join("\n") : name;
     }).join(", ")] : [];
-    return ["["+(part.id === "models" ? source.header : part.name)+"]", detail,...usedBy,
+    return [["["+(part.id === "models" ? source.header : part.name)+"]",label].filter(Boolean).join(" "), detail,...usedBy,
       sourceLocation(source,documentUri)].filter(Boolean).join("\n");
   }
   function hitsAt(event: MouseEvent) {
