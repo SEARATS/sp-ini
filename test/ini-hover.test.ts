@@ -72,7 +72,7 @@ test("both system hover panels fade context pixels and preserve opaque selected 
 test("angle hovers show a wrapped arc and a scalar or paired rest position without requiring meshes",()=>{
   const scalar=parse("[WeaponSystem5]\nFiringArcs=70,-160\nElevationArc=-15,85\nRestAngles=180").sections[0];
   const hover=arcHover(scalar,true).contents.value;
-  assert.equal((hover.match(/data:image\/png/g)||[]).length,2);
+  assert.equal((hover.match(/data:image\/png/g)||[]).length,3);
   assert.match(hover,/180° bearing, 0° elevation/);
   const pair=parse("[SensorSystem6]\nRestAngles=-90,25").sections[0];
   assert.match(arcHover(pair,false).contents.value,/-90° bearing, 25° elevation/);
