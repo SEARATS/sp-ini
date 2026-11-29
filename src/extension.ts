@@ -89,7 +89,7 @@ async function activate(context) {
     finally { listener?.dispose(); }
   };
   context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event),
-    registerIniActions((uri,text)=>client.sendRequest("seapower/areaEstimates",{uri,text})));
+    registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
     { documentSelector: [{ language: "seapower-ini", scheme: "file" }, { language: "seapower-ini", scheme: "untitled" },
