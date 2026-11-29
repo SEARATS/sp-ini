@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import {family} from "./catalog";
-import {parse} from "./ini";
+import {isSilhouetteArea,parse} from "./ini";
+import type {AreaValues} from "./silhouette";
 import {formEdits,type FormAction} from "./ini-form";
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import {registerHeaderActions} from "./header-actions";
@@ -50,12 +51,17 @@ function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnostics:rea
   return actions;
 }
 
-function registerIniActions() {
+function registerIniActions(estimate:(uri:string,text:string)=>Promise<AreaValues | null>) {
   const applyMissing=vscode.commands.registerCommand("seapower-ini.applyMissingEntry",async (uri:vscode.Uri,version:number,fix:FormAction)=>{
     const doc=await vscode.workspace.openTextDocument(uri);
     if (fix.kind!=="addSection" && fix.kind!=="addProperty") return;
     if (fix.kind==="addProperty") {
-      const value=await vscode.window.showInputBox({title:"Set "+fix.name,prompt:"Enter the INI value",
+      const section=parse(doc.getText()).sections.find(s=>s.line===fix.line);
+      const areas=isSilhouetteArea(section?.name,fix.name) ? await estimate(uri.toString(),doc.getText()).catch(()=>undefined) : undefined;
+      if (doc.version!==version) return vscode.window.showInformationMessage("The INI changed. Run the Quick Fix again.");
+      const suggested=areas?.[fix.name.toLowerCase()];
+      const value=await vscode.window.showInputBox({title:"Set "+fix.name,value:suggested,
+        prompt:suggested ? "Estimated from the model silhouette in m². Press Enter to accept or edit the value." : "Enter the INI value",
         validateInput:input=>input.trim() ? undefined : "Enter a value."});
       if (value===undefined) return;
       fix={...fix,value};

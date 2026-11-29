@@ -88,7 +88,8 @@ async function activate(context) {
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event), registerIniActions());
+  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event),
+    registerIniActions((uri,text)=>client.sendRequest("seapower/areaEstimates",{uri,text})));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
     { documentSelector: [{ language: "seapower-ini", scheme: "file" }, { language: "seapower-ini", scheme: "untitled" },
