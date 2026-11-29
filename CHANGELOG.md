@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Find references to INI symbols with Shift+F12, highlight their uses in the current file, and rename user-defined submodels with F2. The Outline groups sections under the file’s category headings. Ctrl+T searches indexed units and sections across enabled content folders.
+- Jump from a mission unit or system to its type, or find INIs that extend a base file. The text editor adds reference CodeLens links, inline completions, parameter hints for structured values, material color pickers, smart selection, and document, selection, and on-type formatting.
 ## 0.11.0 - 2026-11-29
 
 - Hangar doors follow aircraft during launch and recovery. Expand **Elevators** to animate each set of doors or park it open or closed.
