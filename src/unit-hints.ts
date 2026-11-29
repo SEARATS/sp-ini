@@ -5,6 +5,11 @@ import rules from "./unit-hints.json";
 import { flightDeckUnit, numericValue, unitSectionId } from "./unit-context";
 
 const knownUnits = new Map(rules.map(([group, section, key, shape, unit]) => [[group, section, key, shape].join("/"), unit]));
+// Vessel physics also has units established by the game loader beyond the scanned INI comments.
+for (const [key, unit] of Object.entries({
+  maxforwardvelocity: "kt", maxbackwardvelocity: "kt", rudderturnrate: "°/s",
+  trimdepth: "ft", trimdepthempty: "ft", trimangle: "°", centertokeeldist: "uu"
+})) knownUnits.set(`vessels/physics/${key}/scalar`, unit);
 
 export async function unitHints(doc: ReturnType<typeof parse>, file: string, range: Range,
   inheritedRangeUnit?: () => Promise<string | undefined>): Promise<InlayHint[]> {
