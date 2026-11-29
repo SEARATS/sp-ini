@@ -335,7 +335,33 @@ async function capture(screen) {
 export const run = async () => {
   const screen = await camera();
   try {
-    if (process.env.SP_GALLERY_FLIGHT_DECK==="True") await tarawaAnimations(screen);
+    if (process.env.SP_GALLERY_IMPORTS==="True") {
+      await screen.resize(1050,702);
+      await command("workbench.action.closeSidebar");
+      await command("workbench.action.closeAuxiliaryBar");
+      await command("seapower-ini.adjustImports");
+      await renderedModel(Number(process.env.SP_GALLERY_PORT),()=>{
+        if (!document.querySelector("#home")?.textContent) return "waiting for Adjust Imports";
+        const home="D:/Modding/North Atlantic",base="D:/Sea Power/StreamingAssets/original",fleet="D:/Modding/Fleet Library";
+        const paint="D:/Steam/workshop/content/1286220/100001",test="D:/Shared/Prototype",empty="D:/Modding/Tools";
+        const items=[
+          {name:"Base Game",dir:base,type:"Game",analysis:true,workspace:false,locked:true},
+          {name:"Fleet Library",dir:fleet,type:"Local",analysis:true,workspace:true},
+          {name:"Atlantic Liveries",dir:paint,type:"Workshop",analysis:true,workspace:false,locked:true},
+          {name:"Prototype Assets",dir:test,type:"Misc",analysis:false,workspace:false},
+          {name:"Mod Tools",dir:empty,type:"Local",analysis:true,workspace:false}
+        ];
+        for (const data of [{items,home},{available:[base,fleet,paint,test]},{used:{
+          [fleet]:{direct:2,indirect:0,ambiguous:0,examples:["vessels/escort.ini · line 42 · frigate_hull","vessels/escort.ini · line 56 · radar_mast"]},
+          [base]:{direct:1,indirect:1,ambiguous:0,examples:["vessels/escort.ini · line 18 · binocular_7x50"]}
+        }}]) window.dispatchEvent(new MessageEvent("message",{data}));
+        const rows=Array.from(document.querySelectorAll("tbody tr"));
+        rows.find(row=>row.textContent.includes("Fleet Library")).querySelector("details").open=true;
+        return rows.at(-1).matches(".empty") && rows.at(-1).textContent.includes("No importable data") ? "verified controls" : "unexpected order";
+      });
+      await screen.capture("39-adjust-imports","Adjust Imports with example projects",{preview:true});
+    }
+    else if (process.env.SP_GALLERY_FLIGHT_DECK==="True") await tarawaAnimations(screen);
     else if (process.env.SP_GALLERY_ENTITY_OVERVIEW==="True") await entityOverview(screen);
     else if (process.env.SP_GALLERY_NAVIGATION==="True") await navigationGallery(screen);
     else if (process.env.SP_GALLERY_ANIMATION_ONLY==="True") await radarAnimation(screen);

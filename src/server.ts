@@ -8,10 +8,12 @@ import {stat} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
-import { analyze } from "./analysis";
+import { analyze, analysisIndexes, checkIni } from "./analysis";
+import { importData, importUsage } from "./import-usage";
+import { isReferenceLocked } from "./previews";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { containingGame, roots } from "./roots";
-import { Catalog, buildCatalog, uriKey } from "./catalog";
+import { Catalog, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
@@ -35,7 +37,7 @@ import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
-import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
+import { completions, documentLinks, exact, inspect, location, source, symbols } from "./features";
 import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
 import {formValues,type FormValueRequest} from "./ini-form-values";
 import {formSuggestions} from "./ini-form";
@@ -54,6 +56,7 @@ const materials = new Materials(uri => {
   for (const [key, doc] of parsed) if (uriKey(key) === uriKey(uri)) return doc;
 });
 let catalog = new Catalog(), options, folders;
+let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
 let building, requested = 0;
 let missing=defaultMissingEntries;
@@ -69,10 +72,31 @@ function invalidateNavigation() {
 }
 let navigation:SymbolNavigation;
 let formatterRegistrations:BulkRegistration;
-function symbolsIndex() { return navigation ??= new SymbolNavigation(catalog,parsed); }
+function symbolsIndex() {
+  if (!navigation) {
+    const buffers=options.imports?.onlyProject ? new Map([...parsed].filter(([uri])=>
+      !uri.startsWith("file:") || !indexes.excludes(fileURLToPath(uri)))) : parsed;
+    navigation=new SymbolNavigation(catalog,buffers,options);
+  }
+  return navigation;
+}
+connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,boolean>)=>{
+  options.referenceExceptions=exceptions;
+  invalidateNavigation();
+});
 
-function publish(uri) {
-  if (parsed.has(uri)) connection.sendDiagnostics({ uri, version: documents.get(uri)?.version, diagnostics: diagnostics(parsed.get(uri), catalog, uri, missing) });
+async function publish(uri:string) {
+  const document=documents.get(uri);
+  if (!document) return;
+  const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version;
+  let issues=[];
+  if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes);
+    else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
+    else return;
+  }
+  if (index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
+    connection.sendDiagnostics({uri,version,diagnostics:issues});
 }
 
 function refresh() {
@@ -82,14 +106,16 @@ function refresh() {
     do {
       const revision = requested;
       const content = await roots(options, folders, [...documentGames]);
-      const next = await buildCatalog(content,options?.dllMods);
+      const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
+      const nextIndexes=await analysisIndexes(content,options,local[0],local);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (revision !== requested) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
-      catalog = next;
+      indexes=nextIndexes;
+      const next=catalog=indexes.full;
       invalidateNavigation();
-      parsed.forEach((_, uri) => publish(uri));
+      documents.all().forEach(doc=>void publish(doc.uri));
       const total = [...next.counts.values()].reduce((sum, count) => sum + count, 0);
       summary = "Indexed " + total + " INIs and " + next.units.size + " unit IDs.";
       if (next.skipped) summary += " Skipped " + next.skipped + " unreadable files.";
@@ -101,7 +127,7 @@ function refresh() {
 }
 
 function discoverDocumentGame(uri: string) {
-  if (options.gameDirectory || process.env.SEA_POWER_DIR) return;
+  if (options.imports?.onlyProject || options.gameDirectory || process.env.SEA_POWER_DIR) return;
   const game = containingGame(uri);
   if (!game || documentGames.has(game)) return;
   documentGames.add(game);
@@ -155,6 +181,7 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
   if (canRefreshHints) await connection.languages.inlayHint.refresh();
 });
 connection.onCodeAction(({ textDocument, context, range }) => {
+  if (textDocument.uri.startsWith("file:") && isReferenceLocked(fileURLToPath(textDocument.uri),options.workshopDirectories,options.referenceExceptions)) return [];
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
   if (!document || !doc || (context.only && !context.only.includes("quickfix"))) return [];
   const start=document.offsetAt(range.start),end=document.offsetAt(range.end);
@@ -162,7 +189,7 @@ connection.onCodeAction(({ textDocument, context, range }) => {
     if (d.code!=="missing-reference") return true;
     const from=document.offsetAt(d.range.start),to=document.offsetAt(d.range.end);
     return start===end ? from<=start && start<=to : from<end && start<to;
-  }).flatMap(diagnostic => diagnosticFixes(document,doc,catalog,diagnostic,versionedEdits));
+  }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -219,10 +246,27 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   finally { listener.dispose(); }
 });
 connection.onRequest("seapower/rebuild", params => {
-  if (params) { options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries); }
+  if (params) {
+    if (JSON.stringify(options.imports)!==JSON.stringify(params.options.imports) || JSON.stringify(folders.map(f=>f.uri))!==JSON.stringify(params.folders.map(f=>f.uri))) {
+      scanRevision++;
+      for (const {uri} of scanned.values()) if (!documents.get(uri)) connection.sendDiagnostics({uri,diagnostics:[]});
+      scanned.clear();
+    }
+    options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries);
+  }
   return refresh();
 });
+connection.onRequest("seapower/importUsage",async ({project,donors}:{project:string;donors:string[]},token)=>{
+  await building;
+  const selected=indexes;
+  return importUsage(project,donors,selected.checked,materials,meshes,parsed.keys(),()=>token.isCancellationRequested || selected!==indexes);
+});
+connection.onRequest("seapower/importData",async ({project,donors}:{project:string;donors:string[]})=>{
+  await building;
+  return importData(project,donors,catalog);
+});
 connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, token) => {
+  await building;
   const revision = ++scanRevision;
   const cancelled = () => token.isCancellationRequested || revision !== scanRevision;
   const targets = vanilla ? ["--vanilla"] : folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
@@ -230,7 +274,7 @@ connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, t
   const {summary} = await analyze(targets, options, (file, diagnostics) => {
     const uri=pathToFileURL(file).href;
     next.set(uriKey(uri),{uri,diagnostics});
-  }, cancelled);
+  }, cancelled,indexes);
   if (cancelled()) return;
   const opened = new Set(documents.all().map(doc=>uriKey(doc.uri)));
   for (const [key,{uri}] of scanned) if (!next.has(key) && !opened.has(key)) connection.sendDiagnostics({uri,diagnostics:[]});
@@ -244,7 +288,7 @@ documents.onDidOpen(({document}) => {
 documents.onDidSave(({document}) => scanned.delete(uriKey(document.uri)));
 documents.onDidChangeContent(({ document }) => {
   if (/\.mat$/i.test(document.uri)) {
-    connection.sendDiagnostics({uri:document.uri,version:document.version,diagnostics:unityPropertyDiagnostics(document.getText())});
+    void publish(document.uri);
     return;
   }
   if (document.languageId === "wavefront-obj") {

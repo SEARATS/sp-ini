@@ -117,7 +117,7 @@ function exact(context) {
   return context.items.filter(ref => normalize(ref.name) === token);
 }
 
-function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
+function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog) {
   const result = doc.issues.map(({ line, message }) => ({
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
   }));
@@ -127,6 +127,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
   for (const {section,code,message,severity} of missing.check(group,doc))
     result.push({range:span(section.line,section.start,section.start+section.name.length),severity,source:"Sea Power INI",code,message});
   const ctx = catalog && referenceContext(doc, uri, catalog);
+  const all=allImports!==catalog && referenceContext(doc,uri,allImports);
   const parts = ctx?.parts ?? submodelNames(doc);
   for (const ref of ctx?.inheritedParts || []) parts.add(ref.name.toLowerCase());
   for (const section of doc.sections) {
@@ -191,7 +192,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
       else if (count > 2147483647) report("count-overflow", DiagnosticSeverity.Error, key.name + " exceeds the largest integer Sea Power can read (2147483647).");
     }
     const kind = unitSection.exec(key.section?.name || "")?.[1].toLowerCase();
-    if (kind && /^type$/i.test(key.name) && catalog?.units.size && /^[\w.-]+$/.test(key.value)) {
+    if (kind && /^type$/i.test(key.name) && allImports?.units.size && /^[\w.-]+$/.test(key.value)) {
       const units = catalog.units.get(key.value.toLowerCase());
       if (!units) report("unknown-unit", DiagnosticSeverity.Information, "Unit ID '" + key.value + "' was not found in the indexed content folders.");
       else if (!units.some(u => u.kinds.includes(kind))) report("unit-kind", DiagnosticSeverity.Warning, "Unit '" + key.value + "' is not indexed as " + kind + ".");
@@ -200,6 +201,8 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
     for (const token of tokens(key.value, key.valueStart)) {
       const { refs, missing } = reference(key, token.name, ctx);
       if (missing && !refs.length) report("missing-reference", DiagnosticSeverity.Information, missing, token.start, token.end);
+      else if (all && !refs.length && !(kind && /^type$/i.test(key.name)) && reference(key,token.name,all).refs.length)
+        report("missing-reference",DiagnosticSeverity.Information,"'"+token.name+"' was found only in imports excluded from static analysis.",token.start,token.end);
     }
   }
   for (const mod of doc.modifiers) {
