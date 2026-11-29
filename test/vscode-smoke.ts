@@ -94,6 +94,13 @@ export const run = async () => {
   const ship=await vscode.workspace.openTextDocument({language:"seapower-ini",content:opened.document.getText()});
   const radarLine=ship.getText().split(/\r?\n/).findIndex(s=>/^Collider=coll_sps52\s*$/i.test(s));
   assert.ok(radarLine>=0,"stock Tarawa radar collider");
+  const referenceLines=await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeReferenceProvider",
+    ship.uri,ship.lineAt(radarLine).range.end);
+  assert.equal(referenceLines.length,3,"Tarawa collider references at the end of its system binding");
+  assert.ok(referenceLines.every(r=>r.uri.toString()===ship.uri.toString()));
+  const header=referenceLines.find(r=>ship.lineAt(r.range.start.line).text.startsWith("["));
+  const lenses=await vscode.commands.executeCommand<vscode.CodeLens[]>("vscode.executeCodeLensProvider",ship.uri);
+  assert.ok(lenses.some(l=>l.range.start.line===header.range.start.line && l.command?.command==="seapower-ini.findReferences"));
   const shipRename=await vscode.commands.executeCommand<vscode.WorkspaceEdit>("vscode.executeDocumentRenameProvider",
     ship.uri,new vscode.Position(radarLine,12),"test_radar_collider");
   assert.deepEqual(shipRename.get(ship.uri).map(e=>ship.lineAt(e.range.start.line).text.trim()).sort(),
