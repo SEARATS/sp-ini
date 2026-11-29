@@ -174,7 +174,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     for (const definition of definitions) await loadGeometry(definition);
     if (hoverSection) {
       const objects=entityObjects(doc,scene.parts,scene.elevators);
-      scene.objects=flightHover ? objects : objects.filter(o=>hover.roles.has(o.id));
+      scene.objects=flightHover || hoverSection==="colliders" ? objects : objects.filter(o=>hover.roles.has(o.id));
       if (flightHover) scene.flightDeck=flightDeckLayout(doc,scene);
       scene.warnings=[...warnings];
       return scene;
