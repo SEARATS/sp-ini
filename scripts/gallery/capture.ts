@@ -67,28 +67,20 @@ async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
       else {
         for (let el:HTMLElement=recovery;el;el=el.parentElement)
           if (el instanceof HTMLDetailsElement) el.open=true;
-        outline.scrollTop=0;
+        recovery.scrollIntoView({block:"center"});
       }
       gallery.aim(input.close);
-      if (!input.close) {
-        get<HTMLButtonElement>("aside button").click();
-        get("canvas").dispatchEvent(new WheelEvent("wheel",{deltaY:-420,cancelable:true}));
-      }
     }
     if (!input.close) {
-      if (input.i===18) {
-        recovery.scrollIntoView({block:"center"});
-        recovery.click();
-      }
-      if (input.i===32) gallery.aim(false);
-      if (input.i===48) {
+      if (input.i===9) recovery.click();
+      if (input.i===24) {
         get<HTMLDetailsElement>('details[data-branch="Objects"]').open=false;
         get<HTMLDetailsElement>("#aircraft-filter details").open=true;
         outline.scrollTop=outline.scrollHeight;
       }
       const button=get<HTMLButtonElement>('.aircraft-model-row button[aria-label^="Helo"]');
-      if (input.i===56 || input.i===81) button.click();
-      if (input.i===69) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
+      if (input.i===32 || input.i===57) button.click();
+      if (input.i===45) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
     }
     const pose=gallery.step(input.close ? 0.30 : 0.12);
     if (pose.riding) document.body.dataset.galleryRide="true";
@@ -97,7 +89,7 @@ async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
     return "verified controls";
   }
   await renderedModel(port,()=>document.querySelector("canvas") && (window as any).flightGallery?.ready() ? "verified controls" : document.querySelector("[role=status]")?.textContent);
-  await screen.gif("34-flight-deck.gif","Tarawa airborne paths, deck taxi routes and aircraft filters",90,i=>renderedModel(port,frame,{close:false,i}));
+  await screen.gif("34-flight-deck.gif","Tarawa recovery route and aircraft filters",66,i=>renderedModel(port,frame,{close:false,i}));
   const frames=112;
   await screen.gif("35-elevator-recovery.gif","Tarawa side elevator carrying a returning aircraft",frames,i=>renderedModel(port,frame,{close:true,i,last:i===frames-1}));
 }
