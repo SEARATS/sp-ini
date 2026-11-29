@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Toggle **Particles** in the INI preview to see cavitation, wakes, and exhaust at their stock prefab emission points.
+
 - Right-click a Blender file and choose **Export Referenced Meshes…** to save the meshes used by project INIs in one OBJ or BLEND. The default format is configurable.
 
 - Ship and submarine propellers turn in their configured directions. Fixed-wing aircraft spin their idle blades during engine startup, then switch to their in-flight propeller meshes.
