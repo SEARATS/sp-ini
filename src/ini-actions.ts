@@ -3,6 +3,8 @@ import {family} from "./catalog";
 import {parse} from "./ini";
 import {formEdits,type FormAction} from "./ini-form";
 import {MissingEntries,type MissingSettings} from "./missing-entries";
+import { editorLineContext } from "./editor-line-context";
+import { promotedDivider } from "./ini-categories";
 import { suppression, sectionEdit } from "./ini-edits";
 
 function workspaceEdit(document, edits) {
@@ -67,13 +69,6 @@ function registerIniActions() {
       return vscode.workspace.applyEdit(edit);
     } catch(e) {await vscode.window.showErrorMessage(e.message);}
   });
-  const chooseMissing=vscode.commands.registerTextEditorCommand("seapower-ini.fixMissingEntry",async editor=>{
-    const doc=editor.document,range=doc.lineAt(editor.selection.active.line).range;
-    const actions=missingFixes(doc,range,vscode.languages.getDiagnostics(doc.uri));
-    if (!actions.length) return vscode.window.showInformationMessage("No missing entry on this line.");
-    const choice=actions.length===1 ? actions[0] : (await vscode.window.showQuickPick(actions.map(action=>({label:action.title,action}))))?.action;
-    if (choice) await vscode.commands.executeCommand(choice.command.command,...choice.command.arguments);
-  });
   const suppress = vscode.commands.registerTextEditorCommand("seapower-ini.suppress", async editor => {
     const doc = editor.document;
     const version = doc.version;
@@ -84,6 +79,11 @@ function registerIniActions() {
     }))))?.action;
     if (choice && doc.version === version) await vscode.workspace.applyEdit(choice.edit);
   });
+  const headerContext=editorLineContext("seapowerIni.promotableHeader",(doc,line)=>promotedDivider(doc.lineAt(line).text)!==undefined);
+  const promote=vscode.commands.registerTextEditorCommand("seapower-ini.promoteHeader",(editor,edit)=>{
+    const line=editor.document.lineAt(editor.selection.active.line), text=promotedDivider(line.text);
+    if (editor.document.languageId==="seapower-ini" && editor.selection.isSingleLine && text!==undefined) edit.replace(line.range,text);
+  });
   const toggle = vscode.commands.registerTextEditorCommand("seapower-ini.toggleSection", editor => {
     const doc = editor.document;
     const section = sectionEdit(doc.getText().split(/\r\n|\r|\n/), editor.selection.active.line);
@@ -92,7 +92,7 @@ function registerIniActions() {
   const provider = vscode.languages.registerCodeActionsProvider("seapower-ini", {
     provideCodeActions: (doc, range, context) => [...missingFixes(doc,range,context.diagnostics),...fixes(doc,range,context.diagnostics)]
   }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] });
-  return vscode.Disposable.from(applyMissing, chooseMissing, suppress, toggle, provider);
+  return vscode.Disposable.from(applyMissing,headerContext,promote,suppress,toggle,provider);
 }
 
 export { registerIniActions };

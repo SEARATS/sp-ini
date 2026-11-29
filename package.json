@@ -130,7 +130,9 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
+      {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.exportIniData", "title": "Export INI Data…", "category": "Sea Power INI" },
       {
         "command": "seapower-ini.previewBlend",
@@ -153,7 +155,6 @@
         "category": "Sea Power INI",
         "icon": "$(preview)"
       },
-      {"command":"seapower-ini.fixMissingEntry","title":"Fix Missing INI Entry…","category":"Sea Power INI","enablement":"editorLangId == seapower-ini && !editorReadonly"},
       {
         "command": "seapower-ini.suppress",
         "title": "Suppress Diagnostic on This Line",
@@ -219,7 +220,7 @@
     ],
     "menus": {
       "editor/context": [
-        {"command":"seapower-ini.fixMissingEntry","when":"editorLangId == seapower-ini && !editorReadonly","group":"seapower@0"},
+        {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && seapowerIni.promotableHeader","group":"seapower@0"},
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
@@ -294,6 +295,8 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.promoteFormHeader","when":"false"},
+        {"command":"seapower-ini.promoteHeader","when":"false"},
         {
           "command": "seapower-ini.previewBlend",
           "when": "false"
@@ -362,6 +365,7 @@
         }
       ],
       "webview/context": [
+        {"command":"seapower-ini.promoteFormHeader","when":"webviewId == seapower-ini.form && spIniFormHeading","group":"seapower@0"},
         { "command": "seapower-ini.exportIniData", "when": "spIniExportUri", "group": "seapower@0" },
         {
           "command": "seapower-ini.copyHierarchy",

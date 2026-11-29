@@ -1,3 +1,4 @@
+import {revealSourceDefinition} from "./source-navigation";
 import { randomBytes } from "node:crypto";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
@@ -33,9 +34,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
-  const openSource = vscode.commands.registerCommand("seapower-ini.openObjSource", async (url, line, column) => {
+  const openSource = vscode.commands.registerCommand("seapower-ini.openSource", async (url: string, line: number, column: number) => {
+    if (typeof url !== "string" || ![line,column].every(n => Number.isSafeInteger(n) && n >= 0)) return;
     const uri = vscode.Uri.parse(url);
-    if (uri.scheme !== "file" || !/\.obj$/i.test(uri.path)) return;
+    if (uri.scheme !== "file" || !/\.(ini|obj)$/i.test(uri.path)) return;
     const document = await vscode.workspace.openTextDocument(uri);
     await vscode.window.showTextDocument(document, { selection: new vscode.Range(line, column, line, column), preview: true });
   });
@@ -45,22 +47,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     if (uri && /\.obj$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith", uri, viewType, vscode.ViewColumn.Beside);
   });
   function resolveCustomTextEditor(document, panel) {
-    // Definition navigation must open source even when OBJ defaults to the 3D editor.
-    const target = /^sp-ini-source=(\d+),(\d+),(\d+)$/.exec(document.uri.fragment);
-    if (target) {
-      const [, line, start, end] = target.map(Number);
-      const selection = new vscode.Range(line, start, line, end);
-      const column = panel.viewColumn;
-      setImmediate(async () => {
-        try {
-          const source = await vscode.workspace.openTextDocument(document.uri.with({ fragment: "" }));
-          await vscode.window.showTextDocument(source, { viewColumn: column, selection, preview: true });
-        } catch (error) {
-          vscode.window.showErrorMessage("Could not open OBJ source: " + error.message);
-        } finally { panel.dispose(); }
-      });
-      return;
-    }
+    if (revealSourceDefinition(document,panel)) return;
     panel.webview.options = { enableScripts: true, localResourceRoots: [dist, vscode.workspace.getWorkspaceFolder(document.uri)?.uri ?? vscode.Uri.joinPath(document.uri, "..")] };
     let timer;
     const send = () => {
