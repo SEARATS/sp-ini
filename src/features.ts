@@ -4,9 +4,10 @@ import { misplacedKey, placementCode } from "./section-placement";
 import { directives, sectionDetail, sectionGroup, unitSection } from "./ini";
 import { materialProperties } from "./material-properties";
 import { countDiagnostics } from "./count-diagnostics";
+import { placementBounds } from "./placement-bounds";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
-import {defaultMissingEntries} from "./missing-entries";
+import {defaultMissingEntries, type MissingEntries} from "./missing-entries";
 import { ignoredRules } from "./ini-edits";
 import { iniCategories } from "./ini-categories";
 import type { DocumentSymbol } from "vscode-languageserver";
@@ -25,7 +26,7 @@ function closeSpelling(a, b) {
     (a[i] === b[i + 1] && a[i + 1] === b[i] && a.slice(i + 2) === b.slice(i + 2));
 }
 
-function inspect(doc, uri, pos, catalog) {
+function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
   const raw = doc.lines[pos.line] || "";
   const before = raw.slice(0, pos.character);
   const section = doc.sections.findLast(s => s.line <= pos.line);
@@ -60,8 +61,12 @@ function inspect(doc, uri, pos, catalog) {
     const modKeys=catalog.dllMods.keys(group,section,before.trim()),active=modKeys.filter(k=>catalog.dllMods.enabled(k.profile));
     const hidden=new Set(modKeys.filter(k=>!catalog.dllMods.enabled(k.profile)).map(k=>k.name.toLowerCase()));
     const keys=[...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
+    const priority=missing ? [...missing.check(group,doc)].filter(issue=>issue.fix.kind==="addProperty" &&
+      issue.section.name.toLowerCase()===section.name.toLowerCase()).map(({fix,severity})=>({
+        name:fix.name,detail:"Missing in ["+section.name+"]",sortText:"0"+severity+fix.name.toLowerCase()
+      })).sort((a,b)=>a.sortText.localeCompare(b.sortText)) : [];
     return result(CompletionItemKind.Property, raw.match(/^\s*/)[0].length, (equals < 0 ? raw : raw.slice(0, equals)).trimEnd().length,
-      keys, equals < 0 ? "=" : "");
+      [...priority,...keys], equals < 0 ? "=" : "");
   }
   const key = raw.slice(0, equals).trim().toLowerCase();
   const kind = unitSection.exec(section.name)?.[1].toLowerCase();
@@ -118,6 +123,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
   }));
   const group = family(uri, doc);
   result.push(...countDiagnostics(doc, group));
+  result.push(...placementBounds(doc, group));
   for (const {section,code,message,severity} of missing.check(group,doc))
     result.push({range:span(section.line,section.start,section.start+section.name.length),severity,source:"Sea Power INI",code,message});
   const ctx = catalog && referenceContext(doc, uri, catalog);
@@ -203,7 +209,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries) {
         severity: DiagnosticSeverity.Information, source: "Sea Power INI", code: "missing-target", message: "Directive target was not found in the indexed content folders." });
     }
   }
-  return result.filter(d => !ignoredRules(doc.lines[d.range.start.line]).includes(d.code));
+  return result.filter(d => d.code==="missing-common-property" || !ignoredRules(doc.lines[d.range.start.line]).includes(d.code));
 }
 
 

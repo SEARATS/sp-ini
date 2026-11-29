@@ -44,3 +44,15 @@ test("each elevator launch index gets its own clickable range and definition",()
   assert.deepEqual(links(text.replace("[LaunchPoint2]","")), [["3","[LaunchPoint4]"],["4","[LaunchPoint5]"]]);
   assert.deepEqual(links(text.replace("3, 4,5","-1")),[]);
 });
+
+test("outlier warnings use local units on deck and nautical miles and feet on airborne routes",()=>{
+  const doc=parse(["[General]","Length=173","[SensorSystem15]","Mount=Dummy","MountPosition=0.044,3500.0,0.41",
+    "MountRotation=0,3500,0","[TaxiPoint1]","Position=0,0,1","[TaxiPath1]","Waypoints=0,0,10|0,0,200",
+    "[FlightDeck]","HelicopterHoldWaypoints=12,3500,-8| 60,500,0","PlaneInitialWaypoint=0,35001,0",
+    "[RecoveryPoint1]","CircuitWaypoints=0,2000,4","Position=0,0,500 ; sp-ini-ignore placement-out-of-bounds",
+    "[Unrelated]","Position=0,10000,0"].join("\n"));
+  const issues=diagnostics(doc,new Catalog(),uri).filter(d=>d.code==="placement-out-of-bounds");
+  assert.deepEqual(issues.map(d=>doc.lines[d.range.start.line].slice(d.range.start.character,d.range.end.character)),
+    ["0.044,3500.0,0.41","0,0,200","60,500,0","0,35001,0"]);
+  assert.ok(issues.every(d=>d.severity===2));
+});

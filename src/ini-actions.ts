@@ -5,7 +5,7 @@ import type {AreaValues} from "./silhouette";
 import {formEdits,type FormAction} from "./ini-form";
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import {registerHeaderActions} from "./header-actions";
-import { suppression, sectionEdit } from "./ini-edits";
+import { suppression, suppressProperty, sectionEdit } from "./ini-edits";
 
 function workspaceEdit(document, edits) {
   const edit = new vscode.WorkspaceEdit();
@@ -15,16 +15,31 @@ function workspaceEdit(document, edits) {
   return edit;
 }
 
+function missingIssues(document:vscode.TextDocument) {
+  const parsed=parse(document.getText());
+  const settings=vscode.workspace.getConfiguration("seapowerIni",document.uri).get<MissingSettings>("missingEntries");
+  return {parsed,issues:[...new MissingEntries(settings).check(family(document.uri.toString(),parsed),parsed)]};
+}
+
 function fixes(document, range, diagnostics) {
   const actions = [];
+  let missing:ReturnType<typeof missingIssues>;
   for (const diagnostic of diagnostics) {
     if (diagnostic.source !== "Sea Power INI" || !diagnostic.range.intersection(range)) continue;
     const code = diagnostic.code?.value ?? diagnostic.code;
     if (typeof code !== "string") continue;
     const line = diagnostic.range.start.line;
-    const change = suppression(document.lineAt(line).text, line, code);
+    let title="Suppress " + code + " on this line";
+    let change;
+    if (code==="missing-common-property") {
+      missing ??= missingIssues(document);
+      const issue=missing.issues.find(i=>i.code===code && i.section.line===line && i.message===diagnostic.message);
+      if (!issue) continue;
+      change=suppressProperty(missing.parsed.lines,issue.section,issue.fix.name,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n");
+      title="Suppress missing "+issue.fix.name+" in ["+issue.section.name+"]";
+    } else change=suppression(document.lineAt(line).text, line, code);
     if (!change) continue;
-    const action = new vscode.CodeAction("Suppress " + code + " on this line", vscode.CodeActionKind.QuickFix);
+    const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
     action.diagnostics = [diagnostic];
     action.edit = workspaceEdit(document, [change]);
     actions.push(action);
@@ -37,8 +52,8 @@ async function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnosti
   const active=diagnostics.filter(d=>d.source==="Sea Power INI" && d.range.intersection(range) &&
     /^missing-common-(section|property)$/.test(String(typeof d.code==="object" ? d.code.value : d.code)));
   if (!active.length) return [];
-  const version=doc.version,text=doc.getText(),parsed=parse(text),settings=vscode.workspace.getConfiguration("seapowerIni",doc.uri);
-  const issues=new MissingEntries(settings.get<MissingSettings>("missingEntries")).check(family(doc.uri.toString(),parsed),parsed);
+  const version=doc.version,text=doc.getText();
+  const {issues}=missingIssues(doc);
   const actions:vscode.CodeAction[]=[];
   let areas:AreaValues | null | undefined;
   for (const issue of issues) {

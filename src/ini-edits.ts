@@ -6,9 +6,15 @@ function ignoredRules(line) {
 }
 
 function suppression(text, line, code) {
+  if (code==="missing-common-property") return;
   const rules = ignoredRules(text);
   if (rules.includes(code)) return;
   return { line, start: text.trimEnd().length, text: rules.length ? "," + code : " " + ignorePrefix + code };
+}
+
+export function suppressProperty(lines:string[],section:{line:number;keys:{line:number}[]},name:string,eol:string) {
+  const line=section.keys.at(-1)?.line ?? section.line;
+  return {line,start:lines[line].length,text:eol+"#"+name+"= "+ignorePrefix+"missing-common-property"};
 }
 
 function sectionEdit(lines, line) {
