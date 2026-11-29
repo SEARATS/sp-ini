@@ -22,7 +22,7 @@ function sectionGroup(name) {
 }
 
 export interface IniSource { uri: string; line: number; header: string }
-export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; source?: IniSource }
+export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
 
 export function isPlacementField(name:string) {
@@ -66,7 +66,8 @@ function parse(text: string) {
       section = undefined;
       if (!match) issues.push({ line, message: "Expected a [section name]." });
       else if (!/^[ =*-]/.test(match[1])) {
-        section = { name: match[1], line, start: start + 1, keys: [] };
+        const comment = value.slice(content.length).replace(ignoreSuffix, "").replace(/^\s*(?:#|;|\/\/)/, "").trim();
+        section = { name: match[1], line, start: start + 1, keys: [], comment: comment || undefined };
         sections.push(section);
       }
       continue;
