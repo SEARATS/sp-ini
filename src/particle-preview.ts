@@ -1,5 +1,6 @@
-import {ArrowHelper, Box3, Box3Helper, BufferGeometry, Color, Euler, Float32BufferAttribute, Group, Matrix4, Points, PointsMaterial, Quaternion, ShaderMaterial, Vector3} from "three";
+import {ArrowHelper, Box3, Box3Helper, BufferGeometry, Color, Euler, Float32BufferAttribute, Group, Line, LineSegments, Matrix4, Mesh, PerspectiveCamera, Points, PointsMaterial, Quaternion, ShaderMaterial, Vector2, Vector3} from "three";
 import type {EntityEmitter, ParticleSystemData} from "./entity-particles";
+import {particleDetails} from "./entity-particles";
 
 function systemPlacement(emitter:EntityEmitter, system:ParticleSystemData) {
   const origin=new Matrix4().makeTranslation(...emitter.position);
@@ -66,7 +67,7 @@ function debugWidgets(system:ParticleSystemData, placement:ReturnType<typeof sys
 
 export function particlePreview(emitters:EntityEmitter[]) {
   const group=new Group();
-  const rows=new Map<string,{effect:Group; debug:Group; description:string}>();
+  const rows=new Map<string,{effect:Group; debug:Group; description:string; marks:WidgetMark[]}>();
   const clock={value:0}, height={value:1};
   for (const emitter of emitters) for (const system of emitter.systems) {
     if (!system.origins.length || !(system.size>0 && system.life>0 && system.rate>0)) continue;
@@ -98,14 +99,66 @@ export function particlePreview(emitters:EntityEmitter[]) {
       const effect=new Group(), debug=new Group();
       debug.visible=false;
       group.add(effect,debug);
-      rows.set(emitter.name,{effect,debug,description:""});
+      rows.set(emitter.name,{effect,debug,description:particleDetails(emitter),marks:[]});
     }
     const row=rows.get(emitter.name);
     row.effect.add(points);
-    row.debug.add(debugWidgets(system,placement));
-    const display=(n:number)=>Number(n.toPrecision(3));
-    const details=`${display(system.rate)} particles/s · ${display(system.life)} s lifetime · ${display(system.size)} uu initial size`;
-    row.description=row.description ? row.description+"\n"+details : details;
+    const widget=debugWidgets(system,placement);
+    row.debug.add(widget);
+    row.marks.push(...widgetMarks(widget));
   }
   return {group,clock,height,rows};
+}
+
+export interface WidgetMark {a:Vector3; b?:Vector3; color:number}
+function widgetMarks(widget:Group) {
+  const marks:WidgetMark[]=[];
+  widget.updateMatrixWorld(true);
+  widget.traverse(node=>{
+    if (!(node instanceof Line || node instanceof Points || node instanceof Mesh)) return;
+    const attr=node.geometry.getAttribute("position"), index=node.geometry.index;
+    const vertices=Array.from({length:attr.count},(_,i)=>new Vector3().fromBufferAttribute(attr,i).applyMatrix4(node.matrixWorld));
+    const at=(i:number)=>vertices[index ? index.getX(i) : i];
+    const color=node.material.color.getHex(), count=index?.count ?? attr.count;
+    if (node instanceof Points) for (const a of vertices) marks.push({a,color});
+    else if (node instanceof Mesh) for (let i=0;i+2<count;i+=3) {
+      for (let j=0;j<3;j++) marks.push({a:at(i+j),b:at(i+(j+1)%3),color});
+    } else for (let i=0;i+1<count;i+=node instanceof LineSegments ? 2 : 1) marks.push({a:at(i),b:at(i+1),color});
+  });
+  return marks;
+}
+export function emitterWidgetMarks(emitter:EntityEmitter) {
+  return emitter.systems.flatMap(system=>widgetMarks(debugWidgets(system,systemPlacement(emitter,system))));
+}
+
+export function pickEmitter(preview:ReturnType<typeof particlePreview>, camera:PerspectiveCamera, pointer:Vector2, width:number, height:number) {
+  if (!preview?.group.visible) return;
+  let best=Infinity, name:string;
+  const matrix=new Matrix4().multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse).multiply(preview.group.matrixWorld);
+  const a=new Vector3(), b=new Vector3(), pos=new Vector3(), vel=new Vector3();
+  function measure(key:string, start:Vector3, end?:Vector3, tolerance=5) {
+    a.copy(start).applyMatrix4(matrix);
+    if (a.z < -1 || a.z > 1) return;
+    b.copy(end ?? start).applyMatrix4(matrix);
+    const x=(a.x-pointer.x)*width/2,y=(a.y-pointer.y)*height/2;
+    const dx=(b.x-a.x)*width/2,dy=(b.y-a.y)*height/2;
+    const t=Math.max(0,Math.min(1,-(x*dx+y*dy)/(dx*dx+dy*dy || 1)));
+    const distance=Math.hypot(x+t*dx,y+t*dy);
+    if (distance<=tolerance && distance<best) {best=distance;name=key;}
+  }
+  for (const [key,row] of preview.rows) {
+    if (row.debug.visible) for (const mark of row.marks) measure(key,mark.a,mark.b);
+    if (row.effect.visible) for (const cloud of row.effect.children as Points<BufferGeometry,ShaderMaterial>[]) {
+      const {position,velocity,phase}=cloud.geometry.attributes;
+      const {life,size}=cloud.material.uniforms;
+      for (let i=0;i<position.count;i++) {
+        const age=(preview.clock.value/life.value+phase.getX(i))%1;
+        pos.fromBufferAttribute(position,i).addScaledVector(vel.fromBufferAttribute(velocity,i),age*life.value);
+        const depth=-a.copy(pos).applyMatrix4(preview.group.matrixWorld).applyMatrix4(camera.matrixWorldInverse).z;
+        const radius=size.value*(0.45+age)*height*camera.projectionMatrix.elements[5]/(4*depth);
+        measure(key,pos,undefined,Math.max(4,Math.min(64,radius)));
+      }
+    }
+  }
+  return name && "particle:"+name;
 }

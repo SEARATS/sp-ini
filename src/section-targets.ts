@@ -6,12 +6,13 @@ const systemSection = /^(?:(?:rudder|propulsion|weapon|sensor|decoy|combat)syste
 const association = /^associated(sensors?|magazines?)(?:_?\d+)?$/i;
 type Role = "selected" | "sensor" | "magazine";
 export interface SectionTargets {
+  emitter?:string;
   id: string;
   roles: Map<string,Role>;
 }
 
 export function hasSectionPreview(section:IniSection) {
-  return flightSection.test(section.name) || systemSection.test(section.name) || /^(models|colliders)$/i.test(section.name) ||
+  return flightSection.test(section.name) || systemSection.test(section.name) || /^(models|colliders|particles)$/i.test(section.name) ||
     section.keys.some(k=>/^mesh$/i.test(k.name) || (/^moduletype$/i.test(k.name) && /magazine$/i.test(k.value)));
 }
 

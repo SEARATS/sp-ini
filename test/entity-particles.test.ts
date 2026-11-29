@@ -1,8 +1,11 @@
 import assert from "node:assert/strict";
 import {test} from "node:test";
-import {Points} from "three";
+import {PerspectiveCamera,Points,Vector2,Vector3} from "three";
 import {entityParticles,type ParticleSystemData} from "../src/entity-particles";
-import {particlePreview} from "../src/particle-preview";
+import {particlePreview,pickEmitter} from "../src/particle-preview";
+import {sectionImage} from "../src/section-preview";
+import type {EntityPart} from "../src/entity-model";
+import {PNG} from "pngjs";
 import {parse} from "../src/ini";
 import type {StockAssets} from "../src/stock-assets";
 
@@ -35,4 +38,21 @@ CavitationNoise=5`),stock,warnings);
   const markers=debug.getObjectByProperty("type","Points") as Points;
   assert.deepEqual([...markers.geometry.getAttribute("position").array],[-4,7,5]);
   assert.match(description,/5 particles\/s/);
+  const camera=new PerspectiveCamera(45,1,0.1,100);
+  camera.position.set(-4,7,10);
+  camera.updateMatrixWorld();
+  const origin=new Vector3(-4,7,5).project(camera), pointer=new Vector2(origin.x,origin.y);
+  effect.visible=false;debug.visible=true;
+  assert.equal(pickEmitter(preview,camera,pointer,400,400),"particle:Cavitation");
+  debug.visible=false;
+  assert.equal(pickEmitter(preview,camera,pointer,400,400),undefined);
+  const hull:EntityPart={id:"models",name:"Hull",primitive:"box",collider:false,visible:true,
+    position:[0,0,0],rotation:[0,0,0],scale:[14,4,16]};
+  const md=sectionImage({parts:[hull],geometry:[],textures:[],warnings:[],particles:emitters},
+    {id:"particles",roles:new Map()});
+  const panels=[...md.matchAll(/data:image\/png;base64,([^)]*)/g)];
+  assert.equal(panels.length,2);
+  const overview=PNG.sync.read(Buffer.from(panels[0][1],"base64"));
+  const alpha=overview.data.filter((_,i)=>i%4===3);
+  assert.ok(alpha.includes(95) && alpha.includes(255),"Hull context and emitter overlay should both be visible");
 });
