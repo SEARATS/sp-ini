@@ -7,6 +7,8 @@ import { countDiagnostics } from "./count-diagnostics";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
 import { ignoredRules } from "./ini-edits";
+import { iniCategories } from "./ini-categories";
+import type { DocumentSymbol } from "vscode-languageserver";
 
 const span = (line, start, end) => Range.create(line, start, line, end);
 const location = ref => ({ uri: ref.file.uri, range: span(ref.line, ref.start, ref.start + ref.name.length) });
@@ -214,16 +216,32 @@ function documentLinks(doc, uri, catalog) {
   return links;
 }
 
-function symbols(doc) {
-  return doc.sections.map((section, i) => {
-    const { name, line, start } = section;
-    const last = (doc.sections[i + 1]?.line ?? doc.lines.length) - 1;
-    return { name, kind: SymbolKind.Namespace, selectionRange: span(line, start, start + name.length),
-      range: Range.create(line, 0, last, doc.lines[last].length), children: section.keys.map(key => ({
+function symbols(doc): DocumentSymbol[] {
+  const {categories} = iniCategories(doc);
+  const roots:DocumentSymbol[] = [], parents:{level:number;symbol:DocumentSymbol}[] = [];
+  const headers = [...categories, ...doc.sections].sort((a,b)=>a.line-b.line);
+  for (const [i,section] of headers.entries()) {
+    const { name, line } = section;
+    if ("level" in section) {
+      while (parents.length && parents.at(-1).level >= section.level) parents.pop();
+      const at=doc.lines[line].indexOf(name);
+      const symbol:DocumentSymbol={name,kind:SymbolKind.Namespace,range:span(line,0,doc.lines[line].length),
+        selectionRange:span(line,at,at+name.length),children:[]};
+      (parents.at(-1)?.symbol.children ?? roots).push(symbol);
+      parents.push({level:section.level,symbol});
+    } else {
+      const start=section.start;
+      const last = (headers[i + 1]?.line ?? doc.lines.length) - 1;
+      (parents.at(-1)?.symbol.children ?? roots).push({ name, kind: SymbolKind.Namespace, selectionRange: span(line, start, start + name.length),
+        range: Range.create(line, 0, last, doc.lines[last].length), children: section.keys.map(key => ({
         name: key.name, kind: SymbolKind.Property, range: span(key.line, key.start, doc.lines[key.line].length),
         selectionRange: span(key.line, key.start, key.start + key.name.length)
-      })) };
-  });
+      })) });
+    }
+    const last=(headers[i+1]?.line ?? doc.lines.length)-1;
+    for (const parent of parents) parent.symbol.range.end={line:last,character:doc.lines[last].length};
+  }
+  return roots;
 }
 
 export { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols };

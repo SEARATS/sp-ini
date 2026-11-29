@@ -1,5 +1,5 @@
 import { isMap, isSeq, isScalar, parseDocument, type Node } from "yaml";
-import { DiagnosticSeverity, Range, type Diagnostic } from "vscode-languageserver/node";
+import { DiagnosticSeverity, Range, TextEdit, type Color, type ColorInformation, type Diagnostic } from "vscode-languageserver/node";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import { ignoredRules } from "./ini-edits";
 import { type IniEntry, type parse } from "./ini";
@@ -55,12 +55,18 @@ function iniMaterialProperty(entry: IniEntry, standard: boolean): Diagnostic | u
   if (issue) return {...issue,source:"Sea Power INI",range:Range.create(entry.line,start,entry.line,start+length)};
 }
 
-export function unityPropertyDiagnostics(text: string): Diagnostic[] {
+function savedProperties(text:string) {
   const body = materialBody(text);
-  if (!body) return [];
+  if (!body) return;
   const doc = parseDocument(body.text,{schema:"failsafe"});
   const saved = doc.getIn(["Material","m_SavedProperties"],true);
-  if (!isMap(saved)) return [];
+  if (isMap(saved)) return {body,doc,saved};
+}
+
+export function unityPropertyDiagnostics(text: string): Diagnostic[] {
+  const data=savedProperties(text);
+  if (!data) return [];
+  const {body,doc,saved}=data;
   const shader = doc.getIn(["Material","m_Shader"],true);
   const standard = isMap(shader) && shader.get("guid") === "0000000000000000f000000000000000" && shader.get("fileID") === "46";
   const source = TextDocument.create("","yaml",0,text);
@@ -94,4 +100,36 @@ export function unityPropertyDiagnostics(text: string): Diagnostic[] {
     }
   }
   return issues;
+}
+
+function unityColorSlots(source:TextDocument) {
+  const data=savedProperties(source.getText());
+  if (!data) return [];
+  const group=data.saved.get("m_Colors",true);
+  const colors:{info:ColorInformation;channels:{start:number;end:number}[]}[]=[];
+  for (const row of isSeq(group) ? group.items : [group]) {
+    if (!isMap(row)) continue;
+    for (const {value} of row.items) {
+      if (!isMap(value) || !value.range) continue;
+      const nodes=["r","g","b","a"].map(key=>value.get(key,true));
+      if (!nodes.every(n=>isScalar(n) && n.range && decimal.test(String(n.value)) && Number(n.value)>=0 && Number(n.value)<=1)) continue;
+      const [red,green,blue,alpha]=nodes.map(n=>Number(n.value));
+      colors.push({info:{color:{red,green,blue,alpha},range:{start:source.positionAt(data.body.offset+value.range[0]),
+        end:source.positionAt(data.body.offset+value.range[1])}},channels:nodes.map(n=>({start:n.range[0]-value.range[0],end:n.range[1]-value.range[0]}))});
+    }
+  }
+  return colors;
+}
+
+export function unityColors(source:TextDocument) { return unityColorSlots(source).map(slot=>slot.info); }
+
+export function unityColorPresentation(color:Color,range:Range,source:TextDocument) {
+  const slot=unityColorSlots(source).find(s=>source.offsetAt(s.info.range.start)===source.offsetAt(range.start) &&
+    source.offsetAt(s.info.range.end)===source.offsetAt(range.end));
+  if (!slot) return [];
+  let replacement=source.getText(range);
+  const values=[color.red,color.green,color.blue,color.alpha];
+  const edits=slot.channels.map((part,i)=>({...part,text:String(values[i])})).sort((a,b)=>b.start-a.start);
+  for (const {start,end,text} of edits) replacement=replacement.slice(0,start)+text+replacement.slice(end);
+  return [{label:values.join(", "),textEdit:TextEdit.replace(range,replacement)}];
 }
