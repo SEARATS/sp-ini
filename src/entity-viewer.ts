@@ -155,7 +155,7 @@ export function applyEntityTexture(material:MeshPhongMaterial, texture:ReturnTyp
     if (material.userData.pendingMap!==texture) return;
     delete material.userData.pendingMap;
     material.map=ok ? texture : null;
-    material.color.setHex(ok ? 0xffffff : 0xaaaaaa);
+    material.color.set(material.userData.systemTint ?? (ok ? 0xffffff : 0xaaaaaa));
     material.userData.missingDiffuse=!ok;
     material.alphaTest=ok && data.alpha==="cutout" ? 0.5 : 0;
     material.transparent=ok && data.alpha==="blend";
@@ -241,6 +241,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     surface.receiveShadow = !part.collider;
     surface.name = part.name;
     surface.userData.partId = part.id;
+    surface.userData.meshRole = part.meshRole;
     surface.userData.previewRole = rows.get(part.id).colliderStyle;
     if (part.collider) surfaces.set(part.id,surface);
     node.add(surface);
