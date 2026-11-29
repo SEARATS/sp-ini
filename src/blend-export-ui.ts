@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {requireWritableImport} from "./reference-access";
 import { basename, dirname, extname } from "node:path";
 import { blendScales, exportBlend, findBlender, materialPath, outputStat, type ExportFormat } from "./blend-export";
 import { exportReferencedMeshes, referencedMeshNames } from "./referenced-mesh-export";
@@ -37,6 +38,7 @@ async function exportProjectMeshes(context:vscode.ExtensionContext, target?:vsco
   if (!targetFile) return;
   try {
     if (targetFile.scheme !== "file") throw Error("Choose a local destination for the exported model.");
+    requireWritableImport(targetFile);
     if (extension === "obj" && !await confirmMaterialReplacement(targetFile)) return;
     const blender = await findBlender(config.get<string>("blenderPath"));
     await vscode.window.withProgress({location:vscode.ProgressLocation.Notification, title:"Exporting referenced meshes", cancellable:true}, async (progress,token)=>{
@@ -78,6 +80,7 @@ export function registerBlendExport(context: vscode.ExtensionContext) {
         });
         if (!target) return;
         if (target.scheme !== "file") throw Error("Choose a local destination for the exported model.");
+        requireWritableImport(target);
         if (format === "obj" && !await confirmMaterialReplacement(target)) return;
         await vscode.window.withProgress({location:vscode.ProgressLocation.Notification, title:"Exporting " + basename(source.fsPath) + " as " + label},
           () => exportBlend(blender, source.fsPath, target.fsPath, format));

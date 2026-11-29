@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {referenceLocked} from "./reference-access";
 import {family} from "./catalog";
 import {isSilhouetteArea,parse} from "./ini";
 import type {AreaValues} from "./silhouette";
@@ -80,6 +81,7 @@ async function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnosti
 
 function registerIniActions(estimate:EstimateAreas) {
   const applyMissing=vscode.commands.registerCommand("seapower-ini.applyMissingEntry",async (uri:vscode.Uri,version:number,fix:FormAction)=>{
+    if (referenceLocked(uri)) return;
     const doc=await vscode.workspace.openTextDocument(uri);
     if (fix.kind!=="addSection" && fix.kind!=="addProperty") return;
     if (fix.kind==="addProperty" && !fix.value) {
@@ -104,15 +106,15 @@ function registerIniActions(estimate:EstimateAreas) {
     const choice = actions.length === 1 ? actions[0] : (await vscode.window.showQuickPick(actions.map(action => ({
       label: action.title, detail: action.diagnostics[0].message, action
     }))))?.action;
-    if (choice && doc.version === version) await vscode.workspace.applyEdit(choice.edit);
+    if (choice && doc.version === version && !referenceLocked(doc.uri)) await vscode.workspace.applyEdit(choice.edit);
   });
   const toggle = vscode.commands.registerTextEditorCommand("seapower-ini.toggleSection", editor => {
     const doc = editor.document;
     const section = sectionEdit(doc.getText().split(/\r\n|\r|\n/), editor.selection.active.line);
-    if (section) return vscode.workspace.applyEdit(workspaceEdit(doc, section.edits));
+    if (section && !referenceLocked(doc.uri)) return vscode.workspace.applyEdit(workspaceEdit(doc, section.edits));
   });
   const provider = vscode.languages.registerCodeActionsProvider("seapower-ini", {
-    provideCodeActions: async (doc, range, context, token) => [
+    provideCodeActions: async (doc, range, context, token) => referenceLocked(doc.uri) ? [] : [
       ...await missingFixes(doc,range,context.diagnostics,estimate,token),...fixes(doc,range,context.diagnostics)]
   }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] });
   return vscode.Disposable.from(applyMissing, registerHeaderActions(), suppress, toggle, provider);

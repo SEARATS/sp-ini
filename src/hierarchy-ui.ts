@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {requireWritableImport} from "./reference-access";
 import { basename, dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -162,6 +163,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
         return;
       }
       if (action!=="Apply") continue;
+      requireWritableImport(target);
       if (doc.version!==version) throw Error("The target INI changed. Generate again to review its current diff.");
       const edit = new vscode.WorkspaceEdit();
       edit.replace(target,new vscode.Range(doc.positionAt(0),doc.positionAt(before.length)),after);

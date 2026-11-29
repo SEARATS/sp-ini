@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open **Adjust Imports** from the Explorer menu to see which projects your INIs use, exclude a donor from static analysis, or add its folder to the workspace for text search. Game and Workshop imports default to read-only. Use their **Access** dropdown to allow edits.
+
 - Expand **Particles** to toggle emitters. **Widget** is the default and shows emission points, bounds, and velocity. Hover an emitter in the INI to see its widget on the hull. Ctrl+click an emitter in the preview to open its INI assignment. The **Objects** checkbox controls object markers.
 
 - Right-click a Blender file and choose **Export Referenced Meshes…** to save the meshes used by project INIs in one OBJ or BLEND. The default format is configurable.
