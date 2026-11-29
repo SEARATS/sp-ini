@@ -12,7 +12,7 @@ type Doc = ReturnType<typeof parse>;
 type Occurrence = Location & { declaration: boolean; ambiguous?: boolean };
 type Target = { ref: Ref; range: Range };
 const span = (line: number, start: number, length: number) => Range.create(line, start, line, start + length);
-const covers = (range: Range, pos: Position) => range.start.line === pos.line && range.start.character <= pos.character && pos.character < range.end.character;
+const covers = (range: Range, pos: Position) => range.start.line === pos.line && range.start.character <= pos.character && pos.character <= range.end.character;
 const invalid = (message: string) => new ResponseError(ErrorCodes.InvalidParams, message);
 const point = /^(launchpoint|recoverypoint|elevator)\d+$/i;
 const partKey = /^(?:submodel\d+|parent|mount|containerbase(?:parent)?|gun\d+)$/i;
@@ -143,7 +143,7 @@ export class SymbolNavigation {
     for (const header of doc.sections) {
       if (header.line !== pos.line) continue;
       const range = span(header.line, header.start, header.name.length);
-      if (covers(range, pos)) return { ref: { ...header, file }, range };
+      if (covers(range, pos) || pos.character===header.start-1) return { ref: { ...header, file }, range };
     }
     const entry = doc.entries.find(e => e.line === pos.line);
     if (!entry) return;
@@ -153,7 +153,7 @@ export class SymbolNavigation {
       const ref = this.live.units.get(name.toLowerCase())?.find(r => uriKey(r.file.uri) === uriKey(uri));
       if (ref) return { ref, range: span(entry.line, entry.start, entry.name.length) };
     }
-    const token = tokens(entry.value, entry.valueStart).find(t => t.start <= pos.character && pos.character < t.end);
+    const token = tokens(entry.value, entry.valueStart).find(t => t.start <= pos.character && pos.character <= t.end);
     if (!token) return;
     const refs = this.targets(entry, token.name, referenceContext(doc, uri, this.live));
     if (refs.length === 1) return { ref: refs[0], range: span(entry.line, token.start, token.end - token.start) };
@@ -236,11 +236,7 @@ export class SymbolNavigation {
   }
 
   async renameTarget(uri: string, pos: Position) {
-    let target = this.at(uri, pos);
-    if (!target && pos.character>0) {
-      const preceding=this.at(uri,{line:pos.line,character:pos.character-1});
-      if (preceding?.range.end.character===pos.character) target=preceding;
-    }
+    const target = this.at(uri, pos);
     if (!target || !this.writable(openedFile(uri, this.live)) || !this.writable(target.ref.file)) return;
     const file = this.live.symbolFiles.get(uriKey(target.ref.file.uri));
     if (!file || !this.writable(file.file)) return;
