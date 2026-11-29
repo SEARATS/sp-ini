@@ -1,3 +1,4 @@
+import {Vector3} from "three";
 import {PNG} from "pngjs";
 import {field} from "./entity-model";
 import type {IniSection} from "./ini";
@@ -30,6 +31,68 @@ function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
   return imageMarkdown(vertical ? "Elevation viewed from the side" : "Bearing viewed from above",image,8000,true);
 }
 
+function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | undefined) {
+  const size=154,mid=(size-1)/2,r=65,image=new PNG({width:size,height:size});
+  const origin=new Vector3(),eye=new Vector3(1,.88,1).normalize();
+  const right=new Vector3(eye.z,0,-eye.x).normalize(),down=new Vector3().crossVectors(right,eye);
+  function direction(bearing:number,pitch:number) {
+    const h=bearing/degrees,v=pitch/degrees;
+    return new Vector3(-Math.sin(h)*Math.cos(v),Math.sin(v),Math.cos(h)*Math.cos(v));
+  }
+  // Intersect each view ray with the near and far sides of the unit sphere.
+  // The translucent patch is the intersection of the bearing and elevation limits.
+  if (elevation && bearings.length) {
+    const point=new Vector3();
+    for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
+      const u=(x-mid)/r,v=(y-mid)/r,d=1-u*u-v*v;
+      if (d<0) continue;
+      for (const side of [1,-1]) {
+        point.copy(right).multiplyScalar(u).addScaledVector(down,v).addScaledVector(eye,side*Math.sqrt(d));
+        const pitch=Math.asin(Math.max(-1,Math.min(1,point.y)))*degrees;
+        const heading=Math.atan2(-point.x,point.z)*degrees;
+        if (pitch<elevation[0] || pitch>elevation[1] || !bearings.some(([a,b])=>
+          (heading>=a && heading<=b) || (heading+360>=a && heading+360<=b))) continue;
+        image.data.writeUInt32BE(side>0 ? 0xffa34869 : 0xffa34838,4*(y*size+x));
+        break;
+      }
+    }
+  }
+  function line(a:Vector3,b:Vector3,color:number) {
+    const ax=mid+r*a.dot(right),ay=mid+r*a.dot(down),dx=mid+r*b.dot(right)-ax,dy=mid+r*b.dot(down)-ay;
+    const steps=Math.max(1,Math.ceil(Math.max(Math.abs(dx),Math.abs(dy))));
+    for (let i=0;i<=steps;i++) {
+      const x=Math.round(ax+dx*i/steps),y=Math.round(ay+dy*i/steps);
+      if (x>=0 && y>=0 && x<size && y<size) image.data.writeUInt32BE(color,4*(y*size+x));
+    }
+  }
+  function curve(start:number,end:number,point:(angle:number)=>Vector3,color:number) {
+    const count=Math.max(1,Math.ceil(Math.abs(end-start)/3));
+    let a=point(start);
+    for (let i=1;i<=count;i++) {
+      const b=point(start+(end-start)*i/count);
+      line(a,b,color);a=b;
+    }
+  }
+  curve(-180,180,a=>direction(a,0),0x96a3ad99);
+  line(origin,new Vector3(0,1,0),0x96a3ad99);
+  line(origin,direction(0,0),0xe3e8edff);
+  for (const [start,end] of bearings) {
+    for (const pitch of new Set(elevation ?? [0])) curve(start,end,a=>direction(a,pitch),0xffa348ff);
+    if (end-start<360) for (const heading of [start,end]) {
+      line(origin,direction(heading,elevation?.[0] ?? 0),0xffa348ff);
+      if (elevation) curve(...elevation,v=>direction(heading,v),0xffa348ff);
+    }
+  }
+  if (elevation) curve(...elevation,v=>direction(rest?.[0] ?? 0,v),0xffb368ff);
+  if (rest) {
+    const tip=direction(...rest),base=tip.clone().multiplyScalar(.84);
+    line(origin,tip,0x45cafaff);
+    line(base.clone().addScaledVector(right,-.045),tip,0x45cafaff);
+    line(base.addScaledVector(right,.045),tip,0x45cafaff);
+  }
+  return imageMarkdown("Combined bearing, elevation and rest position",image,8000,true);
+}
+
 export function arcHover(section:IniSection,images:boolean) {
   const bearing=field(section,"firingarcs")?.value,elevation=field(section,"elevationarc")?.value;
   const rest=field(section,"restangles")?.value;
@@ -44,13 +107,15 @@ export function arcHover(section:IniSection,images:boolean) {
     numbers(range).map(v=>v+"°").join(" to ") : "invalid range").join(" / ");
   const lines=["**"+section.name.replace(/[^\w -]/g,ch=>"\\"+ch)+"**"];
   if (images) {
-    lines.push("| Bearing · bow ↑ | Elevation · level → |\n| --- | --- |\n| "+
+    const vertical=pair && pair[0]<=pair[1] ? pair : undefined;
+    lines.push("| Bearing · bow ↑ | Elevation · level → | Isometric |\n| --- | --- | --- |\n| "+
       diagram(false,bearings,validRest ? heading : undefined)+" | "+
-      diagram(true,pair && pair[0]<=pair[1] ? [pair] : [],validRest ? pitch : undefined)+" |");
+      diagram(true,vertical ? [vertical] : [],validRest ? pitch : undefined)+" | "+
+      isometric(bearings,vertical,validRest ? [heading,pitch] : undefined)+" |");
   }
   lines.push("Firing arc "+rangeText(bearing)+"  \nElevation arc "+rangeText(elevation));
   lines.push(validRest ? "**Rest position** "+heading+"° bearing, "+pitch+"° elevation"+(rest===undefined ? " (default)" : "") :
     "**Rest position** invalid value");
-  if (images) lines.push("Orange shows the arcs. Blue shows the rest position.");
+  if (images) lines.push("Orange shows the arcs. Blue shows the rest position. The white line points toward the bow in the isometric view.");
   return markdown(lines.join("\n\n"));
 }
