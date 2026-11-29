@@ -19,6 +19,8 @@
   "main": "./dist/extension.js",
   "activationEvents": [
     "onWebviewPanel:seapower-ini.adjustImports",
+    "onWebviewPanel:seapower-ini.codeMods",
+    "onWebviewPanel:seapower-ini.missingRules",
     "onLanguage:wavefront-obj",
     "workspaceContains:**/_info.ini",
     "workspaceContains:**/*.[mM][aA][tT]"
@@ -180,6 +182,8 @@
         "category": "Sea Power INI",
         "enablement": "editorLangId == seapower-ini && !editorReadonly"
       },
+      { "command": "seapower-ini.codeMods", "title": "Supported Code Mods", "category": "Sea Power INI", "icon": "$(extensions)" },
+      { "command": "seapower-ini.missingRules", "title": "Missing Entry Rules", "category": "Sea Power INI", "icon": "$(checklist)" },
       {
         "command": "seapower-ini.adjustImports",
         "title": "Adjust Imports",
@@ -263,6 +267,8 @@
         }
       ],
       "editor/title": [
+        { "command": "seapower-ini.codeMods", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@2" },
+        { "command": "seapower-ini.missingRules", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@3" },
         { "command": "seapower-ini.adjustImports", "when": "activeEditor == workbench.editor.settings2 && workspaceFolderCount > 0", "group": "navigation" },
         {
           "command": "seapower-ini.previewObj",
@@ -468,6 +474,7 @@
         "seapowerIni.missingEntries.aircraft.untyped.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in aircraft files without UnitType. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -496,6 +503,7 @@
         "seapowerIni.missingEntries.aircraft.untyped.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in aircraft files without UnitType. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -616,6 +624,7 @@
         "seapowerIni.missingEntries.aircraft.aircraft.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in aircraft units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -646,6 +655,7 @@
         "seapowerIni.missingEntries.aircraft.aircraft.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in aircraft units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -738,6 +748,7 @@
         "seapowerIni.missingEntries.aircraft.helicopter.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in helicopter units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -769,6 +780,7 @@
         "seapowerIni.missingEntries.aircraft.helicopter.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in helicopter units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -903,6 +915,7 @@
         "seapowerIni.missingEntries.aircraft.vtol.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in vtol units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -919,6 +932,7 @@
         "seapowerIni.missingEntries.aircraft.vtol.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in vtol units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -935,6 +949,7 @@
         "seapowerIni.missingEntries.biologic.untyped.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in biologic files without UnitType. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -951,6 +966,7 @@
         "seapowerIni.missingEntries.biologic.untyped.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in biologic files without UnitType. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -967,6 +983,7 @@
         "seapowerIni.missingEntries.biologic.biologic.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in biologic units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -983,6 +1000,7 @@
         "seapowerIni.missingEntries.biologic.biologic.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in biologic units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -999,6 +1017,7 @@
         "seapowerIni.missingEntries.land_units.untyped.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in land_units files without UnitType. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1024,6 +1043,7 @@
         "seapowerIni.missingEntries.land_units.untyped.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in land_units files without UnitType. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1075,6 +1095,7 @@
         "seapowerIni.missingEntries.land_units.landunit.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in landunit units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1100,6 +1121,7 @@
         "seapowerIni.missingEntries.land_units.landunit.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in landunit units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1151,6 +1173,7 @@
         "seapowerIni.missingEntries.vessels.untyped.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in vessels files without UnitType. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1181,6 +1204,7 @@
         "seapowerIni.missingEntries.vessels.untyped.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in vessels files without UnitType. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1305,6 +1329,7 @@
         "seapowerIni.missingEntries.vessels.submarine.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in submarine units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1341,6 +1366,7 @@
         "seapowerIni.missingEntries.vessels.submarine.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in submarine units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1526,6 +1552,7 @@
         "seapowerIni.missingEntries.vessels.vessel.sections": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing sections in vessel units. Edit or add a rule by name, for example Physics. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1552,6 +1579,7 @@
         "seapowerIni.missingEntries.vessels.vessel.properties": {
           "type": "object",
           "scope": "window",
+          "markdownDeprecationMessage": "Manage these rules in [Missing Entry Rules](command:seapower-ini.missingRules). Existing values are still used.",
           "description": "Severity for missing properties in vessel units. Edit or add a rule by name, for example Physics/Displacement. Choose off to disable it.",
           "additionalProperties": {
             "type": "string",
@@ -1688,7 +1716,7 @@
           "default": false,
           "scope": "resource",
           "order": 0,
-          "markdownDescription": "Limit indexing to the first workspace folder. [Open Adjust Imports](command:seapower-ini.adjustImports) to manage projects and search sources."
+          "markdownDescription": "Limit indexing to the first workspace folder. [Open Adjust Imports](command:seapower-ini.adjustImports) to manage projects and search sources.\n\nAnalysis settings: [Supported Code Mods](command:seapower-ini.codeMods) · [Missing Entry Rules](command:seapower-ini.missingRules)."
         },
         "seapowerIni.imports.projects": {
           "markdownDeprecationMessage": "Manage this setting in [Adjust Imports](command:seapower-ini.adjustImports). Existing values are still used.",
@@ -1817,6 +1845,7 @@
           "description": "Search Steam Workshop items in detected libraries and Workshop Directories."
         },
         "seapowerIni.dllMods.anchorChainPack": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1827,6 +1856,7 @@
           "description": "Anchor Chain Expansion Pack INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.crimeanTom": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1837,6 +1867,7 @@
           "description": "Crimean Tom INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.amphibs": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1847,6 +1878,7 @@
           "description": "Amphibs INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.airdrop": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1857,6 +1889,7 @@
           "description": "Airdrop INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.boatOps": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1867,6 +1900,7 @@
           "description": "Boat Ops INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.deckTweaks": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1877,6 +1911,7 @@
           "description": "Deck Tweaks INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.deckpark": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1887,6 +1922,7 @@
           "description": "Deckpark INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.unrep": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1897,6 +1933,7 @@
           "description": "UNREP INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.spacewar": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1907,6 +1944,7 @@
           "description": "Spacewar INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.keel": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1917,6 +1955,7 @@
           "description": "Keel INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.observer": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
@@ -1927,6 +1966,7 @@
           "description": "Observer INI completions and analysis. Auto enables support when its DLL is found in a searched mod folder or workspace."
         },
         "seapowerIni.dllMods.ooda": {
+          "markdownDeprecationMessage": "Manage this mod in [Supported Code Mods](command:seapower-ini.codeMods). Existing values are still used.",
           "type": "string",
           "enum": [
             "auto",
