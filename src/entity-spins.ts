@@ -1,5 +1,5 @@
 import type { Catalog } from "./catalog";
-import { field, type EntityPart, type EntitySpin } from "./entity-model";
+import { field, type EntityPart, type EntitySpin, type SpinAxis } from "./entity-model";
 import { readEntityDefinition } from "./entity-selection";
 import type { parse } from "./ini";
 import type { Materials } from "./materials";
@@ -7,12 +7,33 @@ import type { Materials } from "./materials";
 export async function entitySpins(doc:ReturnType<typeof parse>, parts:EntityPart[], catalog:Catalog, materials:Materials) {
   const mounts = new Set(parts.filter(p=>!p.collider && p.id!=="models").map(p=>p.id));
   const spins = new Map<string,EntitySpin>();
-  function spin(name:string | undefined, axis:EntitySpin["axis"], rpm:number) {
+  function spin(name:string | undefined, axis:SpinAxis, rpm:number) {
     const part = name?.toLowerCase();
     if (mounts.has(part) && Number.isFinite(rpm) && rpm && !spins.has(part)) spins.set(part,{part,axis,rpm});
   }
 
-  const controls = doc.sections.find(s=>/^flightcontrols$/i.test(s.name));
+  const sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+  const propulsion=sections.get("propulsionsystems");
+  const shafts=Number(field(propulsion,"numberofpropulsionsystems")?.value ?? 1);
+  if (propulsion && Number.isInteger(shafts)) for (const [name,section] of sections) {
+    const index=/^propulsionsystem([1-9]\d*)$/.exec(name);
+    if (!index || Number(index[1])>shafts) continue;
+    const part=field(section,"mount")?.value.toLowerCase();
+    if (!mounts.has(part) || part==="dummy") continue;
+    const left=(field(section,"rotationdirection")?.value ?? "Left")==="Left";
+    spins.set(part,{part,shaft:left ? 1 : -1});
+  }
+
+  const controls = sections.get("flightcontrols");
+  const props=(key:string)=>(field(controls,key)?.value ?? "").toLowerCase().split(",").map(s=>s.trim()).filter(s=>mounts.has(s));
+  const flightProps=new Set(props("propsinflight"));
+  for (const part of flightProps) spins.set(part,{part,aircraftProp:"flight"});
+  for (const part of props("propsidle")) {
+    const section=sections.get(part), axis=field(section,"rotationaxis")?.value.toLowerCase();
+    const right=field(section,"rotationdirection")?.value.toLowerCase()==="right";
+    spins.set(part,{part,aircraftProp:"idle",axis:axis==="x" || axis==="y" ? axis : "z",
+      direction:right ? -1 : 1,inFlight:flightProps.has(part)});
+  }
   const count = Number(field(controls,"numberofrotors")?.value ?? 1);
   for (const key of controls?.keys || []) {
     const rotor = /^rotor([1-9]\d*)_model$/i.exec(key.name);
