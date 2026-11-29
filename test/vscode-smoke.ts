@@ -63,6 +63,10 @@ export const run = async () => {
   assert.ok((await exec<vscode.SelectionRange[]>("SelectionRange",[new vscode.Position(5,15)]))[0].parent);
   const edits=await exec<vscode.TextEdit[]>("FormatDocument",{tabSize:4,insertSpaces:true});
   assert.ok(edits.length && edits.every(e=>e.range.start.line===5 && e.range.end.line===5));
+  const selected=await exec<vscode.TextEdit[]>("FormatRange",rig.lineAt(5).range,{tabSize:4,insertSpaces:true});
+  assert.ok(selected.length && selected.every(e=>e.range.start.line===5));
+  const typed=await exec<vscode.TextEdit[]>("FormatOnType",new vscode.Position(6,0),"\n",{tabSize:4,insertSpaces:true});
+  assert.ok(typed.length && typed.every(e=>e.range.start.line===5));
   const formatted=new vscode.WorkspaceEdit();
   formatted.set(rig.uri,edits);
   assert.ok(await vscode.workspace.applyEdit(formatted));
