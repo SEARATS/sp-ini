@@ -1,6 +1,6 @@
 # Sea Power INI
 
-[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [How releases work](docs/release-process.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [PSPad](https://github.com/SEARATS/sp-ini/blob/main/pspad/README.txt) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
+[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [PSPad](https://github.com/SEARATS/sp-ini/blob/main/pspad/README.txt) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
 
 Ctrl+click an underlined INI value to open its source. 
 Collider tooltips show its shape / wireframe. 
@@ -98,7 +98,7 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 [ini-outline]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/36-ini-outline.png
 [system-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/37-system-hover.png
 [angle-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/38-angle-hover.png
-[flight-deck]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/34-flight-deck.gif
+[flight-deck]: https://raw.githubusercontent.com/SEARATS/binaries/349aec5e47a83c44863a1bee5e444f796ec8c4f5/sp-ini/34-flight-deck.gif
 [elevator-recovery]: https://raw.githubusercontent.com/SEARATS/binaries/91b6768cbe1de969a988d234e3e7db8a4ba8627e/sp-ini/35-elevator-recovery.gif
 [radar-animation]: https://raw.githubusercontent.com/SEARATS/binaries/d8a8609151211bd93fe7750bcc68adbda2f5b8fb/sp-ini/33-radar-animation.gif
 [mesh-links]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/01-mesh-links.png
