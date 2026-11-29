@@ -214,7 +214,8 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="arc-filter" hidden><label><input id="arcs" type="checkbox" checked>System arcs</label></div>
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
-      <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div>
+      <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div>
+      <div id="particle-filter" hidden><label><input id="particles" type="checkbox">Particles</label></div></div>
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details><ul></ul>
       <details id="elevators" hidden><summary>Elevators</summary><ul></ul></details>
       <div id="aircraft-filter" class="check-disclosure" hidden><input id="aircraft" aria-label="Simulate aircraft" type="checkbox"><details><summary>Aircraft</summary>
