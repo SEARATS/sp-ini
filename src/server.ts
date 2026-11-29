@@ -18,7 +18,7 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import { parse } from "./ini";
+import { isColliderDeclaration, parse } from "./ini";
 import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
@@ -240,7 +240,7 @@ async function navigationMesh(params) {
     const raw=obj.getText({start:{line,character:0},end:{line:line+1,character:0}}).trimEnd();
     const name=objectHeader.exec(raw)?.[1];
     const start=name ? raw.indexOf(name,raw.indexOf("o")+1) : -1;
-    if (start>=0 && character>=start && character<start+name.length)
+    if (start>=0 && character>=start && character<=start+name.length)
       return {name,line,start,file:catalog.filesByUri.get(uriKey(uri)) ?? {uri,rel:uri,source:"Document"}};
     return;
   }
@@ -413,6 +413,7 @@ connection.onCodeLens(({textDocument})=>{
   const doc=parsed.get(textDocument.uri);
   if (!doc) return [];
   const parts=submodelNames(doc);
+  for (const entry of doc.entries.filter(isColliderDeclaration)) parts.add(entry.value.toLowerCase());
   return doc.sections.filter(s=>parts.has(s.name.toLowerCase()) || /^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)).map(s=>{
     const start={line:s.line,character:s.start};
     return {range:{start,end:{...start,character:s.start+s.name.length}},command:{title:"Find references",
