@@ -1,4 +1,5 @@
-import { createConnection, DocumentHighlightKind, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
+import { BulkRegistration, createConnection, DocumentFormattingRequest, DocumentHighlightKind, DocumentOnTypeFormattingRequest,
+  DocumentRangeFormattingRequest, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
 import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
@@ -47,6 +48,7 @@ let building, requested = 0;
 let versionedEdits = false;
 let canRefreshHints = false;
 let navigation:SymbolNavigation;
+let formatterRegistrations:BulkRegistration;
 function symbolsIndex() { return navigation ??= new SymbolNavigation(catalog,parsed); }
 
 function publish(uri) {
@@ -79,6 +81,16 @@ function refresh() {
 }
 
 connection.onInitialize(params => {
+  const iniSelector={documentSelector:[{language:"seapower-ini"}]};
+  const onType={firstTriggerCharacter:"\n",moreTriggerCharacter:["="]};
+  const textFeatures=params.capabilities.textDocument;
+  if (textFeatures?.formatting?.dynamicRegistration || textFeatures?.rangeFormatting?.dynamicRegistration ||
+      textFeatures?.onTypeFormatting?.dynamicRegistration) {
+    formatterRegistrations=BulkRegistration.create();
+    if (textFeatures.formatting?.dynamicRegistration) formatterRegistrations.add(DocumentFormattingRequest.type,iniSelector);
+    if (textFeatures.rangeFormatting?.dynamicRegistration) formatterRegistrations.add(DocumentRangeFormattingRequest.type,iniSelector);
+    if (textFeatures.onTypeFormatting?.dynamicRegistration) formatterRegistrations.add(DocumentOnTypeFormattingRequest.type,{...iniSelector,...onType});
+  }
   canRefreshHints = !!params.capabilities.workspace?.inlayHint?.refreshSupport;
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
@@ -88,9 +100,12 @@ connection.onInitialize(params => {
     completionProvider: { triggerCharacters: ["[", "=", "/", "!"] }, hoverProvider: true,
     definitionProvider: true, documentLinkProvider: {}, documentSymbolProvider: true, foldingRangeProvider: true, inlayHintProvider: true,
     referencesProvider:true,documentHighlightProvider:true,workspaceSymbolProvider:true,renameProvider:{prepareProvider:true},
-    typeDefinitionProvider:true,implementationProvider:true,codeLensProvider:{resolveProvider:false},colorProvider:true,
-    signatureHelpProvider:{triggerCharacters:["=",",","|"]},selectionRangeProvider:true,
-    documentFormattingProvider:true,documentRangeFormattingProvider:true,documentOnTypeFormattingProvider:{firstTriggerCharacter:"\n",moreTriggerCharacter:["="]},
+    typeDefinitionProvider:iniSelector,implementationProvider:iniSelector,codeLensProvider:{resolveProvider:false},
+    colorProvider:{documentSelector:[{language:"seapower-ini"},{scheme:"file",pattern:"**/*.[mM][aA][tT]"}]},
+    signatureHelpProvider:{triggerCharacters:["=",",","|"]},selectionRangeProvider:iniSelector,
+    documentFormattingProvider:!textFeatures?.formatting?.dynamicRegistration,
+    documentRangeFormattingProvider:!textFeatures?.rangeFormatting?.dynamicRegistration,
+    documentOnTypeFormattingProvider:textFeatures?.onTypeFormatting?.dynamicRegistration ? undefined : onType,
     codeActionProvider: { codeActionKinds: ["quickfix"] } } };
 });
 connection.languages.inlayHint.on(({ textDocument, range }, token) => {
@@ -114,7 +129,10 @@ connection.onCodeAction(({ textDocument, context }) => {
   if (!document || !doc || (context.only && !context.only.includes("quickfix"))) return [];
   return context.diagnostics.map(diagnostic => moveMisplacedKey(document, doc, diagnostic, versionedEdits)).filter(Boolean);
 });
-connection.onInitialized(() => refresh().catch(error => connection.console.error(String(error))));
+connection.onInitialized(() => {
+  if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
+  return refresh().catch(error => connection.console.error(String(error)));
+});
 connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
   await building;
   const full = fileURLToPath(uri);
