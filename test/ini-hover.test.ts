@@ -7,9 +7,48 @@ import {hasSectionPreview,sectionTargets} from "../src/section-targets";
 import {primitiveHover} from "../src/colliders";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
+import {symbols} from "../src/features";
 import {propertyDetails,sectionDetails} from "../src/ini-hover";
 import {hoverCamera,sectionImage} from "../src/section-preview";
 import type {EntityPart,EntityScene} from "../src/entity-model";
+
+test("taxi hovers and Outline share labels and only omit endpoints named in the label",()=>{
+  const details=(comment:string,to="LaunchPoint4")=>{
+    const doc=parse("[TaxiPath7] "+comment+"\nFrom=TaxiPoint1\nTo="+to+"\nWaypoints=0,1,2|3,4,5");
+    const label=symbols(doc)[0].detail;
+    const hover=sectionDetails(doc,doc.sections[0],true);
+    assert.match(hover,/Waypoints=0,1,2\|3,4,5/);
+    if (label) assert.ok(hover.split("\n")[0].includes(label));
+    return {label,hover};
+  };
+  const generated=details("");
+  assert.equal(generated.label,"TaxiPoint1 -> LaunchPoint4");
+  assert.doesNotMatch(generated.hover,/From=|To=/);
+  assert.doesNotMatch(details("#TaxiPoint1->LaunchPoint4").hover,/From=|To=/);
+  const partial=details("#TaxiPoint10 to LaunchPoint4").hover;
+  assert.match(partial,/From=TaxiPoint1/);
+  assert.doesNotMatch(partial,/To=LaunchPoint4/);
+  assert.equal(details("","").label,undefined);
+});
+
+test("taxi preview draws selected route and waypoint in yellow above overlapping paths",()=>{
+  const root:EntityPart={id:"models",name:"Deck",primitive:"box",visible:true,collider:false,position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]};
+  const taxi:EntityScene["objects"][number]={id:"object:taxipath1",name:"TaxiPath1",group:"Flight deck",anchor:"models",position:[0,0,0],placement:"",
+    route:{kind:"taxiPaths",from:"taxipoint1",to:"launchpoint1",points:[[0,0,0],[0,0,.2],[.2,0,.2]]}};
+  const scene:EntityScene={parts:[root],objects:[taxi,{...taxi,id:"object:taxipath2",name:"TaxiPath2"}],geometry:[],textures:[],warnings:[]};
+  const panels=sectionImage(scene,{id:"taxipath1",roles:new Map([[taxi.id,"selected"]])});
+  const images=Array.from(panels.matchAll(/data:image\/png;base64,([^)]*)/g));
+  assert.equal(images.length,2);
+  for (const [,data] of images) {
+    const png=PNG.sync.read(Buffer.from(data,"base64"));
+    let diamond=false;
+    const yellow=(x:number,y:number)=>png.data.readUInt32BE(4*(y*png.width+x))===0xffff77ff;
+    for (let y=3;y<png.height-3 && !diamond;y++) for (let x=3;x<png.width-3;x++) {
+      if (yellow(x,y) && yellow(x-3,y) && yellow(x+3,y) && yellow(x,y-3) && yellow(x,y+3)) {diamond=true;break;}
+    }
+    assert.ok(diamond,"Waypoint visible over the coincident path");
+  }
+});
 
 test("camera fields show world units on keys and values, including without a vanilla index",async()=>{
   const keys=["DefaultCameraDistance","MinCameraDistanceForeAft","MinCameraDistanceBroadside","CameraPivotHeight"];
