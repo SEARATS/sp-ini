@@ -18,6 +18,26 @@ import {StockAssets} from "../src/stock-assets";
 import {placeSystemArcs,systemArcs} from "../src/system-arcs";
 import { entityModes, excludedOverlays } from "../src/entity-mode";
 
+test("Colored mesh mode follows system references and their children and restores shaded materials",()=>{
+  const doc=parse("[Models]\nMesh=Hull\n[Submodels]\nA=Turret\nB=Barrel\nC=Door\nD=Radar\nE=Mast\n"+
+    "[WeaponSystem5]\nMount=Turret\nGun1=Barrel\n[SensorSystem6]\nMount=Radar\n"+
+    "[Turret]\nMesh=turret\n[Barrel]\nMesh=gun\n[Door]\nMesh=door\nParent=Turret\n[Radar]\nMesh=radar\n[Mast]\nMesh=mast");
+  const parts=entityParts(doc,new Set()).map(({part})=>({...part,primitive:"box" as const}));
+  const view=assembledEntity({parts,geometry:[],textures:[],warnings:[]},new LoadingManager());
+  const surface=(id:string)=>view.nodes.get(id).children.find(c=>c instanceof Mesh) as Mesh<BoxGeometry,MeshBasicMaterial>;
+  const settings={meshes:true,colliders:true,meshWireframe:false,colliderWireframe:true};
+  applyDisplay(view.model,new Map(),new Set(),{...settings,meshColored:true});
+  for (const id of ["turret","barrel","door"]) assert.equal(surface(id).material.color.getHex(),0xff4444);
+  assert.equal(surface("radar").material.color.getHex(),0xffae42);
+  assert.equal(surface("mast").material.color.getHex(),0xaaaaaa);
+  assert.equal(surface("models").material.color.getHex(),0xaaaaaa);
+  applyDisplay(view.model,new Map(),new Set(),{...settings,meshWireframe:true});
+  assert.equal(surface("turret").material.color.getHex(),0xaaaaaa);
+  assert.equal(surface("turret").material.wireframe,true);
+  applyDisplay(view.model,new Map(),new Set(),settings);
+  assert.equal(surface("turret").material.wireframe,false);
+});
+
 test("active spins resolve sensor overrides, skip stationary mounts and turn rotor children around the local axis",async()=>{
   const catalog = new Catalog(), docs = new Map<string,ReturnType<typeof parse>>();
   catalog.sourceRanks = new Map([["Workspace",0],["Vanilla",1]]);
@@ -384,7 +404,7 @@ test("referenced colliders use their owners' colors and replace markers only whi
   const {model,outline}=assembledEntity({parts,objects:entityObjects(doc,parts),geometry:[],textures:[],warnings:[]},new LoadingManager());
   assert.deepEqual(parts.find(p=>p.id==="b").referencedBy,["SensorSystem1","WeaponSystem1","Locker"]);
   assert.deepEqual(outline[1].children.map(r=>r.colliderStyle),["sensor","weapon","unassigned","hull","magazine","hull"]);
-  for (const [name,color] of [["A",0xffdc52],["B",0xff4444],["C",0xc0c0c0],["coll_hull1a",0xffffff],["LockerBox",0xff833d]] as const) {
+  for (const [name,color] of [["A",0xffae42],["B",0xff4444],["C",0xc0c0c0],["coll_hull1a",0xffffff],["LockerBox",0xff833d]] as const) {
     const mesh=model.getObjectByName(name).children[0];
     assert.ok(mesh instanceof Mesh && mesh.material instanceof MeshBasicMaterial);
     assert.equal(mesh.material.color.getHex(),color);
