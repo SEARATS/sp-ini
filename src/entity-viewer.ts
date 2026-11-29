@@ -134,13 +134,18 @@ function routeGeometry(route:EntityObject["route"],width:number) {
 }
 
 export function entityBounds(model:Group, includeAir = false) {
-  const box = new Box3();
+  const box = new Box3(), markers = new Box3(), routes = new Box3();
   model.updateMatrixWorld(true);
   model.traverse(node=>{
-    if ((node instanceof Mesh || node instanceof Line) &&
-      (node.userData.routeKind!=="airPaths" || (includeAir && node.layers.mask))) box.expandByObject(node);
+    if (!(node instanceof Mesh || node instanceof Line)) return;
+    if (node.userData.routeKind==="airPaths") {
+      if (includeAir && node.layers.mask) routes.expandByObject(node);
+    } else if (node.userData.widget) markers.expandByObject(node);
+    else box.expandByObject(node);
   });
-  return box.getBoundingSphere(new Sphere());
+  // A remote dummy mount is a valid location, but its offset doesn't describe the size of the ship.
+  if (box.isEmpty()) box.copy(markers);
+  return box.union(routes).getBoundingSphere(new Sphere());
 }
 
 const decoding = new WeakMap<ReturnType<TextureLoader["load"]>,Promise<boolean>>();
