@@ -97,6 +97,13 @@ export const run = async () => {
   formatted.set(rig.uri,edits);
   assert.ok(await vscode.workspace.applyEdit(formatted));
   assert.equal(rig.lineAt(5).text,"Position=1,2,3");
+  const nested=await vscode.workspace.openTextDocument({language:"seapower-ini",content:"[ === Flight === ]\n[ --- Taxi --- ]\n[TaxiPoint1]\nPosition=1,2,3"});
+  const promoteAt=(line:number)=>vscode.commands.executeCommand<vscode.CodeAction[]>(query+"CodeActionProvider",
+    nested.uri,nested.lineAt(line).range,vscode.CodeActionKind.RefactorRewrite.value);
+  assert.ok(!(await promoteAt(2)).some(a=>a.title==="Increase Header Priority"));
+  const promote=(await promoteAt(1)).find(a=>a.title==="Increase Header Priority");
+  assert.ok(promote?.edit && await vscode.workspace.applyEdit(promote.edit));
+  assert.equal(nested.lineAt(1).text,"[ === Taxi === ]");
   const inlineDoc=await vscode.workspace.openTextDocument({language:"seapower-ini",content:"[General]\nUnitType=Vessel\nArmorType=Heav"});
   const inlineEditor=await vscode.window.showTextDocument(inlineDoc);
   const end=inlineDoc.lineAt(2).range.end;
