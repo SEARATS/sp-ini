@@ -66,11 +66,13 @@ To comment out or restore a whole section, including its header, right-click any
 
 The examples use the stock Spruance VLS destroyer. Select a screenshot to view it at full size.
 
-| Entity preview | Go to INI section | Outline and tooltips |
-| --- | --- | --- |
-| Hover over an assembled mesh<br>[![Mesh tooltip on the Spruance][entity-mesh]][entity-mesh] | Ctrl+click a hierarchy row to open its repeat template<br>[![Repeated mesh and its INI template][hierarchy-definition]][hierarchy-definition] | The Outline provides a quick overview of the ini.<br>[![Tarawa recovery points in the Outline][ini-outline]][ini-outline] |
-| Sphere colliders at different in-game sizes<br>[![Sphere wireframes and collider tooltip][sphere-colliders]][sphere-colliders] | Shift+click a collider to open its definition<br>[![Selected collider section beside the preview][preview-definition]][preview-definition] | Hover a system header to see where it sits on the ship<br>[![Tarawa gun mount in context and close-up][system-hover]][system-hover] |
-| Search radars in motion<br>[![Spruance VLS radar animation in the INI hierarchy preview][radar-animation]][radar-animation] | Follow a unit card link to its sensor and source INI<br>[![SPS-40 sensor reference][sensor-card]][sensor-card] | Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] |
+| Entity previews and tooltips | INI navigation |
+| --- | --- |
+| Hover over an assembled mesh<br>[![Mesh tooltip on the Spruance][entity-mesh]][entity-mesh] | Ctrl+click a hierarchy row to open its repeat template<br>[![Repeated mesh and its INI template][hierarchy-definition]][hierarchy-definition] |
+| Sphere colliders at different in-game sizes<br>[![Sphere wireframes and collider tooltip][sphere-colliders]][sphere-colliders] | Shift+click a collider to open its definition<br>[![Selected collider section beside the preview][preview-definition]][preview-definition] |
+| Search radars in motion<br>[![Spruance VLS radar animation in the INI hierarchy preview][radar-animation]][radar-animation] | Follow a unit card link to its sensor and source INI<br>[![SPS-40 sensor reference][sensor-card]][sensor-card] |
+| Hover a system header to see where it sits on the ship<br>[![Tarawa gun mount in context and close-up][system-hover]][system-hover] | The Outline provides a quick overview of the ini.<br>[![Tarawa recovery points in the Outline][ini-outline]][ini-outline] |
+| Hover an angle to see a visualization<br>[![Bearing, elevation and isometric arc diagrams][angle-hover]][angle-hover] |  |
 
 | System markers | Collider highlights |
 | --- | --- |
