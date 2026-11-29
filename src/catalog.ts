@@ -1,7 +1,7 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { parse, sectionGroup, tokens } from "./ini";
+import { isColliderDeclaration, parse, sectionGroup, tokens } from "./ini";
 import { children, type ContentRoot } from "./roots";
 import { scalarType } from "./values";
 import { MaterialFolders } from "./material-folders";
@@ -83,6 +83,7 @@ class Catalog {
     return (local.length ? local : files).reduce((best,f) => !best || this.rank(f.source) < this.rank(best.source) ? f : best, undefined);
   }
   modelParts = new Map();
+  colliderSections = new Map();
   symbolFiles = new Map<string,{file:CatalogFile;headers:{name:string;line:number;start:number}[];words:Set<string>;
     bases:{path:string;line:number;start:number}[]}>();
   deckSections = new Map();
@@ -114,6 +115,9 @@ class Catalog {
     for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)) {
       getOrCreate(this.deckSections,normalize(file.rel),()=>[]).push(ref(s.name,s.line,s.start));
     }
+    const colliderNames=new Set(doc.entries.filter(isColliderDeclaration).map(e=>e.value.toLowerCase()));
+    if (colliderNames.size) getOrCreate(this.colliderSections,normalize(file.rel),()=>[]).push(
+      ...doc.sections.filter(s=>colliderNames.has(s.name.toLowerCase())).map(s=>ref(s.name,s.line,s.start)));
     const names = submodelNames(doc);
     const models = doc.entries.filter(e=>/^(resourcesroot|rootmesh)$/i.test(e.name)).map(e=>modelResourcePath(e.value).file);
     for (const name of new Set(models.filter(file=>/\.obj$/i.test(file)).map(file=>path.posix.basename(normalize(file))))) {

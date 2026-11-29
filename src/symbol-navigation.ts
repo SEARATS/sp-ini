@@ -4,7 +4,7 @@ import { basename, posix } from "node:path";
 import { DocumentHighlightKind, ErrorCodes, Range, ResponseError, SymbolKind } from "vscode-languageserver/node";
 import type { Location, Position, SymbolInformation, TextDocumentEdit } from "vscode-languageserver";
 import { Catalog, uriKey, type CatalogFile as File, type IndexedRef as Ref } from "./catalog";
-import { parse, unitSection, type IniEntry } from "./ini";
+import { isColliderBinding, isColliderDeclaration, parse, unitSection, type IniEntry } from "./ini";
 import { domainFor, isMesh, reference, referenceContext, tokens } from "./references";
 import type { MeshFiles } from "./meshes";
 
@@ -46,6 +46,7 @@ export class SymbolNavigation {
     this.live = live;
     live.units = overlay(base.units, updates.units, open);
     live.modelParts = overlay(base.modelParts, updates.modelParts, open);
+    live.colliderSections = overlay(base.colliderSections, updates.colliderSections, open);
     live.deckSections = overlay(base.deckSections, updates.deckSections, open);
     live.paths = overlay(base.paths, updates.paths, open);
     live.references = new Map();
@@ -112,11 +113,13 @@ export class SymbolNavigation {
   }
 
   private targets(entry: IniEntry, name: string, ctx: ReturnType<typeof referenceContext>): Ref[] {
+    const id=name.toLowerCase();
+    if (!isColliderBinding(entry) && ctx.colliderNames.has(id) && !ctx.parts.has(id) && !domainFor(entry.section,entry.name)) return [];
     const refs = this.live.preferred(reference(entry, name, ctx).refs);
     // The completion resolver also suggests same-named sections for arbitrary text.
     // A reverse lookup should only count a local match in a reference-valued field.
-    if (refs.some(r => r.file.source === "Document") && !partKey.test(entry.name) &&
-      !/^(?:associated.*|blocks.*|takeoffrequiresfreelaunchpoints|homebase|(?:mesh)?collider\d*|sensor\d+|weapon\d+)$/i.test(entry.name) &&
+    if (refs.some(r => r.file.source === "Document") && !partKey.test(entry.name) && !isColliderBinding(entry) &&
+      !/^(?:associated.*|blocks.*|takeoffrequiresfreelaunchpoints|homebase|sensor\d+|weapon\d+)$/i.test(entry.name) &&
       !domainFor(entry.section, entry.name)) return [];
     return refs;
   }
@@ -233,19 +236,23 @@ export class SymbolNavigation {
   }
 
   async renameTarget(uri: string, pos: Position) {
-    const target = this.at(uri, pos);
+    let target = this.at(uri, pos);
+    if (!target && pos.character>0) {
+      const preceding=this.at(uri,{line:pos.line,character:pos.character-1});
+      if (preceding?.range.end.character===pos.character) target=preceding;
+    }
     if (!target || !this.writable(openedFile(uri, this.live)) || !this.writable(target.ref.file)) return;
     const file = this.live.symbolFiles.get(uriKey(target.ref.file.uri));
     if (!file || !this.writable(file.file)) return;
     const doc = await this.read(file.file), name = target.ref.name.toLowerCase();
     const sections = doc.sections.filter(s => s.name.toLowerCase() === name);
     if (sections.length !== 1 || sections[0].line !== target.ref.line || sections[0].start !== target.ref.start) return;
-    const declared = doc.entries.some(e => /^(?:models|submodels)$/i.test(e.section?.name) && /^submodel\d+$/i.test(e.name) &&
-      !e.repeated && e.value.toLowerCase() === name);
+    const declared = doc.entries.some(e => !e.repeated && e.value.toLowerCase()===name && (isColliderDeclaration(e) ||
+      (/^(?:models|submodels)$/i.test(e.section?.name) && /^submodel\d+$/i.test(e.name))));
     if (!declared || !this.validPartName(name)) return;
     const source = this.buffers.get(uriKey(uri)).doc;
     const entry = source.entries.find(e => e.line === pos.line);
-    if (entry && !partKey.test(entry.name)) return;
+    if (entry && !partKey.test(entry.name) && !isColliderBinding(entry)) return;
     return target;
   }
 
@@ -273,7 +280,7 @@ export class SymbolNavigation {
 
   async rename(uri: string, pos: Position, name: string, version: (uri: string) => number | null, cancelled: () => boolean): Promise<{ documentChanges: TextDocumentEdit[] }> {
     const target = await this.renameTarget(uri, pos);
-    if (!target || !this.validPartName(name)) throw invalid("Choose a user-defined submodel and a valid section name.");
+    if (!target || !this.validPartName(name)) throw invalid("Choose a declared submodel or collider and a valid section name.");
     this.checkOverrides(target.ref, name);
     const changes: TextDocumentEdit[] = [];
     for await (const { file, doc } of this.candidates(target.ref, cancelled)) {
@@ -282,7 +289,7 @@ export class SymbolNavigation {
       if (!this.writable(file) || hits.some(h => h.ambiguous)) throw invalid("A reference is read-only or ambiguous in " + file.rel + ".");
       const existing = referenceContext(doc, file.uri, this.live);
       if (name.toLowerCase() !== target.ref.name.toLowerCase() && (existing.locals.has(name.toLowerCase()) ||
-        existing.inheritedParts.some(r => r.name.toLowerCase() === name.toLowerCase()))) throw invalid("A section named [" + name + "] already exists in " + file.rel + ".");
+        [...existing.inheritedParts,...existing.inheritedColliders].some(r => r.name.toLowerCase() === name.toLowerCase()))) throw invalid("A section named [" + name + "] already exists in " + file.rel + ".");
       changes.push({ textDocument: { uri: file.uri, version: version(file.uri) }, edits: hits.map(hit => ({ range: hit.range, newText: name })) });
     }
     if (cancelled()) throw invalid("The document or index changed during rename. Please retry.");

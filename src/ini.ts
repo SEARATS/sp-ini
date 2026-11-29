@@ -25,6 +25,13 @@ export interface IniSource { uri: string; line: number; header: string }
 export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; source?: IniSource }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
 
+export function isColliderDeclaration(entry:IniEntry) {
+  return /^colliders$/i.test(entry.section?.name ?? "") && /^(?:mesh)?collider\d+$/i.test(entry.name);
+}
+export function isColliderBinding(entry:IniEntry) {
+  return isColliderDeclaration(entry) || /^(?:hold\d+_)?collider$/i.test(entry.name);
+}
+
 function parse(text: string) {
   const lines = text.split(/\r\n|\n|\r/);
   const sections: IniSection[] = [], entries: IniEntry[] = [], issues = [], modifiers = [];

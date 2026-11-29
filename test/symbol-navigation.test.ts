@@ -61,6 +61,23 @@ test("rename edits declarations and explicit bindings across a closed inheriting
   assert.equal(await protectedNav.renameTarget(other, pos(2)), undefined);
 });
 
+test("rename a collider from the list, header, system, or cargo hold without editing the model",async()=>{
+  const text="[Colliders]\nMeshCollider1=DeckCol\nCollider1=Bow\n[DeckCol]\nCollider=DeckCol\n[Bow]\nCollider=Sphere\n[FlightDeck]\nCollider=DeckCol\n[Cargo]\nHold1_Collider=Bow\nNotes=DeckCol\nMount=DeckCol";
+  const child="file:///mod/child.ini",derived="#!extend vessels/base.ini\n[SensorSystem1]\nCollider=DeckCol";
+  const catalog=new Catalog();
+  catalog.add({uri:base,rel:"vessels/base.ini",source:"Workspace"},parse(text));
+  const nav=new SymbolNavigation(catalog,new Map([[base,parse(text)],[other,parse(text)],[child,parse(derived)]]));
+  for(const [uri,at] of [[base,pos(1,15)],[base,pos(3)],[base,pos(8,10)],[base,pos(8,16)],[child,pos(2,10)]] as const){
+    const edit=await nav.rename(uri,at,"DeckSensor",()=>null,never);
+    assert.deepEqual(edit.documentChanges.map(d=>[d.textDocument.uri,d.edits.map(e=>e.range.start.line)]),[[base,[3,1,8]],[child,[2]]]);
+  }
+  const bow=await nav.rename(base,pos(10,16),"BowShape",()=>null,never);
+  assert.deepEqual(bow.documentChanges[0].edits.map(e=>e.range.start.line),[5,2,10]);
+  assert.equal(await nav.renameTarget(base,pos(4,11)),undefined);
+  assert.equal(await nav.renameTarget(base,pos(6,11)),undefined);
+  await assert.rejects(nav.rename(base,pos(3),"Bow",()=>null,never),/already exists/);
+});
+
 test("rename rejects duplicate declarations and name collisions", async () => {
   const index = (extra: string) => new SymbolNavigation(new Catalog(), new Map([[base, parse(parts + extra)]]));
   assert.equal(await index("\n[Dish]").renameTarget(base, pos(2)), undefined);
