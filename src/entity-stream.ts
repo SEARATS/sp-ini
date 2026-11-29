@@ -1,7 +1,7 @@
 import { BufferGeometry, Group, LoadingManager, Mesh, MeshPhongMaterial, TextureLoader } from "three";
 import type { EntityChunk, EntityScene } from "./entity-model";
 import { applyEntityTexture, entityGeometry, entityTexture, partNode } from "./entity-viewer";
-import { previewLayer, type DisplaySettings } from "./preview-display";
+import { colorEntityMesh,previewLayer, type DisplaySettings } from "./preview-display";
 
 // Keep a completed view interactive during an edit. On first open, draw arriving assets
 // on the full transform hierarchy so a child can arrive before its parent's geometry.
@@ -38,6 +38,9 @@ export class EntityStream {
       const shape=this.buffers[index] ??= entityGeometry(this.geometry[index]);
       const part=this.parts.find(p=>p.id===chunk.part);
       const surface=new Mesh(shape,new MeshPhongMaterial({color:0xaaaaaa,wireframe:part.collider ? settings.colliderWireframe : settings.meshWireframe}));
+      surface.userData.partId=part.id;
+      surface.userData.meshRole=part.meshRole;
+      if (part.meshRole) colorEntityMesh(surface.material,part.meshRole,!!settings.meshColored,settings.missingTextureColor);
       surface.layers.set(part.collider ? previewLayer.collider : previewLayer.mesh);
       surface.visible=part.visible && !hidden.has(part.id) && (part.collider ? settings.colliders : settings.meshes);
       this.nodes.get(part.id).add(surface);
@@ -52,6 +55,15 @@ export class EntityStream {
     const map=this.maps[index] ??= entityTexture(this.loader,this.textures[index]);
     const surface=this.surfaces.get(chunk.part);
     if (surface) applyEntityTexture(surface.material,map,this.textures[index]);
+  }
+
+  updateRenderMode(settings:DisplaySettings) {
+    for (const part of this.parts) {
+      const surface=this.surfaces.get(part.id);
+      if (!surface) continue;
+      surface.material.wireframe=part.collider ? settings.colliderWireframe : settings.meshWireframe;
+      if (part.meshRole) colorEntityMesh(surface.material,part.meshRole,!!settings.meshColored,settings.missingTextureColor);
+    }
   }
 
   dispose(transferAssets=false) {

@@ -410,10 +410,10 @@ connection.onHover(async (p,token) => {
     await building;
     const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
     const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
-    let details=sectionDetails(effective,section);
-    if (options.flightHoverLink && uri.startsWith("file:") && flightSection.test(id))
-      details+="\n\n[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")";
-    if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return markdown(details);
+    const link=options.flightHoverLink && uri.startsWith("file:") && flightSection.test(id) ?
+      "[Open in Flight view](command:seapower-ini.openFlightSection?"+encodeURIComponent(JSON.stringify([uri,id]))+")" : undefined;
+    const describe=(image?:string)=>markdown([image,sectionDetails(effective,section,!!image),link].filter(Boolean).join("\n\n"));
+    if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return describe();
     const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
     try {
       if (token.isCancellationRequested) return null;
@@ -421,13 +421,12 @@ connection.onHover(async (p,token) => {
       const targets=sectionTargets(effective,section);
       const scene=await entityAssets(effective,uri,catalog,meshes,materials,stock,{},sources,stop.signal,undefined,undefined,targets);
       stop.signal.throwIfAborted();
-      const image=sectionImage(scene,targets);
-      if (image) return markdown(image+"\n\n"+details);
+      return describe(sectionImage(scene,targets));
     } catch(error) {
       if (stop.signal.aborted) return null;
       connection.console.warn("Section preview ["+section.name+"]: "+error.message);
     } finally {listener.dispose();}
-    return markdown(details);
+    return describe();
   }
   const refsToMesh = await meshAt(p);
   const packedHover = (field,mesh=false)=>stockHover(stock,materials,doc,uri,field,catalog,options.imagePreviews !== false,mesh);
