@@ -24,6 +24,13 @@ test("Outline categories nest in source order and enclose their children", () =>
   assert.equal(result[0].range.end.line, 1);
 });
 
+test("Outline shows each section's SystemName beside its header", () => {
+  const doc = parse("[WeaponSystem1] # Gun Port\nSystemName=MK45 // system ID\n[SensorSystem2]\nsystemname=SPS-40\n[WeaponSystem3] # Spare");
+  assert.deepEqual(symbols(doc).map(({name, detail}) => [name, detail]), [
+    ["WeaponSystem1", "MK45"], ["SensorSystem2", "SPS-40"], ["WeaponSystem3", undefined]
+  ]);
+});
+
 test("references and highlights follow ordinal deck links without matching other ships or unrelated integers", async () => {
   const carrier = "[FlightDeck]\nNumberOfLaunchPoints=3\n[LaunchPoint1]\n[LaunchPoint3]\n[Elevator1]\nAssociatedLaunchPoints=1,2\nValue=2";
   const nav = new SymbolNavigation(new Catalog(), new Map([[base, parse(carrier)], [other, parse(carrier)]]));
