@@ -24,10 +24,17 @@ test("Outline categories nest in source order and enclose their children", () =>
   assert.equal(result[0].range.end.line, 1);
 });
 
-test("Outline shows each section's SystemName beside its header", () => {
-  const doc = parse("[WeaponSystem1] # Gun Port\nSystemName=MK45 // system ID\n[SensorSystem2]\nsystemname=SPS-40\n[WeaponSystem3] # Spare");
+test("Outline prefers SystemName and falls back to the inline header comment", () => {
+  const doc = parse([
+    "[WeaponSystem1] # Gun Port", "SystemName=MK45 // system ID",
+    "[SensorSystem2]", "systemname=SPS-40", "[RecoveryPoint2] #Heli E2",
+    "[RecoveryPoint3] // Planes, VTOL->STOL E2", "SystemName=",
+    "[Elevator1]; Aft ; sp-ini-ignore duplicate-section",
+    "[General] ; sp-ini-ignore duplicate-section", "# Separate comment", "[Physics]"
+  ].join("\n"));
   assert.deepEqual(symbols(doc).map(({name, detail}) => [name, detail]), [
-    ["WeaponSystem1", "MK45"], ["SensorSystem2", "SPS-40"], ["WeaponSystem3", undefined]
+    ["WeaponSystem1", "MK45"], ["SensorSystem2", "SPS-40"], ["RecoveryPoint2", "Heli E2"],
+    ["RecoveryPoint3", "Planes, VTOL->STOL E2"], ["Elevator1", "Aft"], ["General", undefined], ["Physics", undefined]
   ]);
 });
 
