@@ -1,0 +1,45 @@
+import {family,type Catalog} from "./catalog";
+import {isColliderDeclaration,type IniEntry,type IniSection,type parse} from "./ini";
+import {unitHints} from "./unit-hints";
+import {expected,valueRule} from "./values";
+
+type Doc=ReturnType<typeof parse>;
+// Keep user-authored labels, values and comments literal in Markdown.
+function code(value:string) {
+  const fence="\x60".repeat(1+Math.max(0,...(value.match(/\x60+/g) ?? []).map(s=>s.length)));
+  return fence+" "+value+" "+fence;
+}
+export const markdown=(value:string)=>({contents:{kind:"markdown" as const,value}});
+
+export function sectionDetails(doc:Doc,s:IniSection) {
+  if (/^colliders$/i.test(s.name)) {
+    const defs=new Map(doc.sections.map(item=>[item.name.toLowerCase(),item]));
+    const list=s.keys.filter(isColliderDeclaration);
+    const rows=list.map(k=>{
+      const target=defs.get(k.value.toLowerCase()),mesh=/^mesh/i.test(k.name);
+      const type=target?.keys.find(e=>/^collider$/i.test(e.name))?.value;
+      return "- "+code(k.value)+" · "+(!target ? "missing section" : mesh ? "mesh"+(type ? " "+code(type) : "") : code(type || "Box"));
+    });
+    return [code("[Colliders]")+" · "+list.length+" listed",...rows].join("\n");
+  }
+  const keys=s.keys,heading=code("["+s.name+"]");
+  const important=keys.filter(e=>/^(?:type|systemname|mesh|resourcesmesh|material|parent|position|rotation|mount|collider|spawnposition|rideposition|associatedlaunchpoints|associatedrecoverypoints)$/i.test(e.name));
+  const fields=important.length ? important : keys.slice(0,5);
+  return [heading+" · "+keys.length+(keys.length===1 ? " property" : " properties"),...fields.map(e=>code(e.name+"="+e.value))].join("  \n");
+}
+
+export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:Catalog) {
+  const tail=doc.lines[entry.line].slice(entry.valueStart+entry.value.length).trimStart();
+  const comment=tail.replace(/^(?:\/\/|;|#)\s*/,"").replace(/sp-ini-ignore.*$/i,"").trim();
+  const group=family(uri,doc),rule=valueRule(group,entry.section?.name,entry.name,catalog);
+  const units=await unitHints(doc,uri,{start:{line:entry.line,character:0},end:{line:entry.line,character:doc.lines[entry.line].length}});
+  const unit=units.map(h=>h.label).join(", ");
+  const item=catalog.schemas(entry.section?.name ?? "",group).map(s=>s.keys.get(entry.name.toLowerCase())).find(Boolean);
+  const rows=[code(entry.name+"="+entry.value)+(unit ? " · "+unit : "")];
+  const description=comment || item?.comment;
+  if(description) rows.push(description.replace(/[\\\x60*_{}[\]()<>#!|]/g,"\\$&"));
+  if(rule) rows.push((rule.inferred ? "Vanilla examples use " : "Expected ")+expected(rule.type)+".");
+  if(item?.example && item.example!==entry.value) rows.push("Example from "+code(item.file.rel)+" · "+code(item.example));
+  else if (!rule && !description && entry.section) rows.push("Defined in "+code("["+entry.section.name+"]")+" on line "+(entry.line+1)+".");
+  return markdown(rows.join("\n\n"));
+}

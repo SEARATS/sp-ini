@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Reference counts open a peek list of uses. The INI Outline hides properties by default. Section hovers show mounted meshes, collider layouts and flight deck plans. Camera distance and pivot height fields show uu.
+
 - INI source links open in the text editor. Right-click a nested divider to increase its priority. Quick Fix can resolve duplicate assignments, invalid enum values and mismatched counts for contiguous numbered entries.
 
 - Find references to INI symbols with Shift+F12, highlight their uses in the current file, and rename declared submodels and colliders with F2. The Outline groups sections under the file’s category headings. Ctrl+T searches indexed units and sections across enabled content folders.

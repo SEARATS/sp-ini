@@ -118,7 +118,7 @@ export class SymbolNavigation {
     const refs = this.live.preferred(reference(entry, name, ctx).refs);
     // The completion resolver also suggests same-named sections for arbitrary text.
     // A reverse lookup should only count a local match in a reference-valued field.
-    if (refs.some(r => r.file.source === "Document") && !partKey.test(entry.name) && !isColliderBinding(entry) &&
+    if (refs.some(r => r.file.source === "Document") && !partKey.test(entry.name) && !isColliderBinding(entry) && !/^submodels$/i.test(entry.section?.name) &&
       !/^(?:associated.*|blocks.*|takeoffrequiresfreelaunchpoints|homebase|sensor\d+|weapon\d+)$/i.test(entry.name) &&
       !domainFor(entry.section, entry.name)) return [];
     return refs;
@@ -197,6 +197,42 @@ export class SymbolNavigation {
         bases.some(b => posix.basename(b.path) === filename) || (point.test(name) && headers.some(h => point.test(h.name))))
         yield { file, doc: await this.read(file) };
     }
+  }
+
+  async sectionLenses(uri:string,cancelled:()=>boolean) {
+    const doc=this.buffers.get(uriKey(uri))?.doc;
+    if (!doc) return [];
+    const names=new Set(doc.entries.filter(e=>isColliderDeclaration(e) || /^submodels$/i.test(e.section?.name) ||
+      (/^models$/i.test(e.section?.name) && /^submodel\d+$/i.test(e.name))).map(e=>e.value.toLowerCase()));
+    const sections=doc.sections.filter(s=>names.has(s.name.toLowerCase()) || point.test(s.name));
+    if (!sections.length) return [];
+    const hits=new Map(sections.map(s=>[s.line,[] as Location[]]));
+    const owner=uriKey(uri), queue=[owner], included=new Set(queue);
+    const children=new Map<string,string[]>();
+    for (const [key,{file,bases}] of this.live.symbolFiles) for (const base of bases) {
+      for (const ref of this.baseTargets(file.uri,base.path)) {
+        const parent=uriKey(ref.file.uri);
+        if (!children.has(parent)) children.set(parent,[]);
+        children.get(parent).push(key);
+      }
+    }
+    for (const key of queue) {
+      if (cancelled()) return [];
+      for (const child of children.get(key) ?? []) if (!included.has(child)) {included.add(child);queue.push(child);}
+      const {file}=this.live.symbolFiles.get(key);
+      const source=key===owner ? doc : await this.read(file);
+      const ctx=referenceContext(source,file.uri,this.live);
+      for (const entry of source.entries) for (const t of tokens(entry.value,entry.valueStart)) {
+        if (!names.has(t.name.toLowerCase()) && !point.test(t.name) && !/^\d+$/.test(t.name)) continue;
+        for (const ref of this.targets(entry,t.name,ctx)) if (uriKey(ref.file.uri)===owner && hits.has(ref.line))
+          hits.get(ref.line).push({uri:file.uri,range:span(entry.line,t.start,t.end-t.start)});
+      }
+    }
+    return sections.map(s=>{
+      const locations=hits.get(s.line),range=span(s.line,s.start,s.name.length);
+      return {range,command:{title:locations.length+(locations.length===1 ? " reference" : " references"),
+        command:locations.length ? "seapower-ini.showReferences" : "",arguments:[uri,range.start,locations]}};
+    });
   }
 
   async references(uri: string, pos: Position, includeDeclaration: boolean, cancelled: () => boolean) {
