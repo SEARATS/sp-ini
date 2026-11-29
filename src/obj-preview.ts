@@ -283,6 +283,21 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     const uri = resource || vscode.window.activeTextEditor?.document.uri;
     if (uri && /\.ini$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith",uri,entityType,vscode.ViewColumn.Beside);
   });
+  const flightTarget=new Map<string,string>(), renderedPanels=new Map<string,vscode.WebviewPanel>();
+  const openFlight=vscode.commands.registerCommand("seapower-ini.openFlightSection",async (source:string,id:string)=>{
+    const document=vscode.window.activeTextEditor?.document;
+    if (!document || document.uri.scheme!=="file" || typeof source!=="string" ||
+        vscode.Uri.parse(source).toString()!==document.uri.toString() || !/\.ini$/i.test(document.uri.path) ||
+        !/^(?:flightdeck|(?:elevator|launchpoint|recoverypoint|taxipath|taxipoint)\d+)$/.test(id)) return;
+    const key=document.uri.toString(),panel=renderedPanels.get(key);
+    if (panel) {
+      panel.reveal(panel.viewColumn);
+      if(await panel.webview.postMessage({type:"focusFlight",id})) return;
+    }
+    flightTarget.set(key,id);
+    try {await vscode.commands.executeCommand("vscode.openWith",document.uri,entityType,vscode.ViewColumn.Beside);}
+    catch(error) {flightTarget.delete(key);throw error;}
+  });
   const entity = vscode.window.registerCustomEditorProvider(entityType, {
     resolveCustomTextEditor(document,panel) {
       panel.webview.options = {enableScripts:true,localResourceRoots:[dist]};
@@ -363,7 +378,12 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         }
         if (message.type === "entityRendered") {
           const next=stagedSources.get(message.version);
-          if (message.applied && next) sources=next;
+          if (message.applied && next) {
+            sources=next;
+            const key=document.uri.toString(),id=flightTarget.get(key);
+            renderedPanels.set(key,panel);
+            if (id) {flightTarget.delete(key);void panel.webview.postMessage({type:"focusFlight",id});}
+          }
           stagedSources.delete(message.version);
           return;
         }
@@ -380,11 +400,14 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         cancel(); timer = setTimeout(update,350);
       });
       const indexed = onIndexChanged(()=>void update());
-      panel.onDidDispose(()=>{cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
+      panel.onDidDispose(()=>{
+        const key=document.uri.toString();
+        if(renderedPanels.get(key)===panel) renderedPanels.delete(key);
+        flightTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
       showViewer(panel, document.uri);
     }
   });
-  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
+  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
 }
 
 export { registerObjPreview };

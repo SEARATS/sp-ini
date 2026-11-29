@@ -93,7 +93,8 @@ async function activate(context) {
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
     { documentSelector: [{ language: "seapower-ini", scheme: "file" }, { language: "seapower-ini", scheme: "untitled" },
         { language: "wavefront-obj", scheme: "file" }, {scheme:"file",pattern:"**/*.[mM][aA][tT]"}],
-      initializationOptions: {...options(),previewCacheDirectory:vscode.Uri.joinPath(context.globalStorageUri,"entity-assets-v1").fsPath}, middleware: {
+      markdown:{isTrusted:{enabledCommands:["seapower-ini.openFlightSection"]}},
+      initializationOptions: {...options(),flightHoverLink:true,previewCacheDirectory:vscode.Uri.joinPath(context.globalStorageUri,"entity-assets-v1").fsPath}, middleware: {
         async provideDocumentLinks(doc, token, next) {
           const links = await next(doc, token);
           for (const link of links || []) {
@@ -129,8 +130,11 @@ async function activate(context) {
   await client.start();
   context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
     params=>client.sendRequest("seapower/formSuggestions",params)));
-  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.findReferences",(uri:string,at:{line:number;character:number})=>
-    vscode.commands.executeCommand("editor.action.findReferences",vscode.Uri.parse(uri),new vscode.Position(at.line,at.character))),
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.showReferences",(uri:string,at:{line:number;character:number},hits:import("vscode-languageserver").Location[])=>{
+    const locations=hits.map(({uri,range:{start,end}})=>new vscode.Location(vscode.Uri.parse(uri),
+      new vscode.Range(start.line,start.character,end.line,end.character)));
+    return vscode.commands.executeCommand("editor.action.peekLocations",vscode.Uri.parse(uri),new vscode.Position(at.line,at.character),locations,"peek");
+  }),
     vscode.languages.registerInlineCompletionItemProvider("seapower-ini",{
       async provideInlineCompletionItems(doc,position,context,token) {
         const prefix=doc.lineAt(position.line).text.slice(0,position.character);
