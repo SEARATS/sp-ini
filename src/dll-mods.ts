@@ -83,10 +83,14 @@ const dllIds=new Map(Object.entries(dllProfiles).map(([profile,dll])=>[dll.toLow
 
 export class DllMods {
   private readonly detected=new Set<Profile>();
+  readonly files=new Map<string,Profile>();
   constructor(private readonly settings:DllSettings={}) {}
-  detect(filename:string) {
+  detect(filename:string,full?:string) {
     const id=dllIds.get(filename.toLowerCase());
-    if (id) this.detected.add(id);
+    if (id) {
+      this.detected.add(id);
+      if (full) this.files.set(full,id);
+    }
   }
   enabled(id:Profile) {
     const mode=this.settings[id];

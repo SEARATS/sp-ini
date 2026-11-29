@@ -2,7 +2,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import { isColliderDeclaration, parse, sectionGroup, tokens } from "./ini";
-import { children, type ContentRoot } from "./roots";
+import { children, within, type ContentRoot } from "./roots";
 import { VanillaUsage } from "./vanilla-usage";
 import { scalarType } from "./values";
 import {DllMods,type DllSettings} from "./dll-mods";
@@ -14,10 +14,6 @@ const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "a
 const normalize = value => value.replaceAll("\\", "/").toLowerCase();
 export interface CatalogFile {uri:string;rel:string;source:string;full?:string}
 export interface IndexedRef {name:string;line:number;start:number;file:CatalogFile}
-function within(root: string, full: string) {
-  const rel = path.relative(root,full);
-  return rel !== ".." && !rel.startsWith(".."+path.sep) && !path.isAbsolute(rel);
-}
 function uriKey(uri) {
   if (!uri.startsWith("file:")) return uri;
   const url = new URL(uri);
@@ -209,7 +205,7 @@ class Catalog {
   }
 }
 
-async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
+async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean}) {
   const catalog = new Catalog(dllSettings), seen = new Set();
   const originRanks = new Map([...new Set(roots.map(r=>r.origin || r.source))].map((origin,i)=>[origin,i]));
   const resourceRoots = roots.filter(r=>r.source === "Resources");
@@ -217,6 +213,11 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
   const files = [], textureMeta = new Map();
   const manifestGuids = new Map<string,string>();
   const manifests = new Map();
+  function detectDll(dir:string,name:string) {
+    const file=path.join(dir,name);
+    catalog.dllMods.detect(name,file);
+    if (analysis && !analysis.excludes(file)) analysis.index.dllMods.detect(name,file);
+  }
   for (const {dir,source} of roots) {
     if (source !== "Unity mirror" && source !== "Workspace" || manifests.has(dir)) continue;
     manifests.set(dir,await fs.readFile(path.join(dir,"sp-ini-models.json"),"utf8").then(JSON.parse).catch(()=>null));
@@ -237,7 +238,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
       catalog.materialFolders.add(path.relative(base,dir),source,catalog.rank(source));
     for (const entry of childrenHere.sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
-      if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) catalog.dllMods.detect(entry.name);
+      if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) detectDll(dir,entry.name);
       if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) await walk(full, base, source, omit);
       else if (entry.isFile() && /\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|json|txt)$/i.test(entry.name) && !seen.has(full)) {
         seen.add(full);
@@ -254,14 +255,15 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
       }
     }
   }
-  async function detectPlugins(dir:string) {
+  async function detectPlugins(dir:string,omit:string[]) {
+    if (omit.some(root=>within(root,dir))) return;
     for (const item of await children(dir)) {
-      if (item.isFile()) catalog.dllMods.detect(item.name);
-      else if (item.isDirectory()) await detectPlugins(path.join(dir,item.name));
+      if (item.isFile()) detectDll(dir,item.name);
+      else if (item.isDirectory()) await detectPlugins(path.join(dir,item.name),omit);
     }
   }
   for (const { dir, source, origin, omit = [],dllOnly } of roots) {
-    if (dllOnly) { await detectPlugins(dir); continue; }
+    if (dllOnly) { await detectPlugins(dir,omit); continue; }
     catalog.sourceRanks.set(source,originRanks.get(origin || source));
     const mirrorOnly = source === "Unity mirror";
     const manifest = manifests.get(dir);
@@ -287,10 +289,10 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
         const stockFolders = new Set((await children(stockDir)).filter(e=>e.isDirectory()).map(e=>e.name.toLowerCase()));
         const packs = entries.filter(e=>e.isDirectory() && !e.name.startsWith(".") && !stockFolders.has(e.name.toLowerCase()))
           .map(e=>path.join(dir,e.name)).filter(p=>p!==stockDir).sort();
-        await walk(dir,dir,source,[stockDir,...packs]);
-        for (const pack of packs) await walk(pack,pack,source);
-        await walk(stockDir,stockDir,source);
-      } else await walk(dir,dir,source);
+        await walk(dir,dir,source,[...omit,stockDir,...packs]);
+        for (const pack of packs) await walk(pack,pack,source,omit);
+        await walk(stockDir,stockDir,source,omit);
+      } else await walk(dir,dir,source,omit);
     } else if (!mirrorOnly) {
       await walk(dir, dir, source, omit);
     }
@@ -328,11 +330,23 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
       else {
         const doc = parse(text), file = batch[i];
         catalog.add(file,doc);
+        if (analysis && !analysis.excludes(file.full)) analysis.index.add(file,doc);
         if (!useResources) for (const entry of doc.entries) {
           if (/^resourcesmaterialfolder$/i.test(entry.name)) catalog.materialFolders.add(entry.value,file.source,catalog.rank(file.source));
         }
       }
     });
+  }
+  if (analysis) {
+    const target=analysis.index;
+    target.sourceRanks=catalog.sourceRanks;
+    for (const [key,file] of catalog.filesByUri) if (!analysis.excludes(file.full)) target.filesByUri.set(key,file);
+    for (const map of ["assets","mirrorModels","mirrorMeshes"] as const) {
+      for (const [key,refs] of catalog[map]) {
+        const allowed=refs.filter(ref=>target.filesByUri.has(uriKey(ref.file.uri)));
+        if (allowed.length) target[map].set(key,allowed);
+      }
+    }
   }
   return catalog;
 }

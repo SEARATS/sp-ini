@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {requireWritableImport} from "./reference-access";
 import { dirname } from "node:path";
 import { colliderType, tagOverride } from "./mesh-names";
 import { meshFlagMatcher, meshFlagSetting } from "./mesh-flags";
@@ -46,6 +47,7 @@ export function saveMeshTagChanges(uri:vscode.Uri, mesh:string, objectName:strin
 }
 
 function checkSidecar(uri:vscode.Uri) {
+  requireWritableImport(uri);
   const sidecar = vscode.Uri.file(meshSidecar(uri.fsPath)).toString();
   if (vscode.workspace.textDocuments.some(doc => doc.uri.toString() === sidecar && doc.isDirty)) throw Error("Save your open mesh sidecar first.");
 }
