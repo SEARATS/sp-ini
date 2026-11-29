@@ -6,6 +6,7 @@ import {FlightNetwork} from "./flight-traffic";
 import {imageMarkdown} from "./materials";
 import {objectColor,previewColors,selectedWidgetColor} from "./preview-colors";
 import {flightSection,type SectionTargets} from "./section-targets";
+import {emitterWidgetMarks,type WidgetMark} from "./particle-preview";
 
 interface Face {a:Vector3;b:Vector3;c:Vector3;color:number;layer:number;wire:boolean}
 const width=238, height=154;
@@ -35,7 +36,7 @@ function segment(image:PNG,a:Vector3,b:Vector3,color:number) {
   }
 }
 
-function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],ring?:{center:Vector2;radius:number}) {
+function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:WidgetMark[],ring?:{center:Vector2;radius:number}) {
   const image=new PNG({width,height}),depth=new Float64Array(width*height).fill(-Infinity),layers=new Int8Array(width*height).fill(-1);
   const project=(p:Vector3)=>new Vector3(width/2+(p.x-center.x)*scale,height/2+(p.y-center.y)*scale,p.z);
   for (const face of faces) {
@@ -56,6 +57,11 @@ function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],ring?:{c
     }
   }
   const screenPath=path.map(project);
+  for (const mark of marks) {
+    const a=project(mark.a),color=mark.color*256+255;
+    if (mark.b) segment(image,a,project(mark.b),color);
+    else segment(image,new Vector3(a.x-1,a.y,a.z),new Vector3(a.x+1,a.y,a.z),color);
+  }
   const yellow=selectedWidgetColor*256+255;
   for (let i=1;i<screenPath.length;i++) segment(image,screenPath[i-1],screenPath[i],yellow);
   for (const p of screenPath.slice(1,-1)) {
@@ -81,6 +87,8 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
   const color=new Color();
   const meshes: {node:Mesh;layer:number;tint:number;wire:boolean;primary:boolean}[]=[];
   const target=new Box3(), origin=new Vector3();
+  const marks=(scene.particles ?? []).flatMap(emitterWidgetMarks);
+  for (const {a,b} of marks) {target.expandByPoint(a);if (b) target.expandByPoint(b);}
   view.model.updateMatrixWorld(true);
   view.nodes.get("models")?.getWorldPosition(origin);
   // Prefer the rendered mount to the generic system marker at its pivot.
@@ -108,6 +116,12 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
   if (!meshes.length || (!all && id!=="flightdeck" && target.isEmpty())) return;
   const offset=target.isEmpty() ? new Vector3() : target.getCenter(new Vector3()).sub(origin);
   const camera=hoverCamera(offset,flight),bounds=new Box2(),focus=new Box2(),faces:Face[]=[];
+  function projectMark(p:Vector3) {
+    const x=p.dot(camera.right),y=p.dot(camera.down),xy=new Vector2(x,y);
+    focus.expandByPoint(xy);bounds.expandByPoint(xy);
+    return new Vector3(x,y,p.dot(camera.eye));
+  }
+  const projectedMarks=marks.map(({a,b,color})=>({a:projectMark(a),b:b && projectMark(b),color}));
   const v=new Vector3(),xy=new Vector2(),u=new Vector3(),normal=new Vector3();
   for (const {node,layer,tint,wire,primary} of meshes) {
     const attr=node.geometry.getAttribute("position"),indices=node.geometry.index;
@@ -137,8 +151,8 @@ export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
     const p=anchor.localToWorld(new Vector3(-x,y,z));
     return new Vector3(p.dot(camera.right),p.dot(camera.down),p.dot(camera.eye));
   }) : [];
-  const overview=render(faces,center,scale,path,!aggregate && radius<height/2 ? {center:mid,radius} : undefined);
-  const detail=render(faces,mid,zoom,path);
+  const overview=render(faces,center,scale,path,projectedMarks,!aggregate && radius<height/2 ? {center:mid,radius} : undefined);
+  const detail=render(faces,mid,zoom,path,projectedMarks);
   const placement=flight ? "Deck plan" : all ? "Collider layout" : "Placement";
   return "| "+placement+" | Close-up |\n| --- | --- |\n| "+imageMarkdown(placement,overview,14000,true)+" | "+imageMarkdown("Close-up",detail,14000,true)+" |";
 }

@@ -45,6 +45,7 @@ export interface EntityPart {
   hullCollider?: boolean;
 }
 export interface EntityScene {
+  particles?:import("./entity-particles").EntityEmitter[];
   flightDeck?:FlightDeckLayout;
   parts: EntityPart[];
   elevators?: EntityElevator[];
@@ -225,10 +226,15 @@ export function expandEntityIni(text: string, uri?: string) {
     start = end.line+1;
   }
   const expanded = start ? parse(output.concat(doc.lines.slice(start)).join("\n")) : doc;
+  const authoredLine=(line:number)=>originalLines[line] ?? start+line-output.length;
   if (uri) for (const section of expanded.sections) {
-    const line = originalLines[section.line] ?? start + section.line - output.length;
+    const line = authoredLine(section.line);
     const header = doc.lines[line].trimStart().split("]",1)[0].slice(1);
     section.source = {uri,line,header};
+    for (const key of section.keys) {
+      const keyLine=authoredLine(key.line);
+      key.source={uri,header,line:keyLine,property:{headerLine:line,name:doc.lines[keyLine].split("=",1)[0].trim()}};
+    }
     const detail=sectionDetail(section);
     if (detail) section.source.detail=detail;
   }
