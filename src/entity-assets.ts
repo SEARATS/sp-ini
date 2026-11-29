@@ -17,6 +17,7 @@ import { entitySpins } from "./entity-spins";
 import { elevatorTravel } from "./elevator-travel";
 import { airGroupPerformance } from "./flight-speeds";
 import { flightDeckLayout } from "./flight-traffic";
+import {silhouettePart} from "./silhouette";
 
 async function previewTexture(image: PNG, opaque: boolean): Promise<EntityScene["textures"][number]> {
   let alpha: "opaque" | "cutout" | "blend" = "opaque";
@@ -61,7 +62,8 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, hover?:SectionTargets) {
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette") {
+  const hover=mode==="silhouette" ? undefined : mode;
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
@@ -89,6 +91,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
     scene.parts.push(part);
+    if (mode==="silhouette" && !silhouettePart(part)) return;
     if (hoverSection==="colliders" && !part.collider) return;
     if (hoverSection && part.id!=="models" && !hover.roles.has(part.id) &&
         !(hoverSection==="colliders" && part.collider) && !(flightHover && scene.elevators.some(e=>e.part===part.id))) return;
@@ -125,7 +128,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
     part.geometry = geometry.get(key);
     if (part.geometry!==undefined) await emit?.({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined});
-    if (!hoverSection && part.geometry !== undefined && material) {
+    if (mode!=="silhouette" && !hoverSection && part.geometry !== undefined && material) {
       // One background texture job at a time leaves the mesh lane free and bounds decoded image memory.
       textureWork=textureWork.then(async()=>{
         await yieldToIO();
@@ -172,6 +175,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   }
   try {
     for (const definition of definitions) await loadGeometry(definition);
+    if (mode==="silhouette") return scene;
     if (hoverSection) {
       const objects=entityObjects(doc,scene.parts,scene.elevators);
       scene.objects=flightHover || hoverSection==="colliders" ? objects : objects.filter(o=>hover.roles.has(o.id));
