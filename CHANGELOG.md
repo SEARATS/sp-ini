@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Expand **Particles** to toggle emitters. **Widget** is the default and shows emission points, bounds, and velocity. Hover an emitter in the INI to see its widget on the hull. Ctrl+click an emitter in the preview to open its INI assignment. The **Objects** checkbox controls object markers.
+
 - Right-click a Blender file and choose **Export Referenced Meshes…** to save the meshes used by project INIs in one OBJ or BLEND. The default format is configurable.
 
 - Ship and submarine propellers turn in their configured directions. Fixed-wing aircraft spin their idle blades during engine startup, then switch to their in-flight propeller meshes.
