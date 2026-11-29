@@ -34,7 +34,6 @@ export function outputStat(file: string) {
 export function materialPath(obj: string) { return obj.slice(0, -extname(obj).length) + ".mtl"; }
 
 function runBlender(blender: string, source: string, target: string, format: ExportFormat | "preview", signal?: AbortSignal) {
-  signal?.throwIfAborted();
   const operator = format === "obj" ? "wm.obj_export" : "export_scene.fbx";
   const options = format === "preview" ? "global_scale=1.0, bake_anim=False, path_mode='COPY', embed_textures=True"
     : `global_scale=${blendScales[format]}, path_mode='RELATIVE'`;
@@ -46,9 +45,14 @@ function runBlender(blender: string, source: string, target: string, format: Exp
     `result = bpy.ops.${operator}(filepath=target, check_existing=False, ${options})`,
     "if 'FINISHED' not in result: raise RuntimeError('Blender cancelled the export')"
   ].join("\n");
+  return runBlendScript(blender,source,["--python-expr",script],[source,target],signal);
+}
+
+export function runBlendScript(blender: string, source: string, script: string[], args: string[], signal?: AbortSignal) {
+  signal?.throwIfAborted();
   return new Promise<void>((resolve, reject) => {
     const child = spawn(blender, ["--background", "--factory-startup", "--disable-autoexec", source,
-      "--python-exit-code", "1", "--python-expr", script, "--", source, target], {windowsHide:true, stdio:["ignore","pipe","pipe"]});
+      "--python-exit-code", "1", ...script, "--", ...args], {windowsHide:true, stdio:["ignore","pipe","pipe"]});
     let log = "";
     const capture = (chunk: Buffer) => { log = (log + chunk.toString()).slice(-4096); };
     child.stdout.on("data", capture);
@@ -80,6 +84,10 @@ export async function readBlendPreview(source: string, configured: string | unde
 
 const active = new Set<string>();
 export async function exportBlend(blender: string, source: string, target: string, format: ExportFormat) {
+  return writeBlendExport(source, target, format, () => runBlender(blender, source, target, format));
+}
+
+export async function writeBlendExport(source: string, target: string, format: ExportFormat | "blend", write: () => Promise<void>) {
   if (extname(source).toLowerCase() !== ".blend" || extname(target).toLowerCase() !== "." + format)
     throw Error("Choose a .blend source and a ." + format + " destination.");
   const key = process.platform === "win32" ? target.toLowerCase() : target;
@@ -101,7 +109,7 @@ export async function exportBlend(blender: string, source: string, target: strin
       originals.set(file, saved);
     }
     started = true;
-    await runBlender(blender, source, target, format);
+    await write();
     if (!(await lstat(target)).size) throw Error("Blender produced an empty file.");
     for (const [file, saved] of originals) {
       // Some scenes produce no MTL. Preserve any existing sidecar in that case.
