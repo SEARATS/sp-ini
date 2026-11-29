@@ -18,6 +18,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
+    "onWebviewPanel:seapower-ini.adjustImports",
     "onLanguage:wavefront-obj",
     "workspaceContains:**/_info.ini",
     "workspaceContains:**/*.[mM][aA][tT]"
@@ -54,6 +55,12 @@
       }
     ],
     "configurationDefaults": {
+      "files.readonlyInclude": {
+        "**/workshop/content/1286220/**": true,
+        "**/Sea Power_Data/StreamingAssets/original/**": true,
+        "/**/workshop/content/1286220/**": true,
+        "/**/Sea Power_Data/StreamingAssets/original/**": true
+      },
       "[seapower-ini]": { "outline.showProperties": false },
       "[wavefront-obj]": {
         "editor.showFoldingControls": "always"
@@ -174,6 +181,12 @@
         "enablement": "editorLangId == seapower-ini && !editorReadonly"
       },
       {
+        "command": "seapower-ini.adjustImports",
+        "title": "Adjust Imports",
+        "category": "Sea Power INI",
+        "enablement": "workspaceFolderCount > 0"
+      },
+      {
         "command": "seapower-ini.refresh",
         "title": "Sea Power INI: Rebuild Content Index"
       },
@@ -225,6 +238,9 @@
       }
     ],
     "menus": {
+      "view/title": [
+        { "command": "seapower-ini.adjustImports", "when": "view == workbench.explorer.fileView && workspaceFolderCount > 0", "group": "seapower" }
+      ],
       "editor/lineNumber/context": [
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
@@ -1664,6 +1680,20 @@
           "default": false,
           "scope": "resource",
           "description": "Open the OBJ source beside its 3D preview."
+        },
+        "seapowerIni.imports.projects": {
+          "type": "array",
+          "items": { "type": "string" },
+          "scope": "resource",
+          "default": [],
+          "description": "Additional projects to index. Relative paths start at the first workspace folder. Manage these in Adjust Imports."
+        },
+        "seapowerIni.imports.excludeFromAnalysis": {
+          "type": "array",
+          "items": { "type": "string" },
+          "scope": "resource",
+          "default": [],
+          "description": "Skip these imports during static analysis. Navigation and previews can still use them. Relative paths start at the first workspace folder."
         },
         "seapowerIni.searchPaths.directory": {
           "type": "string",

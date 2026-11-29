@@ -2,6 +2,7 @@ import {revealSourceDefinition} from "./source-navigation";
 import { randomBytes } from "node:crypto";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
+import {referenceLocked} from "./reference-access";
 import { readBlendPreview } from "./blend-export";
 import { needsFbxReader, readFbx } from "./fbx-reader";
 import { sceneHierarchy, type ModelNode } from "./hierarchy";
@@ -96,7 +97,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         entries = [...tags].map(([name, flags]) => [name, [...flags]]);
       } }
       catch (e) { error = e.message; }
-      return panel.webview.postMessage({ type:"meshFlags", editable, entries, order, error, rules });
+      return panel.webview.postMessage({ type:"meshFlags", editable:editable && !referenceLocked(uri), entries, order, error, rules });
     };
     const watcher = editable && watchMeshTags(uri, sendFlags);
     const ready = panel.webview.onDidReceiveMessage(async message => {
@@ -124,7 +125,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       }
     });
     const changes = vscode.workspace.onDidChangeConfiguration(event => {
-      if (event.affectsConfiguration(meshFlagSetting, uri)) void sendFlags();
+      if (event.affectsConfiguration(meshFlagSetting,uri) || event.affectsConfiguration("files.readonlyExclude",uri)) void sendFlags();
       if (event.affectsConfiguration(colorKey, uri)) void sendColor();
     });
     panel.onDidDispose(() => { ready.dispose(); changes.dispose(); looseChanges.dispose(); if (watcher) watcher.dispose(); });

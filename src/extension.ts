@@ -7,11 +7,13 @@ import { CompletionRequest, LanguageClient, ProgressType, TransportKind } from "
 import type { CompletionItem, CompletionList } from "vscode-languageclient/node";
 import { randomUUID } from "node:crypto";
 import type { EntityProgress } from "./entity-model";
-import { referencePatterns,referenceRoots } from "./previews";
+import { referencePatterns } from "./previews";
+import { protectCustomWorkshopFolders } from "./reference-access";
 import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
 import { registerIniForm } from "./ini-form-editor";
+import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 let client;
@@ -62,6 +64,7 @@ function registerObjFolding() {
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
   return { dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+    imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
@@ -129,7 +132,11 @@ async function activate(context) {
         }
       } });
   await client.start();
-  context.subscriptions.push(registerIniForm(context,()=>referenceRoots(options()),
+  await protectCustomWorkshopFolders();
+  registerAdjustImports(context,options,indexed.event,
+    (project,donors)=>client.sendRequest("seapower/importData",{project,donors}),
+    (project,donors,token)=>client.sendRequest("seapower/importUsage",{project,donors},token));
+  context.subscriptions.push(registerIniForm(context,
     params=>client.sendRequest("seapower/formSuggestions",params),params=>client.sendRequest("seapower/formValues",params)));
   context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.showReferences",(uri:string,at:{line:number;character:number},hits:import("vscode-languageserver").Location[])=>{
     const locations=hits.map(({uri,range:{start,end}})=>new vscode.Location(vscode.Uri.parse(uri),
@@ -203,11 +210,13 @@ async function activate(context) {
     }),
     vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
+      if (event.affectsConfiguration("seapowerIni.workshopDirectories")) void protectCustomWorkshopFolders();
+      if (event.affectsConfiguration("files.readonlyExclude")) void client.sendNotification("seapower/referenceAccess",options().referenceExceptions);
       if (event.affectsConfiguration("seapowerIni.missingEntries"))
         void client.sendNotification("seapower/missingEntries",options().missingEntries);
       if (event.affectsConfiguration("seapowerIni.unitHints.enabled"))
         void client.sendNotification("seapower/unitHints", options().unitHints);
-      if (["dllMods","blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]
+      if (["imports","dllMods","blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]
         .some(key => event.affectsConfiguration("seapowerIni." + key))) update();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(update)

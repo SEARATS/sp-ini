@@ -12,6 +12,7 @@ export function orderedSources(order?: string[]): SourceId[] {
   return [...new Set([...overrides,...defaultOrder])];
 }
 export interface SearchOptions {
+  imports?: {projects?: string[]; excludeFromAnalysis?: string[]};
   dllMods?:import("./dll-mods").DllSettings;
   search?: SearchSources;
   searchPaths?: {directory?: string; resourcesSubdirectory?: string; dataSubdirectory?: string};
@@ -25,6 +26,27 @@ export interface ContentRoot {
   omit?: string[];
   origin?: SourceId;
   dllOnly?:boolean;
+}
+
+export function within(root:string, full:string) {
+  const rel=path.relative(root,full);
+  return rel!==".." && !rel.startsWith(".."+path.sep) && !path.isAbsolute(rel);
+}
+
+// An imported parent can surround the project being edited. Keep that project's own files.
+export function analysisScope(options:SearchOptions, project?:string, content:ContentRoot[]=[]) {
+  const disabled=(options.imports?.excludeFromAnalysis ?? []).filter(dir=>path.isAbsolute(dir) && (!project || path.relative(dir,project)!==""));
+  const boundaries=disabled.map(dir=>({dir,excluded:true}));
+  const projects=[project,...options.imports?.projects ?? [],...content.filter(r=>r.source==="Workspace" || isModImport(r)).map(r=>r.dir)];
+  for (const dir of projects) {
+    if (dir && disabled.some(p=>within(p,dir)) && !boundaries.some(b=>path.relative(b.dir,dir)==="")) boundaries.push({dir,excluded:false});
+  }
+  boundaries.sort((a,b)=>b.dir.length-a.dir.length);
+  return {excludes:(file:string)=>boundaries.find(b=>within(b.dir,file))?.excluded ?? false,active:disabled.length>0};
+}
+
+export function isModImport(root:ContentRoot) {
+  return !root.dllOnly && ["localMods","installedMods","userMods","workshop","game"].includes(root.origin);
 }
 
 async function children(dir) {
@@ -52,10 +74,14 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   const resolvePaths = (parents: string[], setting: string) => path.isAbsolute(setting)
     ? [path.resolve(setting)] : parents.map(dir => path.resolve(dir,setting));
   const settings = options.searchPaths || {};
-  const parents = resolvePaths(workspaces,settings.directory?.trim() || "Assets");
+  const projects=[...workspaces];
+  for (const dir of options.imports?.projects ?? []) {
+    if (path.isAbsolute(dir) && !projects.some(p=>path.relative(p,dir)==="")) projects.push(dir);
+  }
+  const parents = resolvePaths(projects,settings.directory?.trim() || "Assets");
   const resources = new Set(resolvePaths(parents,settings.resourcesSubdirectory?.trim() || "Resources"));
   const data = new Set(resolvePaths(parents,settings.dataSubdirectory?.trim() || "StreamingAssets"));
-  const projectPaths = [...new Set([...resources,...data,...resolvePaths(workspaces,"Assets/Resources"),...resolvePaths(workspaces,"Assets/StreamingAssets")])];
+  const projectPaths = [...new Set([...resources,...data,...resolvePaths(projects,"Assets/Resources"),...resolvePaths(projects,"Assets/StreamingAssets")])];
   const order = orderedSources(search.order);
   const sorted = () => result.sort((a,b)=>order.indexOf(a.origin)-order.indexOf(b.origin));
   const add = (dir: string, source: string, origin: SourceId) => {
@@ -66,9 +92,10 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
       if (item.isDirectory() && accept(item.name)) add(path.join(dir, item.name), label + " " + item.name, origin);
     }
   };
-  for (const dir of workspaces) {
-    if (search.projectRoot !== false) result.push({dir,source:"Workspace",origin:"projectRoot",omit:projectPaths});
-    if (search.mirror !== false) result.push({dir,source:"Unity mirror",origin:"mirror",omit:projectPaths});
+  for (const dir of projects) {
+    const omit=[...projectPaths.filter(p=>within(dir,p)),...projects.filter(p=>path.relative(dir,p)!=="" && within(dir,p))];
+    if (search.projectRoot !== false) result.push({dir,source:"Workspace",origin:"projectRoot",omit});
+    if (search.mirror !== false) result.push({dir,source:"Unity mirror",origin:"mirror",omit});
   }
   if (search.data !== false) for (const dir of data) add(dir,"Data","data");
   if (search.resources !== false) for (const dir of resources) add(dir,"Resources","resources");
