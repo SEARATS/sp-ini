@@ -110,7 +110,7 @@ export const run = async () => {
     outcomes.push("Assembled Spruance with nested and repeated submodels and variant selector");
     await renderedModel(port,()=>{
       const roots = Array.from(document.querySelectorAll("#outline > ul > li > details > summary")).map(el=>el.textContent);
-      const row = Array.from(document.querySelectorAll<HTMLElement>("#outline [title]")).find(el=>el.title.startsWith("[SensorSystem2]\nSPS-40\nMount=SPS_40"));
+      const row = Array.from(document.querySelectorAll<HTMLElement>("#outline [title]")).find(el=>el.title.startsWith("[SensorSystem2] SPS-40\nMount=SPS_40"));
       if (roots.join("/")!=="Meshes/Colliders/Objects" || !row) return "waiting for sensor tree";
       const checkbox = row.querySelector("input"), objects = document.querySelector<HTMLInputElement>("#objects");
       if (!checkbox?.checked) return "missing sensor marker";

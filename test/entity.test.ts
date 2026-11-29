@@ -112,7 +112,7 @@ test("deck squares and taxi ribbons use authored positions and update when a way
   lift.geometry.computeBoundingBox();
   assert.ok(lift.geometry.boundingBox.getSize(new Vector3()).y < 1e-6);
   const path = view.widgets.get(id), previous = path.geometry;
-  assert.equal(previous.index.count,18);
+  assert.equal(previous.index.count,30); // Three path segments and two waypoint diamonds, each a quad.
   for (const index of [3,4,5]) assert.ok(!view.widgets.has("object:taxipath"+index));
   assert.ok(patchEntity(view,before,scene(ini.replace("1,2,1|","2,2,1|"))));
   assert.notEqual(path.geometry,previous);
