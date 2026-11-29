@@ -58,7 +58,7 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { blenderPath:config.get("blenderPath"), unitHints: config.get("unitHints.enabled"), search: config.get("search"), searchPaths: config.get("searchPaths"),
+  return { dllMods:config.get("dllMods"), blenderPath:config.get("blenderPath"), unitHints: config.get("unitHints.enabled"), search: config.get("search"), searchPaths: config.get("searchPaths"),
     gameDirectory: config.get("gameDirectory"), localModDirectories: config.get("localModDirectories"),
     workshopDirectories: config.get("workshopDirectories") };
 }
@@ -147,7 +147,7 @@ async function activate(context) {
   };
   const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
   const textures = ["[pP][nN][gG]","[jJ][pP][gG]","[jJ][pP][eE][gG]","[tT][gG][aA]","[dD][dD][sS]"];
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
+  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
   const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT]," + textures.join(",") + "}", false, true, false);
   let timer;
   const schedule = () => {
@@ -189,7 +189,7 @@ async function activate(context) {
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration("seapowerIni.unitHints.enabled"))
         void client.sendNotification("seapower/unitHints", options().unitHints);
-      if (["blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]
+      if (["dllMods","blenderPath","search", "searchPaths", "gameDirectory", "localModDirectories", "workshopDirectories"]
         .some(key => event.affectsConfiguration("seapowerIni." + key))) update();
     }),
     vscode.workspace.onDidChangeWorkspaceFolders(update)

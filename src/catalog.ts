@@ -4,6 +4,7 @@ import { pathToFileURL } from "node:url";
 import { isColliderDeclaration, parse, sectionGroup, tokens } from "./ini";
 import { children, type ContentRoot } from "./roots";
 import { scalarType } from "./values";
+import {DllMods,type DllSettings} from "./dll-mods";
 import { MaterialFolders } from "./material-folders";
 import { modelResourcePath } from "./model-resource-path";
 
@@ -53,6 +54,8 @@ function getOrCreate(map, key, make) {
 }
 
 class Catalog {
+  readonly dllMods:DllMods;
+  constructor(settings?:DllSettings) { this.dllMods=new DllMods(settings); }
   readonly materialFolders = new MaterialFolders();
   sourceRanks = new Map<string,number>();
   rank(source?: string) { return this.sourceRanks.get(source) ?? Number.MAX_SAFE_INTEGER; }
@@ -203,8 +206,8 @@ class Catalog {
   }
 }
 
-async function buildCatalog(roots: ContentRoot[]) {
-  const catalog = new Catalog(), seen = new Set();
+async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings) {
+  const catalog = new Catalog(dllSettings), seen = new Set();
   const originRanks = new Map([...new Set(roots.map(r=>r.origin || r.source))].map((origin,i)=>[origin,i]));
   const resourceRoots = roots.filter(r=>r.source === "Resources");
   const useResources = (await Promise.all(resourceRoots.map(r=>fs.stat(r.dir).then(s=>s.isDirectory(),()=>false)))).some(Boolean);
@@ -231,6 +234,7 @@ async function buildCatalog(roots: ContentRoot[]) {
       catalog.materialFolders.add(path.relative(base,dir),source,catalog.rank(source));
     for (const entry of childrenHere.sort((a, b) => a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
+      if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) catalog.dllMods.detect(entry.name);
       if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) await walk(full, base, source, omit);
       else if (entry.isFile() && /\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|json|txt)$/i.test(entry.name) && !seen.has(full)) {
         seen.add(full);
@@ -247,7 +251,14 @@ async function buildCatalog(roots: ContentRoot[]) {
       }
     }
   }
-  for (const { dir, source, origin, omit = [] } of roots) {
+  async function detectPlugins(dir:string) {
+    for (const item of await children(dir)) {
+      if (item.isFile()) catalog.dllMods.detect(item.name);
+      else if (item.isDirectory()) await detectPlugins(path.join(dir,item.name));
+    }
+  }
+  for (const { dir, source, origin, omit = [],dllOnly } of roots) {
+    if (dllOnly) { await detectPlugins(dir); continue; }
     catalog.sourceRanks.set(source,originRanks.get(origin || source));
     const mirrorOnly = source === "Unity mirror";
     const manifest = manifests.get(dir);
