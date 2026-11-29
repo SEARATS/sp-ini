@@ -35,7 +35,18 @@ async function children(dir) {
   }
 }
 
-async function roots(options: SearchOptions = {}, folders: {uri:string}[] = []) {
+export function containingGame(uri: string): string | undefined {
+  if (!uri.startsWith("file:")) return;
+  let dir = fileURLToPath(uri);
+  while (path.dirname(dir) !== dir) {
+    const parent = path.dirname(dir);
+    if (path.basename(dir).toLowerCase() === "streamingassets" && path.basename(parent).toLowerCase() === "sea power_data")
+      return path.dirname(parent);
+    dir = parent;
+  }
+}
+
+async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], documentGames: string[] = []) {
   const search = options.search || {}, result: ContentRoot[] = [];
   const workspaces = folders.filter(f => f.uri.startsWith("file:")).map(f => fileURLToPath(f.uri));
   const resolvePaths = (parents: string[], setting: string) => path.isAbsolute(setting)
@@ -80,7 +91,10 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = []) 
     for (const match of vdf.matchAll(/"path"\s*"([^"]+)"/gi)) libraries.add(match[1].replaceAll("\\\\", "\\"));
   }
   const explicit = options.gameDirectory || process.env.SEA_POWER_DIR;
-  const games = explicit ? [explicit] : [...libraries].map(dir => path.join(dir, "steamapps/common/Sea Power"));
+  const games = explicit ? [explicit] : [...new Set([
+    ...documentGames, ...folders.map(folder=>containingGame(folder.uri)).filter(Boolean),
+    ...[...libraries].map(dir => path.join(dir, "steamapps/common/Sea Power"))
+  ])];
   const vanilla = [];
   const workshops = new Set(options.workshopDirectories || []);
   for (const game of games) {
