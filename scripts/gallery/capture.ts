@@ -42,8 +42,8 @@ async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
   const uri=vscode.Uri.joinPath(stockIni(),"../usn_lha_tarawa.ini");
   await command("vscode.openWith",uri,"seapower-ini.entity",vscode.ViewColumn.One);
   const port=Number(process.env.SP_GALLERY_PORT);
-  type Gallery={ready():boolean;aim(close:boolean):void;seekTaxi():boolean;step(seconds:number):number};
-  async function frame(input:{close:boolean;i:number}) {
+  type Gallery={ready():boolean;aim(close:boolean):void;seekTaxi():boolean;step(seconds:number):{riding:boolean;doorsClosed:boolean}};
+  async function frame(input:{close:boolean;i:number;last?:boolean}) {
     const gallery=(window as Window & {flightGallery?:Gallery}).flightGallery;
     if (!gallery?.ready()) return "waiting for stock Tarawa";
     const get=<T extends HTMLElement>(selector:string)=>document.querySelector<T>(selector);
@@ -81,14 +81,16 @@ async function tarawaAnimations(screen:Awaited<ReturnType<typeof camera>>) {
       if (input.i===32 || input.i===57) button.click();
       if (input.i===45) get<HTMLInputElement>('.aircraft-model-options:popover-open input').click();
     }
-    const riding=gallery.step(input.close ? 0.26 : 0.12);
-    if (input.close && riding>0) document.body.dataset.galleryRide="true";
-    if (input.close && input.i===71 && !document.body.dataset.galleryRide) throw Error("No aircraft rode the filmed elevator");
+    const pose=gallery.step(input.close ? 0.30 : 0.12);
+    if (pose.riding) document.body.dataset.galleryRide="true";
+    if (input.last && (!document.body.dataset.galleryRide || !pose.doorsClosed))
+      throw Error("Recovery capture ended before the aircraft rode the elevator and the hangar doors closed");
     return "verified controls";
   }
   await renderedModel(port,()=>document.querySelector("canvas") && (window as any).flightGallery?.ready() ? "verified controls" : document.querySelector("[role=status]")?.textContent);
   await screen.gif("34-flight-deck.gif","Tarawa recovery route and aircraft filters",66,i=>renderedModel(port,frame,{close:false,i}));
-  await screen.gif("35-elevator-recovery.gif","Tarawa side elevator carrying a returning aircraft",72,i=>renderedModel(port,frame,{close:true,i}));
+  const frames=112;
+  await screen.gif("35-elevator-recovery.gif","Tarawa side elevator carrying a returning aircraft",frames,i=>renderedModel(port,frame,{close:true,i,last:i===frames-1}));
 }
 
 async function capture(screen) {
