@@ -6,7 +6,10 @@ import {particlePreview,pickEmitter} from "../src/particle-preview";
 import {sectionImage} from "../src/section-preview";
 import type {EntityPart} from "../src/entity-model";
 import {PNG} from "pngjs";
-import {parse} from "../src/ini";
+import {parse,previewSourceRange} from "../src/ini";
+import {entityDocument} from "../src/entity-selection";
+import {Catalog} from "../src/catalog";
+import {Materials} from "../src/materials";
 import type {StockAssets} from "../src/stock-assets";
 
 test("particle placement combines INI offsets with the prefab child and shape transforms",async()=>{
@@ -55,4 +58,27 @@ CavitationNoise=5`),stock,warnings);
   const overview=PNG.sync.read(Buffer.from(panels[0][1],"base64"));
   const alpha=overview.data.filter((_,i)=>i%4===3);
   assert.ok(alpha.includes(95) && alpha.includes(255),"Hull context and emitter overlay should both be visible");
+});
+
+test("emitter navigation selects the authored assignment through overrides and repeats",async()=>{
+  const uri="file:///vessels/base.ini", derived="file:///vessels/derived.ini";
+  const base="[Particles]\n  Cavitation=stock/bubbles\n#!repeat part=FunnelSmoke|BowWave\n{part}=stock/wake\n#!end\n[Other]\nCavitation=other";
+  const override="#!copy vessels/base.ini\n[Particles]\nBowWave=custom/wake\nCavitationPosition=0,0,1";
+  const catalog=new Catalog(), doc=parse(base);
+  catalog.add({uri,rel:"vessels/base.ini",source:"Workspace"},doc);
+  const merged=await entityDocument(override,derived,catalog,new Materials(()=>doc));
+  const stock={read:async()=>[{}]} as unknown as StockAssets;
+  const emitters=await entityParticles(merged,stock,new Set());
+  const destinations=emitters.map(({name,source})=>{
+    const text=source.uri===uri ? base : override;
+    const range=previewSourceRange(text,source);
+    assert.ok(range);
+    return [name,source.uri,range.line,text.split("\n")[range.line].slice(range.start,range.start+range.length)];
+  });
+  assert.deepEqual(destinations,[
+    ["Cavitation",uri,1,"Cavitation"],["BowWave",derived,2,"BowWave"],["FunnelSmoke",uri,3,"{part}"]
+  ]);
+  const source=emitters[0].source;
+  assert.deepEqual(previewSourceRange("\n"+base,source),{line:2,start:2,length:10});
+  assert.equal(previewSourceRange(base.replace("Cavitation=stock/bubbles",""),source),undefined);
 });
