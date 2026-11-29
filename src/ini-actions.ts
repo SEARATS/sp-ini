@@ -32,36 +32,43 @@ function fixes(document, range, diagnostics) {
   return actions;
 }
 
-function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnostics:readonly vscode.Diagnostic[]) {
+type EstimateAreas=(uri:string,text:string,token:vscode.CancellationToken)=>Promise<AreaValues | null>;
+async function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnostics:readonly vscode.Diagnostic[],estimate:EstimateAreas,token:vscode.CancellationToken) {
   const active=diagnostics.filter(d=>d.source==="Sea Power INI" && d.range.intersection(range) &&
     /^missing-common-(section|property)$/.test(String(typeof d.code==="object" ? d.code.value : d.code)));
   if (!active.length) return [];
-  const parsed=parse(doc.getText()),settings=vscode.workspace.getConfiguration("seapowerIni",doc.uri);
+  const version=doc.version,text=doc.getText(),parsed=parse(text),settings=vscode.workspace.getConfiguration("seapowerIni",doc.uri);
   const issues=new MissingEntries(settings.get<MissingSettings>("missingEntries")).check(family(doc.uri.toString(),parsed),parsed);
   const actions:vscode.CodeAction[]=[];
+  let areas:AreaValues | null | undefined;
   for (const issue of issues) {
     const diagnostic=active.find(d=>d.range.start.line===issue.section.line && d.message===issue.message);
     if (!diagnostic) continue;
-    const {fix}=issue,title=fix.kind==="addSection" ? "Add ["+fix.name+"]" : "Set "+fix.name+" in ["+issue.section.name+"]…";
+    let {fix}=issue;
+    let title=fix.kind==="addSection" ? "Add ["+fix.name+"]" : "Set "+fix.name+" in ["+issue.section.name+"]…";
+    if (fix.kind==="addProperty" && isSilhouetteArea(issue.section.name,fix.name)) {
+      if (areas===undefined) areas=await estimate(doc.uri.toString(),text,token).catch(()=>null);
+      if (token.isCancellationRequested || doc.version!==version) return [];
+      const value=areas?.[fix.name.toLowerCase()];
+      if (value!==undefined) {
+        fix={...fix,value};
+        title="Set "+fix.name+" to "+value;
+      }
+    }
     const action=new vscode.CodeAction(title,vscode.CodeActionKind.QuickFix);
     action.diagnostics=[diagnostic];action.isPreferred=true;
-    action.command={title,command:"seapower-ini.applyMissingEntry",arguments:[doc.uri,doc.version,fix]};
+    action.command={title,command:"seapower-ini.applyMissingEntry",arguments:[doc.uri,version,fix]};
     actions.push(action);
   }
   return actions;
 }
 
-function registerIniActions(estimate:(uri:string,text:string)=>Promise<AreaValues | null>) {
+function registerIniActions(estimate:EstimateAreas) {
   const applyMissing=vscode.commands.registerCommand("seapower-ini.applyMissingEntry",async (uri:vscode.Uri,version:number,fix:FormAction)=>{
     const doc=await vscode.workspace.openTextDocument(uri);
     if (fix.kind!=="addSection" && fix.kind!=="addProperty") return;
-    if (fix.kind==="addProperty") {
-      const section=parse(doc.getText()).sections.find(s=>s.line===fix.line);
-      const areas=isSilhouetteArea(section?.name,fix.name) ? await estimate(uri.toString(),doc.getText()).catch(()=>undefined) : undefined;
-      if (doc.version!==version) return vscode.window.showInformationMessage("The INI changed. Run the Quick Fix again.");
-      const suggested=areas?.[fix.name.toLowerCase()];
-      const value=await vscode.window.showInputBox({title:"Set "+fix.name,value:suggested,
-        prompt:suggested ? "Estimated from the model silhouette in m². Press Enter to accept or edit the value." : "Enter the INI value",
+    if (fix.kind==="addProperty" && !fix.value) {
+      const value=await vscode.window.showInputBox({title:"Set "+fix.name,prompt:"Enter the INI value",
         validateInput:input=>input.trim() ? undefined : "Enter a value."});
       if (value===undefined) return;
       fix={...fix,value};
@@ -90,7 +97,8 @@ function registerIniActions(estimate:(uri:string,text:string)=>Promise<AreaValue
     if (section) return vscode.workspace.applyEdit(workspaceEdit(doc, section.edits));
   });
   const provider = vscode.languages.registerCodeActionsProvider("seapower-ini", {
-    provideCodeActions: (doc, range, context) => [...missingFixes(doc,range,context.diagnostics),...fixes(doc,range,context.diagnostics)]
+    provideCodeActions: async (doc, range, context, token) => [
+      ...await missingFixes(doc,range,context.diagnostics,estimate,token),...fixes(doc,range,context.diagnostics)]
   }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] });
   return vscode.Disposable.from(applyMissing, registerHeaderActions(), suppress, toggle, provider);
 }
