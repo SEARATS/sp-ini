@@ -71,6 +71,11 @@ test("rename a collider from the list, header, system, or cargo hold without edi
     const edit=await nav.rename(uri,at,"DeckSensor",()=>null,never);
     assert.deepEqual(edit.documentChanges.map(d=>[d.textDocument.uri,d.edits.map(e=>e.range.start.line)]),[[base,[3,1,8]],[child,[2]]]);
   }
+  for (const at of [pos(3,0),pos(3,8),pos(8,16),pos(1,21)]) {
+    const refs=await nav.references(base,at,false,never);
+    assert.deepEqual(refs.map(r=>[r.uri,r.range.start.line]),[[base,1],[base,8],[child,2]]);
+  }
+  assert.deepEqual(await nav.references(base,pos(11,10),false,never),[]);
   const bow=await nav.rename(base,pos(10,16),"BowShape",()=>null,never);
   assert.deepEqual(bow.documentChanges[0].edits.map(e=>e.range.start.line),[5,2,10]);
   assert.equal(await nav.renameTarget(base,pos(4,11)),undefined);
