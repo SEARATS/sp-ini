@@ -2,7 +2,7 @@ import {Vector3} from "three";
 import {PNG} from "pngjs";
 import {field} from "./entity-model";
 import type {IniSection} from "./ini";
-import {markdown} from "./ini-hover";
+import {markdown,sectionHeading} from "./ini-hover";
 import {imageMarkdown} from "./materials";
 import {weaponArcColors} from "./preview-colors";
 import {angles,bearingRanges} from "./system-arcs";
@@ -108,7 +108,7 @@ export function arcHover(section:IniSection,images:boolean) {
   const pair=elevation && validPair(elevation) ? angles(elevation) : undefined;
   const rangeText=(s:string)=>s===undefined ? "unspecified" : s.split("|").map(range=>validPair(range) ?
     numbers(range).map(v=>v+"°").join(" to ") : "invalid range").join(" / ");
-  const lines=["**"+section.name.replace(/[^\w -]/g,ch=>"\\"+ch)+"**"];
+  const lines=[sectionHeading(section)];
   if (images) {
     const vertical=pair && pair[0]<=pair[1] ? pair : undefined;
     lines.push("| Bearing · bow ↑ | Elevation · level → | Isometric |\n| --- | --- | --- |\n| "+
