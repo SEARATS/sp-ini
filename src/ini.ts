@@ -26,6 +26,9 @@ export interface IniSection { name: string; line: number; start: number; keys: I
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean }
 
 export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
+export function isSilhouetteArea(section:string | undefined,key:string) {
+  return /^general$/i.test(section ?? "") && /^(frontalarea|sidearea|bottomarea)$/i.test(key);
+}
 
 export function sectionDetail(section:IniSection) {
   const label=field(section,"systemname")?.value || section.comment;
