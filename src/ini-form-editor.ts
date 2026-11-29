@@ -1,3 +1,4 @@
+import {revealSourceDefinition} from "./source-navigation";
 import {randomUUID} from "node:crypto";
 import * as path from "node:path";
 import * as vscode from "vscode";
@@ -16,8 +17,16 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
     if (uri) return vscode.commands.executeCommand("vscode.openWith",uri,view);
   });
+  const panels=new Set<vscode.WebviewPanel>();
+  const promote=vscode.commands.registerCommand("seapower-ini.promoteFormHeader",info=>{
+    const panel=[...panels].find(p=>p.active);
+    if (panel && info?.spIniFormHeading) return panel.webview.postMessage({
+      promoteLine:info.spIniFormLine,name:info.spIniFormHeading,version:info.spIniFormVersion});
+  });
   const provider=vscode.window.registerCustomEditorProvider(view,{
     async resolveCustomTextEditor(document,panel) {
+      if (revealSourceDefinition(document,panel)) return;
+      panels.add(panel);
       const web=panel.webview, uri=document.uri;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const readRules=()=>new MissingEntries(vscode.workspace.getConfiguration("seapowerIni",uri).get<MissingSettings>("missingEntries"));
@@ -97,7 +106,7 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
         } catch(error) {await snapshot({error:error.message,inline:msg.inline});}
         finally {writing=false;}
       });
-      panel.onDidDispose(()=>{messages.dispose();changes.dispose();configs.dispose();});
+      panel.onDidDispose(()=>{panels.delete(panel);messages.dispose();changes.dispose();configs.dispose();});
       const nonce=randomUUID();
       web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
       <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}';">
@@ -140,5 +149,5 @@ export function registerIniForm(context:vscode.ExtensionContext,referenceFiles:(
       <script nonce="${nonce}" src="${web.asWebviewUri(vscode.Uri.joinPath(dist,"ini-form-viewer.js"))}"></script></body></html>`;
     }
   },{supportsMultipleEditorsPerDocument:true});
-  return vscode.Disposable.from(open,provider);
+  return vscode.Disposable.from(open,promote,provider);
 }
