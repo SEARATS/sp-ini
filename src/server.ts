@@ -339,7 +339,7 @@ async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line
   if (entry && /^resourcesmaterialfolder$/i.test(entry.name) && position.character > doc.lines[entry.line].indexOf("=")) {
     return catalog.materialFolders.complete(entry,position.character);
   }
-  const info = doc && inspect(doc,uri,position,catalog);
+  const info = doc && inspect(doc,uri,position,catalog,missing);
   if (entry && isMesh(entry, meshColliderSections(doc)) && position.character >= entry.valueStart &&
       position.character <= entry.valueStart + entry.value.length) {
     const refs = await meshes.resolve(doc, uri, entry, catalog, undefined, undefined, true);
