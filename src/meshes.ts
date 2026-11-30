@@ -1,9 +1,9 @@
 import { readBlendPreview } from "./blend-export";
 import { fbxGeometry } from "./fbx-geometry";
 import * as fs from "node:fs/promises";
-import { modelResourcePath } from "./model-resource-path";
+import {modelResources,resourceFiles} from "./model-resources";
 import { PreviewCache } from "./preview-cache";
-import { reference, referenceContext, isMesh } from "./references";
+import { referenceContext, isMesh } from "./references";
 
 const objectHeader = /^\s*o\s+([^#]+?)(?:\s*#.*)?$/;
 
@@ -137,17 +137,7 @@ class MeshFiles {
     if (!entry) return [];
     if (!isMesh(entry, ctx.meshColliders)) return [];
     const models = doc.sections.find(s => /^models$/i.test(s.name));
-    const root = entry.section?.keys.find(k => /^rootmesh$/i.test(k.name) && k.value) ||
-      models?.keys.find(k => /^resourcesroot$/i.test(k.name));
-    if (!root) return [];
-    const resources = entry.section?.keys.find(k => /^resourcesmeshfolder$/i.test(k.name))?.value || ctx.resources;
-    const context = { ...ctx, resources };
-    const {file} = modelResourcePath(root.value);
-    const explicit = /\.(obj|fbx)$/i.test(file);
-    return explicit ? reference(root,file,context).refs : catalog.ordered([
-      ...reference(root,file+".obj",context).refs, ...reference(root,file+".fbx",context).refs,
-      ...catalog.mirrorModels.get(file.toLowerCase()) || [], ...(!all && catalog.mirrorMeshes.get(entry.value.toLowerCase()) || [])
-    ]);
+    return modelResources(entry.section,models).flatMap(r=>resourceFiles(catalog,r));
   }
   async resolve(doc, uri, entry, catalog, ctx = referenceContext(doc, uri, catalog), modelsByUri?: Map<string, Promise<ReturnType<typeof parseObj>>>, all = false) {
     const refs=this.candidates(doc,entry,ctx,all);
@@ -162,6 +152,7 @@ class MeshFiles {
       for (const object of model?.objects || []) {
         if (all || object.name === entry.value) result.push({ file, model, object, name: object.name, line: object.line, start: object.start });
       }
+      if (!all && result.length) break;
     }
     return result;
   }
