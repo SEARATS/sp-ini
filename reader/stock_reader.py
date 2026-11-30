@@ -106,6 +106,23 @@ class StockArchive:
             candidates = [a for a in candidates if a.path_id in ids]
         return candidates[0].read() if len(candidates) == 1 else None
 
+    def prefab_child(self, scope, name):
+        for asset_id in self.paths.get(scope.strip("/").casefold(), ()):
+            if asset_id not in self.prefabs:
+                continue
+            root = obj = self.prefabs[asset_id].read()
+            for segment in name.split("/"):
+                transform = obj.m_Component[0].component.read()
+                children = (c.read().m_GameObject.read() for c in transform.m_Children)
+                obj = next((c for c in children if c.m_Name == segment), None)
+                if obj is None:
+                    break
+            if obj is None and root.m_Name == name:
+                obj = root
+            if obj is not None:
+                return obj
+        return None
+
     @staticmethod
     def image(texture, size=384):
         image = texture.image.convert("RGBA")
@@ -116,6 +133,16 @@ class StockArchive:
 
     def read(self, query):
         kind, name = query["kind"], query["name"]
+        if kind in ("PrefabMesh", "HasPrefabChild"):
+            child = self.prefab_child(query["scope"], name)
+            if kind == "HasPrefabChild":
+                return child is not None
+            for component in child.m_Component if child else ():
+                if component.component.type.name in ("MeshFilter", "SkinnedMeshRenderer"):
+                    ptr = component.component.read().m_Mesh
+                    if ptr.m_PathID:
+                        return {"obj": "o " + name + "\n" + ptr.read().export()}
+            return None
         if kind == "ParticlePrefab":
             for asset_id in self.paths.get(query["scope"].strip("/").casefold(), ()):
                 if asset_id in self.prefabs:
