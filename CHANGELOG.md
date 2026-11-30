@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Submodel previews check the hull before the alternate model. A quick fix adds a missing .obj extension when a loose file contains the requested mesh.
+
 ## 0.15.0 - 2026-11-29
 
 - Open **Supported Code Mods** to check DLL detection and choose Auto, On or Off. **Missing Entry Rules** lets you filter, add and change section or property warnings by unit profile. Both pages are available from Settings and Adjust Imports.
