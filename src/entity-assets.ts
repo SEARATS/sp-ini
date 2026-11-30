@@ -3,14 +3,14 @@ import { createHash } from "node:crypto";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { PNG } from "pngjs";
 import { Catalog, normalize } from "./catalog";
-import { modelResourcePath } from "./model-resource-path";
+import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
 import { MeshFiles, parseObj, triangles } from "./meshes";
 import { referenceContext } from "./references";
 import { StockAssets, resolvedDiffuse } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
-import { entityResourceSources, modelResource } from "./entity-resources";
+import { entityResourceSources } from "./entity-resources";
 import { type parse } from "./ini";
 import { readEntityDefinition, paintTexture, type Appearance } from "./entity-selection";
 import { entitySpins } from "./entity-spins";
@@ -71,7 +71,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   const hoverSection=hover?.id, flightHover=flightSection.test(hoverSection ?? "");
   const parts=definitions.map(d=>d.part);
   if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
-  const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>(), modelFiles = new Map();
+  const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
   const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
   async function chooseModel(key:string) {
@@ -85,6 +85,20 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       warnings.add("Could not read geometry from "+file.rel);
     }
   }
+  async function readPart(root:ModelResource,name:string) {
+    if (resources.groups.has(root.key)) {
+      if (!chosenModels.has(root.key)) chosenModels.set(root.key,await chooseModel(root.key));
+      const source=chosenModels.get(root.key);
+      return source?.lookup(name,source.obj && root.mirrorObjX);
+    }
+    const packed=await stock?.read("PrefabMesh",name,root.stem);
+    if (!packed) return;
+    const digest=createHash("sha256").update(packed.obj).digest("hex");
+    return meshes.previewCache.get(["packed",digest],async()=>{
+      const model=parseObj(packed.obj), object=model.objects.find(o=>o.faces.length);
+      if (object) return triangles(model,object);
+    });
+  }
   const missingDiffuse = new Set<string>();
   await emit?.({kind:"parts",parts:definitions.map(({part})=>({...part}))});
   let textureWork=Promise.resolve(), stopped=false, textureFailure:Error;
@@ -97,32 +111,14 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     if (hoverSection && part.id!=="models" && !hover.roles.has(part.id) &&
         !(hoverSection==="colliders" && part.collider) && !(flightHover && scene.elevators.some(e=>e.part===part.id))) return;
     if (part.primitive || !mesh || /^dummy$/i.test(mesh.value)) return;
-    const {file:root,mirrorObjX} = modelResourcePath(field(mesh.section,"rootmesh")?.value || field(models,"resourcesroot")?.value || "");
-    const folder = field(mesh.section,"resourcesmeshfolder")?.value || ctx.resources || "";
-    const scope = path.join(folder, root);
-    const resource = modelResource(mesh.section,models);
-    const key = JSON.stringify([resource?.key ?? scope,mesh.value,mirrorObjX]);
-    const newGeometry = !geometry.has(key);
+    const roots=modelResources(part.collider ? models : mesh.section,models);
+    const key=JSON.stringify([roots,mesh.value]);
+    const newGeometry=!geometry.has(key);
     if (newGeometry) {
       let data:ReturnType<typeof triangles>;
-      if (resource && resources.groups.has(resource.key)) {
-        if (!chosenModels.has(resource.key)) chosenModels.set(resource.key,await chooseModel(resource.key));
-        const source = chosenModels.get(resource.key);
-        data = await source?.lookup(mesh.value,source.obj && mirrorObjX);
-      } else {
-        const [ref] = await meshes.resolve(doc,uri,{...mesh,name:part.collider ? "Collider" : "Mesh"},catalog,ctx,modelFiles);
-        if (ref) watch?.(ref.file.uri);
-        data = await catalog.withPacked(ref?.file,async()=>meshes.previewTriangles(ref.model,ref.object,mirrorObjX && /\.obj$/i.test(ref.file.full)),async()=>{
-          if (/\.(?:obj|fbx)$/i.test(root)) return;
-          const packed = await stock.read("Mesh",mesh.value,scope);
-          if (packed) {
-            const digest = createHash("sha256").update(packed.obj).digest("hex");
-            return meshes.previewCache.get(["packed",digest],async()=>{
-              const model = parseObj(packed.obj), object = model.objects.find(o=>o.faces.length);
-              if (object) return triangles(model,object);
-            });
-          }
-        });
+      for (const root of roots) {
+        data=await readPart(root,mesh.value);
+        if (data) break;
       }
       if (!data) warnings.add("Missing mesh "+mesh.value);
       geometry.set(key,data ? scene.geometry.push(data)-1 : undefined);

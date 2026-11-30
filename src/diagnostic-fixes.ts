@@ -6,6 +6,8 @@ import type { parse } from "./ini";
 import { ignoredRules } from "./ini-edits";
 import { choices, validValue, valueRule } from "./values";
 import { moveMisplacedKey, placementCode } from "./section-placement";
+import {looseObjCode,modelResources} from "./model-resources";
+import {modelResourcePath} from "./model-resource-path";
 import {deckPointFixes} from "./deck-point-fixes";
 
 export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof parse>,catalog:Catalog,issue:Diagnostic,versioned:boolean):CodeAction[] {
@@ -26,6 +28,14 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
   const replaceValue=(value:string,preferred=false)=>offer("Set "+key.name+" to "+value,
     TextEdit.replace(Range.create(line,key.valueStart,line,key.valueStart+key.value.length),value),preferred);
   switch(issue.code) {
+    case looseObjCode: {
+      if (!/^(rootmesh|resourcesroot)$/i.test(key.name)) break;
+      const models=doc.sections.find(s=>/^models$/i.test(s.name));
+      const target=modelResources(key.section,models).at(-1),file=modelResourcePath(key.value).file;
+      if (target && !target.ext && catalog.assets.has(target.key+".obj") && issue.range.end.character===key.valueStart+file.length)
+        offer("Set "+key.name+" to "+file+".obj",TextEdit.insert({line,character:key.valueStart+file.length},".obj"),true);
+      break;
+    }
     case "missing-reference":
       for (const fix of deckPointFixes(document,doc,catalog,key,issue)) offer(fix.title,fix.edits);
       break;
