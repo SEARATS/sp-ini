@@ -2,12 +2,14 @@ import { CodeActionKind, Range, TextEdit, type CodeAction, type Diagnostic } fro
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { family, type Catalog } from "./catalog";
 import { countDiagnostics } from "./count-diagnostics";
-import type { parse } from "./ini";
+import { field, type IniEntry, type parse } from "./ini";
 import { ignoredRules } from "./ini-edits";
 import { choices, validValue, valueRule } from "./values";
 import { moveMisplacedKey, placementCode } from "./section-placement";
 import {looseObjCode,modelResources} from "./model-resources";
 import {modelResourcePath} from "./model-resource-path";
+import {posix as path} from "node:path";
+import {submodelOrder} from "./submodel-order";
 import {deckPointFixes} from "./deck-point-fixes";
 
 export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof parse>,catalog:Catalog,issue:Diagnostic,versioned:boolean):CodeAction[] {
@@ -28,6 +30,53 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
   const replaceValue=(value:string,preferred=false)=>offer("Set "+key.name+" to "+value,
     TextEdit.replace(Range.create(line,key.valueStart,line,key.valueStart+key.value.length),value),preferred);
   switch(issue.code) {
+    case "missing-prefab-mesh": {
+      const data=issue.data, section=key.section, models=doc.sections.find(s=>/^models$/i.test(s.name));
+      if (!models || data?.name!==key.value || data.section!==section.name ||
+          JSON.stringify(data.scopes)!==JSON.stringify(modelResources(section,models).map(r=>r.key))) break;
+      const root=section===models, eol=document.getText().includes("\r\n") ? "\r\n" : "\n";
+      for (const owner of data.owners ?? []) {
+        const dir=path.dirname(owner), edits:TextEdit[]=[], insert:string[]=[];
+        if (!root && dir===".") continue;
+        for (const [name,value] of [[root ? "ResourcesFolder" : "ResourcesMeshFolder",dir==="." ? "" : dir+"/"],
+          [root ? "ResourcesRoot" : "RootMesh",path.basename(owner)]]) {
+          const current=field(section,name.toLowerCase());
+          if (!current) insert.push(name+"="+value);
+          else if (current.value!==value) edits.push(TextEdit.replace(
+            Range.create(current.line,current.valueStart,current.line,current.valueStart+current.value.length),value));
+        }
+        if (insert.length) edits.push(TextEdit.insert({line:key.line,character:0},insert.join(eol)+eol));
+        if (edits.length) offer("Use mesh from "+owner,edits,data.owners.length===1);
+      }
+      break;
+    }
+    case "submodel-parent-order": {
+      const {registered,late,list}=submodelOrder(doc), child=key.section.name.toLowerCase();
+      if (late.get(child)!==key || [...registered.values()].some(e=>e.repeated)) break;
+      const before=registered.get(child), sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+      const move:IniEntry[]=[], visited=new Set([child]);
+      let parent=key.value.toLowerCase();
+      const order=[...registered.values()], pivot=order.indexOf(before);
+      while (registered.has(parent) && order.indexOf(registered.get(parent))>=pivot && !visited.has(parent)) {
+        visited.add(parent);
+        move.unshift(registered.get(parent));
+        parent=field(sections.get(parent),"parent")?.value.toLowerCase();
+      }
+      if (!move.length || visited.has(parent)) break;
+      if (list) {
+        const eol=document.getText().includes("\r\n") ? "\r\n" : "\n";
+        const edits=move.map(e=>TextEdit.del(Range.create(e.line,0,e.line+1,0)));
+        edits.push(TextEdit.insert({line:before.line,character:0},move.map(e=>doc.lines[e.line]+eol).join("")));
+        offer("Move "+key.value+" before "+key.section.name+" in [Submodels]",edits,true);
+      } else {
+        // Numeric keys determine the order in legacy [Models] lists. Keep each registration's value and comment together.
+        const slots=order.slice(pivot), sorted=[...move,...slots.filter(e=>!move.includes(e))];
+        const edits=sorted.flatMap((entry,i)=>entry===slots[i] ? [] : [TextEdit.replace(
+          Range.create(entry.line,entry.start,entry.line,entry.start+entry.name.length),slots[i].name)]);
+        offer("Load "+key.value+" before "+key.section.name+" in [Models]",edits,true);
+      }
+      break;
+    }
     case looseObjCode: {
       if (!/^(rootmesh|resourcesroot)$/i.test(key.name)) break;
       const models=doc.sections.find(s=>/^models$/i.test(s.name));

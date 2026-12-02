@@ -180,6 +180,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-listBackground,var(--vscode-editor-background));
         border:1px solid var(--vscode-dropdown-border,var(--vscode-panel-border)); }
       #aircraft-filter .aircraft-model-options label { display:flex; padding:2px 5px; cursor:pointer; }
+      #elevator-style { margin-left:auto; }
       .aircraft-model-options label:hover { background:var(--vscode-list-hoverBackground); }
       .check-disclosure:not([hidden]) { display:grid; grid-template-columns:var(--check-size) 1fr; align-items:start; column-gap:var(--branch-gap); }
       .check-disclosure > input[type=checkbox] { font-size:inherit; width:var(--check-size); height:var(--check-size); margin-top:calc((var(--branch-height) - var(--check-size)) / 2); }
@@ -213,6 +214,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
       <div class="render-controls" hidden><label><input id="objects" type="checkbox" aria-label="Show object markers" checked>Object markers</label></div>
       <div id="arc-filter" hidden><label><input id="arcs" type="checkbox" checked>System arcs</label></div>
+      <div id="deckZones-filter" hidden><label><input id="deckZones" type="checkbox" checked>Deck zones</label></div>
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
       <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div>
@@ -223,7 +225,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         <select id="particle-mode" aria-label="Particle render mode"><option value="debug" title="Emission points, bounds and mean velocity over one second">Widget</option>
           <option value="particles">Particles</option></select>
       </div>
-      <details id="elevators" hidden><summary>Elevators</summary><ul></ul></details>
+      <details id="elevators" hidden><summary>Elevators<select id="elevator-style" aria-label="Elevator render mode"><option value="colored">Colored</option><option value="wireframe">Wireframe</option><option value="shaded">Shaded</option></select></summary><ul></ul></details>
       <div id="aircraft-filter" class="check-disclosure" hidden><input id="aircraft" aria-label="Simulate aircraft" type="checkbox"><details><summary>Aircraft</summary>
       <ul><li><label><input data-flight-phase="launch" type="checkbox">Launch</label></li>
       <li><label><input data-flight-phase="recovery" type="checkbox">Recovery</label></li>

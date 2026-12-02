@@ -3,14 +3,15 @@ import { MeshPhongMaterial, Mesh, type Color, type Material, type Object3D } fro
 import { isColliderName } from "./mesh-names";
 import { missingTextureColors, type MissingTextureColor } from "./missing-textures";
 
-export const previewLayer = { mesh:0, collider:1, widget:2, highlight:3, arc:4, route:5, elevator:6, aircraft:7 } as const;
+export const previewLayer = { mesh:0, collider:1, widget:2, highlight:3, arc:4, route:5, elevator:6, aircraft:7, zone:8 } as const;
 
 // World-space guide sizes in Sea Power units.
 export const previewSize = {arcRadius:0.225, aircraftSide:0.03, widget:0.024, taxiWidth:0.006} as const;
 
-export function placeAircraftMarker(cube:Object3D, root:Object3D, [x,y,z]:readonly number[]) {
+export function placeAircraftMarker(cube:Object3D, root:Object3D, [x,y,z]:readonly number[],heading=0) {
   root.localToWorld(cube.position.set(-x,y,z));
   root.getWorldQuaternion(cube.quaternion);
+  cube.rotateY(-heading*Math.PI/180);
   cube.translateY(previewSize.aircraftSide/2);
   cube.scale.setScalar(previewSize.aircraftSide);
 }
@@ -21,8 +22,10 @@ export interface DisplaySettings {
   objects?: boolean;
   arcs?: boolean;
   taxiPaths?: boolean;
+  deckZones?: boolean;
   airPaths?: boolean;
   meshWireframe: boolean;
+  elevatorStyle?:"colored"|"wireframe"|"shaded";
   meshColored?: boolean;
   colliderWireframe: boolean;
   missingTextureColor?: MissingTextureColor;
@@ -59,7 +62,16 @@ export function applyDisplay(model: Object3D, categories: Map<string, boolean>, 
   model.traverse(node => {
     if (!("geometry" in node)) return;
     const id = node.userData.partId ?? String((node as Object3D & {ID?: number}).ID);
+    if (node.userData.deckZone) {
+      if (settings.deckZones && !hidden.has(id)) node.layers.set(previewLayer.zone);
+      else node.layers.disableAll();
+      return;
+    }
     if (node.userData.platformOverlay) {
+      if (settings.elevatorStyle) {
+        node.userData.renderMode=settings.elevatorStyle;
+        node.visible=settings.elevatorStyle==="colored";
+      }
       if (settings.meshes && !hidden.has(id)) node.layers.set(previewLayer.elevator);
       else node.layers.disableAll();
       return;
@@ -67,16 +79,18 @@ export function applyDisplay(model: Object3D, categories: Map<string, boolean>, 
     const collider = categories.get(id) ?? isColliderName(node.userData.originalName || node.name);
     const widget = node.userData.widget;
     const hasVisibleCollider = widget && settings.colliders && node.userData.colliderIds?.some((partId:string)=>!hidden.has(partId));
-    const visible = node.userData.routeKind ? settings[node.userData.routeKind] :
+    const visible = node.userData.routeKind ? settings.objects && settings[node.userData.routeKind] :
       widget ? settings.objects && !hasVisibleCollider : collider ? settings.colliders : settings.meshes;
     // A parent's layer does not hide its children.
     if (visible && !hidden.has(id)) node.layers.set(node.userData.routeKind ? previewLayer.route :
       widget ? previewLayer.widget : collider ? previewLayer.collider : previewLayer.mesh);
     else node.layers.disableAll();
     if (!widget && node instanceof Mesh) {
-      if (node.userData.meshRole && node.material instanceof MeshPhongMaterial)
+      const elevator=node.userData.elevatorSurface && settings.elevatorStyle;
+      if (elevator && node.material instanceof MeshPhongMaterial) colorEntityMesh(node.material,undefined,false,settings.missingTextureColor);
+      else if (node.userData.meshRole && node.material instanceof MeshPhongMaterial)
         colorEntityMesh(node.material,node.userData.meshRole,!!settings.meshColored,settings.missingTextureColor);
-      const wireframe = collider ? settings.colliderWireframe : settings.meshWireframe;
+      const wireframe = elevator ? elevator==="wireframe" : collider ? settings.colliderWireframe : settings.meshWireframe;
       node.material = Array.isArray(node.material) ? node.material.map(m => styled(m, wireframe, collider)) : styled(node.material, wireframe, collider);
     }
   });

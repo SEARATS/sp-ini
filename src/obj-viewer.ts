@@ -18,7 +18,7 @@ import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
 import { previewColors, selectedWidgetColor, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
-import { Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
+import { Vector3, Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
 import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lighting";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -41,6 +41,7 @@ let renderer, controls, model;
 const objectLabels = new Map<string,HTMLElement>();
 const trafficGroup=new Group(), tokenShape=new BoxGeometry();
 const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
+const noseMaterial=new MeshBasicMaterial({color:0x182026});
 const activity=document.getElementById("flight-activity");
 const craftLabels:Record<Craft,string>={vtol:"VTOL",stol:"STOL",helicopter:"Helo",plane:"Plane"};
 scene.add(trafficGroup);
@@ -60,6 +61,12 @@ function drawTraffic(dt:number) {
     const cube=new Mesh(tokenShape,tokenMaterials.launch);
     cube.layers.set(previewLayer.aircraft);
     cube.renderOrder=15;
+    const nose=new Mesh(tokenShape,noseMaterial);
+    nose.layers.set(previewLayer.aircraft);
+    nose.scale.set(0.48,0.025,0.12);
+    nose.position.set(0,0.5,0.37);
+    nose.renderOrder=16;
+    cube.add(nose);
     trafficGroup.add(cube);
   }
   trafficGroup.children.forEach((child,i)=>{
@@ -67,7 +74,7 @@ function drawTraffic(dt:number) {
     cube.visible=!!flight && (flight.trip.operation==="recovery" || flight.returnTime===undefined);
     if (!flight) return;
     cube.material=tokenMaterials[flight.trip.operation];
-    placeAircraftMarker(cube,root,flight.position);
+    placeAircraftMarker(cube,root,flight.position,flight.heading);
   });
   activity.hidden=!traffic.focus || !flights.length;
   if (!activity.hidden) {
@@ -469,9 +476,17 @@ const meshWireframe=saved?.meshWireframe ?? saved?.wireframe ?? false;
 const meshSelect=document.querySelector<HTMLSelectElement>("#meshWireframe");
 const settings: DisplaySettings = {
   meshes: saved?.meshes ?? true, colliders: saved?.colliders ?? true, objects:saved?.objects ?? true, arcs:saved?.arcs ?? true,
-  taxiPaths:saved?.taxiPaths ?? true, airPaths:saved?.airPaths ?? false,
+  deckZones:saved?.deckZones ?? true, taxiPaths:saved?.taxiPaths ?? true, airPaths:saved?.airPaths ?? false,
   meshColored:!meshWireframe && (saved?.meshColored ?? meshSelect.value==="colored"),
+  elevatorStyle:saved?.elevatorStyle ?? "colored",
   meshWireframe, colliderWireframe: saved?.colliderWireframe ?? true
+};
+const elevatorStyle=document.querySelector<HTMLSelectElement>("#elevator-style");
+elevatorStyle.value=settings.elevatorStyle;
+elevatorStyle.onclick=event=>event.stopPropagation();
+elevatorStyle.onchange=()=>{
+  settings.elevatorStyle=elevatorStyle.value as DisplaySettings["elevatorStyle"];
+  changed();
 };
 const hidden = new Set<string>(saved?.hidden);
 const categories = new Map<string, boolean>();
@@ -483,11 +498,12 @@ let meshOrder:string[] = [], redrawOrder:() => void;
 let updateFlagRows: (() => void)[] = [];
 function inCategory(part: PreviewPart) {
   if (excluded.has(part.id)) return false;
-  if (part.routeKind) return settings[part.routeKind];
+  if (part.routeKind) return (part.routeKind==="deckZones" || settings.objects) && settings[part.routeKind];
   if (part.widget) return settings.objects || (settings.arcs && arcGuides.has(part.id));
   return part.collider ? settings.colliders : settings.meshes;
 }
 function updateDisplay() {
+  for (const kind of ["taxiPaths","airPaths"]) document.querySelector<HTMLInputElement>("#"+kind).disabled=!settings.objects;
   updateRows.forEach(update => update());
   if (model) {
     applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
@@ -534,7 +550,7 @@ function showModelSources(choices: ModelSourceChoice[]) {
     return item;
   }));
 }
-for (const category of ["meshes","colliders","objects","arcs","taxiPaths","airPaths"] as const) {
+for (const category of ["meshes","colliders","objects","arcs","taxiPaths","airPaths","deckZones"] as const) {
   const input = document.querySelector<HTMLInputElement>("#"+category);
   input.checked = settings[category];
   input.onchange = () => { settings[category] = input.checked; changed(); };
@@ -615,7 +631,7 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     check.onchange = () => {
       const route=node.parts[0]?.routeKind;
       if (route && check.checked && !settings[route]) {
-        for (const obj of active?.scene.objects ?? []) if (obj.route?.kind===route) hidden.add(obj.id);
+        for (const obj of active?.scene.objects ?? []) if (obj.route?.kind===route || (route==="deckZones" && obj.zone)) hidden.add(obj.id);
         settings[route]=true;
         document.querySelector<HTMLInputElement>("#"+route).checked=true;
       }
@@ -668,7 +684,8 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
       const visible = active.filter(part => !hidden.has(part.id)).length;
       check.checked = visible > 0 && visible === active.length;
       check.indeterminate = visible > 0 && visible < active.length;
-      check.disabled = !active.length && !(node.parts[0]?.routeKind && !excluded.has(node.entityId));
+      const kind=node.parts[0]?.routeKind;
+      check.disabled = !active.length && !(kind && (kind==="deckZones" || settings.objects) && !excluded.has(node.entityId));
       if (entityTrees) {
         const matches = node.entityId && !excluded.has(node.entityId);
         item.hidden = mode !== "Everything" && !matches && children.every(child=>child.item.hidden);
@@ -715,6 +732,10 @@ function render() {
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
   renderDaylight(renderer,scene,camera);
+  if (active && settings.deckZones) {
+    camera.layers.set(previewLayer.zone);
+    renderer.render(scene,camera);
+  }
   if (settings.colliders) {
     renderer.clearDepth();
     camera.layers.set(previewLayer.collider);
@@ -734,7 +755,7 @@ function render() {
     camera.layers.set(previewLayer.elevator);
     renderer.render(scene,camera);
   }
-  if (active && (settings.taxiPaths || settings.airPaths)) {
+  if (active && settings.objects && (settings.taxiPaths || settings.airPaths)) {
     camera.layers.set(previewLayer.route);
     renderer.render(scene,camera);
   }
@@ -759,7 +780,7 @@ function render() {
 }
 
 function frame(fitVisibleRoutes=false) {
-  const extent = fitVisibleRoutes && active && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
+  const extent = fitVisibleRoutes && active && settings.objects && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
   const halfAngle = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
   const distance = Math.max(extent.radius,0.001) * 1.1 / Math.sin(halfAngle);
   controls.target.copy(extent.center);
@@ -843,7 +864,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
-    const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route).map(o=>[o.id,o.route])]);
+    const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
     if (key!==layoutKey) {
       layoutKey=key;
       network=next.flightDeck && new FlightNetwork(next.flightDeck,next.objects ?? [],next);
@@ -852,6 +873,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     retained=incoming && {cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
     showElevators(next,same);
+    document.getElementById("deckZones-filter").hidden = !next.objects?.some(obj=>obj.zone);
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
     sampleSpins = bindEntitySpins(view.nodes,next.spins);

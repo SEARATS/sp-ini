@@ -84,9 +84,13 @@ class StockArchive:
         self.paths = defaultdict(set)
         self.textures = {}
         self.prefabs = {}
+        self.object_names = defaultdict(list)
+        self.prefab_paths = defaultdict(list)
+        self.children = {}
         for asset in env.objects:
             if asset.type.name == "GameObject":
                 self.prefabs[asset.path_id] = asset
+                self.object_names[asset.peek_name()].append(asset)
             if asset.type.name in ("Mesh", "Material", "Texture2D"):
                 self.names[(asset.type.name, (asset.peek_name() or "").casefold())].append(asset)
                 if asset.type.name == "Texture2D":
@@ -98,6 +102,53 @@ class StockArchive:
             for name, ptr in obj.read().m_Container:
                 if ptr.m_FileID and obj.assets_file.externals[ptr.m_FileID - 1].path.lower().endswith("resources.assets"):
                     self.paths[name.casefold()].add(ptr.m_PathID)
+                    if ptr.m_PathID in self.prefabs:
+                        self.prefab_paths[ptr.m_PathID].append(name)
+
+    @staticmethod
+    def transform(obj):
+        return next(c.component.read() for c in obj.read().m_Component
+                    if c.component.type.name in ("Transform", "RectTransform"))
+
+    def child(self, obj, name):
+        if obj.path_id not in self.children:
+            kids = {}
+            for tr in self.transform(obj).m_Children:
+                child = tr.read().m_GameObject
+                kids.setdefault(child.read().m_Name, self.prefabs[child.m_PathID])
+            self.children[obj.path_id] = kids
+        return self.children[obj.path_id].get(name)
+
+    def mesh_object(self, scope, name):
+        for pid in self.paths.get(scope.strip("/").casefold(), ()):
+            root = self.prefabs.get(pid)
+            if root is None:
+                continue
+            obj = root
+            for part in name.split("/"):
+                obj = self.child(obj, part)
+                if obj is None:
+                    break
+            if obj is not None:
+                return obj
+            if root.peek_name() == name:
+                return root
+
+    def mesh_owners(self, name):
+        parts = name.split("/")
+        owners = set()
+        for obj in self.object_names.get(parts[-1], ()):
+            if len(parts) == 1:
+                owners.update(self.prefab_paths.get(obj.path_id, ()))
+            for _ in parts:
+                parent = self.transform(obj).m_Father
+                if not parent.m_PathID:
+                    break
+                obj = self.prefabs[parent.read().m_GameObject.m_PathID]
+            else:
+                owners.update(path for path in self.prefab_paths.get(obj.path_id, ())
+                              if self.mesh_object(path, name) is not None)
+        return sorted(owners)
 
     def find(self, kind, name, scope):
         candidates = self.names.get((kind, name.casefold()), [])
@@ -105,23 +156,6 @@ class StockArchive:
             ids = self.paths.get(scope.strip("/").casefold(), ())
             candidates = [a for a in candidates if a.path_id in ids]
         return candidates[0].read() if len(candidates) == 1 else None
-
-    def prefab_child(self, scope, name):
-        for asset_id in self.paths.get(scope.strip("/").casefold(), ()):
-            if asset_id not in self.prefabs:
-                continue
-            root = obj = self.prefabs[asset_id].read()
-            for segment in name.split("/"):
-                transform = obj.m_Component[0].component.read()
-                children = (c.read().m_GameObject.read() for c in transform.m_Children)
-                obj = next((c for c in children if c.m_Name == segment), None)
-                if obj is None:
-                    break
-            if obj is None and root.m_Name == name:
-                obj = root
-            if obj is not None:
-                return obj
-        return None
 
     @staticmethod
     def image(texture, size=384):
@@ -133,15 +167,18 @@ class StockArchive:
 
     def read(self, query):
         kind, name = query["kind"], query["name"]
-        if kind in ("PrefabMesh", "HasPrefabChild"):
-            child = self.prefab_child(query["scope"], name)
-            if kind == "HasPrefabChild":
-                return child is not None
-            for component in child.m_Component if child else ():
-                if component.component.type.name in ("MeshFilter", "SkinnedMeshRenderer"):
-                    ptr = component.component.read().m_Mesh
-                    if ptr.m_PathID:
-                        return {"obj": "o " + name + "\n" + ptr.read().export()}
+        if kind == "MeshOwners":
+            return self.mesh_owners(name)
+        if kind in ("Mesh", "MeshExists"):
+            obj = self.mesh_object(query["scope"], name)
+            if kind == "MeshExists":
+                return obj is not None
+            if obj is not None:
+                for c in obj.read().m_Component:
+                    if c.component.type.name in ("MeshFilter", "SkinnedMeshRenderer"):
+                        mesh = c.component.read().m_Mesh
+                        if mesh.m_PathID:
+                            return {"obj": "o " + name + "\n" + mesh.read().export()}
             return None
         if kind == "ParticlePrefab":
             for asset_id in self.paths.get(query["scope"].strip("/").casefold(), ()):
@@ -157,8 +194,6 @@ class StockArchive:
         item = self.find(kind, name, query.get("scope", ""))
         if item is None:
             return None
-        if kind == "Mesh":
-            return {"obj": "o " + item.m_Name + "\n" + item.export()}
         if kind == "Texture2D":
             return self.image(item)
         maps = {}
