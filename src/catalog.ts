@@ -299,7 +299,10 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
     if (!mirrorOnly) continue;
     for (const [rel,name] of Object.entries(manifest.models || {})) {
       const refs = catalog.assets.get(normalize(rel))?.filter(r=>r.file.full===path.join(dir,rel));
-      if (refs && typeof name === "string") getOrCreate(catalog.mirrorModels,normalize(name),()=>[]).push(...refs);
+      if (!refs || typeof name !== "string") continue;
+      const candidates=manifest.resourceCandidates?.[rel];
+      const keys=new Set([name,...(Array.isArray(candidates) ? candidates.filter(key=>typeof key==="string") : [])].map(normalize));
+      for (const key of keys) getOrCreate(catalog.mirrorModels,key,()=>[]).push(...refs);
     }
     for (const [rel,mesh] of Object.entries<{name:string}>(manifest.standalone || {})) {
       const refs = catalog.assets.get(normalize(rel))?.filter(r=>r.file.full===path.join(dir,rel));

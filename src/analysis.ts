@@ -1,13 +1,16 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildCatalog, Catalog, excluded } from "./catalog";
+import { buildCatalog, Catalog, excluded,submodelNames } from "./catalog";
 import { MeshFiles } from "./meshes";
 import { ignoredRules } from "./ini-edits";
 import { isMesh, referenceContext } from "./references";
 import { unityPropertyDiagnostics } from "./material-properties";
 import { diagnostics } from "./features";
-import { parse } from "./ini";
+import {StockAssets} from "./stock-assets";
+import {looseObjCode,modelResources,resourceFiles} from "./model-resources";
+import {modelResourcePath} from "./model-resource-path";
+import {field,parse} from "./ini";
 import { analysisScope, roots, type ContentRoot, type SearchOptions } from "./roots";
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import type { Diagnostic } from "vscode-languageserver";
@@ -20,8 +23,42 @@ export async function analysisIndexes(content:ContentRoot[],options:SearchOption
 }
 type Indexes=Awaited<ReturnType<typeof analysisIndexes>>;
 
-export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles) {
+async function looseObjDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,meshes:MeshFiles,stock?:StockAssets) {
+  const issues:Diagnostic[]=[], models=doc.sections.find(s=>/^models$/i.test(s.name));
+  if (!models) return issues;
+  const parts=submodelNames(doc);
+  for (const section of doc.sections) {
+    const main=section===models;
+    const key=field(section,main?"resourcesroot":"rootmesh"), mesh=field(section,main?"resourcesmesh":"mesh");
+    if (!key || key.repeated || !mesh || (!main && !parts.has(section.name.toLowerCase())) ||
+        ignoredRules(doc.lines[key.line]).includes(looseObjCode)) continue;
+    const roots=modelResources(section,models),target=roots.at(-1);
+    if (!target || (!main && !field(section,"resourcesmeshfolder")?.value) || target.ext) continue;
+    const obj=catalog.ordered(catalog.assets.get(target.key+".obj") ?? [])[0];
+    if (!obj || resourceFiles(catalog,target).length) continue;
+    if (!((await meshes.model(obj.file))?.objects.some(o=>o.name===mesh.value))) continue;
+    if (await stock?.read("HasPrefabChild",mesh.value,target.stem)) continue;
+    if (!main && roots.length>1) {
+      const primary=roots[0],files=resourceFiles(catalog,primary);
+      let found=false;
+      for (const {file} of files) {
+        const model=await meshes.model(file);
+        // An unreadable primary model can't establish that this fallback is needed.
+        if (!model || model.objects.some(o=>o.name===mesh.value)) {found=true;break;}
+      }
+      if (found || (!files.length && await stock?.read("HasPrefabChild",mesh.value,primary.stem))) continue;
+    }
+    const {file}=modelResourcePath(key.value);
+    issues.push({code:looseObjCode,severity:1,source:"Sea Power INI",
+      message:"Sea Power requires the .obj extension to load the loose model "+file+".obj for mesh '"+mesh.value+"'.",
+      range:{start:{line:key.line,character:key.valueStart},end:{line:key.line,character:key.valueStart+file.length}}});
+  }
+  return issues;
+}
+
+export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets) {
   const result=diagnostics(doc,index.checked,uri,missing,index.full);
+  result.push(...await looseObjDiagnostics(doc,index.checked,meshes,stock));
   if (index.checked===index.full) return result;
   const ctx=referenceContext(doc,uri,index.full), allowed=referenceContext(doc,uri,index.checked);
   const models=new Map();
@@ -49,7 +86,7 @@ async function* analysisFiles(directory: string,excludes:(dir:string)=>boolean):
 }
 
 export async function analyze(args: string[], settings: SearchOptions & {missingEntries?:MissingSettings}, report: (file: string, issues: Diagnostic[]) => void,
-  cancelled = () => false, workspaceIndex?:Indexes) {
+  cancelled = () => false, workspaceIndex?:Indexes,stockReader?:StockAssets) {
   const vanilla = args.length === 1 && args[0] === "--vanilla";
   if (!vanilla && (!args.length || args.some(a => a.startsWith("--"))))
     throw Error("Usage: pnpm run analyze --vanilla | <project-directory> [...]");
@@ -62,25 +99,30 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
   const meshes=new MeshFiles(), missing=new MissingEntries(settings.missingEntries);
   const seen = new Set<string>(), totals = [0,0,0,0,0];
   let skipped = 0, materials = 0;
-  for (const directory of directories) {
-    for await (const file of analysisFiles(directory,index.excludes)) {
-      if (cancelled()) throw Error("Analysis cancelled.");
-      if (seen.has(file)) continue;
-      seen.add(file);
-      let text: string;
-      try { text = await fs.readFile(file, "utf8"); }
-      catch (error) {
-        skipped++;
-        report(file,[{ range:{start:{line:0,character:0},end:{line:0,character:0}}, severity:1, code:"read-file", source:"Sea Power INI", message:error.message }]);
-        continue;
+  const stock=stockReader ?? new StockAssets();
+  const original=content.find(r=>r.source==="Vanilla");
+  if (!stockReader && original) stock.directory=path.resolve(original.dir,"../..");
+  try {
+    for (const directory of directories) {
+      for await (const file of analysisFiles(directory,index.excludes)) {
+        if (cancelled()) throw Error("Analysis cancelled.");
+        if (seen.has(file)) continue;
+        seen.add(file);
+        let text: string;
+        try { text = await fs.readFile(file, "utf8"); }
+        catch (error) {
+          skipped++;
+          report(file,[{ range:{start:{line:0,character:0},end:{line:0,character:0}}, severity:1, code:"read-file", source:"Sea Power INI", message:error.message }]);
+          continue;
+        }
+        const isMaterial = /\.mat$/i.test(file);
+        if (isMaterial) materials++;
+        const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock);
+        for (const issue of issues) totals[issue.severity]++;
+        if (issues.length) report(file, issues);
       }
-      const isMaterial = /\.mat$/i.test(file);
-      if (isMaterial) materials++;
-      const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes);
-      for (const issue of issues) totals[issue.severity]++;
-      if (issues.length) report(file, issues);
     }
-  }
+  } finally { if (!stockReader) stock.close(); }
   return { exitCode:skipped ? 2 : totals[1] ? 1 : 0,
     summary:`Analyzed ${seen.size-skipped-materials} INIs${materials ? " and "+materials+" material files" : ""}: ${totals[1]} errors, ${totals[2]} warnings, ${totals[3]} informational, ${totals[4]} hints. Skipped ${skipped} unreadable files.` };
 }
