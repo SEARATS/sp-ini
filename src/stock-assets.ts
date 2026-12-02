@@ -1,3 +1,4 @@
+import {modelResources,resourceFiles} from "./model-resources";
 import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { stat } from "node:fs/promises";
@@ -11,7 +12,7 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
-type StockTypes = { Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+type StockTypes = { HasPrefabChild:boolean, PrefabMesh:{obj:string}, Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;
@@ -95,16 +96,20 @@ export async function stockHover(stock: StockAssets, materials: Materials, doc: 
   if (!entry?.value || /\.(ini|obj|fbx|png|jpe?g)$/i.test(entry.value)) return;
   const models = doc.sections.find(s => /^models$/i.test(s.name));
   const folder = field(models,"resourcesfolder") || "";
-  const root = field(entry.section,"rootmesh") || field(models,"resourcesroot");
   const matKey = /^resourcesmesh$/i.test(entry.name) ? "resourcesmaterial" : "material";
   const matEntry = mesh ? entry.section?.keys.find(k => k.name.toLowerCase() === matKey) : entry;
   const matName = matEntry?.value;
   const matScope = path.posix.join(field(entry.section,"resourcesmaterialfolder") || folder, matName || "");
   if (mesh) {
-    if (!root || /\.(fbx|obj)$/i.test(root)) return;
-    const asset = await stock.read("Mesh",entry.value,path.posix.join(field(entry.section,"resourcesmeshfolder") || folder,root));
+    let asset;
+    for (const resource of modelResources(entry.section,models)) {
+      // A configured loose OBJ takes precedence over Unity resources.
+      if (resource.ext===".obj" && resourceFiles(catalog,resource).length) continue;
+      asset=await stock.read("PrefabMesh",entry.value,resource.stem);
+      if (asset) break;
+    }
     if (!asset) return;
-    const model = parseObj(asset.obj), obj = model.objects[0];
+    const model = parseObj(asset.obj), obj = model.objects.find(o=>o.faces.length);
     if (!obj) return;
     if (!images) return {contents:{kind:"plaintext" as const,value:obj.name + " · " + obj.faces.length + " faces"}};
     const textures = new Map();
