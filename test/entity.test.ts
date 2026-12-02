@@ -223,11 +223,11 @@ test("flight paths use raised elevators, deck-relative air coordinates and indep
     assert.deepEqual(hoverStack(hits,lookup).map(p=>p.id),[get("RecoveryPoint1").id,hold.id,get("TaxiPath1").id,"deck"]);
   }
   const settings={meshes:true,colliders:true,objects:false,meshWireframe:false,colliderWireframe:true};
-  for (const airPaths of [false,true]) for (const taxiPaths of [false,true]) {
-    applyDisplay(view.model,new Map(),new Set(),{...settings,airPaths,taxiPaths});
-    assert.equal(view.widgets.get(hold.id).layers.isEnabled(previewLayer.route),airPaths);
-    assert.equal(view.widgets.get(get("TaxiPath1").id).layers.isEnabled(previewLayer.route),taxiPaths);
-    assert.equal(entityBounds(view.model,true).radius>entityBounds(view.model).radius,airPaths);
+  for (const objects of [false,true]) for (const airPaths of [false,true]) for (const taxiPaths of [false,true]) {
+    applyDisplay(view.model,new Map(),new Set(),{...settings,objects,airPaths,taxiPaths});
+    assert.equal(view.widgets.get(hold.id).layers.isEnabled(previewLayer.route),objects && airPaths);
+    assert.equal(view.widgets.get(get("TaxiPath1").id).layers.isEnabled(previewLayer.route),objects && taxiPaths);
+    assert.equal(entityBounds(view.model,true).radius>entityBounds(view.model).radius,objects && airPaths);
   }
 });
 
@@ -382,7 +382,9 @@ test("aircraft markers keep their world size on scaled decks and follow the deck
   deck.rotation.set(0.2,0.6,0.1);
   for (const scale of [[1,1,1],[2,3,0.5]]) {
     deck.scale.fromArray(scale);
-    placeAircraftMarker(cube,deck,[1,2,3]);
+    placeAircraftMarker(cube,deck,[1,2,3],90);
+    const nose=cube.getWorldDirection(new Vector3());
+    assert.ok(nose.distanceTo(new Vector3(-1,0,0).applyQuaternion(deck.quaternion))<1e-10);
     const contact=cube.localToWorld(new Vector3(0,-0.5,0));
     assert.ok(contact.distanceTo(deck.localToWorld(new Vector3(-1,2,3)))<1e-10);
     assert.ok(cube.getWorldScale(new Vector3()).distanceTo(new Vector3().setScalar(previewSize.aircraftSide))<1e-10);
@@ -564,4 +566,29 @@ test("preview links retain source headers through repeats and inheritance",async
   assert.deepEqual(sources,[{uri,line:0,header:"Models"},{uri,line:7,header:"Part{i}"},{uri:derived,line:2,header:"Tip"}]);
   assert.deepEqual(sources.map(source=>sourceLocation(source,derived)),["base.ini · line 1","base.ini · line 8","line 3"]);
   assert.deepEqual(expandEntityIni(text,uri).sections.at(-1).source,{uri,line:10,header:"Tip"});
+});
+test("deck zones use the declared polygon, flight filters and a separate visibility toggle",()=>{
+  const doc=parse(["[Models]","Mesh=hull","[FlightDeck]","NumberOfDeckZones=2",
+    "DeckTweaksRecoveryParking=True","DeckTweaksClearance=True",
+    "[DeckOutline]","NumberOfPoints=3","Point1=0,1,0","Point2=1,1,0","Point3=0,1,1",
+    "[DeckZone1]","Type=Parking","Name=Forward parking","NumberOfParkingSpots=1","ParkingSpot1=2,2,2","Edge1Height=12","NumberOfPoints=5",
+    "Point1=1,2,1","Point2=4,2,1","Point3=4,2,4","Point4=2,2,2","Point5=1,2,4",
+    "[DeckZone2]","Type=Runway","NumberOfPoints=3","Point1=1,2,1","Point2=2,2,2",
+    "[DeckZone3]","Type=Deck","NumberOfPoints=3","Point1=0,0,0","Point2=1,0,0","Point3=0,0,1"].join("\n"));
+  const parts=entityParts(doc,new Set()).map(p=>p.part);
+  const objects=entityObjects(doc,parts), zones=objects.filter(o=>o.zone);
+  assert.deepEqual(zones.map(o=>o.system),["Forward parking"]);
+  assert.ok(objects.every(o=>!/^DeckOutline$|ParkingSpot/i.test(o.name)));
+  const scene={parts,objects,geometry:[],textures:[],warnings:[]};
+  const view=assembledEntity(scene,new LoadingManager()), id=zones[0].id, fill=view.widgets.get(id);
+  assert.equal(fill.geometry.index.count,9);
+  assert.equal(fill.children.length,1);
+  assert.deepEqual(fill.position.toArray(),[-1,2,1]);
+  assert.ok(fill.material instanceof MeshBasicMaterial);
+  assert.equal(fill.material.color.getHex(),0x7fe07f);
+  for (const [enabled,hidden] of [[true,false],[false,false],[true,true]] as const) {
+    applyDisplay(view.model,new Map(),new Set(hidden ? [id] : []),{
+      meshes:true,colliders:false,objects:false,meshWireframe:false,colliderWireframe:false,deckZones:enabled});
+    for (const node of [fill,...fill.children]) assert.equal(node.layers.isEnabled(previewLayer.zone),enabled && !hidden);
+  }
 });

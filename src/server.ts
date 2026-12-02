@@ -1,3 +1,4 @@
+import {modelResources, resourceFiles} from "./model-resources";
 import { BulkRegistration, createConnection, DocumentFormattingRequest, DocumentHighlightKind, DocumentOnTypeFormattingRequest,
   DocumentRangeFormattingRequest, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
 import type { EntityChunk, EntityProgress } from "./entity-model";
@@ -547,10 +548,20 @@ connection.onHover(async (p,token) => {
     return describe();
   }
   const refsToMesh = await meshAt(p);
-  const packedHover = (field,mesh=false)=>stockHover(stock,materials,doc,uri,field,catalog,options.imagePreviews !== false,mesh);
-  const meshPreview = (ref,field)=>catalog.withPacked(ref?.file,()=>objectHover(ref.file,ref.model,ref.object,doc,uri,field),()=>packedHover(field,true));
+  const packedHover=(entry,scope?:string)=>stockHover(stock,materials,doc,uri,entry,catalog,options.imagePreviews!==false,scope);
+  async function meshPreview(refs,entry) {
+    const models=doc.sections.find(s=>/^models$/i.test(s.name));
+    for (const r of modelResources(entry.section,models)) {
+      const files=resourceFiles(catalog,r);
+      const ref=refs.find(ref=>files.some(f=>f.file.uri===ref.file.uri));
+      const hover=await catalog.withPacked(ref?.file,()=>objectHover(ref.file,ref.model,ref.object,doc,uri,entry),
+        async()=>r.ext===".obj" && files.length ? undefined : packedHover(entry,r.stem));
+      if (hover) return hover;
+      if (!files.length && await stock.read("MeshExists",entry.value,r.stem)) return;
+    }
+  }
   if (refsToMesh) {
-    return await meshPreview(refsToMesh[0],entry) ??
+    return await meshPreview(refsToMesh,entry) ??
       { contents: { kind: "plaintext" as const, value: "No OBJ object declaration was found for " + entry.value + "." } };
   }
   const collider = doc && colliderSection(doc, p.position, entry);
@@ -559,8 +570,8 @@ connection.onHover(async (p,token) => {
     if (shape) return shape;
     const field = collider.keys.find(k => /^collider$/i.test(k.name));
     await building;
-    const [ref] = await meshes.resolve(doc, uri, field, catalog);
-    if (field) return await meshPreview(ref,field) ?? { contents: { kind: "plaintext" as const, value: "No OBJ geometry was found for collider " + field.value + "." } };
+    const refs = await meshes.resolve(doc, uri, field, catalog);
+    if (field) return await meshPreview(refs,field) ?? { contents: { kind: "plaintext" as const, value: "No OBJ geometry was found for collider " + field.value + "." } };
   }
   if (entry && p.position.character >= entry.valueStart && p.position.character <= entry.valueStart + entry.value.length) {
     await building;

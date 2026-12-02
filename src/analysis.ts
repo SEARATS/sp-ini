@@ -7,6 +7,7 @@ import { ignoredRules } from "./ini-edits";
 import { isMesh, referenceContext } from "./references";
 import { unityPropertyDiagnostics } from "./material-properties";
 import { diagnostics } from "./features";
+import {meshDiagnostics} from "./mesh-diagnostics";
 import {StockAssets} from "./stock-assets";
 import {looseObjCode,modelResources,resourceFiles} from "./model-resources";
 import {modelResourcePath} from "./model-resource-path";
@@ -37,7 +38,7 @@ async function looseObjDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,
     const obj=catalog.ordered(catalog.assets.get(target.key+".obj") ?? [])[0];
     if (!obj || resourceFiles(catalog,target).length) continue;
     if (!((await meshes.model(obj.file))?.objects.some(o=>o.name===mesh.value))) continue;
-    if (await stock?.read("HasPrefabChild",mesh.value,target.stem)) continue;
+    if (await stock?.read("MeshExists",mesh.value,target.stem)) continue;
     if (!main && roots.length>1) {
       const primary=roots[0],files=resourceFiles(catalog,primary);
       let found=false;
@@ -46,7 +47,7 @@ async function looseObjDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,
         // An unreadable primary model can't establish that this fallback is needed.
         if (!model || model.objects.some(o=>o.name===mesh.value)) {found=true;break;}
       }
-      if (found || (!files.length && await stock?.read("HasPrefabChild",mesh.value,primary.stem))) continue;
+      if (found || (!files.length && await stock?.read("MeshExists",mesh.value,primary.stem))) continue;
     }
     const {file}=modelResourcePath(key.value);
     issues.push({code:looseObjCode,severity:1,source:"Sea Power INI",
@@ -58,7 +59,12 @@ async function looseObjDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,
 
 export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets) {
   const result=diagnostics(doc,index.checked,uri,missing,index.full);
-  result.push(...await looseObjDiagnostics(doc,index.checked,meshes,stock));
+  const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
+  const loose=await looseObjDiagnostics(doc,index.checked,meshes,packed);
+  result.push(...loose);
+  const looseLines=new Set(loose.map(d=>d.range.start.line));
+  const looseSections=new Set(doc.entries.filter(k=>looseLines.has(k.line)).map(k=>k.section));
+  result.push(...await meshDiagnostics(doc,index.checked,meshes,packed,looseSections));
   if (index.checked===index.full) return result;
   const ctx=referenceContext(doc,uri,index.full), allowed=referenceContext(doc,uri,index.checked);
   const models=new Map();
