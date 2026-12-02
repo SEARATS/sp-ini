@@ -1,5 +1,6 @@
 import type {PreviewColor} from "./preview-colors";
 import { field, parse, sectionDetail, type IniSection, type IniSource } from "./ini";
+import { submodelOrder } from "./submodel-order";
 import { elevatorRidePath } from "./elevator-motion";
 import type { FlightDeckLayout } from "./flight-traffic";
 
@@ -24,7 +25,10 @@ export type EntitySpin = {part:string} & (
   {aircraftProp:"flight"}
 );
 export type ObjectGroup = "Sensors" | "Weapons" | "Decoys" | "Combat systems" | "Ship systems" | "Flight deck" | "Magazines";
+export const deckZoneTypes=["Deck","Runway","Parking","NoPark"] as const;
+type DeckZoneType=typeof deckZoneTypes[number];
 export interface EntityObject {
+  zone?: {type:DeckZoneType; points:Vector[]};
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
   anchor?: string; position?: Vector; heading?:number; placement: string;
   firingArcs?: string; elevationArc?: string;
@@ -264,10 +268,13 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     if (target) list.push({section:target, root:false, collider});
     else warnings.add("Missing section ["+entry.value+"]");
   }
+  const {late}=submodelOrder(doc);
   const parts = list.map(({section,root,collider}) => {
     const mesh = root ? hull : field(section,collider ? "collider" : "mesh");
     const shape = collider && (mesh?.value || "Box").toLowerCase();
     const parent = field(section,"parent")?.value.toLowerCase();
+    const lateParent=!collider && late.has(section.name.toLowerCase());
+    if (lateParent) warnings.add("Parent ["+parent+"] loads after ["+section.name+"]. Attached to the model root.");
     function vector(key: string, fallback: Vector): Vector {
       const entry = field(section,key);
       if (!entry) return fallback;
@@ -278,7 +285,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     }
     const part: EntityPart = {
       id: section.name.toLowerCase(), name: root ? hull?.value || "Model" : section.name,
-      parent: root ? undefined : !parent || parent === "visibleparent" || parent === hull?.value.toLowerCase() ? "models" : parent,
+      parent: root ? undefined : lateParent || !parent || /^(rootobject|visibleparent)$/.test(parent) || parent === hull?.value.toLowerCase() ? "models" : parent,
       collider, source:section.source, meshName:mesh?.value, primitive: shape === "box" || shape === "sphere" ? shape : undefined,
       position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: vector("scale",[1,1,1]),
       visible: !/^false$/i.test(field(section,"isvisible")?.value || "")
@@ -349,12 +356,13 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
   const groups: [RegExp, ObjectGroup][] = [
     [/^SensorSystem\d+$/i,"Sensors"], [/^WeaponSystem\d+$/i,"Weapons"], [/^CombatSystem\d+$/i,"Combat systems"],
     [/^(?:ControlSystem|MainPowerSystem|(?:PropulsionSystem|RudderSystem)\d+)$/i,"Ship systems"],
-    [/^DecoySystem\d+$/i,"Decoys"], [/^(?:FlightDeck|(?:LaunchPoint|RecoveryPoint|Elevator|TaxiPoint|TaxiPath)\d+)$/i,"Flight deck"],
+    [/^DecoySystem\d+$/i,"Decoys"], [/^(?:FlightDeck|(?:LaunchPoint|RecoveryPoint|Elevator|TaxiPoint|TaxiPath|DeckZone)\d+)$/i,"Flight deck"],
     [/^Magazine\d+$/i,"Magazines"]
   ];
   const objects: EntityObject[] = [];
   const sections = new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
   const taxiPaths = Number(field(sections.get("flightdeck"),"numberoftaxipaths")?.value ?? 0);
+  const zoneCount = Number(field(sections.get("flightdeck"),"numberofdeckzones")?.value);
   const partById=new Map(parts.map(p=>[p.id,p]));
   const liftSegments=new Map<string,EntityObject>();
   function liftPath(section:IniSection,label:string,points:Vector[],operation:"launch"|"recovery",types:string[],arrivals?:string[]) {
@@ -389,6 +397,23 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
       firingArcs:group==="Weapons" ? field(section,"firingarcs")?.value : undefined,
       elevationArc:group==="Weapons" ? field(section,"elevationarc")?.value : undefined,
       system:field(section,"systemname")?.value || field(section,"type")?.value,placement:"No spatial reference"};
+    const zoneIndex = /^deckzone(\d+)$/i.exec(section.name);
+    if (zoneIndex) {
+      if (!Number.isInteger(zoneCount) || Number(zoneIndex[1])<1 || Number(zoneIndex[1])>zoneCount) continue;
+      const kind = field(section,"type")?.value.toLowerCase() ?? "deck";
+      const type = deckZoneTypes.find(t=>t.toLowerCase()===kind);
+      const count=Number(field(section,"numberofpoints")?.value);
+      if (!type || !Number.isInteger(count) || count<3 || count>section.keys.length) continue;
+      const points=Array.from({length:count},(_,i)=>point(field(section,"point"+(i+1))?.value));
+      if (!points.every((v):v is Vector=>!!v)) continue;
+      obj.zone={type,points};
+      obj.position=points[0];
+      obj.anchor=root?.id;
+      obj.system = field(section,"name")?.value || type;
+      obj.placement = type+" · "+points.length+" points";
+      objects.push(obj);
+      continue;
+    }
     objects.push(obj);
     const taxi = /^taxipath([1-9]\d*)$/i.exec(section.name);
     if (taxi) {
