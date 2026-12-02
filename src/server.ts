@@ -91,7 +91,7 @@ async function publish(uri:string) {
   const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version;
   let issues=[];
   if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes);
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock);
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
@@ -278,7 +278,7 @@ connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, t
   const {summary} = await analyze(targets, options, (file, diagnostics) => {
     const uri=pathToFileURL(file).href;
     next.set(uriKey(uri),{uri,diagnostics});
-  }, cancelled,indexes);
+  }, cancelled,indexes,stock);
   if (cancelled()) return;
   const opened = new Set(documents.all().map(doc=>uriKey(doc.uri)));
   for (const [key,{uri}] of scanned) if (!next.has(key) && !opened.has(key)) connection.sendDiagnostics({uri,diagnostics:[]});
