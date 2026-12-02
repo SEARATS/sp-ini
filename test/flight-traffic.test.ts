@@ -53,6 +53,24 @@ function network(text:string) {
   const scene:EntityScene={parts,objects:entityObjects(doc,parts),warnings:[],geometry:[],textures:[]};
   return new FlightNetwork(flightDeckLayout(doc,scene),scene.objects);
 }
+test("taxi headings turn gradually and use the first path's direction through a junction",()=>{
+  for (const reverse of [false,true]) {
+    const text=ini.replace("NumberOfTaxiPaths=2","NumberOfTaxiPaths=3\nNumberOfTaxiPoints=1")
+      .replace("SpawnPosition=0,0,0","SpawnPosition=0,0,0\nSpawnRotation=30")
+      .replace("To=LaunchPoint1","To=TaxiPoint1\nIsBackwards="+reverse)
+      +"\n[TaxiPoint1]\nPosition=0.45,0,0\n[TaxiPath3]\nFrom=TaxiPoint1\nTo=LaunchPoint1\nIsBackwards="+!reverse;
+    const playback=new DeckPlayback(network(text),"object:launchpoint1",{holding:false});
+    playback.tick(0);
+    const flight=playback.flights[0];
+    assert.equal(flight.heading,30);
+    playback.tick(0.1);
+    assert.ok(Math.abs(flight.heading-30)>0 && Math.abs(flight.heading-30)<1);
+    const phase=reverse ? "backward" : "forward";
+    assert.deepEqual(flight.trip.phases.slice(flight.trip.taxiStart,-1),[phase,phase]);
+    for (let i=0;i<45;i++) playback.tick(0.1);
+    assert.ok(Math.abs(flight.heading-(reverse ? -90 : 90))<5);
+  }
+});
 test("hangar doors animate every panel without a platform and wait for taxi clearance",async()=>{
   const doc=expandEntityIni(ini.replace("[FlightDeck]",[
     "SubModel1=Left","SubModel2=Right","[Left]","Mesh=left","[Right]","Mesh=right","Parent=Left","[FlightDeck]"
