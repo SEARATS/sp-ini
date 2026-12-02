@@ -91,7 +91,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       const source=chosenModels.get(root.key);
       return source?.lookup(name,source.obj && root.mirrorObjX);
     }
-    const packed=await stock?.read("PrefabMesh",name,root.stem);
+    const packed=await stock?.read("Mesh",name,root.stem);
     if (!packed) return;
     const digest=createHash("sha256").update(packed.obj).digest("hex");
     return meshes.previewCache.get(["packed",digest],async()=>{
@@ -118,7 +118,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       let data:ReturnType<typeof triangles>;
       for (const root of roots) {
         data=await readPart(root,mesh.value);
-        if (data) break;
+        if (data || (roots.length>1 && !resources.groups.has(root.key) && await stock?.read("MeshExists",mesh.value,root.stem))) break;
       }
       if (!data) warnings.add("Missing mesh "+mesh.value);
       geometry.set(key,data ? scene.geometry.push(data)-1 : undefined);

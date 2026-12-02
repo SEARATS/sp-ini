@@ -1,10 +1,10 @@
 import { visibleRoutePoints } from "./entity-model";
 import {previewSize} from "./preview-display";
-import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, ConeGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshPhongMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, RepeatWrapping, Sphere, SRGBColorSpace, TextureLoader, Vector3, type LoadingManager } from "three";
+import { Box3, BoxGeometry, BufferAttribute, BufferGeometry, ConeGeometry, DoubleSide, EdgesGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, LineLoop, LineSegments, MathUtils, Mesh, MeshBasicMaterial, MeshPhongMaterial, OctahedronGeometry, PlaneGeometry, Quaternion, RepeatWrapping, ShapeUtils, Sphere, SRGBColorSpace, TextureLoader, Vector2, Vector3, type LoadingManager } from "three";
 import { deckPointSection, type EntityElevator, type HangarDoors, type EntityObject, type EntityPart, type EntityScene, type EntitySpin, type Vector } from "./entity-model";
 import { sampleElevatorClip, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
 import type { OutlineNode } from "./model-outline";
-import { deckPointColor, flightPathColor, objectColor, previewColors, type PreviewColor } from "./preview-colors";
+import { deckPointColor, deckZoneColors, flightPathColor, objectColor, previewColors, type PreviewColor } from "./preview-colors";
 
 function floats(encoded: string) {
   return new Float32Array(Uint8Array.from(atob(encoded), char=>char.charCodeAt(0)).buffer);
@@ -38,8 +38,9 @@ export function poseElevator(view:ReturnType<typeof assembledEntity>, part:Entit
   const node=view.nodes.get(part.id);
   const platform=view.platforms.get(part.id);
   if (platform) {
-    platform.outline.visible=!!selection;
-    platform.fill.visible=selection==="animate";
+    const style=platform.fill.userData.renderMode;
+    platform.outline.visible=style ? style==="colored" : !!selection;
+    platform.fill.visible=style ? style==="colored" : selection==="animate";
   }
   const [motion,index]=selection.split("/");
   const steps=motion==="raise" || motion==="lower" ? lift[motion] : [];
@@ -271,6 +272,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     }
     surface.castShadow = !part.collider && part.castShadows !== false;
     surface.receiveShadow = !part.collider;
+    surface.userData.elevatorSurface=platformIds.has(part.id);
     surface.name = part.name;
     surface.userData.partId = part.id;
     surface.userData.meshRole = part.meshRole;
@@ -306,6 +308,27 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     const deckPoint = deckPointSection.test(obj.name);
     const parentScale = parent.matrixWorld.getMaxScaleOnAxis() || 1;
     const pathWidth = previewSize.taxiWidth/parentScale;
+    if (obj.zone) {
+      const {type,points}=obj.zone;
+      const [ox,oy,oz] = obj.position;
+      const vertices = points.map(([x,y,z])=>new Vector3(ox-x,y-oy,z-oz));
+      const shape = new BufferGeometry().setFromPoints(vertices);
+      shape.setIndex(ShapeUtils.triangulateShape(vertices.map(v=>new Vector2(v.x,v.z)),[]).flat());
+      const color=deckZoneColors[type];
+      const fill=new Mesh(shape,new MeshBasicMaterial({color,side:DoubleSide,transparent:true,
+        opacity:type==="Deck" ? 0.12 : 0.3,depthTest:false,depthWrite:false}));
+      const border=new LineLoop(new BufferGeometry().setFromPoints(vertices),new LineBasicMaterial({color,depthTest:false,depthWrite:false}));
+      for (const node of [fill,border]) {
+        Object.assign(node.userData,{partId:obj.id,widget:true,deckZone:type,previewRole:role,color:node.material.color.getHex()});
+        node.renderOrder=(type==="Deck" ? 0 : type==="Runway" ? 2 : 4)+(node===fill ? 0 : 1);
+      }
+      fill.position.set(-ox,oy,oz);
+      fill.add(border);
+      parent.add(fill);
+      widgets.set(obj.id,fill);
+      row.parts.push({id:obj.id,collider:false,widget:true,routeKind:"deckZones"});
+      continue;
+    }
     const shape = obj.route ? routeGeometry(obj.route,pathWidth) :
       deckPoint ? deckMarker(obj.heading) :
       role==="sensor" ? new OctahedronGeometry(1) : role==="weapon" ? new ConeGeometry(1,2,4) : new BoxGeometry(1.5,1.5,1.5);

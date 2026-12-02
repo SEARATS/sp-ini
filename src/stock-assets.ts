@@ -1,4 +1,3 @@
-import {modelResources,resourceFiles} from "./model-resources";
 import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { stat } from "node:fs/promises";
@@ -12,7 +11,7 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
-type StockTypes = { HasPrefabChild:boolean, PrefabMesh:{obj:string}, Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+type StockTypes = { MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;
@@ -31,7 +30,7 @@ export class StockAssets {
   }
 
   private start(directory: string) {
-    const child = spawn(path.join(__dirname, "stock-reader", process.platform === "win32" ? "stock-reader.exe" : "stock-reader"),
+    const child = spawn(path.resolve(__dirname, "../dist/stock-reader", process.platform === "win32" ? "stock-reader.exe" : "stock-reader"),
       [directory], {windowsHide: true, stdio: "pipe"});
     this.process = child;
     const stop = () => { if (child === this.process) this.close(); };
@@ -92,24 +91,18 @@ export function resolvedDiffuse(stock: StockAssets, materials: Materials, catalo
 }
 
 export async function stockHover(stock: StockAssets, materials: Materials, doc: ReturnType<typeof parse>, uri: string,
-    entry: IniEntry, catalog, images: boolean, mesh = false) {
+    entry: IniEntry, catalog, images: boolean, meshScope?:string) {
   if (!entry?.value || /\.(ini|obj|fbx|png|jpe?g)$/i.test(entry.value)) return;
   const models = doc.sections.find(s => /^models$/i.test(s.name));
   const folder = field(models,"resourcesfolder") || "";
   const matKey = /^resourcesmesh$/i.test(entry.name) ? "resourcesmaterial" : "material";
-  const matEntry = mesh ? entry.section?.keys.find(k => k.name.toLowerCase() === matKey) : entry;
+  const matEntry = meshScope ? entry.section?.keys.find(k => k.name.toLowerCase() === matKey) : entry;
   const matName = matEntry?.value;
   const matScope = path.posix.join(field(entry.section,"resourcesmaterialfolder") || folder, matName || "");
-  if (mesh) {
-    let asset;
-    for (const resource of modelResources(entry.section,models)) {
-      // A configured loose OBJ takes precedence over Unity resources.
-      if (resource.ext===".obj" && resourceFiles(catalog,resource).length) continue;
-      asset=await stock.read("PrefabMesh",entry.value,resource.stem);
-      if (asset) break;
-    }
+  if (meshScope) {
+    const asset=await stock.read("Mesh",entry.value,meshScope);
     if (!asset) return;
-    const model = parseObj(asset.obj), obj = model.objects.find(o=>o.faces.length);
+    const model = parseObj(asset.obj), obj = model.objects[0];
     if (!obj) return;
     if (!images) return {contents:{kind:"plaintext" as const,value:obj.name + " · " + obj.faces.length + " faces"}};
     const textures = new Map();

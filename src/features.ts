@@ -1,8 +1,10 @@
 import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscode-languageserver/node";
 import { family, normalize, submodelNames } from "./catalog";
 import { misplacedKey, placementCode } from "./section-placement";
+import {deckZoneTypes} from "./entity-model";
 import { directives, sectionDetail, sectionGroup, unitSection } from "./ini";
 import { materialProperties } from "./material-properties";
+import { submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
@@ -72,6 +74,16 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
   const kind = unitSection.exec(section.name)?.[1].toLowerCase();
   const start = equals + 1 + before.slice(equals + 1).match(/^\s*/)[0].length;
   const end = equals + 1 + raw.slice(equals + 1).split(/;|#|(?<!:)\/\//, 1)[0].trimEnd().length;
+  if (/^deckzone[1-9]\d*$/i.test(section.name) && /^(secondarytypes|secondrytypes)$/.test(key)) {
+    const valueStart=Math.max(equals+1,raw.lastIndexOf(",",pos.character-1)+1);
+    const nextComma=raw.indexOf(",",pos.character);
+    const valueEnd=nextComma>=0 && nextComma<end ? nextComma : Math.max(end,pos.character);
+    const used=new Set([section.keys.find(k=>/^type$/i.test(k.name))?.value ?? "Deck",
+      ...raw.slice(equals+1,valueStart).split(","),...raw.slice(valueEnd,end).split(",")].map(s=>s.trim().toLowerCase()));
+    const tokenStart=valueStart+raw.slice(valueStart,pos.character).match(/^\s*/)[0].length;
+    return result(CompletionItemKind.EnumMember,tokenStart,valueEnd,
+      deckZoneTypes.filter(t=>!used.has(t.toLowerCase())).map(name=>({name,detail:"Secondary deck zone type"})));
+  }
   const rule = valueRule(group, section.name, key, catalog,section);
   const options = rule && choices(rule.type);
   if (options?.length) return result(CompletionItemKind.EnumMember, start, end,
@@ -122,6 +134,11 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
   }));
   const group = family(uri, doc);
+  for (const parent of submodelOrder(doc).late.values()) result.push({
+    code:"submodel-parent-order",source:"Sea Power INI",severity:DiagnosticSeverity.Warning,
+    range:span(parent.line,parent.valueStart,parent.valueStart+parent.value.length),
+    message:"Parent ["+parent.value+"] loads after ["+parent.section.name+"]. Sea Power attaches this part to the model root."
+  });
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));
   for (const {section,code,message,severity} of missing.check(group,doc))
