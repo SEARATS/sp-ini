@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.16.0 - 2026-12-03
+
 - The Problems panel reports a mesh missing from its configured prefabs and offers to point the INI at a prefab that contains it. If a submodel's parent is registered later, the preview places the child at the model root and offers to move the parent earlier.
 - The Flight preview draws stock deck zones, shows aircraft heading during taxi and elevator travel, and lets you display elevators colored, shaded, or in wireframe. Hiding Objects also hides taxi and airborne paths.
 - Submodel previews check the hull before the alternate model. A quick fix adds a missing .obj extension when a loose file contains the requested mesh.
