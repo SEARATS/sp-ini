@@ -22,6 +22,7 @@ interface Spot {
   name:string; role:string; position?:Vector; types:Craft[]; elevators:string[]; launches:string[];
   blocks:string[]; free:string[]; interval:number; heading:number; vtolHeading:number; ascend:number;
   doors?:{id:string;open:number;close:number};
+  returnHeading?:number; rideHeadings?:Record<string,number>;
   roll:number; ride?:Vector[]; heliRide?:Vector[];
   single:boolean; startsLowered:boolean; closeAfterTaxi:boolean; requiresFree:boolean; ridePosition?:Vector; exit?:Vector;
 }
@@ -51,6 +52,12 @@ export function flightDeckLayout(doc:ReturnType<typeof parse>,scene:EntityScene)
       interval:number(s,"landinginterval",90),heading,vtolHeading:number(s,"vtol_rotation",heading),
       ascend:number(s,"vtol_ascend",0.22321406),roll:number(s,"mintakeofflength",7),startsLowered:/^true$/i.test(get(s,"startslowered")),single:/^true$/i.test(get(s,"singlevehicle"))};
     if (role==="elevator") {
+      spot.heading=number(s,"spawnrotation",0);
+      spot.returnHeading=number(s,"returnrotation",spot.heading);
+      spot.rideHeadings=Object.fromEntries((get(s,"riderotationoverride") ?? "").split("|").flatMap(entry=>{
+        const [model,angle,...rest]=entry.split(",").map(v=>v.trim());
+        return model && angle && !rest.length && Number.isFinite(Number(angle)) ? [[model.toLowerCase(),Number(angle)]] : [];
+      }));
       if ((get(s,"associatedlaunchpoints") ?? "").includes("-1")) spot.launches=[];
       const lift=scene.elevators?.find(l=>l.name.toLowerCase()===name), part=parts.get(lift?.part);
       if (lift?.doors) spot.doors={id:lift.doors.id,open:doorDuration(lift.doors,"open"),close:doorDuration(lift.doors,"close")};
@@ -236,7 +243,7 @@ export class FlightNetwork {
           const taxi=lift ? this.taxi(launch ? lift.name : station.name,launch ? station.name : lift.name,station.name,craft,via) : [];
           if (!taxi || (!lift && (via || lifts.length))) continue;
           const legs=taxi.map(r=>r.route.points);
-          const phases:FlightPhase[]=taxi.map(r=>r.route.taxiSpeed ?? "forward");
+          const phases:FlightPhase[]=taxi.map(()=>taxi[0].route.taxiSpeed ?? "forward");
           let liftRide:LiftRide;
           let finalApproachStarts=0,taxiStart=0,clearLeg=0,clearSegment=0;
           const queueClearance=Math.max(-1,...taxi.map(r=>r.route.queueClearance ?? -1));
@@ -299,7 +306,35 @@ interface Flight {
   stationHeld:boolean; liftHeld:boolean; holding:boolean; platform:boolean; departed:boolean; restoreTime?:number;
   trip:Trip; aircraft:AircraftPerformance; start:number; warmup:number; leg:number; segment:number; distance:number;
   doorStage?:"opened"|"closed"; doorTime?:number;
-  position:Vector; rideTime:number; returnTime?:number;
+  heading:number; yawRate:number; position:Vector; rideTime:number; returnTime?:number;
+}
+const degrees=180/Math.PI;
+const headingError=(from:number,to:number)=>((to-from)%360+540)%360-180;
+function steer(f:Flight,target:number,seconds:number) {
+  // GroundTaxiPhysics uses unit heading gain and 90 degrees/s^2 of yaw acceleration.
+  while (seconds>1e-9) {
+    const step=Math.min(seconds,0.02), error=headingError(f.heading,target);
+    f.yawRate+=Math.max(-90*step,Math.min(90*step,error-f.yawRate));
+    f.heading+=f.yawRate*step;
+    seconds-=step;
+    if (Math.abs(error)<0.001 && Math.abs(f.yawRate)<0.001) break;
+  }
+}
+function updateTravelHeading(f:Flight,a:Vector,b:Vector,phase:FlightPhase,speedPhase:FlightPhase,dt:number) {
+  const {trip}=f, launch=trip.operation==="launch";
+  const dx=b[0]-a[0], dz=b[2]-a[2], bearing=Math.atan2(dx,dz)*degrees;
+  const horizontal=Math.hypot(dx,dz)>1e-8;
+  if (phase==="forward" || phase==="backward" || phase==="slow") {
+    if (!horizontal) return;
+    const boarding=launch ? f.leg<trip.taxiStart : f.leg===trip.clearLeg && f.segment===trip.clearSegment;
+    const disembarking=!launch && (f.leg>trip.clearLeg || (f.leg===trip.clearLeg && f.segment>trip.clearSegment));
+    const reverse=boarding || disembarking ? Math.abs(headingError(f.heading,bearing))>90 : phase==="backward";
+    steer(f,bearing+(reverse ? 180 : 0),dt);
+  } else {
+    if (horizontal) f.heading=bearing;
+    else if (speedPhase==="touchdown" || phase==="departure") f.heading=trip.craft==="vtol" ? trip.station.vtolHeading : trip.station.heading;
+    f.yawRate=0;
+  }
 }
 export class DeckPlayback {
   readonly flights:Flight[]=[];
@@ -510,7 +545,7 @@ export class DeckPlayback {
       if (holding) trip=this.stackHold(trip);
       const profiles=this.profiles(trip.craft);
       const aircraft=profiles.length ? profiles[Math.floor(turn/types.length)%profiles.length] : aircraftPerformance(trip.craft);
-      const f:Flight={trip,aircraft,start:this.time,warmup:aircraft.warmup,leg:0,segment:0,distance:0,position:trip.legs[0][0],rideTime:0,
+      const f:Flight={trip,aircraft,heading:(launch ? trip.lift?.heading : undefined) ?? s.heading,yawRate:0,start:this.time,warmup:aircraft.warmup,leg:0,segment:0,distance:0,position:trip.legs[0][0],rideTime:0,
         holding,stationHeld:false,liftHeld:launch && !!trip.lift,platform:false,departed:false};
       this.flights.push(f);
       if (launch) {
@@ -563,6 +598,13 @@ export class DeckPlayback {
           }
         }
         if (ride && f.leg===ride.leg) {
+          const headings=lift.rideHeadings;
+          const rideHeading=headings?.[f.aircraft.name?.toLowerCase()] ?? headings?.all ?? lift.heading;
+          const error=headingError(f.heading,rideHeading), turn=Math.min(elapsed,Math.abs(error)/20);
+          f.heading+=Math.sign(error)*20*turn;
+          f.yawRate=0;
+          elapsed-=turn;
+          if (Math.abs(headingError(f.heading,rideHeading))>1) break;
           const step=Math.min(elapsed,ride.duration-f.rideTime);
           f.rideTime+=step;
           elapsed-=step;
@@ -574,6 +616,15 @@ export class DeckPlayback {
         }
         if (f.segment+1>=leg.length) {f.leg++;f.segment=0;f.distance=0;continue;}
         const a=leg[f.segment],b=leg[f.segment+1],len=distance(a,b);
+        if (!launch && lift && f.leg===trip.clearLeg && f.segment===trip.clearSegment && !f.distance) {
+          const target=lift.returnHeading ?? lift.heading;
+          while (elapsed>1e-9 && Math.abs(headingError(f.heading,target))>=0.5) {
+            const step=Math.min(0.02,elapsed);
+            steer(f,target,step);
+            elapsed-=step;
+          }
+          if (elapsed<=1e-9) break;
+        }
         if (launch && trip.queueClearance>=0 && f.leg>=trip.taxiStart && phase!=="departure" && len && this.waitingForTraffic(f,b)) break;
         let speedPhase=phase;
         if (phase==="departure" && f.warmup>0) {
@@ -581,6 +632,7 @@ export class DeckPlayback {
             f.warmup=Math.max(0,f.aircraft.warmup-(this.time-elapsed-f.start));
           const step=Math.min(elapsed,f.warmup);
           f.warmup-=step;
+          steer(f,trip.craft==="vtol" ? trip.station.vtolHeading : trip.station.heading,step);
           elapsed-=step;
           if (f.warmup>0) break;
         }
@@ -597,6 +649,7 @@ export class DeckPlayback {
         if (f.departed && (trip.craft==="helicopter" || f.segment===leg.length-2)) f.stationHeld=false;
         const speed=flightSpeed(speedPhase,this.network.deck.speeds,f.aircraft,a,b,len-f.distance,!rolls(f.trip.station,f.trip.craft));
         const left=(len-f.distance)/speed;
+        updateTravelHeading(f,a,b,phase,speedPhase,Math.min(elapsed,left));
         if (elapsed<left) {
           f.distance+=elapsed*speed;
           f.position=a.map((v,j)=>v+(b[j]-v)*f.distance/len) as Vector;

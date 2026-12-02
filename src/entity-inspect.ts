@@ -33,7 +33,8 @@ export function hoverStack(hits: readonly {object:Object3D}[], parts: ReadonlyMa
     const role: PreviewColor = object.userData.previewRole;
     if (role) {
       // Flight overlays are drawn over the deck, including its system colliders.
-      const priority=object.userData.deckPoint ? -2 : object.userData.routeKind ? -1 : hoverPriority[role];
+      const priority=object.userData.deckPoint ? -2 : object.userData.routeKind ? -1 :
+        object.userData.deckZone==="Deck" ? 6 : object.userData.deckZone ? 2.5 : hoverPriority[role];
       ranked.set(part,priority);
     }
     else mesh ??= part;
@@ -87,6 +88,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
   ray.layers.enable(previewLayer.collider);
   ray.layers.enable(previewLayer.widget);
   ray.layers.enable(previewLayer.route);
+  ray.layers.enable(previewLayer.zone);
   const modifier = /Mac/i.test(navigator.platform) ? "⌘" : "Ctrl";
   const openHint = modifier+"+click to open INI";
   let scheduled = 0, press: PointerEvent;
