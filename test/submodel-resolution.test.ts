@@ -1,7 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {mkdtemp,mkdir,rm,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
 import {TextDocument} from "vscode-languageserver-textdocument";
-import {Catalog} from "../src/catalog";
+import {buildCatalog,Catalog} from "../src/catalog";
 import {diagnostics} from "../src/features";
 import {diagnosticFixes} from "../src/diagnostic-fixes";
 import {parse} from "../src/ini";
@@ -55,6 +58,44 @@ test("primary mesh takes precedence over a valid alternate",async()=>{
   }} as StockAssets;
   assert.equal(await geometry(text,stock),0);
   assert.deepEqual(requested,[native]);
+});
+
+test("missing loose mesh offers each loadable donor in the checked roots and fixes only the submodel",async t=>{
+  const base=await mkdtemp(join(tmpdir(),"sp-ini-mesh-donors-"));
+  t.after(()=>rm(base,{recursive:true,force:true}));
+  const roots=["Workspace","Import","Disabled"].map(source=>({source,dir:join(base,source)}));
+  const triangle=(name:string)=>"o "+name+"\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3";
+  async function put(i:number,file:string,body:string) {
+    await mkdir(join(roots[i].dir,file,".."),{recursive:true});
+    await writeFile(join(roots[i].dir,file),body);
+  }
+  await put(0,"ships/Hull.obj",triangle("Hull"));
+  await put(0,"ships/Older.obj",triangle("Door"));
+  await put(0,"ships/Empty.obj","o Door\ng different\n"+triangle("door"));
+  await put(1,"donors/Kit.obj",triangle("Door").replace("o Door","g Door"));
+  await put(1,"ships/Hull.obj",triangle("Door"));
+  await put(2,"other/Excluded.obj",triangle("Door"));
+  const checked=new Catalog(), models=new MeshFiles();
+  await buildCatalog(roots,undefined,{index:checked,excludes:file=>file.startsWith(roots[2].dir)});
+  const source="[Models]\r\nResourcesFolder=ships/\r\nResourcesRoot=Hull.obj\r\nResourcesMesh=Hull\r\n"+
+    "[Submodels]\r\nSubmodel1=Hatch\r\n[Hatch]\r\nMesh=Door ; hinge\r\nMaterial=hatch";
+  // A lower-priority Hull.obj containing Door must not hide the error or be offered as a fix.
+  const diagnose=(s:string)=>meshDiagnostics(parse(s),checked,models);
+  const [issue]=await diagnose(source);
+  assert.deepEqual(issue.data.owners,["ships/Older.obj","donors/Kit.obj"]);
+  assert.match(issue.message,/Found in ships\/Older.obj, donors\/Kit.obj\./);
+  const document=TextDocument.create(uri,"ini",1,source);
+  const fixes=diagnosticFixes(document,parse(source),checked,issue,false);
+  assert.equal(fixes.length,2);
+  for (const [i,fix] of fixes.entries()) {
+    assert.equal(fix.isPreferred,false);
+    const owner=issue.data.owners[i], slash=owner.lastIndexOf("/")+1;
+    const fixed=TextDocument.applyEdits(document,fix.edit.changes[uri]);
+    assert.equal(fixed,source.replace("Mesh=Door","ResourcesMeshFolder="+owner.slice(0,slash)+"\r\nRootMesh="+owner.slice(slash)+"\r\nMesh=Door"));
+    assert.deepEqual(await diagnose(fixed),[]);
+  }
+  await put(0,"ships/Older.obj",triangle("Renamed"));
+  assert.deepEqual((await diagnose(source))[0].data.owners,["donors/Kit.obj"]);
 });
 
 test("moving the registration fixes preview parenting and keeps INI sections and annotations intact",()=>{
