@@ -21,6 +21,20 @@ function uriKey(uri) {
   return process.platform === "win32" ? key.toLowerCase() : key;
 }
 const unitFolder = rel => normalize(rel).split("/").at(-2);
+const vesselDictionary = /(?:^|\/)(language_\w+\/vessel_names)(?:(?:_ext)?\.ini|\.json|\/[^/]+\.(?:ini|json))$/i;
+
+function vesselJsonSections(text:string) {
+  const object = (value:unknown): value is Record<string,unknown> => !!value && typeof value==="object" && !Array.isArray(value);
+  const data:unknown=JSON.parse(text.replace(/^\uFEFF/, ""));
+  if (!object(data)) return [];
+  return Object.entries(data).filter(([,section])=>object(section)).map(([name,section])=>({
+    name, keys:Object.entries(section).map(([name,raw])=>{
+      const fields=/^type$/i.test(name) ? ["Abbr","Full"] : ["Name","Class"];
+      const value=object(raw) ? fields.map(f=>String(raw[f] ?? "")).join(",").replace(/,+$/,"") : String(raw ?? "");
+      return {name,value};
+    })
+  }));
+}
 
 function family(rel, doc) {
   const target = doc.modifiers.find(m => ["extend", "prepend", "copy", "alias"].includes(m.name))?.args.split(",")[0].trim();
@@ -99,7 +113,19 @@ class Catalog {
   counts = new Map();
   skipped = 0;
 
-  add(file, doc) {
+  addDictionary(fileKey:string, sections:{name:string;keys:{name:string;value:string}[]}[]) {
+    const dictionary=getOrCreate(this.cardDictionaries,fileKey,()=>new Map());
+    for (const section of sections) {
+      if (fileKey.startsWith("ui/") && section.name.toLowerCase()!=="nationflags") continue;
+      const values=getOrCreate(dictionary,section.name.toLowerCase(),()=>new Map());
+      for (const entry of section.keys) {
+        const key=entry.name.toLowerCase();
+        if (!values.has(key)) values.set(key,entry.value);
+      }
+    }
+  }
+
+  add(file, doc, shadowedDictionary=false) {
     const group = family(file.rel, doc);
     if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
     const words = new Set<string>();
@@ -133,18 +159,15 @@ class Catalog {
     const target = doc.modifiers.find(m => ["extend", "prepend"].includes(m.name));
     const targets = target ? target.args.split(",").map(s => normalize(s.trim())) : [normalize(file.rel)];
     for (const rel of targets) {
-      const dictionary=/(?:^|\/)(language_\w+\/(?:vessel_names|aircraft_names|land_units_names|biologic_names|ammunition_names|systemgroups|nations)(?:\/[^/]+)?|ui\/default\/settings_ui_general)\.ini$/.exec(rel);
+      const vessel=vesselDictionary.exec(target && !rel.includes("/") ? path.posix.join(path.posix.dirname(normalize(file.rel)),rel) : rel);
+      if (vessel) {
+        if (!shadowedDictionary || target) this.addDictionary(vessel[1], doc.sections);
+        continue;
+      }
+      const dictionary=/(?:^|\/)(language_\w+\/(?:aircraft_names|land_units_names|biologic_names|ammunition_names|systemgroups|nations)(?:\/[^/]+)?|ui\/default\/settings_ui_general)\.ini$/.exec(rel);
       if (!dictionary) continue;
       const fileKey=dictionary[1].replace(/(language_\w+\/\w+_names)\/.+$/,"$1");
-      const sections=getOrCreate(this.cardDictionaries,fileKey,()=>new Map());
-      for (const section of doc.sections) {
-        if (fileKey.startsWith("ui/") && section.name.toLowerCase()!=="nationflags") continue;
-        const values=getOrCreate(sections,section.name.toLowerCase(),()=>new Map());
-        for (const entry of section.keys) {
-          const key=entry.name.toLowerCase();
-          if (!values.has(key)) values.set(key,entry.value);
-        }
-      }
+      this.addDictionary(fileKey,doc.sections);
     }
     const addRef = (domain, item) => {
       const names = getOrCreate(this.references, domain, () => new Map());
@@ -211,6 +234,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
   const resourceRoots = roots.filter(r=>r.source === "Resources");
   const useResources = (await Promise.all(resourceRoots.map(r=>fs.stat(r.dir).then(s=>s.isDirectory(),()=>false)))).some(Boolean);
   const files = [], textureMeta = new Map();
+  const jsonDictionaries = new Set<string>();
   const manifestGuids = new Map<string,string>();
   const manifests = new Map();
   function detectDll(dir:string,name:string) {
@@ -236,7 +260,10 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
     if ((source === "Workspace" || source === "Data") && childrenHere.some(e => e.name.toLowerCase() === "_info.ini")) base = dir;
     if (dir !== base && (!useResources || source === "Resources"))
       catalog.materialFolders.add(path.relative(base,dir),source,catalog.rank(source));
-    for (const entry of childrenHere.sort((a, b) => a.name.localeCompare(b.name))) {
+    // The first value indexed wins. Sea Power overlays split dictionaries on _ext, and _ext on the base.
+    const dictionaryOrder = (name:string) => /^vessel_names$/i.test(name) ? 2 : /^vessel_names_ext\.ini$/i.test(name) ? 1 : 0;
+    const languageDir=/^language_\w+$/i.test(path.basename(dir));
+    for (const entry of childrenHere.sort((a,b)=>(languageDir && dictionaryOrder(b.name)-dictionaryOrder(a.name)) || a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
       if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) detectDll(dir,entry.name);
       if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) await walk(full, base, source, omit);
@@ -245,6 +272,10 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
         const file = { full, rel: path.relative(base, full).replaceAll("\\", "/"), uri: pathToFileURL(full).href, source };
         if (entry.name.toLowerCase().endsWith(".ini")) files.push(file);
         else {
+          if (/\.json$/i.test(file.rel) && vesselDictionary.test(file.rel)) {
+            files.push(file);
+            jsonDictionaries.add(normalize(full));
+          }
           catalog.filesByUri.set(uriKey(file.uri), file);
           getOrCreate(catalog.assets, normalize(file.rel), () => []).push({ file, name: file.rel, line: 0, start: 0 });
           if (/\.(png|jpe?g|tga|dds)$/i.test(entry.name)) {
@@ -331,9 +362,20 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
     texts.forEach((text, i) => {
       if (text === null) catalog.skipped++;
       else {
-        const doc = parse(text), file = batch[i];
-        catalog.add(file,doc);
-        if (analysis && !analysis.excludes(file.full)) analysis.index.add(file,doc);
+        const file = batch[i];
+        const checked=analysis && !analysis.excludes(file.full) ? analysis.index : undefined;
+        if (/\.json$/i.test(file.rel)) {
+          try {
+            const key=vesselDictionary.exec(normalize(file.rel))[1], sections=vesselJsonSections(text);
+            catalog.addDictionary(key,sections);
+            checked?.addDictionary(key,sections);
+          } catch { catalog.skipped++; }
+          return;
+        }
+        const doc = parse(text);
+        const shadowed=jsonDictionaries.has(normalize(file.full).replace(/\.ini$/,".json"));
+        catalog.add(file,doc,shadowed);
+        checked?.add(file,doc,shadowed);
         if (!useResources) for (const entry of doc.entries) {
           if (/^resourcesmaterialfolder$/i.test(entry.name)) catalog.materialFolders.add(entry.value,file.source,catalog.rank(file.source));
         }
