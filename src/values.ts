@@ -28,6 +28,35 @@ const boolean = ["True", "False"];
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const isNumber = text => decimal.test(text.trim()) && Number.isFinite(Number(text));
 const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActive"] : type === "armor" ? armor : type === "boolean" ? boolean : [];
+
+// Count adjacent transpositions as one typo. The length check bounds the table by the enum label.
+function typoDistance(input:string, label:string) {
+  const limit=Math.ceil(label.length/3);
+  if (!input || Math.abs(input.length-label.length)>limit) return Infinity;
+  const rows=[Array.from({length:label.length+1},(_,j)=>j)];
+  for (let i=1; i<=input.length; i++) {
+    const row=[i], prev=rows[i-1];
+    for (let j=1; j<=label.length; j++) {
+      row[j]=Math.min(prev[j]+1,row[j-1]+1,prev[j-1]+Number(input[i-1]!==label[j-1]));
+      if (i>1 && j>1 && input[i-1]===label[j-2] && input[i-2]===label[j-1])
+        row[j]=Math.min(row[j],rows[i-2][j-2]+1);
+    }
+    rows.push(row);
+  }
+  const distance=rows[input.length][label.length];
+  return distance<=limit ? distance : Infinity;
+}
+
+export function rankedValueFixes(type:string, value:string) {
+  const normalize=(text:string)=>text.toLowerCase().replace(/[\s_-]+/g,"");
+  const input=normalize(value);
+  const ranked=choices(type).map(label=>{
+    // Medium describes the Moderate armor level, but the spellings aren't close.
+    const distance=type==="armor" && input==="medium" && label==="Moderate" ? 0 : typoDistance(input,normalize(label));
+    return {label,distance};
+  }).sort((a,b)=>a.distance===b.distance ? 0 : a.distance-b.distance);
+  return ranked.map(({label,distance},i)=>({label,preferred:i===0 && distance<(ranked[1]?.distance ?? Infinity)}));
+}
 const descriptions = { stabilizationMode:"FlightOps or SystemActive", armor: armor.join(", "), boolean: "True or False", integer: "an integer", number: "a number",
   count: "a whole-number count", step: "time|position|rotation|smoothness with a numeric time",
   latitude: "a latitude from -90 to 90", longitude: "a longitude from -180 to 180" };
