@@ -7,6 +7,7 @@ import { materialProperties } from "./material-properties";
 import { submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
+import { vesselLocalization } from "./vessel-localization";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
 import {defaultMissingEntries, type MissingEntries} from "./missing-entries";
@@ -141,6 +142,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
   });
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));
+  result.push(...vesselLocalization(doc,catalog,uri));
   for (const {section,code,message,severity} of missing.check(group,doc))
     result.push({range:span(section.line,section.start,section.start+section.name.length),severity,source:"Sea Power INI",code,message});
   const ctx = catalog && referenceContext(doc, uri, catalog);
