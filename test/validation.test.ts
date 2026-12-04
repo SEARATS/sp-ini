@@ -3,6 +3,9 @@ import assert from "node:assert/strict";
 import { Catalog } from "../src/catalog";
 import { parse } from "../src/ini";
 import { diagnostics, inspect, exact, documentLinks, completions } from "../src/features";
+import { TextDocument } from "vscode-languageserver-textdocument";
+import { diagnosticFixes } from "../src/diagnostic-fixes";
+import { rankedValueFixes } from "../src/values";
 const uri = "file:///mod/vessels/test.ini";
 
 test("mount part links use declared submodels and preserve ContainerBase sentinels", () => {
@@ -41,6 +44,26 @@ test("checks unsaved armor edits before indexing and preserves the comment", () 
   const pos = { line: 1, character: 12 };
   assert.equal(completions(inspect(doc, uri, pos, catalog), pos)[0].label, "Heavy");
   assert.deepEqual(diagnostics(parse(input), catalog, "file:///mod/custom.ini"), []);
+});
+
+test("invalid enum Quick Fix prefers a close match and preserves surrounding text", () => {
+  const catalog=new Catalog();
+  for (const [raw,target] of [["Medium","Moderate"],["mOdErtaE","Moderate"],["Heavyd","Heavy"]]) {
+    const input="[General]\r\n ArmorType = "+raw+"   // test";
+    const doc=parse(input), document=TextDocument.create(uri,"seapower-ini",1,input);
+    const [issue]=diagnostics(doc,catalog,uri);
+    const actions=diagnosticFixes(document,doc,catalog,issue,false);
+    assert.equal(actions.length,4);
+    assert.equal(actions[0].title,"Set ArmorType to "+target);
+    assert.deepEqual(actions.filter(a=>a.isPreferred),[actions[0]]);
+    const fixed=TextDocument.applyEdits(document,actions[0].edit.changes[uri]);
+    assert.equal(fixed,input.replace(raw,target));
+    assert.deepEqual(diagnostics(parse(fixed),catalog,uri),[]);
+  }
+  assert.deepEqual(rankedValueFixes("boolean","Flase")[0],{label:"False",preferred:true});
+  assert.deepEqual(rankedValueFixes("stabilizationMode","flight_ops")[0],{label:"FlightOps",preferred:true});
+  for (const uncertain of ["mine","","unrelated"]) assert.ok(rankedValueFixes("armor",uncertain).every(f=>!f.preferred));
+  assert.deepEqual(rankedValueFixes("number","Medium"),[]);
 });
 
 test("infers formats from separate vanilla files, independent of local examples", () => {

@@ -4,7 +4,7 @@ import { family, type Catalog } from "./catalog";
 import { countDiagnostics } from "./count-diagnostics";
 import { field, type IniEntry, type parse } from "./ini";
 import { ignoredRules } from "./ini-edits";
-import { choices, validValue, valueRule } from "./values";
+import { rankedValueFixes, validValue, valueRule } from "./values";
 import { moveMisplacedKey, placementCode } from "./section-placement";
 import {looseObjCode,modelResources} from "./model-resources";
 import {modelResourcePath} from "./model-resource-path";
@@ -100,7 +100,8 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
     }
     case "invalid-value": {
       const rule=valueRule(group,key.section.name,key.name,catalog,key.section);
-      if (rule && !validValue(rule.type,key.value)) choices(rule.type).forEach(value=>replaceValue(value));
+      if (rule && !validValue(rule.type,key.value))
+        for (const {label,preferred} of rankedValueFixes(rule.type,key.value)) replaceValue(label,preferred);
       break;
     }
     case "count-too-large":
