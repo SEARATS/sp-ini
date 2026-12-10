@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Exported submodels retain their local rotation when a helper is skipped.
 - Generated INI transforms default to four decimal places. Set `seapowerIni.export.decimalPlaces` from 0 to 7 to change the export precision and editor hints.
 
 ## 0.16.0 - 2026-12-03
