@@ -10,9 +10,9 @@ import { readFbx } from "./fbx-reader";
 import { modelTags } from "./model-tags";
 import { specialRoles } from "./export-roles";
 import { exportCategories, exportRows, fitTaggedColliders, objExportHierarchy, planExport, type ExportCategory, type ExportChoice } from "./export-plan";
-import { assignMeshMaterials, readMeshOverrides } from "./mesh-sidecar";
+import { assignMeshMaterials, readMeshOverrides, trackSectionNames, writeExportPreference, type EmptyKeyMode } from "./mesh-sidecar";
 import { orderHierarchy } from "./mesh-order";
-import { editMeshTags, moveMeshInList, saveMeshTagChanges, watchMeshTags } from "./mesh-tags-ui";
+import { checkSidecar, editMeshTags, moveMeshInList, saveMeshTagChanges, watchMeshTags } from "./mesh-tags-ui";
 import { meshFlagSetting } from "./mesh-flags";
 import { readExportGeometry } from "./export-rig";
 
@@ -41,10 +41,15 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
     return geometry;
   }
   const rigPreference = "export.showRig";
+  let emptyKeys:EmptyKeyMode = "comment";
+  let smartRenames = true, trackRenames = false;
+  let sectionNames = new Map<string,string>();
   const readRows = () => {
     const rules = vscode.workspace.getConfiguration(undefined,uri).get(meshFlagSetting);
-    const {order,tags,materials} = readMeshOverrides(uri.fsPath);
-    roots = orderHierarchy(assignMeshMaterials(source.roots,materials),order);
+    const saved = readMeshOverrides(uri.fsPath);
+    const {order,tags,materials} = saved;
+    ({smartRenames,trackRenames,sectionNames,emptyKeys} = saved);
+    roots = orderHierarchy(assignMeshMaterials(source.roots,materials,sectionNames),order);
     return exportRows(roots,modelTags(source.roots,name,tags,rules),rules);
   };
   let rows = readRows(), byPath = new Map(rows.map(row => [row.path,row]));
@@ -61,7 +66,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   function refresh() {
     generation++;
     plan = undefined;
-    if (sourceError) { void web.postMessage({type:"stale", generation, error:sourceError}); return; }
+    if (sourceError) { void web.postMessage({type:"stale", smartRenames, trackRenames, emptyKeys, generation, error:sourceError}); return; }
     const before = target?.getText();
     targetVersion = target?.version;
     let preview = "", error = "";
@@ -69,10 +74,14 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
       const choices = new Map(rows.map(row => [row.path, roles.get(row.path) ?? row.category]));
       const primitives = enabled.has("Collider") ? fitTaggedColliders(rows,() => getGeometry().bounds) : [];
       plan = planExport(name, roots, enabled, choices, before, distances, primitives,
-        vscode.workspace.getConfiguration().get<number>(precisionSetting));
+        vscode.workspace.getConfiguration().get<number>(precisionSetting),{smartRenames,emptyKeys});
+      if (trackRenames && smartRenames && [...plan.renames.keys()].some(path=>!sectionNames.has(path))) {
+        checkSidecar(uri);
+        trackSectionNames(uri.fsPath,plan.renames);
+      }
       if (plan.count || (target && plan.after !== before)) preview = target ? changes(basename(target.fileName), before, plan.after) : plan.text;
-    } catch (e) { error = e.message; }
-    void web.postMessage({type:"preview", generation, request, preview, error, target:target?.fileName, rigIni:target ? plan?.text ?? "" : undefined,
+    } catch (e) { plan = undefined; error = e.message; }
+    void web.postMessage({type:"preview", smartRenames, trackRenames, emptyKeys, generation, request, preview, error, target:target?.fileName, rigIni:target ? plan?.text ?? "" : undefined,
       count:plan?.count ?? 0, note:plan?.note, changed:!target || (plan && before !== plan.after)});
   }
   const edits = vscode.workspace.onDidChangeTextDocument(e => { if (e.document === target) refresh(); });
@@ -118,6 +127,24 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
       if (message.type === "ready") {
         await web.postMessage({type:"model", rows, categories:exportCategories, showRig:context.workspaceState.get(rigPreference,true)});
         refresh();
+      } else if (message.type === "smartRenames" && typeof message.enabled === "boolean") {
+        try {
+          checkSidecar(uri);
+          writeExportPreference(uri.fsPath,"smartRenames",message.enabled);
+          smartRenames = message.enabled;
+        } finally { refresh(); }
+      } else if (message.type === "emptyKeys" && ["disabled","comment","direct"].includes(message.mode)) {
+        try {
+          checkSidecar(uri);
+          writeExportPreference(uri.fsPath,"emptyKeys",message.mode);
+          emptyKeys = message.mode;
+        } finally { refresh(); }
+      } else if (message.type === "trackRenames" && typeof message.enabled === "boolean") {
+        try {
+          checkSidecar(uri);
+          trackSectionNames(uri.fsPath,plan?.renames ?? new Map(),message.enabled);
+          rows = readRows();
+        } finally { refresh(); }
       } else if (message.type === "moveMesh") {
         moveMeshInList(uri,message);
         updateTags();
@@ -192,7 +219,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   <style nonce="${nonce}">
   *{box-sizing:border-box} body{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100vh;margin:0;padding:16px;gap:12px}
   header,footer,.categories{display:flex;align-items:center;gap:12px;flex-wrap:wrap} h2{font-size:1em;margin:0 0 8px}
-  .preview-heading{display:flex;align-items:center;gap:8px;margin-bottom:8px}.preview-heading h2{margin:0}
+  .preview-heading{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-bottom:8px}.preview-heading h2{margin:0}
   main{display:grid;grid-template-columns:minmax(260px,1fr) minmax(300px,1.35fr);gap:16px;min-height:0}
   section{min-width:0;min-height:0;display:flex;flex-direction:column} #objects,pre{overflow:auto;border:1px solid var(--vscode-panel-border);margin:0;flex:1}
   .row{display:flex;align-items:center;gap:8px;padding:4px 8px}.row:nth-child(even){background:var(--vscode-list-hoverBackground)}
@@ -227,7 +254,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   <main><section><h2>Objects</h2><div id="objects"></div></section><section>
   <details id="rig"><summary>Rig preview</summary><div id="rig-view"><canvas aria-label="Exported submodel rig"></canvas>
   <span id="rig-note" role="status"></span><div id="rig-tools"><button id="fit-rig">Fit rig</button><label><input id="parent-links" type="checkbox" checked>Parent links</label></div></div></details>
-  <div class="preview-heading"><h2 id="heading">Planned INI</h2><button id="copy" class="primary" disabled>Copy INI</button></div>
+  <div class="preview-heading"><h2 id="heading">Planned INI</h2><label title="Use stock-style submodel section names for this model"><input type="checkbox" id="smart-renames" checked> Smart renames</label><label title="Save new section names by object path in the mesh sidecar"><input type="checkbox" id="track-renames"> Track renames</label><label>Empty keys <select id="empty-keys"><option value="disabled">Disabled</option><option value="comment" selected>Comment</option><option value="direct">Direct</option></select></label><button id="copy" class="primary" disabled>Copy INI</button></div>
   <small id="targetName"></small><pre id="preview" tabindex="0"></pre></section></main>
   <footer><button id="new" disabled>Open as new INI</button><button id="save" disabled>Save INI as…</button>
   <button id="target">Choose target INI…</button><button id="apply" class="primary" hidden>Apply changes</button>

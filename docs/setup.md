@@ -171,6 +171,18 @@ meshes:
 
 ### Submodel section names
 
+**Smart renames** is on by default in the export panel. Turn it off beside **Planned INI** to keep object names for this model. The panel saves `smartRenames: false` at the top level of the model's `.meshes.yaml` sidecar. Turning it back on removes the override. The CLI and hierarchy copy commands use the same preference.
+
+**Empty keys** controls generated placeholders. **Comment** (default) writes `;Material=`, **Disabled** omits the line, and **Direct** writes `Material=`. The sidecar stores a non-default choice in `emptyKeys`. Assigned values and hand-written target sections keep their normal output.
+
+Enable **Track renames** to record the export panel's renamed sections in the sidecar. Each key is a full object path, so identically named objects under different parents can have distinct IDs. Edit a value to choose the section ID used in subsequent exports. Turning tracking off stops recording new names and retains the map. Turning smart renames off bypasses the map until you enable it again.
+
+```yaml
+trackRenames: true
+sectionNames:
+  /Wing/usaf_f-5e_aileron_l: Left_Aileron
+```
+
 When generating INI from a model, the exporter separates submodel section names from mesh lookups. For example, `usaf_f-5e_aileron_l` in `usaf_f-5e.fbx` becomes `[Left_Aileron]` with `Mesh=usaf_f-5e_aileron_l`. Children use `Parent=Left_Aileron`. The exporter removes a matching model filename prefix, expands trailing `_l` and `_r`, and uses singular names for sided flaps and slats. Previously generated object-name IDs are retained when updating a target INI so existing references continue to resolve.
 
 ### Exporting a textured unit
