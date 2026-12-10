@@ -26,6 +26,7 @@ test("sensor ViewArcs hover draws three diagrams and supports text-only previews
   assert.equal(animation.readUInt32BE(animation.indexOf("acTL")+4),16);
   assert.ok(animation.includes(Buffer.from("fdAT")));
   assert.match(rotating,/12 RPM counterclockwise/);
+  assert.match(rotating,/example contact check every 5 s/);
   assert.ok(rotating.length<64000);
   assert.doesNotMatch(rich,/Rotating sensor sweep/);
 });
