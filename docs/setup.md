@@ -169,6 +169,10 @@ meshes:
     type: collider
 ```
 
+### Submodel section names
+
+When generating INI from a model, the exporter separates submodel section names from mesh lookups. For example, `usaf_f-5e_aileron_l` in `usaf_f-5e.fbx` becomes `[Left_Aileron]` with `Mesh=usaf_f-5e_aileron_l`. Children use `Parent=Left_Aileron`. The exporter removes a matching model filename prefix, expands trailing `_l` and `_r`, and uses singular names for sided flaps and slats. Previously generated object-name IDs are retained when updating a target INI so existing references continue to resolve.
+
 ### Exporting a textured unit
 
 Use **Export textured OBJ** in the entity preview to write the selected appearance. Blender reads `model.obj` and `model.mtl`. Each OBJ material name also has a matching Sea Power `.ini` file. The INIs use the game's default Marmoset shader and the resolved base-color image. Copy the contents of the export folder to your mod root so the `textures/...` references resolve, and reference the matching `.ini` filename in the unit's material field.
