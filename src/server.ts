@@ -98,7 +98,7 @@ async function publish(uri:string) {
   const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
   if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision);
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials);
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
