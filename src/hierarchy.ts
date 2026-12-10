@@ -1,3 +1,4 @@
+import { exportPrecision } from "./export-precision";
 import { readFbx, type FbxScene } from "./fbx-reader";
 import { fbxBasis } from "./fbx-scene";
 import { Matrix4, Vector3 } from "three";
@@ -60,14 +61,16 @@ type ExportRole = Role | "Existing parent";
 export interface PrimitiveCollider { name:string; path:string; shape:PrimitiveShape; fit:MeshBounds }
 interface ModelVariants { lod: number[]; damage: string[]; fields: Map<string,string>; primitives?: PrimitiveCollider[]; primaryPath?:string }
 
-export function colliderSnippet(model: string, roots: ModelNode[], selected: ReadonlySet<string>) {
+export function colliderSnippet(model: string, roots: ModelNode[], selected: ReadonlySet<string>, precision?: number) {
   const roles: Record<string, ExportRole> = {};
   for (const node of flatten(roots)) roles[node.path] = selected.has(node.path) ? "Collider" : "Existing parent";
   const scene: ModelNode = { id: "", name: "VisibleParent", mesh: "", path: "", position: [0,0,0], children: roots };
-  return snippet(model, scene, roles);
+  return snippet(model, scene, roles, undefined, precision);
 }
 
-export function generate(original: string, model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants) {
+export function generate(original: string, model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants, precision?: number) {
+  const places = exportPrecision(precision);
+  const round = (value: number) => Number(value.toFixed(places));
   const id = createHash("sha256").update(model + "\n" + root.path).digest("hex").slice(0,16);
   const begin = "; sp-ini " + id + " begin", end = "; sp-ini " + id + " end";
   const eol = original.includes("\r\n") ? "\r\n" : "\n";
@@ -138,7 +141,7 @@ export function generate(original: string, model: string, root: ModelNode, roles
     groups[role].push(name);
     sections.push("", "["+name+"]", (role==="Collider"?"Collider=":"Mesh=")+mesh,
       "Parent="+(name.toLowerCase()===parent.toLowerCase() && parent===root.name ? "VisibleParent" : parent));
-    const position = new Vector3().setFromMatrixPosition(local).toArray().map(v => Number(v.toFixed(7)));
+    const position = new Vector3().setFromMatrixPosition(local).toArray().map(round);
     if (position.some(v => v !== 0)) sections.push("Position=" + position.join(","));
     const pivot = position.map((v,i) => v + parentPosition[i]);
     pivots.set(n.path,pivot);
@@ -156,9 +159,14 @@ export function generate(original: string, model: string, root: ModelNode, roles
     // Primitives attach to the unit, even when their source is a nested or skipped mesh.
     const fit = hitbox.fit, pivot = pivots.get(hitbox.path) ?? fit.pivot;
     const center = fit.center.map((v,i) => v + pivot[i]);
-    const position = center.map(v => Number(v.toFixed(7)));
+    const position = center.map(round);
     const offset = position.map((v,i) => Math.abs(v-center[i]));
-    const outward = (v:number) => Math.max(1,Math.ceil(v*1e7))/1e7;
+    const unit = 10 ** places;
+    const outward = (value: number) => {
+      const nearest = round(value);
+      if (nearest >= value && nearest > 0) return nearest;
+      return (Math.round(nearest * unit) + 1) / unit;
+    };
     const scale = hitbox.shape === "Box" ? fit.size.map((v,i) => outward(v+2*offset[i])) :
       Array(3).fill(outward(fit.diameter+2*Math.hypot(...offset)));
     if (position.some(n => n !== 0)) sections.push("Position="+position.join(","));
@@ -190,7 +198,7 @@ export function generate(original: string, model: string, root: ModelNode, roles
   if (sections.length) lines.push(begin,...sections,end);
   return lines.join(eol);
 }
-export function snippet(model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants) {
-  return generate("",model,root,roles,variants).split("\n").filter(line=>!/^; sp-ini [0-9a-f]+ (begin|end)$/.test(line)).join("\n").trim()+"\n";
+export function snippet(model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants, precision?: number) {
+  return generate("",model,root,roles,variants,precision).split("\n").filter(line=>!/^; sp-ini [0-9a-f]+ (begin|end)$/.test(line)).join("\n").trim()+"\n";
 }
 export const changes = (target: string, before: string, after: string) => createTwoFilesPatch(target,target,before,after);

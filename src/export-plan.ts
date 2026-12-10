@@ -62,7 +62,7 @@ export function exportRows(nodes: ModelNode[], tags?: MeshTags, rules?: unknown)
 
 /** Export all scene roots, including single-part models. INI section names must be unique. */
 export function planExport(model: string, roots: ModelNode[], enabled: ReadonlySet<ExportCategory>,
-    overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = []) {
+    overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = [], precision?: number) {
   const reserved = new Set(flatten(roots).map(n => n.name.toLowerCase()));
   const used = new Set(["visibleparent", "models", "colliders", "submodels"]), roles: Record<string, Role> = {};
   let count = 0;
@@ -114,8 +114,8 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
   const hitboxes = enabled.has("Collider") ? primitives : [];
   count += damage.size + hitboxes.length;
   const variants = {lod, damage:[...damage], fields:modelFields,primitives:hitboxes,primaryPath};
-  const text = count ? snippet(model, scene, roles, variants) : "";
-  const after = original === undefined ? undefined : generate(original, model, scene, roles, variants);
+  const text = count ? snippet(model, scene, roles, variants, precision) : "";
+  const after = original === undefined ? undefined : generate(original, model, scene, roles, variants, precision);
   const primary = modelFields.get("ResourcesMesh"), wreck = modelFields.get("ResourcesDamagedMesh");
   const note = primary && wreck && wreck.toLowerCase() !== primary.toLowerCase() + "_d" ?
     "Sea Power looks for " + primary + "_d as the primary damage mesh." : "";

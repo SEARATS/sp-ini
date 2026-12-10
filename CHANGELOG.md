@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Generated INI transforms default to four decimal places. Set `seapowerIni.export.decimalPlaces` from 0 to 7 to change the export precision and editor hints.
+
 ## 0.16.0 - 2026-12-03
 
 - The Problems panel reports a mesh missing from its configured prefabs and offers to point the INI at a prefab that contains it. If a submodel's parent is registered later, the preview places the child at the model root and offers to move the parent earlier.

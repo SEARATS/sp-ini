@@ -1693,6 +1693,13 @@
             "WeaponSystems/NumberOfWeaponSystems": "warning"
           }
         },
+        "seapowerIni.export.decimalPlaces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "default": 4,
+          "description": "Maximum fractional digits for generated INI transforms. Editor hints highlight numeric values exceeding this precision."
+        },
         "seapowerIni.unitHints.enabled": {
           "type": "boolean",
           "default": true,
