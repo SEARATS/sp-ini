@@ -93,10 +93,16 @@ export function registerMaterialAlignment() {
     const result:vscode.CodeAction[]=[];
     for (const pair of pairs.get(doc.uri.toString())??[]) {
       if (pair.diff[side].line<range.start.line || pair.diff[side].line>range.end.line) continue;
-      for (const dest of ["ini","mtl"] as const) {
+      const preferred=pair.diff.preferredTarget;
+      const destinations:Side[]=[preferred,preferred==="mtl"?"ini":"mtl"];
+      for (const dest of destinations) {
         if (referenceLocked(pair[dest])) continue;
-        const title="Use "+(dest==="ini"?"MTL":"INI")+" "+pair.diff.field+" in "+basename(pair[dest].fsPath);
+        const sourceName=dest==="ini"?"MTL":"INI",file=basename(pair[dest].fsPath);
+        const change=dest==="ini"?pair.diff.toIni:pair.diff.toMtl;
+        const title=change.text==="" ? "Clear "+pair.diff.field+" in "+file+" to match "+sourceName :
+          "Use "+sourceName+" "+pair.diff.field+" in "+file;
         const action=new vscode.CodeAction(title,vscode.CodeActionKind.QuickFix);
+        action.isPreferred=dest===preferred;
         action.diagnostics=diagnostics.get(doc.uri)?.filter(d=>d.message===pair.diff.message);
         action.command={command:cmd,title,arguments:[doc.uri.toString(),pair.id,dest]};
         result.push(action);
@@ -122,7 +128,8 @@ export function registerMaterialAlignment() {
   const menu=vscode.commands.registerTextEditorCommand("seapower-ini.fixMaterialAlignment",async editor=>{
     const fixes=actions(editor.document,editor.document.lineAt(editor.selection.active.line).range);
     if (!fixes.length) {void vscode.window.showInformationMessage("No editable material mismatch on this line.");return;}
-    const item=await vscode.window.showQuickPick(fixes.map(fix=>({label:fix.title,command:fix.command})),{title:"Fix material mismatch"});
+    const item=await vscode.window.showQuickPick(fixes.map(fix=>({label:fix.title,description:fix.isPreferred?"Recommended":undefined,
+      command:fix.command})),{title:"Fix material mismatch"});
     if (item) await vscode.commands.executeCommand(cmd,...item.command.arguments);
   });
   const provider=vscode.languages.registerCodeActionsProvider({scheme:"file",pattern:"**/*.{[iI][nN][iI],[mM][tT][lL]}"},{
