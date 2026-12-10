@@ -1,3 +1,4 @@
+import {watchModelFile} from "./watch-model-file";
 import { precisionSetting } from "./export-precision";
 import * as vscode from "vscode";
 import {requireWritableImport} from "./reference-access";
@@ -15,10 +16,10 @@ import { editMeshTags, moveMeshInList, saveMeshTagChanges, watchMeshTags } from 
 import { meshFlagSetting } from "./mesh-flags";
 import { readExportGeometry } from "./export-rig";
 
-export async function openExportPanel(context: vscode.ExtensionContext, uri: vscode.Uri) {
+export async function openExportPanel(context: vscode.ExtensionContext, uri: vscode.Uri, reloadModels: vscode.Event<void>) {
   if (uri.scheme !== "file" || !/\.(fbx|obj|blend)$/i.test(uri.path)) throw Error("Choose an OBJ, FBX or Blender file.");
   const name = basename(uri.fsPath);
-  const source = await vscode.window.withProgress({location:vscode.ProgressLocation.Notification, title:"Reading " + name, cancellable:true}, async (_, token) => {
+  let source = await vscode.window.withProgress({location:vscode.ProgressLocation.Notification, title:"Reading " + name, cancellable:true}, async (_, token) => {
     const controller = new AbortController();
     const cancellation = token.onCancellationRequested(() => controller.abort());
     try {
@@ -48,7 +49,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   };
   let rows = readRows(), byPath = new Map(rows.map(row => [row.path,row]));
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
-  const panel = vscode.window.createWebviewPanel("seapower-ini.export", "Export INI · " + name, vscode.ViewColumn.Active,
+  const panel = vscode.window.createWebviewPanel("seapower-ini.export", "Export INI Â· " + name, vscode.ViewColumn.Active,
     {enableScripts:true, retainContextWhenHidden:true, localResourceRoots:[dist]});
   const web = panel.webview;
   let target: vscode.TextDocument, targetVersion: number, generation = 0, request = 0;
@@ -56,9 +57,11 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   let enabled = new Set<ExportCategory>(exportCategories);
   const roles = new Map<string, ExportChoice>();
   let distances: number[] = [];
+  let sourceError = "", revision = 0;
   function refresh() {
     generation++;
     plan = undefined;
+    if (sourceError) { void web.postMessage({type:"stale", generation, error:sourceError}); return; }
     const before = target?.getText();
     targetVersion = target?.version;
     let preview = "", error = "";
@@ -82,11 +85,34 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
     } catch (error) { void vscode.window.showErrorMessage(error.message); }
   }
   const watcher = watchMeshTags(uri, updateTags);
+  const modelWatcher = /\.fbx$/i.test(name) && watchModelFile(uri,reloadModels,() => {
+    revision++;
+    sourceError = "Source changed. The displayed preview is stale while the FBX reloads.";
+    refresh();
+  }, async () => {
+    const current = revision;
+    try {
+      const bytes = Buffer.from(await vscode.workspace.fs.readFile(uri));
+      if (current !== revision) return;
+      const next = sceneHierarchy(readFbx(bytes,"counts"));
+      source = {bytes,roots:next};
+      geometry = undefined;
+      rows = readRows();
+      byPath = new Map(rows.map(row => [row.path,row]));
+      for (const path of roles.keys()) if (!byPath.has(path)) roles.delete(path);
+      sourceError = "";
+      void web.postMessage({type:"reloaded",rows,categories:exportCategories});
+    } catch (error) {
+      if (current !== revision) return;
+      sourceError = "Preview is stale. Could not reload " + name + ": " + error.message;
+    }
+    refresh();
+  });
   const settings = vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration(meshFlagSetting,uri)) updateTags();
     else if (e.affectsConfiguration(precisionSetting)) refresh();
   });
-  panel.onDidDispose(() => { edits.dispose(); watcher.dispose(); settings.dispose(); });
+  panel.onDidDispose(() => { revision++; if (modelWatcher) modelWatcher.dispose(); edits.dispose(); watcher.dispose(); settings.dispose(); });
   web.onDidReceiveMessage(async message => {
     try {
       if (message.type === "ready") {
@@ -203,8 +229,8 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   <span id="rig-note" role="status"></span><div id="rig-tools"><button id="fit-rig">Fit rig</button><label><input id="parent-links" type="checkbox" checked>Parent links</label></div></div></details>
   <div class="preview-heading"><h2 id="heading">Planned INI</h2><button id="copy" class="primary" disabled>Copy INI</button></div>
   <small id="targetName"></small><pre id="preview" tabindex="0"></pre></section></main>
-  <footer><button id="new" disabled>Open as new INI</button><button id="save" disabled>Save INI as…</button>
-  <button id="target">Choose target INI…</button><button id="apply" class="primary" hidden>Apply changes</button>
+  <footer><button id="new" disabled>Open as new INI</button><button id="save" disabled>Save INI asâ€¦</button>
+  <button id="target">Choose target INIâ€¦</button><button id="apply" class="primary" hidden>Apply changes</button>
   <button id="clearTarget" hidden>Back to generated INI</button><span id="status" role="status"></span></footer>
   <script nonce="${nonce}" src="${script}"></script></body></html>`;
 }

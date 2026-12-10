@@ -112,12 +112,12 @@ function updateTags(rows: ExportRow[]) {
   updateControls();
 }
 
-function render(rows: ExportRow[], categories: ExportCategory[]) {
+function render(rows: ExportRow[], categories: ExportCategory[], reload = false) {
   controls.clear();
   const checks = categories.map(category => {
-    enabled.add(category);
+    if (!reload) enabled.add(category);
     const input = document.createElement("input"), label = document.createElement("label");
-    input.type = "checkbox"; input.checked = true;
+    input.type = "checkbox"; input.checked = enabled.has(category);
     input.value = category;
     if (category === "LOD") label.title = "Write LOD levels and switching distances in [Models]. Sea Power finds each mesh by its _lodN suffix.";
     if (category === "Damaged") label.title = "Write damage model entries in [Models]. Sea Power finds unnumbered _d variants automatically.";
@@ -139,6 +139,7 @@ function render(rows: ExportRow[], categories: ExportCategory[]) {
     select.setAttribute("aria-label", "Export role for " + node.path);
     select.add(new Option("Auto", "Auto"));
     for (const role of [...(node.mesh ? [...categories,...specialRoles] : ["Helper"]), "Skip"]) select.add(new Option(role, role));
+    select.value = overrides.get(node.path) ?? "Auto";
     select.onchange = () => {
       if (select.value === "Auto") overrides.delete(node.path);
       else overrides.set(node.path, select.value as ExportChoice);
@@ -166,6 +167,18 @@ for (const type of ["copy","new","save","target","apply","clearTarget"]) {
 }
 window.addEventListener("message", ({data}) => {
   if (data.type === "model") { render(data.rows, data.categories); rig.open = data.showRig; updateRig(); }
+  if (data.type === "stale") {
+    generation = data.generation;
+    get("status").textContent = data.error;
+    for (const action of ["copy","new","save","apply"]) button(action).disabled = true;
+    return;
+  }
+  if (data.type === "reloaded") {
+    viewer?.dispose();
+    viewer = undefined; assets = undefined; assetsRequested = false; drawnIni = undefined; rigError = "";
+    render(data.rows,data.categories,true);
+    for (const path of overrides.keys()) if (!controls.has(path)) overrides.delete(path);
+  }
   if (data.type === "tags") updateTags(data.rows);
   if (data.type === "rigAssets") {
     assets = data.assets; rigError = data.error || "";
