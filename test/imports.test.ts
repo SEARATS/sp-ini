@@ -125,7 +125,8 @@ test("only project indexes the primary folder and restores other sources when tu
     searchPaths:{dataSubdirectory:shared},workshopDirectories:[path.dirname(workshop)],search:{userMods:false}};
   for (const onlyProject of [false,true,false]) {
     opts.imports.onlyProject=onlyProject;
-    const content=await roots(opts,uris);
+    // Index fixture sources only, even when the machine also has Steam Workshop mods.
+    const content=(await roots(opts,uris)).filter(root=>root.dir.startsWith(temp+path.sep));
     const index=await analysisIndexes(content,opts,project,folders);
     const files=[...index.full.filesByUri.values()].map(f=>f.full);
     for (const dir of dirs) assert.equal(files.includes(path.join(dir,"example.ini")),!onlyProject || dir===project || dir===resource,dir);
