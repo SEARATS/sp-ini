@@ -6,6 +6,7 @@ export const deckZoneColors = {Deck:"#9bd0ff",Runway:"#ff7070",Parking:"#7fe07f"
 export const flightPathColor = "#153768";
 export const selectedWidgetColor = 0xffff77;
 export const weaponArcColors = {bearing:0xff8c32,elevation:0xffb368} as const;
+export const sensorArcColors = {bearing:0x36cbd4,elevation:0x96eff3} as const;
 export type PreviewColor = keyof typeof previewColors;
 
 export function objectColor(group: ObjectGroup): PreviewColor {
