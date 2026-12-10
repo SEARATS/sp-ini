@@ -1,3 +1,4 @@
+import { precisionSetting } from "./export-precision";
 import * as vscode from "vscode";
 import {requireWritableImport} from "./reference-access";
 import { basename, dirname, resolve } from "node:path";
@@ -14,6 +15,7 @@ import { orderedSiblings, orderHierarchy } from "./mesh-order";
 import { openExportPanel } from "./export-panel";
 
 export function registerHierarchy(context: vscode.ExtensionContext) {
+  const precision = () => vscode.workspace.getConfiguration().get<number>(precisionSetting);
   const changed = new vscode.EventEmitter<void>();
   let file: vscode.Uri, loading: Promise<ModelNode[]> = Promise.resolve([]);
   let watcher: vscode.Disposable;
@@ -110,7 +112,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
         canPickMany: true, matchOnDescription: true, matchOnDetail: true });
       if (!selected?.length) return;
       const paths = new Set(selected.map(item => item.node.path));
-      await vscode.env.clipboard.writeText(colliderSnippet(basename(model.fsPath), roots, paths));
+      await vscode.env.clipboard.writeText(colliderSnippet(basename(model.fsPath), roots, paths, precision()));
       void vscode.window.showInformationMessage("Copied " + paths.size + (paths.size === 1 ? " collider." : " colliders."));
       return;
     }
@@ -124,7 +126,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     ))?.node;
     if (!root) return;
     if (from==="copy") {
-      await vscode.env.clipboard.writeText(snippet(basename(model.fsPath),root));
+      await vscode.env.clipboard.writeText(snippet(basename(model.fsPath),root,{},undefined,precision()));
       void vscode.window.showInformationMessage("Copied the INI hierarchy for " + root.name + ".");
       return;
     }
@@ -148,7 +150,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
       }
       const before = doc?.getText() || "", version = doc?.version;
       let after: string;
-      try { after = clipboard ? snippet(basename(model.fsPath),root,roles) : generate(before,basename(model.fsPath),root,roles); }
+      try { after = clipboard ? snippet(basename(model.fsPath),root,roles,undefined,precision()) : generate(before,basename(model.fsPath),root,roles,undefined,precision()); }
       catch (e) { await vscode.window.showWarningMessage(String(e)); continue; }
       if (after===before) { await vscode.window.showInformationMessage("The target INI is up to date."); return; }
       const uri = vscode.Uri.from({scheme:"sp-ini-patch",path:clipboard ? "/Generated.ini" : "/"+basename(target.path)+".diff",query:randomUUID()});

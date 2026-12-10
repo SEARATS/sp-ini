@@ -89,14 +89,14 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
 async function publish(uri:string) {
   const document=documents.get(uri);
   if (!document) return;
-  const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version;
+  const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
   if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock);
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision);
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
-  if (index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
+  if (precision===options?.exportPrecision && index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
     connection.sendDiagnostics({uri,version,diagnostics:issues});
 }
 
@@ -249,6 +249,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
 connection.onRequest("seapower/rebuild", params => {
   if (params) {
     if (JSON.stringify(options.imports)!==JSON.stringify(params.options.imports) || JSON.stringify(folders.map(f=>f.uri))!==JSON.stringify(params.folders.map(f=>f.uri))) {
+      lastScanScope = undefined;
       scanRevision++;
       for (const {uri} of scanned.values()) if (!documents.get(uri)) connection.sendDiagnostics({uri,diagnostics:[]});
       scanned.clear();
@@ -270,10 +271,18 @@ connection.onRequest("seapower/importData",async ({project,donors}:{project:stri
   await building;
   return importData(project,donors,catalog);
 });
-connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, token) => {
+let lastScanScope: boolean | undefined;
+connection.onNotification("seapower/exportPrecision", (precision: number) => {
+  options.exportPrecision = precision;
+  parsed.forEach((_,uri) => void publish(uri));
+  if (lastScanScope !== undefined) void scan(lastScanScope);
+});
+connection.onRequest("seapower/analyze", ({vanilla}: {vanilla: boolean}, token) => scan(vanilla, token));
+async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) {
+  lastScanScope = vanilla;
   await building;
   const revision = ++scanRevision;
-  const cancelled = () => token.isCancellationRequested || revision !== scanRevision;
+  const cancelled = () => token?.isCancellationRequested || revision !== scanRevision;
   const targets = vanilla ? ["--vanilla"] : folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
   const next = new Map<string, PublishDiagnosticsParams>();
   const {summary} = await analyze(targets, options, (file, diagnostics) => {
@@ -286,7 +295,7 @@ connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, t
   for (const [key,result] of next) if (!opened.has(key)) connection.sendDiagnostics(result);
   scanned = next;
   return summary;
-});
+}
 documents.onDidOpen(({document}) => {
   void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
