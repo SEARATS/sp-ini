@@ -7,6 +7,7 @@ import { createTwoFilesPatch } from "diff";
 import { parse } from "./ini";
 import { colliderType, isColliderName, type MeshTags } from "./mesh-names";
 import type { PrimitiveShape } from "./export-roles";
+import type { MeshMaterial } from "./mesh-sidecar";
 import type { MeshBounds } from "./export-rig";
 
 export type Role = "Submodel" | "Collider" | "Skip";
@@ -14,6 +15,7 @@ export interface ModelNode {
   id: string; name: string; mesh: string; path: string; position: number[]; transform?: Matrix4; children: ModelNode[];
   colliderOverride?: boolean;
   triangles?: number;
+  material?: MeshMaterial;
 }
 export function hierarchy(bytes: Buffer, tags?: MeshTags): ModelNode[] {
   const roots = sceneHierarchy(readFbx(bytes, "hierarchy"));
@@ -149,6 +151,12 @@ export function generate(original: string, model: string, root: ModelNode, roles
     const angles = new Euler().setFromQuaternion(orientation.normalize(),"YXZ");
     const rotation = [angles.x,angles.y,angles.z].map(v=>round(MathUtils.radToDeg(v)));
     if (rotation.some(v=>v !== 0)) sections.push("Rotation="+rotation.join(","));
+    if (role === "Submodel" && n.mesh && !/^dummy$/i.test(n.mesh)) {
+      sections.push("Material=" + (n.material?.Material ?? ""));
+      for (const [key,value] of Object.entries(n.material ?? {})) {
+        if (key !== "Material" && value) sections.push(key+"="+value);
+      }
+    }
     angles.set(...rotation.map(MathUtils.degToRad) as [number,number,number],"YXZ");
     const pose = parentPose.clone().multiply(new Matrix4().makeRotationFromEuler(angles)
       .setPosition(position[0],position[1],position[2]));
