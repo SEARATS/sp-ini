@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The INI editor warns when a Search radar has authored viewing arcs. The warning highlights the sector in the sensor definition or unit override.
+
 - Set the global and per-side reaction times for radar previews in VS Code Settings. Enable **Sync Settings With Game** to follow Sea Power's saved values.
 
 - The entity preview's **System arcs** toggle shows sensor viewing angles in teal alongside weapon arcs. Select a sensor to inspect its horizontal and vertical limits.

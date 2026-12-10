@@ -1,7 +1,10 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildCatalog, Catalog, excluded,submodelNames } from "./catalog";
+import { buildCatalog, Catalog, excluded,family,submodelNames } from "./catalog";
+import {entityDocument,readEntityDefinition} from "./entity-selection";
+import {Materials} from "./materials";
+import {sensorAxes} from "./sensor-arcs";
 import { MeshFiles } from "./meshes";
 import { ignoredRules } from "./ini-edits";
 import { isMesh, referenceContext } from "./references";
@@ -57,8 +60,36 @@ async function looseObjDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,
   return issues;
 }
 
-export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets,precision?:number) {
+async function searchArcDiagnostics(doc:ReturnType<typeof parse>,uri:string,catalog:Catalog,materials:Materials) {
+  const code="search-radar-view-arcs";
+  const entries=doc.entries.filter(e=>/^viewarcs$/i.test(e.name) && sensorAxes(e.value).some(Boolean) &&
+    !ignoredRules(doc.lines[e.line]).includes(code));
+  const issues:Diagnostic[]=[];
+  if (!entries.length) return issues;
+  const definitions=family(uri,doc)==="sensors.ini";
+  const effective=doc.modifiers.length ? await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc) : doc;
+  const files=new Map<string,Awaited<ReturnType<typeof readEntityDefinition>>>();
+  for (const key of entries) {
+    const section=effective.sections.find(s=>s.name.toLowerCase()===key.section?.name.toLowerCase());
+    let type=field(section,"type")?.value;
+    if (!definitions) {
+      if (!/^sensorsystem\d+$/i.test(section?.name ?? "") || !/^radar$/i.test(type ?? "")) continue;
+      const name=field(section,"systemname")?.value.toLowerCase();
+      const file=catalog.ordered(catalog.references.get("sensors")?.get(name) ?? [])[0]?.file;
+      if (!file) continue;
+      if (!files.has(file.uri)) files.set(file.uri,await readEntityDefinition(file,catalog,materials));
+      type=field(files.get(file.uri)?.sections.find(s=>s.name.toLowerCase()===name),"type")?.value;
+    }
+    if (/^search$/i.test(type ?? "")) issues.push({code,severity:2,source:"Sea Power INI",
+      range:{start:{line:key.line,character:key.start},end:{line:key.line,character:key.start+key.name.length}},
+      message:"ViewArcs restricts this Search radar to its mount’s field of view at each contact check. A narrow sector can sweep past contacts between checks."});
+  }
+  return issues;
+}
+
+export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets,precision?:number,materials=new Materials(()=>undefined)) {
   const result=diagnostics(doc,index.checked,uri,missing,index.full,precision);
+  result.push(...await searchArcDiagnostics(doc,uri,index.checked,materials));
   const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
   const loose=await looseObjDiagnostics(doc,index.checked,meshes,packed);
   result.push(...loose);
