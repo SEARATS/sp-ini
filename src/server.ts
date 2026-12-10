@@ -36,7 +36,8 @@ import {sectionImage} from "./section-preview";
 import {particleField,particleDetails} from "./entity-particles";
 import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
-import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
+import { entityDocument, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
+import { searchRadarRpm } from "./entity-spins";
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
@@ -534,7 +535,20 @@ connection.onHover(async (p,token) => {
       const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
       section=effective.sections.find(s=>s.name.toLowerCase()===section.name.toLowerCase()) ?? section;
     }
-    return entry.name.toLowerCase()==="viewarcs" ? sensorArcHover(section,options.imagePreviews!==false) : arcHover(section,options.imagePreviews!==false);
+    if (entry.name.toLowerCase()==="viewarcs") {
+      let definition=section;
+      if (/^sensorsystem\d+$/i.test(section.name)) {
+        definition=undefined;
+        if (/^radar$/i.test(field(section,"type")?.value ?? "")) {
+          await building;
+          const name=field(section,"systemname")?.value.toLowerCase();
+          const file=catalog.ordered(catalog.references.get("sensors")?.get(name) ?? [])[0]?.file;
+          if (file) definition=(await readEntityDefinition(file,catalog,materials))?.sections.find(s=>s.name.toLowerCase()===name);
+        }
+      }
+      return sensorArcHover(section,options.imagePreviews!==false,searchRadarRpm(definition));
+    }
+    return arcHover(section,options.imagePreviews!==false);
   }
   const emitter=(overKey || overValue) && /^particles$/i.test(entry.section?.name) ? particleField(entry.name) : undefined;
   if (overKey && !emitter) return propertyDetails(doc,uri,entry,catalog);
