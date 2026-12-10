@@ -57,8 +57,8 @@ async function looseObjDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,
   return issues;
 }
 
-export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets) {
-  const result=diagnostics(doc,index.checked,uri,missing,index.full);
+export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets,precision?:number) {
+  const result=diagnostics(doc,index.checked,uri,missing,index.full,precision);
   const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
   const loose=await looseObjDiagnostics(doc,index.checked,meshes,packed);
   result.push(...loose);
@@ -91,7 +91,7 @@ async function* analysisFiles(directory: string,excludes:(dir:string)=>boolean):
   }
 }
 
-export async function analyze(args: string[], settings: SearchOptions & {missingEntries?:MissingSettings}, report: (file: string, issues: Diagnostic[]) => void,
+export async function analyze(args: string[], settings: SearchOptions & {missingEntries?:MissingSettings; exportPrecision?:number}, report: (file: string, issues: Diagnostic[]) => void,
   cancelled = () => false, workspaceIndex?:Indexes,stockReader?:StockAssets) {
   const vanilla = args.length === 1 && args[0] === "--vanilla";
   if (!vanilla && (!args.length || args.some(a => a.startsWith("--"))))
@@ -123,7 +123,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
         }
         const isMaterial = /\.mat$/i.test(file);
         if (isMaterial) materials++;
-        const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock);
+        const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock,settings.exportPrecision);
         for (const issue of issues) totals[issue.severity]++;
         if (issues.length) report(file, issues);
       }
