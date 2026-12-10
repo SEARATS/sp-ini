@@ -39,6 +39,11 @@ test("relocatable OBJ retains the selected unit's materials and reports a missin
   await rename(first.folder,moved);
   const mtl = await readFile(join(moved,"model.mtl"),"utf8");
   const colors = [];
+  for (const [,name,texture] of mtl.matchAll(/^newmtl (.+)\nKd 1 1 1\nmap_Kd (.+)$/gm)) {
+    const ini = parse(await readFile(join(moved,name+".ini"),"utf8"));
+    assert.ok(ini.entries.some(e=>e.section.name==="Shader" && e.name==="Path" && e.value==="Marmoset/Bumped Specular IBL"));
+    assert.ok(ini.entries.some(e=>e.section.name==="Textures" && e.name==="_MainTex" && e.value===texture));
+  }
   for (const match of mtl.matchAll(/^map_Kd (.+)$/gm)) colors.push(PNG.sync.read(await readFile(join(moved,match[1]))).data.readUInt32BE(0));
   assert.deepEqual(colors,[0xff0000ff,0x0000ffff]);
   const model = await readFile(join(moved,"model.obj"),"utf8");

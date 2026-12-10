@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Export a unit from its INI or entity preview as a portable OBJ, MTL and base-color texture folder.
+- Export a unit from its INI or entity preview as a portable OBJ, MTL, Sea Power material INIs and base-color texture folder.
 
 - Mesh sidecars can assign a material, material folder and per-part texture overrides for model previews and INI export.
 - Exported submodels retain their local rotation when a helper is skipped.
