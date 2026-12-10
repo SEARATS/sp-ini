@@ -241,7 +241,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     if (request.progressToken && !token.isCancellationRequested)
       void connection.sendProgress(progress,request.progressToken,{kind:"watch",uri}).catch(error=>connection.console.warn(String(error)));
   };
-  const reader=request.render ? materials.forPreview(watch,meshes.previewCache) : materials;
+  const reader=request.render ? materials.forPreview(watch,meshes.previewCache,request.fullTextures) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
     if (!request.render) return {...choices,modelSources:[]};
