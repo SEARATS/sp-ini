@@ -15,6 +15,7 @@ import { entityResourceSources } from "./entity-resources";
 import { type parse } from "./ini";
 import { readEntityDefinition, paintTexture, type Appearance } from "./entity-selection";
 import { entitySpins } from "./entity-spins";
+import { resolveSensorArcs } from "./sensor-arcs";
 import { entityParticles } from "./entity-particles";
 import { elevatorTravel } from "./elevator-travel";
 import { airGroupPerformance } from "./flight-speeds";
@@ -187,12 +188,14 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       }
       const objects=entityObjects(doc,scene.parts,scene.elevators);
       scene.objects=flightHover || hoverSection==="colliders" ? objects : objects.filter(o=>hover.roles.has(o.id));
+      await resolveSensorArcs(scene.objects,doc,catalog,materials);
       if (flightHover) scene.flightDeck=flightDeckLayout(doc,scene);
       scene.warnings=[...warnings];
       return scene;
     }
     scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings);
     scene.objects = entityObjects(doc,scene.parts,scene.elevators);
+    await resolveSensorArcs(scene.objects,doc,catalog,materials);
     scene.flightDeck = flightDeckLayout(doc,scene);
     if (scene.flightDeck) scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
     scene.spins = await entitySpins(doc,scene.parts,catalog,materials);

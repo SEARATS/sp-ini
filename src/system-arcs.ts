@@ -1,7 +1,7 @@
 import {BufferGeometry,Float32BufferAttribute,LineBasicMaterial,LineSegments,MathUtils,type Object3D} from "three";
 import type {EntityObject} from "./entity-model";
 import {previewLayer,previewSize} from "./preview-display";
-import {weaponArcColors} from "./preview-colors";
+import {sensorArcColors,weaponArcColors} from "./preview-colors";
 
 type Range = [number,number];
 
@@ -36,8 +36,8 @@ export function bearingRanges(text:string):Range[] {
 }
 
 export function systemArcs(system:EntityObject) {
-  function guide(ranges:Range[],frame:"unit"|"mount") {
-    const vertical=frame==="mount", points:number[]=[];
+  function guide(ranges:Range[],frame:"unit"|"mount",vertical=frame==="mount") {
+    const points:number[]=[];
     for (const [start,end] of ranges) {
       const span=end-start;
       const steps=Math.max(1,Math.ceil(Math.min(span,360)/5));
@@ -55,13 +55,28 @@ export function systemArcs(system:EntityObject) {
     }
     const geometry=new BufferGeometry();
     geometry.setAttribute("position",new Float32BufferAttribute(points,3));
-    const color=vertical ? weaponArcColors.elevation : weaponArcColors.bearing;
+    const colors=system.group==="Sensors" ? sensorArcColors : weaponArcColors;
+    const color=vertical ? colors.elevation : colors.bearing;
     const line=new LineSegments(geometry,new LineBasicMaterial({color,depthTest:false,depthWrite:false}));
     line.layers.set(previewLayer.arc);
     line.scale.setScalar(previewSize.arcRadius);
     return {frame,line,color};
   }
   const arcs:ReturnType<typeof guide>[]=[];
+  if (system.viewArcs) {
+    const frame=system.unitRelativeView ? "unit" : "mount";
+    const [horizontal,vertical]=system.viewArcs.split("|");
+    if (horizontal) {
+      const [a,b]=angles(horizontal);
+      const start=Math.max(-180,Math.min(180,a)), end=Math.max(-180,Math.min(180,b));
+      arcs.push(guide([[start,end<=start ? end+360 : end]],frame,false));
+    }
+    if (vertical) {
+      const [a,b]=angles(vertical), start=Math.max(-90,a), end=Math.min(90,b);
+      if (start<=end) arcs.push(guide([[start,end]],frame,true));
+    }
+    return arcs;
+  }
   const bearings=bearingRanges(system.firingArcs), elevation=angles(system.elevationArc);
   if (bearings.length) arcs.push(guide(bearings,"unit"));
   if (elevation && elevation[0]<=elevation[1]) arcs.push(guide([elevation],"mount"));
