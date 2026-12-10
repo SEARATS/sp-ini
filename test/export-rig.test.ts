@@ -1,12 +1,37 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { LoadingManager, Vector3 } from "three";
+import { LoadingManager, Matrix4, Vector3 } from "three";
 import { readExportGeometry } from "../src/export-rig";
 import { exportRigScene } from "../src/entity-model";
 import { assembledEntity, entityGeometry } from "../src/entity-viewer";
 import { exportCategories, exportRows, fitTaggedColliders, objExportHierarchy, planExport, type ExportChoice } from "../src/export-plan";
 import { assignPaths } from "../src/hierarchy";
 import { parse } from "../src/ini";
+
+test("a skipped helper contributes its rotation exactly once relative to the emitted parent", () => {
+  const parent = new Matrix4().makeRotationY(0.43).setPosition(4,1,-2);
+  const helper = new Matrix4().makeRotationZ(-0.72).setPosition(-1,3,2);
+  const child = new Matrix4().makeRotationX(0.58).setPosition(2,1,0);
+  const node = (name:string, transform:Matrix4) => ({name,id:name,mesh:name,path:"",transform,
+    position:new Vector3().setFromMatrixPosition(transform).toArray(),children:[]});
+  const roots = assignPaths([{...node("Stand",parent),children:[{...node("Helper",helper),children:[node("Part",child)]}]}]);
+  const plan = planExport("demo.fbx",roots,new Set(["Mesh"]),new Map([["/Stand/Helper","Skip"]]),"[Custom]\nRotation=1,2,3");
+  assert.ok(plan.after.includes("[Custom]\nRotation=1,2,3"));
+  for (const text of [plan.text,plan.after]) {
+    assert.doesNotMatch(text,/\[Helper\]/);
+    const rig = assembledEntity(exportRigScene(text,new Map()),new LoadingManager(),[]);
+    const part = rig.nodes.get("part");
+    assert.equal(part.parent,rig.nodes.get("stand"));
+    // Use transformed basis points to check orientation independently of Euler representation.
+    const world = parent.clone().multiply(helper).multiply(child);
+    for (const axis of [[0,0,0],[1,0,0],[0,1,0],[0,0,1]]) {
+      const expected = new Vector3(...axis).applyMatrix4(world);
+      expected.x *= -1;
+      const actual = part.localToWorld(new Vector3(-axis[0],axis[1],axis[2]));
+      assert.ok(actual.distanceTo(expected)<0.00015,axis.join(","));
+    }
+  }
+});
 
 test("the rig uses the emitted parent and offset after a helper is skipped and a mesh reclassified", () => {
   const roots = assignPaths([{id:"1",name:"Helper",mesh:"",path:"",position:[1,0,0],children:[
