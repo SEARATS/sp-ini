@@ -1,3 +1,6 @@
+import {watchModelFile} from "./watch-model-file";
+import { basename, extname } from "node:path";
+import { exportUnitObj } from "./unit-obj-export";
 import {revealSourceDefinition} from "./source-navigation";
 import { randomBytes } from "node:crypto";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
@@ -5,7 +8,7 @@ import * as vscode from "vscode";
 import {referenceLocked} from "./reference-access";
 import { readBlendPreview } from "./blend-export";
 import { needsFbxReader, readFbx } from "./fbx-reader";
-import { sceneHierarchy, type ModelNode } from "./hierarchy";
+import { flatten, sceneHierarchy, type ModelNode } from "./hierarchy";
 import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
@@ -30,8 +33,29 @@ function openSourceBeside(document, column) {
   });
 }
 
-function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>) {
+function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
+  async function exportObj(document:vscode.TextDocument, selection = {}) {
+    const picked = await vscode.window.showOpenDialog({title:"Choose a parent folder for the textured OBJ",canSelectFolders:true,canSelectFiles:false,canSelectMany:false});
+    if (!picked?.length) return;
+    await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Exporting textured OBJ",cancellable:true},async (_,token)=>{
+      const controller = new AbortController();
+      const listener = token.onCancellationRequested(()=>controller.abort());
+      try {
+        const scene = await entityRequest({uri:document.uri.toString(),text:document.getText(),render:true,fullTextures:true,...selection},token);
+        controller.signal.throwIfAborted();
+        const result = await exportUnitObj(picked[0].fsPath,basename(document.fileName,extname(document.fileName)),scene,controller.signal);
+        const message = "Exported OBJ, MTL, Sea Power material INIs and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
+        if (result.warnings.length) void vscode.window.showWarningMessage(message+" "+result.warnings.join(" · "));
+        else void vscode.window.showInformationMessage(message);
+      } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
+      finally { listener.dispose(); }
+    });
+  }
+  const exportCommand = vscode.commands.registerCommand("seapower-ini.exportTexturedObj",async (uri?:vscode.Uri)=>{
+    const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+    if (document) await exportObj(document);
+  });
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
@@ -86,12 +110,27 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     const looseChanges = looseColorChanged.event(() => { if (!hasProject()) void sendColor(); });
     const editable = uri.scheme === "file" && /\.(obj|fbx|blend)$/i.test(uri.path);
     let roots: ModelNode[] = [], effective = meshFlagMatcher([]);
+    let assignmentKey = "", materialRevision = 0;
     const sendFlags = () => {
       let entries = [], order:string[] = [], error = "";
       const rules = vscode.workspace.getConfiguration(undefined,uri).get(meshFlagSetting);
       try { if (editable) {
         const saved = readMeshOverrides(uri.fsPath);
         order = saved.order;
+        const assignments = new Map(saved.materials);
+        for (const node of flatten(roots)) {
+          const material = saved.materials.get(node.mesh) ?? saved.materials.get(node.name);
+          if (material) assignments.set(node.name,material);
+        }
+        const assignmentsList = [...assignments];
+        const key = JSON.stringify(assignmentsList);
+        if (key !== assignmentKey) {
+          assignmentKey = key;
+          const revision = ++materialRevision;
+          Promise.resolve(assignmentsList.length ? resolveMaterials({uri:uri.toString(),entries:assignmentsList}) : []).then(maps=>{
+            if (revision === materialRevision) void panel.webview.postMessage({type:"meshMaterials",maps});
+          }).catch(e=>{ if (revision === materialRevision) { assignmentKey=""; void vscode.window.showErrorMessage(e.message); } });
+        }
         const tags = modelTags(roots,uri.fsPath,saved.tags,rules);
         effective = meshFlagMatcher(rules,tags);
         entries = [...tags].map(([name, flags]) => [name, [...flags]]);
@@ -203,6 +242,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
+      <button id="export-obj" type="button">Export textured OBJ…</button><span></span>
       <label for="entity">Entity</label><select id="entity"></select>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
@@ -246,7 +286,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const workspace = vscode.workspace.getWorkspaceFolder(document.uri);
         panel.webview.options = { enableScripts: true, localResourceRoots: [dist, workspace?.uri ?? folder] };
         let revision = 0;
-        let conversion: AbortController | undefined, timer: ReturnType<typeof setTimeout>;
+        let conversion: AbortController | undefined;
         const send = async (fallback = false) => {
           const current = ++revision;
           conversion?.abort();
@@ -260,11 +300,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
             if (revision !== current) return;
             const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             const scene = blend || fallback || needsFbxReader(file) ? readFbx(file) : undefined;
-            await panel.webview.postMessage({ ...message, revision: current, scene });
+            const roots = sceneHierarchy(scene ?? readFbx(file,"counts"));
+            await panel.webview.postMessage({ ...message, revision: current, scene, nodes:fbxOutline(roots) });
             if (revision === current) {
-              const roots = sceneHierarchy(scene ?? readFbx(file,"counts"));
               void updateModelTags(roots);
-              await panel.webview.postMessage({ type:"outline", nodes:fbxOutline(roots) });
             }
           } catch (error) {
             if (revision === current) await panel.webview.postMessage({ ...message, error: String(error), revision: current });
@@ -274,15 +313,12 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           if (message.type === "ready") void send();
           if (!blend && message.type === "fbxFallback" && message.revision === revision) void send(true);
         });
-        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"));
-        const refresh = (uri: vscode.Uri) => {
-          if (uri.toString() !== document.uri.toString()) return;
-          clearTimeout(timer);
-          timer = setTimeout(() => void send(), 250);
-        };
-        watcher.onDidChange(refresh);
-        watcher.onDidCreate(refresh);
-        panel.onDidDispose(() => { revision++; conversion?.abort(); clearTimeout(timer); watcher.dispose(); messages.dispose(); });
+        const watcher = watchModelFile(document.uri,reloadModels,() => {
+          revision++;
+          conversion?.abort();
+          void panel.webview.postMessage({type:"modelInvalidated"});
+        },()=>void send());
+        panel.onDidDispose(() => { revision++; conversion?.abort(); watcher.dispose(); messages.dispose(); });
         const updateModelTags = showViewer(panel, document.uri, blend ? "Opening scene in Blender…" : undefined);
       }
     }, {webviewOptions:{retainContextWhenHidden:blend}});
@@ -394,6 +430,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           stagedSources.delete(message.version);
           return;
         }
+        if (message.type === "exportTexturedObj") {
+          void exportObj(document,{entity,appearance,modelSources});
+          return;
+        }
         if (message.type === "openEntityPart") {
           if (typeof message.id==="string") void reveal(message.id).catch(e=>vscode.window.showErrorMessage(e.message));
           return;
@@ -414,7 +454,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       showViewer(panel, document.uri);
     }
   });
-  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
+  return vscode.Disposable.from(exportCommand, command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
 }
 
 export { registerObjPreview };

@@ -18,7 +18,7 @@ import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
 import { previewColors, selectedWidgetColor, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
-import { Vector3, Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
+import { Vector3, Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, MeshPhongMaterial, SRGBColorSpace, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
 import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lighting";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
@@ -521,6 +521,7 @@ function changed() {
     particleRenderMode:particleMode.value==="debug" ? "widget" : "particles", hiddenEmitters:[...hiddenEmitters], particleTreeOpen:particleTree.open,
     aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
 }
+document.getElementById("export-obj").onclick = () => vscode.postMessage({type:"exportTexturedObj"});
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,modelSources:selectedSources});
 function showModelSources(choices: ModelSourceChoice[]) {
@@ -916,6 +917,34 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
   }
 }
 
+let meshMaterialMaps = new Map<string,string>();
+let lastModelSource: {data: any; layout?: ReturnType<typeof objLayout>};
+async function applyMeshMaterials(group:Group) {
+  const assigned = new Map<string,MeshPhongMaterial>(), textures = new Map<string,Promise<Texture>>();
+  for (const [name,url] of meshMaterialMaps) {
+    if (url && !textures.has(url)) textures.set(url,new TextureLoader().loadAsync(url));
+    const material = new MeshPhongMaterial();
+    if (url) { material.map = await textures.get(url); material.map.colorSpace = SRGBColorSpace; }
+    else material.userData.missingDiffuse = true;
+    assigned.set(name,material);
+  }
+  const originals = new Set<MeshPhongMaterial>(), retained = new Set<MeshPhongMaterial>(), used = new Set<MeshPhongMaterial>();
+  group.traverse(node=>{
+    if (!(node instanceof Mesh)) return;
+    const replacement = assigned.get(node.name) ?? assigned.get(node.geometry.name);
+    for (const material of [node.material].flat()) (replacement ? originals : retained).add(material);
+    if (replacement) { node.material = replacement; used.add(replacement); }
+  });
+  const retainedTextures = new Set([...retained].flatMap(material=>Object.values(material).filter(value=>value instanceof Texture)));
+  for (const material of originals) if (!retained.has(material)) {
+    for (const value of Object.values(material)) if (value instanceof Texture && !retainedTextures.has(value)) value.dispose();
+    material.dispose();
+  }
+  for (const material of assigned.values()) if (!used.has(material)) material.dispose();
+  const activeMaps = new Set([...used].map(m=>m.map));
+  for (const pending of textures.values()) { const map = await pending; if (!activeMaps.has(map)) map.dispose(); }
+}
+
 async function load(data, layout?: ReturnType<typeof objLayout>) {
   const current = ++revision;
   sampleSpins = undefined;
@@ -923,9 +952,8 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
   network=undefined; traffic=undefined; layoutKey=undefined; trafficGroup.visible=false;
   liftStates.clear();doorStates.clear();
   syncPlayback();
-  if (model) { scene.remove(model); dispose(model); model = undefined; }
+  let next;
   try {
-    let next;
     let loading = false;
     const manager = new LoadingManager();
     manager.onStart = () => { loading = true; };
@@ -956,10 +984,17 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
       if (data.url) await loadObjDiffuseMaps(next, data.url, manager);
       if (current !== revision) { dispose(next); return; }
     }
+    if (meshMaterialMaps.size) {
+      await applyMeshMaterials(next);
+      if (current !== revision) { dispose(next); return; }
+    }
+    const nextBounds = new Box3().setFromObject(next).getBoundingSphere(bounds.clone());
+    if (!Number.isFinite(nextBounds.radius) || nextBounds.isEmpty()) throw Error("No drawable geometry in this model.");
+    if (model) { scene.remove(model); dispose(model); }
     model = next;
+    bounds.copy(nextBounds);
+    if (data.nodes) showOutline(data.nodes,"",fbxUri);
     if (!loading) markMissingMaps(model);
-    new Box3().setFromObject(model).getBoundingSphere(bounds);
-    if (!Number.isFinite(bounds.radius) || bounds.isEmpty()) throw Error("No drawable geometry in this model.");
     bounds.radius ||= 1;
     model.position.sub(bounds.center);
     bounds.center.set(0,0,0);
@@ -970,10 +1005,10 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
     status.textContent = "Drag to orbit · Scroll to zoom";
   } catch (error) {
     if (current !== revision) return;
-    if (model) { scene.remove(model); dispose(model); model = undefined; }
+    if (next && next !== model) dispose(next);
     draw();
-    fit.hidden = true;
-    status.textContent = error.message;
+    fit.hidden = !model;
+    status.textContent = (model ? "Preview is stale. " : "") + error.message;
   }
 }
 
@@ -1014,6 +1049,11 @@ window.addEventListener("message", ({ data }) => {
     textureSelect.value = missingTextureColor = data.value;
     textureSelect.title = data.project ? "Saved in project settings" : "Applies to this window. Open a folder to save a project setting.";
     updateDisplay();
+    return;
+  }
+  if (data.type === "meshMaterials") {
+    meshMaterialMaps = new Map(data.maps);
+    if (lastModelSource && controls) void load(lastModelSource.data,lastModelSource.layout);
     return;
   }
   if (data.type === "meshFlags") {
@@ -1090,6 +1130,12 @@ window.addEventListener("message", ({ data }) => {
     else { status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;
   }
+  if (data.type === "modelInvalidated") {
+    revision++;
+    lastModelSource = undefined;
+    status.textContent = "Reloading model…";
+    return;
+  }
   if (data.type === "outline") {
     showOutline(data.nodes || [], data.error || (data.nodes?.length ? "" : "No model nodes in this scene."), fbxUri);
     return;
@@ -1099,12 +1145,14 @@ window.addEventListener("message", ({ data }) => {
   document.body.dataset.vscodeContext = JSON.stringify({spIniExportUri:data.sourceUri, spIniFbxUri:fbxUri});
   let layout: ReturnType<typeof objLayout>;
   if (data.type === "fbx") {
-    showOutline([], data.error || "Reading model hierarchy…");
+    if (!controls && data.nodes) showOutline(data.nodes,"",fbxUri);
+    else if (!model) showOutline([], data.error || "Reading model hierarchy…");
   } else {
     outline.querySelector("summary").textContent = "Objects and groups";
     layout = objLayout(data.text);
     showOutline(layout.nodes);
   }
+  lastModelSource = {data,layout};
   if (controls) void load(data, layout);
 });
 vscode.postMessage({ type: "ready",entity:selectedEntity,appearance:selectedAppearance,modelSources:selectedSources });
