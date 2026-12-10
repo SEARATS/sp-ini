@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {PNG} from "pngjs";
 import {Vector3} from "three";
-import {arcHover} from "../src/arc-hover";
+import {arcHover,sensorArcHover} from "../src/arc-hover";
+
 import {hasSectionPreview,sectionTargets} from "../src/section-targets";
 import {primitiveHover} from "../src/colliders";
 import {Catalog} from "../src/catalog";
@@ -11,6 +12,16 @@ import {symbols} from "../src/features";
 import {propertyDetails,sectionDetails} from "../src/ini-hover";
 import {hoverCamera,sectionImage} from "../src/section-preview";
 import type {EntityPart,EntityScene} from "../src/entity-model";
+
+test("sensor ViewArcs hover draws three diagrams and supports text-only previews",()=>{
+  const section=parse("[SensorSystem1]\nViewArcs=-65,65|-15,45").sections[0];
+  const rich=sensorArcHover(section,true).contents.value;
+  assert.equal(rich.match(/data:image\/png/g)?.length,3);
+  const plain=sensorArcHover(section,false).contents.value;
+  assert.match(plain,/Horizontal view -65° to 65°/);
+  assert.match(plain,/Vertical view -15° to 45°/);
+  assert.doesNotMatch(plain,/data:image/);
+});
 
 test("taxi hovers and Outline share labels and only omit endpoints named in the label",()=>{
   const details=(comment:string,to="LaunchPoint4")=>{

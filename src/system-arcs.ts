@@ -35,6 +35,17 @@ export function bearingRanges(text:string):Range[] {
   return ranges;
 }
 
+export function sensorRanges(horizontal?:string,vertical?:string) {
+  const bearings:Range[]=[];
+  if (horizontal) {
+    const [start,end]=angles(horizontal).map(n=>Math.max(-180,Math.min(180,n)));
+    bearings.push([start,end<=start ? end+360 : end]);
+  }
+  const pair=vertical ? angles(vertical) : undefined;
+  const elevation:Range | undefined=pair && [Math.max(-90,pair[0]),Math.min(90,pair[1])];
+  return {bearings,elevation:elevation && elevation[0]<=elevation[1] ? elevation : undefined};
+}
+
 export function systemArcs(system:EntityObject) {
   function guide(ranges:Range[],frame:"unit"|"mount",vertical=frame==="mount") {
     const points:number[]=[];
@@ -66,15 +77,9 @@ export function systemArcs(system:EntityObject) {
   if (system.viewArcs) {
     const frame=system.unitRelativeView ? "unit" : "mount";
     const [horizontal,vertical]=system.viewArcs.split("|");
-    if (horizontal) {
-      const [a,b]=angles(horizontal);
-      const start=Math.max(-180,Math.min(180,a)), end=Math.max(-180,Math.min(180,b));
-      arcs.push(guide([[start,end<=start ? end+360 : end]],frame,false));
-    }
-    if (vertical) {
-      const [a,b]=angles(vertical), start=Math.max(-90,a), end=Math.min(90,b);
-      if (start<=end) arcs.push(guide([[start,end]],frame,true));
-    }
+    const {bearings,elevation}=sensorRanges(horizontal,vertical);
+    if (bearings.length) arcs.push(guide(bearings,frame,false));
+    if (elevation) arcs.push(guide([elevation],frame,true));
     return arcs;
   }
   const bearings=bearingRanges(system.firingArcs), elevation=angles(system.elevationArc);
