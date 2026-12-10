@@ -22,6 +22,7 @@
     "onWebviewPanel:seapower-ini.codeMods",
     "onWebviewPanel:seapower-ini.missingRules",
     "onLanguage:wavefront-obj",
+    "workspaceContains:**/*.[mM][tT][lL]",
     "workspaceContains:**/_info.ini",
     "workspaceContains:**/*.[mM][aA][tT]"
   ],
@@ -38,6 +39,11 @@
         ],
         "firstLine": "^\\s*#!(?:extend|prepend|alias|copy)\\b",
         "configuration": "./language.json"
+      },
+      {
+        "id": "wavefront-mtl",
+        "aliases": ["Wavefront Material Library"],
+        "extensions": [".mtl"]
       },
       {
         "id": "wavefront-obj",
@@ -140,6 +146,7 @@
       }
     ],
     "commands": [
+      { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
       {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
@@ -254,6 +261,7 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
         { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini", "group": "seapower@2" },
         {
           "command": "seapower-ini.suppress",
