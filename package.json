@@ -22,6 +22,7 @@
     "onWebviewPanel:seapower-ini.codeMods",
     "onWebviewPanel:seapower-ini.missingRules",
     "onLanguage:wavefront-obj",
+    "workspaceContains:**/*.[mM][tT][lL]",
     "workspaceContains:**/_info.ini",
     "workspaceContains:**/*.[mM][aA][tT]"
   ],
@@ -38,6 +39,11 @@
         ],
         "firstLine": "^\\s*#!(?:extend|prepend|alias|copy)\\b",
         "configuration": "./language.json"
+      },
+      {
+        "id": "wavefront-mtl",
+        "aliases": ["Wavefront Material Library"],
+        "extensions": [".mtl"]
       },
       {
         "id": "wavefront-obj",
@@ -140,6 +146,7 @@
       }
     ],
     "commands": [
+      { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
       {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
@@ -148,6 +155,10 @@
         "command": "seapower-ini.previewBlend",
         "title": "Preview Blender Scene",
         "category": "Sea Power INI"
+      },
+      {
+        "command": "seapower-ini.exportTexturedObj",
+        "title": "Sea Power INI: Export Textured OBJ"
       },
       {
         "command": "seapower-ini.exportReferencedBlendMeshes",
@@ -250,6 +261,8 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
+        { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini", "group": "seapower@2" },
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
@@ -327,6 +340,7 @@
         }
       ],
       "commandPalette": [
+        { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini" },
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
         {"command":"seapower-ini.promoteHeader","when":"false"},
@@ -1692,6 +1706,13 @@
             "Sounds/SoundMode": "warning",
             "WeaponSystems/NumberOfWeaponSystems": "warning"
           }
+        },
+        "seapowerIni.export.decimalPlaces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "default": 4,
+          "description": "Maximum fractional digits for generated INI transforms. Editor hints highlight numeric values exceeding this precision."
         },
         "seapowerIni.unitHints.enabled": {
           "type": "boolean",

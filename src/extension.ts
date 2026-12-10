@@ -1,3 +1,4 @@
+import { precisionSetting } from "./export-precision";
 import { registerMaterialPreview } from "./material-editor";
 import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
@@ -12,6 +13,7 @@ import { protectCustomWorkshopFolders } from "./reference-access";
 import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
+import { registerMaterialAlignment } from "./material-alignment-ui";
 import { registerIniForm } from "./ini-form-editor";
 import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
@@ -64,7 +66,7 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+  return { exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
     imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
@@ -82,7 +84,10 @@ async function activate(context) {
     watchFile(stamp, { interval: 350 }, onBuild);
     context.subscriptions.push({ dispose: () => unwatchFile(stamp, onBuild) });
   }
-  registerHierarchy(context);
+  const reloadModels = new vscode.EventEmitter<void>();
+  context.subscriptions.push(registerMaterialAlignment());
+  context.subscriptions.push(reloadModels);
+  registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
   const indexed = new vscode.EventEmitter<void>();
   context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event));
@@ -92,7 +97,7 @@ async function activate(context) {
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event),
+  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event),
     registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
@@ -210,9 +215,11 @@ async function activate(context) {
         await config.update(setting, true, vscode.ConfigurationTarget.Workspace);
       }
     }),
-    vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
+    vscode.commands.registerCommand("seapower-ini.refresh", async () => { reloadModels.fire(); void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration("seapowerIni.workshopDirectories")) void protectCustomWorkshopFolders();
+      if (event.affectsConfiguration(precisionSetting))
+        void client.sendNotification("seapower/exportPrecision", options().exportPrecision);
       if (event.affectsConfiguration("files.readonlyExclude")) void client.sendNotification("seapower/referenceAccess",options().referenceExceptions);
       if (event.affectsConfiguration("seapowerIni.missingEntries"))
         void client.sendNotification("seapower/missingEntries",options().missingEntries);
