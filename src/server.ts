@@ -38,6 +38,7 @@ import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} 
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
+import {manualDefaults} from "./game-settings";
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
@@ -89,6 +90,7 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
   options.referenceExceptions=exceptions;
   invalidateNavigation();
 });
+connection.onNotification("seapower/gameSettings",settings=>{options.gameSettings=settings;});
 
 async function publish(uri:string) {
   const document=documents.get(uri);
@@ -546,7 +548,7 @@ connection.onHover(async (p,token) => {
           if (file) definition=(await readEntityDefinition(file,catalog,materials))?.sections.find(s=>s.name.toLowerCase()===name);
         }
       }
-      return sensorArcHover(section,options.imagePreviews!==false,searchRadarRpm(definition));
+      return sensorArcHover(section,options.imagePreviews!==false,searchRadarRpm(definition),options.gameSettings ?? manualDefaults);
     }
     return arcHover(section,options.imagePreviews!==false);
   }
