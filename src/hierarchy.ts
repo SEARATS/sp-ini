@@ -8,7 +8,7 @@ import { createTwoFilesPatch } from "diff";
 import { parse } from "./ini";
 import { colliderType, isColliderName, type MeshTags } from "./mesh-names";
 import type { PrimitiveShape } from "./export-roles";
-import type { MeshMaterial } from "./mesh-sidecar";
+import type { ExportPreferences, MeshMaterial } from "./mesh-sidecar";
 import type { MeshBounds } from "./export-rig";
 
 export type Role = "Submodel" | "Collider" | "Skip";
@@ -17,6 +17,7 @@ export interface ModelNode {
   colliderOverride?: boolean;
   triangles?: number;
   material?: MeshMaterial;
+  sectionName?:string;
 }
 export function hierarchy(bytes: Buffer, tags?: MeshTags): ModelNode[] {
   const roots = sceneHierarchy(readFbx(bytes, "hierarchy"));
@@ -79,16 +80,22 @@ function submodelName(name: string, stem: string) {
 
 type ExportRole = Role | "Existing parent";
 export interface PrimitiveCollider { name:string; path:string; shape:PrimitiveShape; fit:MeshBounds }
-interface ModelVariants { lod: number[]; damage: string[]; fields: Map<string,string>; primitives?: PrimitiveCollider[]; primaryPath?:string }
+interface ModelVariants { lod: number[]; damage: string[]; fields: Map<string,string>; primitives?: PrimitiveCollider[]; primaryPath?:string; renames?:Map<string,string> }
 
-export function colliderSnippet(model: string, roots: ModelNode[], selected: ReadonlySet<string>, precision?: number) {
+export function colliderSnippet(model: string, roots: ModelNode[], selected: ReadonlySet<string>, precision?: number, preferences:ExportPreferences = {}) {
   const roles: Record<string, ExportRole> = {};
   for (const node of flatten(roots)) roles[node.path] = selected.has(node.path) ? "Collider" : "Existing parent";
   const scene: ModelNode = { id: "", name: "VisibleParent", mesh: "", path: "", position: [0,0,0], children: roots };
-  return snippet(model, scene, roles, undefined, precision);
+  return snippet(model, scene, roles, undefined, precision, preferences);
 }
 
-export function generate(original: string, model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants, precision?: number) {
+export function generate(original: string, model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants, precision?: number, preferences:ExportPreferences = {}) {
+  const {smartRenames = true, emptyKeys = "comment"} = preferences;
+  function fieldLine(name:string,value:string|number) {
+    if (value !== "") return [name+"="+value];
+    if (emptyKeys === "disabled") return [];
+    return [(emptyKeys === "comment" ? ";" : "")+name+"="];
+  }
   const places = exportPrecision(precision);
   const round = (value: number) => Number(value.toFixed(places));
   const id = createHash("sha256").update(model + "\n" + root.path).digest("hex").slice(0,16);
@@ -116,8 +123,9 @@ export function generate(original: string, model: string, root: ModelNode, roles
     const fields: string[] = [];
     const set = (name: string, value: number | string) => {
       const key = keys.get(name.toLowerCase());
+      if (key && value === "") return;
       if (key) lines[key.line] = lines[key.line].slice(0,key.valueStart) + value + lines[key.line].slice(key.valueStart + key.value.length);
-      else fields.push(name + "=" + value);
+      else fields.push(...fieldLine(name,value));
     };
     for (const [key,value] of variants.fields) set(key,value);
     if (variants.lod.length) {
@@ -141,11 +149,13 @@ export function generate(original: string, model: string, root: ModelNode, roles
   }
   const names = new Set(existing.sections.map(s=>s.name.toLowerCase()));
   const reserved = new Set(["models","colliders","submodels","visibleparent",root.name.toLowerCase(),
-    ...flatten(root.children).map(node=>node.name.toLowerCase())]);
+    ...flatten(root.children).flatMap(node=>[node.name.toLowerCase(),node.sectionName?.toLowerCase()].filter(Boolean))]);
   const stem = posix.parse(model.replace(/\\/g,"/")).name.toLowerCase();
   function sectionName(node:ModelNode) {
     // Keep IDs already exported into a target: another file may animate them by name.
-    if (!node.mesh || previousSubmodels.has(node.name.toLowerCase())) return node.name;
+    if (!smartRenames || !node.mesh) return node.name;
+    if (node.sectionName) return node.sectionName;
+    if (previousSubmodels.has(node.name.toLowerCase())) return node.name;
     const candidate = submodelName(node.name,stem);
     if (candidate.toLowerCase() === node.name.toLowerCase()) return node.name;
     let name = candidate;
@@ -174,6 +184,8 @@ export function generate(original: string, model: string, root: ModelNode, roles
     const mesh = n.mesh || (role === "Collider" ? n.name : "Dummy");
     if ([name,mesh,parent].some(s=>/[\r\n\[\];#=]|\/\//.test(s))) throw Error("Invalid INI name in " + n.path);
     if (names.has(name.toLowerCase())) throw Error("Section ["+name+"] already exists. Skip the object or rename it.");
+    if (smartRenames && role === "Submodel" && n.sectionName && /^(models|submodels|colliders|visibleparent)$/i.test(name)) throw Error("Reserved submodel section ["+name+"]. Edit the sidecar sectionNames entry for "+n.path+".");
+    if (role === "Submodel" && name !== n.name) variants?.renames?.set(n.path,name);
     names.add(name.toLowerCase());
     groups[role].push(name);
     sections.push("", "["+name+"]", (role==="Collider"?"Collider=":"Mesh=")+mesh,
@@ -187,9 +199,9 @@ export function generate(original: string, model: string, root: ModelNode, roles
     const rotation = [angles.x,angles.y,angles.z].map(v=>round(MathUtils.radToDeg(v)));
     if (rotation.some(v=>v !== 0)) sections.push("Rotation="+rotation.join(","));
     if (role === "Submodel" && n.mesh && !/^dummy$/i.test(n.mesh)) {
-      sections.push("Material=" + (n.material?.Material ?? ""));
+      sections.push(...fieldLine("Material",n.material?.Material ?? ""));
       for (const [key,value] of Object.entries(n.material ?? {})) {
-        if (key !== "Material" && value) sections.push(key+"="+value);
+        if (key !== "Material") sections.push(...fieldLine(key,value));
       }
     }
     angles.set(...rotation.map(MathUtils.degToRad) as [number,number,number],"YXZ");
@@ -249,7 +261,7 @@ export function generate(original: string, model: string, root: ModelNode, roles
   if (sections.length) lines.push(begin,...sections,end);
   return lines.join(eol);
 }
-export function snippet(model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants, precision?: number) {
-  return generate("",model,root,roles,variants,precision).split("\n").filter(line=>!/^; sp-ini [0-9a-f]+ (begin|end)$/.test(line)).join("\n").trim()+"\n";
+export function snippet(model: string, root: ModelNode, roles: Record<string,ExportRole> = {}, variants?: ModelVariants, precision?: number, preferences:ExportPreferences = {}) {
+  return generate("",model,root,roles,variants,precision,preferences).split("\n").filter(line=>!/^; sp-ini [0-9a-f]+ (begin|end)$/.test(line)).join("\n").trim()+"\n";
 }
 export const changes = (target: string, before: string, after: string) => createTwoFilesPatch(target,target,before,after);

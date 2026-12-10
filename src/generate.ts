@@ -12,10 +12,10 @@ try {
   if (!values.model || !values.parent || [values.ini,values.clipboard,values.stdout].filter(Boolean).length!==1) throw Error("Usage: node generate.js --model file.fbx --parent name-or-path (--ini target.ini | --clipboard | --stdout) [--roles roles.json] [--dry-run]");
 
   const saved = readMeshOverrides(values.model);
-  const root = selectParent(orderHierarchy(assignMeshMaterials(hierarchy(readFileSync(values.model),saved.tags),saved.materials),saved.order),values.parent);
+  const root = selectParent(orderHierarchy(assignMeshMaterials(hierarchy(readFileSync(values.model),saved.tags),saved.materials,saved.sectionNames),saved.order),values.parent);
   const roles = values.roles ? JSON.parse(readFileSync(values.roles,"utf8")) : {};
   if (values.clipboard || values.stdout) {
-    const text = snippet(basename(values.model),root,roles);
+    const text = snippet(basename(values.model),root,roles,undefined,undefined,saved);
     if (values.stdout || values["dry-run"]) process.stdout.write(text);
     else {
       const [cmd,...args] = process.platform==="win32" ? ["powershell.exe","-NoProfile","-STA","-Command",
@@ -27,7 +27,7 @@ try {
   } else {
     const target = realpathSync(values.ini);
     const before = readFileSync(target,"utf8");
-    const after = generate(before,basename(values.model),root,roles);
+    const after = generate(before,basename(values.model),root,roles,undefined,undefined,saved);
     if (values["dry-run"]) process.stdout.write(changes(basename(target),before,after));
     else if (before !== after) {
       const temp = target + "." + randomUUID() + ".tmp";
