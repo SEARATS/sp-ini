@@ -165,7 +165,22 @@ function render(rows: ExportRow[], categories: ExportCategory[], reload = false)
 for (const type of ["copy","new","save","target","apply","clearTarget"]) {
   button(type).onclick = () => vscode.postMessage({type, generation});
 }
+const smartRenames = get("smart-renames") as HTMLInputElement;
+smartRenames.onchange = () => {
+  for (const action of ["copy","new","save","apply"]) button(action).disabled = true;
+  vscode.postMessage({type:"smartRenames",enabled:smartRenames.checked});
+};
+const emptyKeys = get("empty-keys") as HTMLSelectElement;
+emptyKeys.onchange = () => {
+  for (const action of ["copy","new","save","apply"]) button(action).disabled = true;
+  vscode.postMessage({type:"emptyKeys",mode:emptyKeys.value});
+};
+const trackRenames = get("track-renames") as HTMLInputElement;
+trackRenames.onchange = () => vscode.postMessage({type:"trackRenames",enabled:trackRenames.checked});
 window.addEventListener("message", ({data}) => {
+  if (typeof data.emptyKeys === "string") emptyKeys.value = data.emptyKeys;
+  if (typeof data.trackRenames === "boolean") trackRenames.checked = data.trackRenames;
+  if (typeof data.smartRenames === "boolean") smartRenames.checked = data.smartRenames;
   if (data.type === "model") { render(data.rows, data.categories); rig.open = data.showRig; updateRig(); }
   if (data.type === "stale") {
     generation = data.generation;

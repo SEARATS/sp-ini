@@ -1,4 +1,5 @@
 import { assignPaths, defaultRole, flatten, generate, snippet, type ModelNode, type Role, type PrimitiveCollider } from "./hierarchy";
+import type { ExportPreferences } from "./mesh-sidecar";
 import type { MeshBounds } from "./export-rig";
 import { colliderType, tagOverride, type MeshTags } from "./mesh-names";
 import { meshFlagMatcher } from "./mesh-flags";
@@ -62,7 +63,7 @@ export function exportRows(nodes: ModelNode[], tags?: MeshTags, rules?: unknown)
 
 /** Export all scene roots, including single-part models. INI section names must be unique. */
 export function planExport(model: string, roots: ModelNode[], enabled: ReadonlySet<ExportCategory>,
-    overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = [], precision?: number) {
+    overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = [], precision?: number, preferences:ExportPreferences = {}) {
   const reserved = new Set(flatten(roots).map(n => n.name.toLowerCase()));
   const used = new Set(["visibleparent", "models", "colliders", "submodels"]), roles: Record<string, Role> = {};
   let count = 0;
@@ -84,9 +85,9 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
       modelFields.set(modelKey,reference);
       if (choice === "Primary mesh") {
         primaryPath = node.path;
-        if (node.material?.Material) modelFields.set("ResourcesMaterial",node.material.Material);
+        if (node.material?.Material !== undefined) modelFields.set("ResourcesMaterial",node.material.Material);
         for (const [key,value] of Object.entries(node.material ?? {})) {
-          if (key !== "Material" && value) modelFields.set(key,value);
+          if (key !== "Material") modelFields.set(key,value);
         }
       }
       if (choice !== "Hull collider") count++;
@@ -119,11 +120,13 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
   if (lod.some((v,i) => !Number.isFinite(v) || v <= (lod[i-1] ?? 0))) throw Error("LOD distances must be positive and increase with each level.");
   const hitboxes = enabled.has("Collider") ? primitives : [];
   count += damage.size + hitboxes.length;
-  const variants = {lod, damage:[...damage], fields:modelFields,primitives:hitboxes,primaryPath};
-  const text = count ? snippet(model, scene, roles, variants, precision) : "";
-  const after = original === undefined ? undefined : generate(original, model, scene, roles, variants, precision);
+  const renames = new Map<string,string>();
+  const variants = {renames,lod, damage:[...damage], fields:modelFields,primitives:hitboxes,primaryPath};
+  const text = count ? snippet(model, scene, roles, variants, precision, preferences) : "";
+  if (original !== undefined) renames.clear();
+  const after = original === undefined ? undefined : generate(original, model, scene, roles, variants, precision, preferences);
   const primary = modelFields.get("ResourcesMesh"), wreck = modelFields.get("ResourcesDamagedMesh");
   const note = primary && wreck && wreck.toLowerCase() !== primary.toLowerCase() + "_d" ?
     "Sea Power looks for " + primary + "_d as the primary damage mesh." : "";
-  return {count, text, after, note};
+  return {count, text, after, note, renames};
 }
