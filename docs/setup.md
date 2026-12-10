@@ -193,6 +193,8 @@ Use **Export textured OBJ** in the entity preview to write the selected appearan
 
 ### Mesh materials
 
+For an exported OBJ, each `newmtl` name in the MTL pairs with the sibling `.ini` of the same name. Opening either file checks the diffuse texture (`map_Kd` and `[Textures] _MainTex`) and explicit diffuse tint (`Kd` and `[Properties] _Color`). Right-click a warning and choose **Fix Material Mismatch…**, or use Quick Fix, then choose which file supplies the value. Within a mod, INI texture paths start at the mod root and MTL paths start beside the library.
+
 In the model’s `.meshes.yaml`, set `Material` on an entry under `meshes`. The optional fields use Sea Power’s INI names. For example:
 
 ```yaml
