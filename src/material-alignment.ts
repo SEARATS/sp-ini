@@ -8,6 +8,7 @@ export interface MaterialDifference {
   message:string;
   mtl:Spot; ini:Spot;
   toMtl:MaterialEdit; toIni:MaterialEdit;
+  preferredTarget:"mtl"|"ini";
   field:string;
 }
 
@@ -74,7 +75,7 @@ export function materialDifferences(mtl:ReturnType<typeof mtlMaterials>,block:ty
     const toMtl=map ? path ? replace(map,path) : replace({...map,start:mtl.lines[map.line].search(/\S/),end:block.maps[0].end},"") :
       insert(mtl.lines,block.header.line,"map_Kd "+path,mtl.eol);
     out.push({field:"diffuse texture",message:"Diffuse textures differ for "+block.name+". MTL uses "+(fromMtl||"(none)")+" and INI uses "+(fromIni||"(none)")+".",
-      mtl:map??block.header,ini,toIni,toMtl});
+      mtl:map??block.header,ini,toIni,toMtl,preferredTarget:fromIni?"mtl":"ini"});
   }
   const colors=properties.flatMap(s=>s.keys.filter(k=>/^_Color$/i.test(k.name)));
   if (properties.length===1 && colors.length===1 && block.colors.length===1) {
@@ -83,7 +84,7 @@ export function materialDifferences(mtl:ReturnType<typeof mtlMaterials>,block:ty
     const b=color && [color.color.red,color.color.green,color.color.blue].map(v=>Math.round(v*255));
     if (a && b && a.some((v,i)=>v!==b[i])) {
       const ini=slot(k.line,doc.lines[k.line],color.range.start.character,color.range.end.character);
-      out.push({field:"diffuse color",message:"Diffuse colors differ for "+block.name+" (Kd and _Color).",mtl:m,ini,
+      out.push({field:"diffuse color",message:"Diffuse colors differ for "+block.name+" (Kd and _Color).",mtl:m,ini,preferredTarget:"mtl",
         toIni:replace(ini,presentColor({red:a[0]/255,green:a[1]/255,blue:a[2]/255,alpha:color.color.alpha},color.range,ini.value)[0].label),
         toMtl:replace(m,b.map(n=>Number((n/255).toFixed(6))).join(" "))});
     }
