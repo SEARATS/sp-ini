@@ -13,7 +13,7 @@ function limits(text: string | undefined) {
   if (parts.length === 2 && (a || b)) return [a, b].join(",");
 }
 
-function axes(value?: string) {
+export function sensorAxes(value?: string) {
   const [first, second] = value?.split("|") ?? [];
   if (!first?.trim()) return [];
   const horizontal = limits(first);
@@ -30,9 +30,9 @@ export async function resolveSensorArcs(objects: EntityObject[], doc: ReturnType
     const file = catalog.ordered(catalog.references.get("sensors")?.get(name) ?? [])[0]?.file;
     if (file && !files.has(file.uri)) files.set(file.uri, await readEntityDefinition(file, catalog, materials));
     const definition = file && files.get(file.uri)?.sections.find(s => s.name.toLowerCase() === name);
-    const [baseH, baseV] = axes(field(definition, "viewarcs")?.value);
+    const [baseH, baseV] = sensorAxes(field(definition, "viewarcs")?.value);
     const local = /^(radar|visual)$/i.test(field(section, "type")?.value ?? "");
-    const [localH, localV] = axes(local ? field(section, "viewarcs")?.value : undefined);
+    const [localH, localV] = sensorAxes(local ? field(section, "viewarcs")?.value : undefined);
     const h = localH ?? baseH, v = localV ?? baseV;
     if (h || v) {
       object.viewArcs = [h, v].join("|");
