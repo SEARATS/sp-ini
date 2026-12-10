@@ -46,7 +46,7 @@ export function saveMeshTagChanges(uri:vscode.Uri, mesh:string, objectName:strin
   writeMeshTags(uri.fsPath, mesh, changes, objectName);
 }
 
-function checkSidecar(uri:vscode.Uri) {
+export function checkSidecar(uri:vscode.Uri) {
   requireWritableImport(uri);
   const sidecar = vscode.Uri.file(meshSidecar(uri.fsPath)).toString();
   if (vscode.workspace.textDocuments.some(doc => doc.uri.toString() === sidecar && doc.isDirty)) throw Error("Save your open mesh sidecar first.");
