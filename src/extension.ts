@@ -13,6 +13,7 @@ import { protectCustomWorkshopFolders } from "./reference-access";
 import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
+import { registerMaterialAlignment } from "./material-alignment-ui";
 import { registerIniForm } from "./ini-form-editor";
 import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
@@ -84,6 +85,7 @@ async function activate(context) {
     context.subscriptions.push({ dispose: () => unwatchFile(stamp, onBuild) });
   }
   const reloadModels = new vscode.EventEmitter<void>();
+  context.subscriptions.push(registerMaterialAlignment());
   context.subscriptions.push(reloadModels);
   registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
