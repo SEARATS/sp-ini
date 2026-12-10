@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {PNG} from "pngjs";
 import {Vector3} from "three";
 import {arcHover,sensorArcHover} from "../src/arc-hover";
+import {manualDefaults,readGameSettings} from "../src/game-settings";
 
 import {hasSectionPreview,sectionTargets} from "../src/section-targets";
 import {primitiveHover} from "../src/colliders";
@@ -29,6 +30,21 @@ test("sensor ViewArcs hover draws three diagrams and supports text-only previews
   assert.match(rotating,/example contact check every 5 s/);
   assert.ok(rotating.length<64000);
   assert.doesNotMatch(rich,/Rotating sensor sweep/);
+});
+
+test("radar timing combines the selected side and the game scale and preserves manual fallback values",()=>{
+  const manual={...manualDefaults,reactionTimeScale:0.8};
+  const config="[Realism]\nReactionTimeScale=Deliberate\nObserveScanRate=On";
+  const user="[Options]\nPlayerOodaLoop=HalfTime\nHostileOodaLoop=Off";
+  const settings=readGameSettings(manual,config,user);
+  const section=parse("[Radar]\nViewArcs=-30,30|-15,15").sections[0];
+  assert.match(sensorArcHover(section,true,15,settings).contents.value,/every 3 s \(player, 0.75×/);
+  assert.match(sensorArcHover(section,false,15,{...settings,previewSide:"hostile"}).contents.value,/timer off for the hostile/);
+  assert.equal(readGameSettings(manual,undefined,user).reactionTimeScale,0.8);
+  assert.equal(readGameSettings(manual,config).playerReactionTime,"Full");
+  assert.equal(readGameSettings(manual,config,"[Options]").playerReactionTime,"Off");
+  assert.equal(readGameSettings(manual,"[Realism]\nObserveScanRate=off").observeScanRate,false);
+  assert.deepEqual(readGameSettings(manual),manual);
 });
 
 test("taxi hovers and Outline share labels and only omit endpoints named in the label",()=>{

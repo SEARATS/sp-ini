@@ -7,6 +7,7 @@ import {imageMarkdown} from "./materials";
 import {sensorArcColors,weaponArcColors} from "./preview-colors";
 import {sensorAxes} from "./sensor-arcs";
 import {animatedPng} from "./animated-png";
+import {manualDefaults,scanScale} from "./game-settings";
 import {angles,bearingRanges,sensorRanges} from "./system-arcs";
 
 export const arcField=/^(?:firingarcs|elevationarc|restangles|viewarcs)$/i;
@@ -104,27 +105,33 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
   return imageMarkdown("Combined bearing, elevation and rest position",isometricFrame(bearings,elevation,rest,colors),8000,true);
 }
 
-export function sensorArcHover(section:IniSection,images:boolean,rpm=0) {
+export function sensorArcHover(section:IniSection,images:boolean,rpm=0,settings=manualDefaults) {
   const [h,v]=sensorAxes(field(section,"viewarcs")?.value);
   const horizontal=h && angles(h), vertical=v && angles(v);
   const lines=[sectionHeading(section)];
   const label=(axis:Range | undefined)=>axis ? axis.join("° to ")+"°" : "unspecified";
+  const scale=scanScale(settings), period=60/Math.abs(rpm)*scale;
+  let showsScanChecks=false;
   if (images && (horizontal || vertical)) {
     const {bearings,elevation}=sensorRanges(h,v);
-    const frames=16;
-    // Illustrate the nominal interval. A standalone INI supplies neither mission timing nor the first scan phase.
-    const showPulse=Math.abs(rpm)>0 && Math.abs(rpm)<=120;
+    // Loop only when both antenna and scan phase return to their starting positions.
+    const cycle=scale>0.001 && [1,2,3,4].find(turns=>Math.abs(turns/scale-Math.round(turns/scale))<1e-7);
+    showsScanChecks=!!cycle && period>=0.5 && cycle/scale<=8;
+    const turns=showsScanChecks ? cycle : 1, frames=turns===1 ? 16 : 24;
+    const pulses=showsScanChecks ? Math.round(turns/scale) : 0;
+    const checkFrames=new Set(Array.from({length:pulses},(_,n)=>(frames/4+Math.round(n*frames/pulses))%frames));
     const scanColors={bearing:0xffdf70,elevation:0xfff3bd};
-    const iso=rpm ? "![Rotating sensor sweep](data:image/png;base64,"+animatedPng(frames,60000/Math.abs(rpm)/frames,
-      i=>isometricFrame(bearings,elevation,undefined,showPulse && i===frames/4 ? scanColors : sensorArcColors,
-        i*360/frames*Math.sign(rpm),108)).toString("base64")+")" :
+    const iso=rpm ? "![Rotating sensor sweep](data:image/png;base64,"+animatedPng(frames,60000/Math.abs(rpm)*turns/frames,
+      i=>isometricFrame(bearings,elevation,undefined,checkFrames.has(i) ? scanColors : sensorArcColors,
+        i*360*turns/frames*Math.sign(rpm),108)).toString("base64")+")" :
       isometric(bearings,elevation,undefined,sensorArcColors);
     lines.push("| Bearing · forward ↑ | Elevation · level → | Isometric |\n| --- | --- | --- |\n| "+
       diagram(false,bearings,undefined,sensorArcColors)+" | "+diagram(true,elevation ? [elevation] : [],undefined,sensorArcColors)+" | "+
       iso+" |");
-    if (showPulse) lines.push("Gold marks an example contact check every "+Number((60/Math.abs(rpm)).toFixed(2))+
-      " s (Observe enabled, 1× timing). The mission determines the first check.");
   }
+  if (rpm) lines.push(scale<=0.001 ? "Scan timer off for the "+settings.previewSide+" side." :
+    (showsScanChecks ? "Gold marks an example contact check every " : "Contact check interval: ")+Number(period.toFixed(3))+
+    " s ("+settings.previewSide+", "+scale+"× timing). The mission determines the first check.");
   lines.push("Horizontal view "+label(horizontal)+"  \nVertical view "+label(vertical));
   if (rpm) lines.push("Sweep: "+Math.abs(rpm)+" RPM "+(rpm>0 ? "clockwise" : "counterclockwise")+" viewed from above.");
   return markdown(lines.join("\n\n"));
