@@ -1,3 +1,4 @@
+import { precisionSetting } from "./export-precision";
 import * as vscode from "vscode";
 import {requireWritableImport} from "./reference-access";
 import { basename, dirname, extname, join } from "node:path";
@@ -64,7 +65,8 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
     try {
       const choices = new Map(rows.map(row => [row.path, roles.get(row.path) ?? row.category]));
       const primitives = enabled.has("Collider") ? fitTaggedColliders(rows,() => getGeometry().bounds) : [];
-      plan = planExport(name, roots, enabled, choices, before, distances, primitives);
+      plan = planExport(name, roots, enabled, choices, before, distances, primitives,
+        vscode.workspace.getConfiguration().get<number>(precisionSetting));
       if (plan.count || (target && plan.after !== before)) preview = target ? changes(basename(target.fileName), before, plan.after) : plan.text;
     } catch (e) { error = e.message; }
     void web.postMessage({type:"preview", generation, request, preview, error, target:target?.fileName, rigIni:target ? plan?.text ?? "" : undefined,
@@ -80,7 +82,10 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
     } catch (error) { void vscode.window.showErrorMessage(error.message); }
   }
   const watcher = watchMeshTags(uri, updateTags);
-  const settings = vscode.workspace.onDidChangeConfiguration(e => { if (e.affectsConfiguration(meshFlagSetting,uri)) updateTags(); });
+  const settings = vscode.workspace.onDidChangeConfiguration(e => {
+    if (e.affectsConfiguration(meshFlagSetting,uri)) updateTags();
+    else if (e.affectsConfiguration(precisionSetting)) refresh();
+  });
   panel.onDidDispose(() => { edits.dispose(); watcher.dispose(); settings.dispose(); });
   web.onDidReceiveMessage(async message => {
     try {

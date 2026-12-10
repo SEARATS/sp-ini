@@ -1,3 +1,4 @@
+import { precisionSetting } from "./export-precision";
 import { registerMaterialPreview } from "./material-editor";
 import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
@@ -64,7 +65,7 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+  return { exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
     imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
@@ -213,6 +214,8 @@ async function activate(context) {
     vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration("seapowerIni.workshopDirectories")) void protectCustomWorkshopFolders();
+      if (event.affectsConfiguration(precisionSetting))
+        void client.sendNotification("seapower/exportPrecision", options().exportPrecision);
       if (event.affectsConfiguration("files.readonlyExclude")) void client.sendNotification("seapower/referenceAccess",options().referenceExceptions);
       if (event.affectsConfiguration("seapowerIni.missingEntries"))
         void client.sendNotification("seapower/missingEntries",options().missingEntries);
