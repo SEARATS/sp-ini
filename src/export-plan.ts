@@ -82,7 +82,13 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
       if (modelFields.has(modelKey)) throw Error("Choose only one " + choice.toLowerCase() + ".");
       if (/[\r\n\[\];#=]|\/\//.test(reference)) throw Error("Invalid mesh name: " + reference);
       modelFields.set(modelKey,reference);
-      if (choice === "Primary mesh") primaryPath = node.path;
+      if (choice === "Primary mesh") {
+        primaryPath = node.path;
+        if (node.material?.Material) modelFields.set("ResourcesMaterial",node.material.Material);
+        for (const [key,value] of Object.entries(node.material ?? {})) {
+          if (key !== "Material" && value) modelFields.set(key,value);
+        }
+      }
       if (choice !== "Hull collider") count++;
     } else if (selected && variant) {
       if (category === "LOD") {
