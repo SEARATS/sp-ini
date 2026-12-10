@@ -112,12 +112,18 @@ export function sensorArcHover(section:IniSection,images:boolean,rpm=0) {
   if (images && (horizontal || vertical)) {
     const {bearings,elevation}=sensorRanges(h,v);
     const frames=16;
+    // Illustrate the nominal interval. A standalone INI supplies neither mission timing nor the first scan phase.
+    const showPulse=Math.abs(rpm)>0 && Math.abs(rpm)<=120;
+    const scanColors={bearing:0xffdf70,elevation:0xfff3bd};
     const iso=rpm ? "![Rotating sensor sweep](data:image/png;base64,"+animatedPng(frames,60000/Math.abs(rpm)/frames,
-      i=>isometricFrame(bearings,elevation,undefined,sensorArcColors,i*360/frames*Math.sign(rpm),108)).toString("base64")+")" :
+      i=>isometricFrame(bearings,elevation,undefined,showPulse && i===frames/4 ? scanColors : sensorArcColors,
+        i*360/frames*Math.sign(rpm),108)).toString("base64")+")" :
       isometric(bearings,elevation,undefined,sensorArcColors);
     lines.push("| Bearing · forward ↑ | Elevation · level → | Isometric |\n| --- | --- | --- |\n| "+
       diagram(false,bearings,undefined,sensorArcColors)+" | "+diagram(true,elevation ? [elevation] : [],undefined,sensorArcColors)+" | "+
       iso+" |");
+    if (showPulse) lines.push("Gold marks an example contact check every "+Number((60/Math.abs(rpm)).toFixed(2))+
+      " s (Observe enabled, 1× timing). The mission determines the first check.");
   }
   lines.push("Horizontal view "+label(horizontal)+"  \nVertical view "+label(vertical));
   if (rpm) lines.push("Sweep: "+Math.abs(rpm)+" RPM "+(rpm>0 ? "clockwise" : "counterclockwise")+" viewed from above.");
