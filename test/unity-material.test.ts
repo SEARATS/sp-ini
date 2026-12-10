@@ -9,6 +9,29 @@ import { buildCatalog } from "../src/catalog";
 import { unityMaterial } from "../src/unity-material";
 import { Materials } from "../src/materials";
 import { parse } from "../src/ini";
+import { partDiffuse } from "../src/part-material";
+import { StockAssets } from "../src/stock-assets";
+
+test("shared material resolves each part's diffuse override from its own folder", async t=>{
+  const root = await mkdtemp(join(tmpdir(),"sp-part-mat-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  for (const [folder,color] of [["port",0xff0000ff],["starboard",0x0000ffff]] as const) {
+    await mkdir(join(root,folder));
+    const png = new PNG({width:1,height:1});
+    png.data.writeUInt32BE(color);
+    await writeFile(join(root,folder,"finish.png"),PNG.sync.write(png));
+  }
+  const catalog = await buildCatalog([{dir:root,source:"Workspace"}]);
+  const stock = new StockAssets(), materials = new Materials(()=>undefined);
+  t.after(()=>stock.close());
+  const colors = [];
+  for (const folder of ["port","starboard"]) {
+    const doc = parse("[Door]\nMaterial=paint\nResourcesMaterialFolder="+folder+"/\nMaterialTextureDiffuse=finish");
+    const {image} = await partDiffuse(doc.entries[0],doc,pathToFileURL(join(root,"unit.ini")).href,catalog,materials,stock);
+    colors.push(image.data.readUInt32BE(0));
+  }
+  assert.deepEqual(colors,[0xff0000ff,0x0000ffff]);
+});
 
 test("Unity materials resolve sidecar GUIDs in the owning project and share the INI preview", async t => {
   const root = await mkdtemp(join(tmpdir(),"sp-ini-guid-"));

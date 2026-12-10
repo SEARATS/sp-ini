@@ -7,7 +7,8 @@ import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
 import { MeshFiles, parseObj, triangles } from "./meshes";
 import { referenceContext } from "./references";
-import { StockAssets, resolvedDiffuse } from "./stock-assets";
+import { partDiffuse } from "./part-material";
+import { StockAssets } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
 import { entityResourceSources } from "./entity-resources";
@@ -135,9 +136,10 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   }
   async function loadTexture({part,mesh,material}:typeof definitions[number]) {
     const matScope = path.join(field(mesh.section,"resourcesmaterialfolder")?.value || ctx.resources || "",material.value);
+    part.materialName = material.value;
     const usesHullMaterial = material.value.toLowerCase() === definitions[0].material?.value.toLowerCase();
     const override = paintTexture(paint,part.id,usesHullMaterial);
-    const textureKey = JSON.stringify([matScope,override]);
+    const textureKey = JSON.stringify([matScope,override,field(mesh.section,"materialtexturediffuse")?.value]);
     const newTexture = !textures.has(textureKey);
     if (newTexture) {
       const file = materials.materialFile(material,doc,uri,catalog);
@@ -146,12 +148,16 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
         const paths = /\.(png|jpe?g)$/i.test(override) ? [override] : [override+".png",override+".jpg",override+".jpeg"];
         const loose = catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
         image = await catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
-          const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g)$/i,""));
+          const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g)$/i,""),materials.fullTextures);
           if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
         });
         if (!image) warnings.add("Missing appearance texture "+override);
       }
-      image ??= await resolvedDiffuse(stock,materials,catalog,file,material.value,matScope);
+      if (!image) {
+        const effective = await partDiffuse(material,doc,uri,catalog,materials,stock);
+        image = effective.image;
+        if (effective.missing) warnings.add("Missing diffuse texture "+effective.missing+" for "+material.value);
+      }
       if (!image) {
         warnings.add("No diffuse texture for "+material.value);
         if (override || (file && (await materials.materialData(file,catalog)).maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value))) {

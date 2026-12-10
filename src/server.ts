@@ -1,3 +1,6 @@
+import { PNG } from "pngjs";
+import { partDiffuse } from "./part-material";
+import type { MeshMaterial } from "./mesh-sidecar";
 import {modelResources, resourceFiles} from "./model-resources";
 import { BulkRegistration, createConnection, DocumentFormattingRequest, DocumentHighlightKind, DocumentOnTypeFormattingRequest,
   DocumentRangeFormattingRequest, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
@@ -89,14 +92,14 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
 async function publish(uri:string) {
   const document=documents.get(uri);
   if (!document) return;
-  const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version;
+  const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
   if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock);
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision);
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
-  if (index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
+  if (precision===options?.exportPrecision && index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
     connection.sendDiagnostics({uri,version,diagnostics:issues});
 }
 
@@ -205,6 +208,21 @@ connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
   await building;
   return formSuggestions(catalog,uri,parse(text),line);
 });
+connection.onRequest("seapower/meshMaterials", async ({uri,entries}:{uri:string;entries:[string,MeshMaterial][]}) => {
+  await building;
+  const images = new Map<string,Promise<string>>();
+  return Promise.all(entries.map(async ([name,assignment]) => {
+    const key = JSON.stringify(assignment);
+    if (!images.has(key)) images.set(key,(async () => {
+      const doc = parse("[Part]\n"+Object.entries(assignment).map(([k,v])=>k+"="+v).join("\n"));
+      const material = field(doc.sections[0],"material");
+      if (!material?.value) return "";
+      const {image} = await partDiffuse(material,doc,uri,catalog,materials,stock);
+      return image ? "data:image/png;base64,"+PNG.sync.write(image).toString("base64") : "";
+    })());
+    return [name,await images.get(key)];
+  }));
+});
 connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
   await building;
   const full = fileURLToPath(uri);
@@ -223,7 +241,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     if (request.progressToken && !token.isCancellationRequested)
       void connection.sendProgress(progress,request.progressToken,{kind:"watch",uri}).catch(error=>connection.console.warn(String(error)));
   };
-  const reader=request.render ? materials.forPreview(watch,meshes.previewCache) : materials;
+  const reader=request.render ? materials.forPreview(watch,meshes.previewCache,request.fullTextures) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
     if (!request.render) return {...choices,modelSources:[]};
@@ -249,6 +267,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
 connection.onRequest("seapower/rebuild", params => {
   if (params) {
     if (JSON.stringify(options.imports)!==JSON.stringify(params.options.imports) || JSON.stringify(folders.map(f=>f.uri))!==JSON.stringify(params.folders.map(f=>f.uri))) {
+      lastScanScope = undefined;
       scanRevision++;
       for (const {uri} of scanned.values()) if (!documents.get(uri)) connection.sendDiagnostics({uri,diagnostics:[]});
       scanned.clear();
@@ -270,10 +289,18 @@ connection.onRequest("seapower/importData",async ({project,donors}:{project:stri
   await building;
   return importData(project,donors,catalog);
 });
-connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, token) => {
+let lastScanScope: boolean | undefined;
+connection.onNotification("seapower/exportPrecision", (precision: number) => {
+  options.exportPrecision = precision;
+  parsed.forEach((_,uri) => void publish(uri));
+  if (lastScanScope !== undefined) void scan(lastScanScope);
+});
+connection.onRequest("seapower/analyze", ({vanilla}: {vanilla: boolean}, token) => scan(vanilla, token));
+async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) {
+  lastScanScope = vanilla;
   await building;
   const revision = ++scanRevision;
-  const cancelled = () => token.isCancellationRequested || revision !== scanRevision;
+  const cancelled = () => token?.isCancellationRequested || revision !== scanRevision;
   const targets = vanilla ? ["--vanilla"] : folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
   const next = new Map<string, PublishDiagnosticsParams>();
   const {summary} = await analyze(targets, options, (file, diagnostics) => {
@@ -286,7 +313,7 @@ connection.onRequest("seapower/analyze", async ({vanilla}: {vanilla: boolean}, t
   for (const [key,result] of next) if (!opened.has(key)) connection.sendDiagnostics(result);
   scanned = next;
   return summary;
-});
+}
 documents.onDidOpen(({document}) => {
   void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
