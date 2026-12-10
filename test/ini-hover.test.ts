@@ -21,6 +21,13 @@ test("sensor ViewArcs hover draws three diagrams and supports text-only previews
   assert.match(plain,/Horizontal view -65° to 65°/);
   assert.match(plain,/Vertical view -15° to 45°/);
   assert.doesNotMatch(plain,/data:image/);
+  const rotating=sensorArcHover(section,true,-12).contents.value;
+  const animation=Buffer.from(rotating.match(/Rotating sensor sweep\]\(data:image\/png;base64,([^)]*)\)/)[1],"base64");
+  assert.equal(animation.readUInt32BE(animation.indexOf("acTL")+4),16);
+  assert.ok(animation.includes(Buffer.from("fdAT")));
+  assert.match(rotating,/12 RPM counterclockwise/);
+  assert.ok(rotating.length<64000);
+  assert.doesNotMatch(rich,/Rotating sensor sweep/);
 });
 
 test("taxi hovers and Outline share labels and only omit endpoints named in the label",()=>{
