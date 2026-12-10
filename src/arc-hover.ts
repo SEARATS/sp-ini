@@ -4,17 +4,19 @@ import {field} from "./entity-model";
 import type {IniSection} from "./ini";
 import {markdown,sectionHeading} from "./ini-hover";
 import {imageMarkdown} from "./materials";
-import {weaponArcColors} from "./preview-colors";
-import {angles,bearingRanges} from "./system-arcs";
+import {sensorArcColors,weaponArcColors} from "./preview-colors";
+import {sensorAxes} from "./sensor-arcs";
+import {angles,bearingRanges,sensorRanges} from "./system-arcs";
 
-export const arcField=/^(?:firingarcs|elevationarc|restangles)$/i;
+export const arcField=/^(?:firingarcs|elevationarc|restangles|viewarcs)$/i;
+type ArcColors={bearing:number;elevation:number};
 type Range=[number,number];
 const degrees=180/Math.PI;
 const signed=(n:number)=>((n+180)%360+360)%360-180;
 
-function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
+function diagram(vertical:boolean,ranges:Range[],rest:number | undefined,colors:ArcColors=weaponArcColors) {
   const size=124,r=50,mid=(size-1)/2,image=new PNG({width:size,height:size});
-  const tint=vertical ? weaponArcColors.elevation : weaponArcColors.bearing;
+  const tint=vertical ? colors.elevation : colors.bearing;
   const spans=(angle:number)=>ranges.some(([start,end])=>[angle,angle+360,angle-360].some(a=>a>=start && a<=end));
   const edges=ranges.flatMap(([start,end])=>end-start>=360 ? [] : [start,end]);
   for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
@@ -33,9 +35,9 @@ function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
   return imageMarkdown(vertical ? "Elevation viewed from the side" : "Bearing viewed from above",image,8000,true);
 }
 
-function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | undefined) {
+function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | undefined,colors:ArcColors=weaponArcColors) {
   const size=154,mid=(size-1)/2,r=65,image=new PNG({width:size,height:size});
-  const bearingColor=weaponArcColors.bearing*256+255,elevationColor=weaponArcColors.elevation*256+255;
+  const bearingColor=colors.bearing*256+255,elevationColor=colors.elevation*256+255;
   const origin=new Vector3(),eye=new Vector3(1,.88,1).normalize();
   const right=new Vector3(eye.z,0,-eye.x).normalize(),down=new Vector3().crossVectors(right,eye);
   function direction(bearing:number,pitch:number) {
@@ -55,7 +57,7 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
         const heading=Math.atan2(-point.x,point.z)*degrees;
         if (pitch<elevation[0] || pitch>elevation[1] || !bearings.some(([a,b])=>
           (heading>=a && heading<=b) || (heading+360>=a && heading+360<=b))) continue;
-        image.data.writeUInt32BE(weaponArcColors.bearing*256+(side>0 ? 0x69 : 0x38),4*(y*size+x));
+        image.data.writeUInt32BE(colors.bearing*256+(side>0 ? 0x69 : 0x38),4*(y*size+x));
         break;
       }
     }
@@ -94,6 +96,21 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
     line(base.addScaledVector(right,.045),tip,0x45cafaff);
   }
   return imageMarkdown("Combined bearing, elevation and rest position",image,8000,true);
+}
+
+export function sensorArcHover(section:IniSection,images:boolean) {
+  const [h,v]=sensorAxes(field(section,"viewarcs")?.value);
+  const horizontal=h && angles(h), vertical=v && angles(v);
+  const lines=[sectionHeading(section)];
+  const label=(axis:Range | undefined)=>axis ? axis.join("° to ")+"°" : "unspecified";
+  if (images && (horizontal || vertical)) {
+    const {bearings,elevation}=sensorRanges(h,v);
+    lines.push("| Bearing · forward ↑ | Elevation · level → | Isometric |\n| --- | --- | --- |\n| "+
+      diagram(false,bearings,undefined,sensorArcColors)+" | "+diagram(true,elevation ? [elevation] : [],undefined,sensorArcColors)+" | "+
+      isometric(bearings,elevation,undefined,sensorArcColors)+" |");
+  }
+  lines.push("Horizontal view "+label(horizontal)+"  \nVertical view "+label(vertical));
+  return markdown(lines.join("\n\n"));
 }
 
 export function arcHover(section:IniSection,images:boolean) {

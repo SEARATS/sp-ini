@@ -31,7 +31,7 @@ import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
 import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from "./section-targets";
-import {arcField,arcHover} from "./arc-hover";
+import {arcField,arcHover,sensorArcHover} from "./arc-hover";
 import {sectionImage} from "./section-preview";
 import {particleField,particleDetails} from "./entity-particles";
 import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} from "./ini-hover";
@@ -534,7 +534,7 @@ connection.onHover(async (p,token) => {
       const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
       section=effective.sections.find(s=>s.name.toLowerCase()===section.name.toLowerCase()) ?? section;
     }
-    return arcHover(section,options.imagePreviews!==false);
+    return entry.name.toLowerCase()==="viewarcs" ? sensorArcHover(section,options.imagePreviews!==false) : arcHover(section,options.imagePreviews!==false);
   }
   const emitter=(overKey || overValue) && /^particles$/i.test(entry.section?.name) ? particleField(entry.name) : undefined;
   if (overKey && !emitter) return propertyDetails(doc,uri,entry,catalog);
