@@ -10,7 +10,7 @@ import { modelTags } from "./model-tags";
 import { parse } from "./ini";
 import { meshFlagMatcher, meshFlagSetting } from "./mesh-flags";
 import { watchMeshTags } from "./mesh-tags-ui";
-import { readMeshOverrides } from "./mesh-sidecar";
+import { assignMeshMaterials, readMeshOverrides } from "./mesh-sidecar";
 import { orderedSiblings, orderHierarchy } from "./mesh-order";
 import { openExportPanel } from "./export-panel";
 
@@ -93,7 +93,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
       || await pickFile("Choose model","fbx");
     if (!model) return;
     const saved = readMeshOverrides(model.fsPath);
-    const roots = orderHierarchy(hierarchy(await readFile(model.fsPath),saved.tags),saved.order);
+    const roots = orderHierarchy(assignMeshMaterials(hierarchy(await readFile(model.fsPath),saved.tags),saved.materials),saved.order);
     const nodes = flatten(roots);
     if (node || previewNodeId !== undefined) {
       node = nodes.find(n => previewNodeId !== undefined ? n.id === previewNodeId : n.path === node.path);

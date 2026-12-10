@@ -5,7 +5,7 @@ import * as vscode from "vscode";
 import {referenceLocked} from "./reference-access";
 import { readBlendPreview } from "./blend-export";
 import { needsFbxReader, readFbx } from "./fbx-reader";
-import { sceneHierarchy, type ModelNode } from "./hierarchy";
+import { flatten, sceneHierarchy, type ModelNode } from "./hierarchy";
 import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
@@ -30,7 +30,7 @@ function openSourceBeside(document, column) {
   });
 }
 
-function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>) {
+function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
@@ -86,12 +86,27 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     const looseChanges = looseColorChanged.event(() => { if (!hasProject()) void sendColor(); });
     const editable = uri.scheme === "file" && /\.(obj|fbx|blend)$/i.test(uri.path);
     let roots: ModelNode[] = [], effective = meshFlagMatcher([]);
+    let assignmentKey = "", materialRevision = 0;
     const sendFlags = () => {
       let entries = [], order:string[] = [], error = "";
       const rules = vscode.workspace.getConfiguration(undefined,uri).get(meshFlagSetting);
       try { if (editable) {
         const saved = readMeshOverrides(uri.fsPath);
         order = saved.order;
+        const assignments = new Map(saved.materials);
+        for (const node of flatten(roots)) {
+          const material = saved.materials.get(node.mesh) ?? saved.materials.get(node.name);
+          if (material) assignments.set(node.name,material);
+        }
+        const assignmentsList = [...assignments];
+        const key = JSON.stringify(assignmentsList);
+        if (key !== assignmentKey) {
+          assignmentKey = key;
+          const revision = ++materialRevision;
+          Promise.resolve(assignmentsList.length ? resolveMaterials({uri:uri.toString(),entries:assignmentsList}) : []).then(maps=>{
+            if (revision === materialRevision) void panel.webview.postMessage({type:"meshMaterials",maps});
+          }).catch(e=>{ if (revision === materialRevision) { assignmentKey=""; void vscode.window.showErrorMessage(e.message); } });
+        }
         const tags = modelTags(roots,uri.fsPath,saved.tags,rules);
         effective = meshFlagMatcher(rules,tags);
         entries = [...tags].map(([name, flags]) => [name, [...flags]]);
