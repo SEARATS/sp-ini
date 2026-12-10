@@ -169,6 +169,10 @@ meshes:
     type: collider
 ```
 
+### Exporting a textured unit
+
+Use **Export textured OBJ** in the entity preview to write the selected appearance. Blender reads `model.obj` and `model.mtl`. Each OBJ material name also has a matching Sea Power `.ini` file. The INIs use the game's default Marmoset shader and the resolved base-color image. Copy the contents of the export folder to your mod root so the `textures/...` references resolve, and reference the matching `.ini` filename in the unit's material field.
+
 ### Mesh materials
 
 In the model’s `.meshes.yaml`, set `Material` on an entry under `meshes`. The optional fields use Sea Power’s INI names. For example:
