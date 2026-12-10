@@ -45,7 +45,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const scene = await entityRequest({uri:document.uri.toString(),text:document.getText(),render:true,fullTextures:true,...selection},token);
         controller.signal.throwIfAborted();
         const result = await exportUnitObj(picked[0].fsPath,basename(document.fileName,extname(document.fileName)),scene,controller.signal);
-        const message = "Exported OBJ, MTL and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
+        const message = "Exported OBJ, MTL, Sea Power material INIs and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
         if (result.warnings.length) void vscode.window.showWarningMessage(message+" "+result.warnings.join(" Â· "));
         else void vscode.window.showInformationMessage(message);
       } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
@@ -102,7 +102,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     const updateModelTags = showViewer(panel, document.uri);
     pair();
   }
-  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening modelâ€¦") {
+  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening modelÃ¢â‚¬Â¦") {
     const colorKey = "seapowerIni.missingTextureColor";
     const hasProject = () => !!(vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile);
     const sendColor = () => panel.webview.postMessage({type:"missingTextureColor", project:hasProject(),
@@ -242,7 +242,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
-      <button id="export-obj" type="button">Export textured OBJâ€¦</button><span></span>
+      <button id="export-obj" type="button">Export textured OBJÃ¢â‚¬Â¦</button><span></span>
       <label for="entity">Entity</label><select id="entity"></select>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
@@ -319,7 +319,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           void panel.webview.postMessage({type:"modelInvalidated"});
         },()=>void send());
         panel.onDidDispose(() => { revision++; conversion?.abort(); watcher.dispose(); messages.dispose(); });
-        const updateModelTags = showViewer(panel, document.uri, blend ? "Opening scene in Blenderâ€¦" : undefined);
+        const updateModelTags = showViewer(panel, document.uri, blend ? "Opening scene in BlenderÃ¢â‚¬Â¦" : undefined);
       }
     }, {webviewOptions:{retainContextWhenHidden:blend}});
   }
