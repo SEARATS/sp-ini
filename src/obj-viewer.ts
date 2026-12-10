@@ -952,9 +952,8 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
   network=undefined; traffic=undefined; layoutKey=undefined; trafficGroup.visible=false;
   liftStates.clear();doorStates.clear();
   syncPlayback();
-  if (model) { scene.remove(model); dispose(model); model = undefined; }
+  let next;
   try {
-    let next;
     let loading = false;
     const manager = new LoadingManager();
     manager.onStart = () => { loading = true; };
@@ -989,10 +988,13 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
       await applyMeshMaterials(next);
       if (current !== revision) { dispose(next); return; }
     }
+    const nextBounds = new Box3().setFromObject(next).getBoundingSphere(bounds.clone());
+    if (!Number.isFinite(nextBounds.radius) || nextBounds.isEmpty()) throw Error("No drawable geometry in this model.");
+    if (model) { scene.remove(model); dispose(model); }
     model = next;
+    bounds.copy(nextBounds);
+    if (data.nodes) showOutline(data.nodes,"",fbxUri);
     if (!loading) markMissingMaps(model);
-    new Box3().setFromObject(model).getBoundingSphere(bounds);
-    if (!Number.isFinite(bounds.radius) || bounds.isEmpty()) throw Error("No drawable geometry in this model.");
     bounds.radius ||= 1;
     model.position.sub(bounds.center);
     bounds.center.set(0,0,0);
@@ -1003,10 +1005,10 @@ async function load(data, layout?: ReturnType<typeof objLayout>) {
     status.textContent = "Drag to orbit · Scroll to zoom";
   } catch (error) {
     if (current !== revision) return;
-    if (model) { scene.remove(model); dispose(model); model = undefined; }
+    if (next && next !== model) dispose(next);
     draw();
-    fit.hidden = true;
-    status.textContent = error.message;
+    fit.hidden = !model;
+    status.textContent = (model ? "Preview is stale. " : "") + error.message;
   }
 }
 
@@ -1128,6 +1130,12 @@ window.addEventListener("message", ({ data }) => {
     else { status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;
   }
+  if (data.type === "modelInvalidated") {
+    revision++;
+    lastModelSource = undefined;
+    status.textContent = "Reloading model…";
+    return;
+  }
   if (data.type === "outline") {
     showOutline(data.nodes || [], data.error || (data.nodes?.length ? "" : "No model nodes in this scene."), fbxUri);
     return;
@@ -1137,7 +1145,8 @@ window.addEventListener("message", ({ data }) => {
   document.body.dataset.vscodeContext = JSON.stringify({spIniExportUri:data.sourceUri, spIniFbxUri:fbxUri});
   let layout: ReturnType<typeof objLayout>;
   if (data.type === "fbx") {
-    showOutline([], data.error || "Reading model hierarchy…");
+    if (!controls && data.nodes) showOutline(data.nodes,"",fbxUri);
+    else if (!model) showOutline([], data.error || "Reading model hierarchy…");
   } else {
     outline.querySelector("summary").textContent = "Objects and groups";
     layout = objLayout(data.text);
