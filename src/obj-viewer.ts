@@ -9,13 +9,13 @@ import { meshMoveButtons } from "./mesh-move-buttons";
 import { colliderType, type MeshTags } from "./mesh-names";
 import { applyDisplay, placeAircraftMarker, previewLayer, type DisplaySettings } from "./preview-display";
 import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseDoors, poseElevator } from "./entity-viewer";
-import { doorDuration,type HangarDoors,type EntityScene } from "./entity-model";
+import { doorDuration,type HangarDoors,type EntityObject,type EntityScene } from "./entity-model";
 import { EntityStream } from "./entity-stream";
 import { particlePreview,pickEmitter } from "./particle-preview";
 import { DeckPlayback, FlightNetwork, type TrafficFilters } from "./flight-traffic";
 import type { Craft } from "./flight-speeds";
 import { entityModes, excludedOverlays, type EntityMode } from "./entity-mode";
-import { previewColors, selectedWidgetColor, weaponArcColors } from "./preview-colors";
+import { previewColors, selectedWidgetColor, sensorArcColors, weaponArcColors } from "./preview-colors";
 import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
 import { Vector3, Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, MeshPhongMaterial, SRGBColorSpace, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
@@ -105,20 +105,21 @@ function refreshConnections(force=false) {
 let active: {id:string; scene:EntityScene; view:ReturnType<typeof assembledEntity>};
 let bright:string[] = [], pickedObject:string;
 let hoveredWidget:string;
-const arcGuides=new Map<string,{guides:ReturnType<typeof systemArcs>;firingArcs?:string;elevationArc?:string}>();
+const arcGuides=new Map<string,{guides:ReturnType<typeof systemArcs>;object:EntityObject}>();
 const arcValues=document.querySelector<HTMLElement>("#arc-values");
 function syncArcs() {
   const unused=new Set(arcGuides.keys());
   for (const obj of active.scene.objects || []) {
     const anchor=active.view.widgets.get(obj.id);
-    if (!anchor || !(obj.firingArcs || obj.elevationArc)) continue;
+    if (!anchor || !(obj.firingArcs || obj.elevationArc || obj.viewArcs)) continue;
     let entry=arcGuides.get(obj.id);
     unused.delete(obj.id);
-    if (!entry || entry.firingArcs!==obj.firingArcs || entry.elevationArc!==obj.elevationArc) {
+    if (!entry || entry.object.firingArcs!==obj.firingArcs || entry.object.elevationArc!==obj.elevationArc ||
+      entry.object.viewArcs!==obj.viewArcs || entry.object.unitRelativeView!==obj.unitRelativeView) {
       if (entry) removeArc(obj.id);
       const guides=systemArcs(obj);
       if (!guides.length) continue;
-      entry={guides,firingArcs:obj.firingArcs,elevationArc:obj.elevationArc};
+      entry={guides,object:obj};
       arcGuides.set(obj.id,entry);
       for (const {line} of guides) scene.add(line);
     }
@@ -138,7 +139,8 @@ function showArcValues() {
   const obj=active?.scene.objects?.find(obj=>obj.id===pickedObject);
   arcValues.replaceChildren();
   if (!obj) return;
-  for (const [label,value,color] of [["FiringArcs",obj.firingArcs,weaponArcColors.bearing],["ElevationArc",obj.elevationArc,weaponArcColors.elevation]] as const) {
+  const [horizontal,vertical]=obj.viewArcs?.split("|") ?? [];
+  for (const [label,value,color] of [["FiringArcs",obj.firingArcs,weaponArcColors.bearing],["ElevationArc",obj.elevationArc,weaponArcColors.elevation],["ViewArcs horizontal",horizontal,sensorArcColors.bearing],["ViewArcs vertical",vertical,sensorArcColors.elevation]] as const) {
     if (!value) continue;
     const span=document.createElement("span");
     span.style.color="#"+color.toString(16); span.textContent=label+"="+value; arcValues.append(span,"  ");

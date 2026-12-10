@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The entity preview's **System arcs** toggle shows sensor viewing angles in teal alongside weapon arcs. Select a sensor to inspect its horizontal and vertical limits.
+
 ## 0.17.0 - 2026-12-10
 
 - Export submodels with stock-style section names by default. Each model's sidecar can disable smart renaming or track names by object path. Empty keys default to comments and can also be omitted or written directly.

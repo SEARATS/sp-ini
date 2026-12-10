@@ -31,7 +31,8 @@ export interface EntityObject {
   zone?: {type:DeckZoneType; points:Vector[]};
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
   anchor?: string; position?: Vector; heading?:number; placement: string;
-  firingArcs?: string; elevationArc?: string;
+  firingArcs?: string; elevationArc?: string; viewArcs?: string;
+  unitRelativeView?: boolean; mountRotation?: Vector;
   route?: {kind:"taxiPaths" | "airPaths"; points:Vector[]; taxiEnd?:number; queueClearance?:number; elevator?:string; operation?:"launch"|"recovery"; taxiSpeed?:"forward"|"backward"|"slow"; from?:string; to?:string; types?:string[]; arrivals?:string[]; ride?:{start:number; end:number}};
 }
 export function visibleRoutePoints(route:EntityObject["route"]) {
@@ -475,12 +476,14 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
       field(section,"position") || field(section,"spawnposition"));
     const collider = !namedMount && !offset && field(section,"collider")?.value;
     const anchor = namedMount ? mount : collider || field(section,"mountparent")?.value || "models";
-    if (!namedMount && !collider && !offset) continue;
+    const dummySensor=group==="Sensors" && !namedMount;
+    if (!namedMount && !collider && !offset && !dummySensor) continue;
     obj.anchor = anchors.get(anchor.toLowerCase());
     if (!obj.anchor) { obj.placement = "Unresolved anchor: "+anchor; continue; }
     obj.position = offset ? point(offset.value) : [0,0,0];
     if (!obj.position) { obj.placement = "Invalid "+offset.name; continue; }
-    obj.placement = namedMount ? "Mount="+mount : collider ? "Collider="+collider : offset.name+"="+offset.value;
+    if (dummySensor) obj.mountRotation=point(field(section,"mountrotation")?.value);
+    obj.placement = namedMount ? "Mount="+mount : collider ? "Collider="+collider : offset ? offset.name+"="+offset.value : "Mount=Dummy";
   }
   objects.push(...liftSegments.values(),...airborneRoutes(sections,root?.id));
   return objects;
