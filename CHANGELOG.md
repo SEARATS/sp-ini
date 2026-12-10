@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Mesh sidecars can assign a material, material folder and per-part texture overrides for model previews and INI export.
 - Exported submodels retain their local rotation when a helper is skipped.
 - Generated INI transforms default to four decimal places. Set `seapowerIni.export.decimalPlaces` from 0 to 7 to change the export precision and editor hints.
 

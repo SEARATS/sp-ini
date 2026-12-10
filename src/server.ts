@@ -1,3 +1,6 @@
+import { PNG } from "pngjs";
+import { partDiffuse } from "./part-material";
+import type { MeshMaterial } from "./mesh-sidecar";
 import {modelResources, resourceFiles} from "./model-resources";
 import { BulkRegistration, createConnection, DocumentFormattingRequest, DocumentHighlightKind, DocumentOnTypeFormattingRequest,
   DocumentRangeFormattingRequest, ProgressType, TextDocuments, TextDocumentSyncKind } from "vscode-languageserver/node";
@@ -204,6 +207,21 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
 connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
   await building;
   return formSuggestions(catalog,uri,parse(text),line);
+});
+connection.onRequest("seapower/meshMaterials", async ({uri,entries}:{uri:string;entries:[string,MeshMaterial][]}) => {
+  await building;
+  const images = new Map<string,Promise<string>>();
+  return Promise.all(entries.map(async ([name,assignment]) => {
+    const key = JSON.stringify(assignment);
+    if (!images.has(key)) images.set(key,(async () => {
+      const doc = parse("[Part]\n"+Object.entries(assignment).map(([k,v])=>k+"="+v).join("\n"));
+      const material = field(doc.sections[0],"material");
+      if (!material?.value) return "";
+      const {image} = await partDiffuse(material,doc,uri,catalog,materials,stock);
+      return image ? "data:image/png;base64,"+PNG.sync.write(image).toString("base64") : "";
+    })());
+    return [name,await images.get(key)];
+  }));
 });
 connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
   await building;

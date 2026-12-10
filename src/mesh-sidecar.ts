@@ -3,7 +3,16 @@ import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
 import { isSeq, parseDocument } from "yaml";
 import type { MeshTags } from "./mesh-names";
+import type {ModelNode} from "./hierarchy";
 import { primitiveTags, specialRoles } from "./export-roles";
+
+const materialKeys = ["Material","ResourcesMaterialFolder","MaterialTextureDiffuse","MaterialTextureSpecular","MaterialTextureNormal"] as const;
+export type MeshMaterial = Partial<Record<typeof materialKeys[number],string>>;
+
+export function assignMeshMaterials(nodes:ModelNode[], materials:Map<string,MeshMaterial>): ModelNode[] {
+  return nodes.map(node=>({...node, material:materials.get(node.mesh) ?? materials.get(node.name),
+    children:assignMeshMaterials(node.children,materials)}));
+}
 
 export const meshSidecar = (model: string) => model.replace(/\.(?:obj|fbx|blend)$/i, ".meshes.yaml");
 
@@ -15,16 +24,25 @@ function read(file: string): string | undefined {
 function decode(source: string, file: string) {
   const doc = parseDocument(source);
   const tags: MeshTags = new Map();
+  const materials = new Map<string,MeshMaterial>();
   try {
     if (doc.errors.length) throw doc.errors[0];
     const root = doc.toJS({mapAsMap:true, maxAliasCount:0});
-    if (root == null) return {doc, tags};
+    if (root == null) return {doc, tags, materials};
     if (!(root instanceof Map)) throw Error("Expected a YAML mapping.");
     const meshes = root.get("meshes");
-    if (meshes === undefined) return {doc, tags};
+    if (meshes === undefined) return {doc, tags, materials};
     if (!(meshes instanceof Map)) throw Error("meshes must be a mapping of names to overrides.");
     for (const [name, entry] of meshes) {
       if (typeof name !== "string" || !(entry instanceof Map)) throw Error("Each mesh needs a name and a mapping.");
+      const material: MeshMaterial = {};
+      for (const key of materialKeys) {
+        if (!entry.has(key)) continue;
+        const value = entry.get(key);
+        if (typeof value !== "string" || /[\r\n;#]|\/\//.test(value)) throw Error(name + "." + key + " must be an INI reference.");
+        material[key] = value.trim();
+      }
+      if (Object.keys(material).length) materials.set(name,material);
       const flags = new Map<string, boolean>();
       const type = entry.get("type");
       if (type !== undefined) {
@@ -39,7 +57,7 @@ function decode(source: string, file: string) {
       }
       tags.set(name, flags);
     }
-    return {doc, tags};
+    return {doc, tags, materials};
   } catch (error) { throw Error(basename(file) + ": " + error.message); }
 }
 
@@ -50,9 +68,9 @@ export function readMeshTags(model: string): MeshTags {
 export function readMeshOverrides(model: string) {
   const file = meshSidecar(model);
   const source = file === model ? undefined : read(file);
-  if (!source) return {tags:new Map() as MeshTags,order:[] as string[]};
-  const {doc,tags} = decode(source,file);
-  return {tags,order:meshOrder(doc)};
+  if (!source) return {tags:new Map() as MeshTags,order:[] as string[],materials:new Map<string,MeshMaterial>()};
+  const {doc,tags,materials} = decode(source,file);
+  return {tags,materials,order:meshOrder(doc)};
 }
 
 function meshOrder(doc: ReturnType<typeof parseDocument>): string[] {

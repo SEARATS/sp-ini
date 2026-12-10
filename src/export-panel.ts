@@ -9,7 +9,7 @@ import { readFbx } from "./fbx-reader";
 import { modelTags } from "./model-tags";
 import { specialRoles } from "./export-roles";
 import { exportCategories, exportRows, fitTaggedColliders, objExportHierarchy, planExport, type ExportCategory, type ExportChoice } from "./export-plan";
-import { readMeshOverrides } from "./mesh-sidecar";
+import { assignMeshMaterials, readMeshOverrides } from "./mesh-sidecar";
 import { orderHierarchy } from "./mesh-order";
 import { editMeshTags, moveMeshInList, saveMeshTagChanges, watchMeshTags } from "./mesh-tags-ui";
 import { meshFlagSetting } from "./mesh-flags";
@@ -42,8 +42,8 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   const rigPreference = "export.showRig";
   const readRows = () => {
     const rules = vscode.workspace.getConfiguration(undefined,uri).get(meshFlagSetting);
-    const {order,tags} = readMeshOverrides(uri.fsPath);
-    roots = orderHierarchy(source.roots,order);
+    const {order,tags,materials} = readMeshOverrides(uri.fsPath);
+    roots = orderHierarchy(assignMeshMaterials(source.roots,materials),order);
     return exportRows(roots,modelTags(source.roots,name,tags,rules),rules);
   };
   let rows = readRows(), byPath = new Map(rows.map(row => [row.path,row]));

@@ -169,6 +169,20 @@ meshes:
     type: collider
 ```
 
+### Mesh materials
+
+In the model’s `.meshes.yaml`, set `Material` on an entry under `meshes`. The optional fields use Sea Power’s INI names. For example:
+
+```yaml
+meshes:
+  Door:
+    Material: ship_paint
+    ResourcesMaterialFolder: ships/materials/
+    MaterialTextureDiffuse: door_paint
+```
+
+The model preview displays the resolved base color. INI export writes the assignment on the visual part. `MaterialTextureSpecular` and `MaterialTextureNormal` can also be supplied for the game.
+
 ## Release
 
 Merges to `main` never publish. Each one adds its notes under `## Unreleased` in `CHANGELOG.md` and leaves `version` in `package.json` alone. Pull requests are built and tested by **Build editor releases**.
