@@ -49,7 +49,7 @@ export class StockAssets {
     return child;
   }
 
-  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
+  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string, fullTextures=false): Promise<StockTypes[K] | undefined> {
     const directory = this.directory;
     if (!directory || !name || /[\r\n]/.test(name)) return;
     const stamps = await Promise.all(["resources.assets", "resources.assets.resS", "globalgamemanagers"].map(async file => {
@@ -59,14 +59,14 @@ export class StockAssets {
     if (!stamps[0] || this.directory !== directory) return;
     const stamp = [directory,...stamps].join("|");
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
-    const key = JSON.stringify([kind,name,scope]);
+    const key = JSON.stringify([kind,name,scope,fullTextures]);
     if (!this.cache.has(key)) {
       const child = this.process || this.start(directory);
       const id = ++this.id;
       const result = new Promise<unknown>(resolve => {
         const timer = setTimeout(() => { if (this.process === child) this.close(); }, 90000);
         this.pending.set(id, value => { clearTimeout(timer); resolve(value); });
-        child.stdin.write(JSON.stringify({id, kind, name, scope}) + "\n");
+        child.stdin.write(JSON.stringify({id, kind, name, scope, fullTextures}) + "\n");
       });
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
@@ -80,14 +80,14 @@ const field = (section, name: string) => section?.keys.find(k => k.name.toLowerC
 const materialDoc = (m: StockMaterial) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
-export async function stockDiffuse(stock: StockAssets, name: string, scope: string) {
-  const m = await stock.read("Material",name,scope);
+export async function stockDiffuse(stock: StockAssets, name: string, scope: string, fullTextures=false) {
+  const m = await stock.read("Material",name,scope,fullTextures);
   if (m?.maps._MainTex) return diffusePreview(decode(m.maps._MainTex),materialDoc(m));
 }
 
 export function resolvedDiffuse(stock: StockAssets, materials: Materials, catalog, loose, name: string, scope: string) {
   return catalog.withPacked(loose,()=>materials.diffuse(loose,catalog).catch(()=>undefined),
-    async()=>name && !/\.(ini|mat)$/i.test(name) ? stockDiffuse(stock,name,scope) : undefined);
+    async()=>name && !/\.(ini|mat)$/i.test(name) ? stockDiffuse(stock,name,scope,materials.fullTextures) : undefined);
 }
 
 export async function stockHover(stock: StockAssets, materials: Materials, doc: ReturnType<typeof parse>, uri: string,

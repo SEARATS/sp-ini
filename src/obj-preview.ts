@@ -1,3 +1,5 @@
+import { basename, extname } from "node:path";
+import { exportUnitObj } from "./unit-obj-export";
 import {revealSourceDefinition} from "./source-navigation";
 import { randomBytes } from "node:crypto";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
@@ -32,6 +34,27 @@ function openSourceBeside(document, column) {
 
 function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
+  async function exportObj(document:vscode.TextDocument, selection = {}) {
+    const picked = await vscode.window.showOpenDialog({title:"Choose a parent folder for the textured OBJ",canSelectFolders:true,canSelectFiles:false,canSelectMany:false});
+    if (!picked?.length) return;
+    await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Exporting textured OBJ",cancellable:true},async (_,token)=>{
+      const controller = new AbortController();
+      const listener = token.onCancellationRequested(()=>controller.abort());
+      try {
+        const scene = await entityRequest({uri:document.uri.toString(),text:document.getText(),render:true,fullTextures:true,...selection},token);
+        controller.signal.throwIfAborted();
+        const result = await exportUnitObj(picked[0].fsPath,basename(document.fileName,extname(document.fileName)),scene,controller.signal);
+        const message = "Exported OBJ, MTL and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
+        if (result.warnings.length) void vscode.window.showWarningMessage(message+" "+result.warnings.join(" · "));
+        else void vscode.window.showInformationMessage(message);
+      } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
+      finally { listener.dispose(); }
+    });
+  }
+  const exportCommand = vscode.commands.registerCommand("seapower-ini.exportTexturedObj",async (uri?:vscode.Uri)=>{
+    const document = uri ? await vscode.workspace.openTextDocument(uri) : vscode.window.activeTextEditor?.document;
+    if (document) await exportObj(document);
+  });
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
@@ -218,6 +241,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
+      <button id="export-obj" type="button">Export textured OBJ…</button><span></span>
       <label for="entity">Entity</label><select id="entity"></select>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
@@ -409,6 +433,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           stagedSources.delete(message.version);
           return;
         }
+        if (message.type === "exportTexturedObj") {
+          void exportObj(document,{entity,appearance,modelSources});
+          return;
+        }
         if (message.type === "openEntityPart") {
           if (typeof message.id==="string") void reveal(message.id).catch(e=>vscode.window.showErrorMessage(e.message));
           return;
@@ -429,7 +457,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       showViewer(panel, document.uri);
     }
   });
-  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
+  return vscode.Disposable.from(exportCommand, command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
 }
 
 export { registerObjPreview };
