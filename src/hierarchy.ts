@@ -3,6 +3,7 @@ import { readFbx, type FbxScene } from "./fbx-reader";
 import { fbxBasis } from "./fbx-scene";
 import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import { createHash } from "node:crypto";
+import { posix } from "node:path";
 import { createTwoFilesPatch } from "diff";
 import { parse } from "./ini";
 import { colliderType, isColliderName, type MeshTags } from "./mesh-names";
@@ -59,6 +60,23 @@ export function selectParent(roots: ModelNode[], parent: string) {
 }
 export function defaultRole(n: ModelNode): Role { return (n.colliderOverride ?? (isColliderName(n.name) || isColliderName(n.mesh))) ? "Collider" : "Submodel"; }
 
+/** Stock aircraft use section IDs such as Left_Flap for both left_flaps and flap_l meshes. */
+function submodelName(name: string, stem: string) {
+  const prefixed = !!stem && name.toLowerCase().startsWith(stem + "_");
+  const part = prefixed ? name.slice(stem.length + 1) : name;
+  if (!/^[a-z0-9]+(?:_[a-z0-9]+)*$/i.test(part)) return name;
+  const words = part.split("_");
+  const side = words.at(-1)?.toLowerCase();
+  if (words.length > 1 && (side === "l" || side === "r")) {
+    words.pop();
+    words.unshift(side === "l" ? "Left" : "Right");
+  } else if (!prefixed) return name;
+  if (/^(left|right)$/i.test(words[0]) && /^(slats|flaps)$/i.test(words[1] ?? "")) {
+    words[1] = words[1].slice(0,-1);
+  }
+  return words.map(word => word[0].toUpperCase() + word.slice(1)).join("_");
+}
+
 type ExportRole = Role | "Existing parent";
 export interface PrimitiveCollider { name:string; path:string; shape:PrimitiveShape; fit:MeshBounds }
 interface ModelVariants { lod: number[]; damage: string[]; fields: Map<string,string>; primitives?: PrimitiveCollider[]; primaryPath?:string }
@@ -78,6 +96,7 @@ export function generate(original: string, model: string, root: ModelNode, roles
   const eol = original.includes("\r\n") ? "\r\n" : "\n";
   const lines: string[] = [];
   const previousLists = new Set<string>();
+  const previousSubmodels = new Set<string>();
   let owned = false;
   for (const line of original.split(/\r\n|\n/)) {
     if (line === begin) { if (owned) throw Error("Nested generator markers"); owned = true; }
@@ -86,6 +105,7 @@ export function generate(original: string, model: string, root: ModelNode, roles
     else {
       const key = /^\s*(SubModel|MeshCollider|Collider|DamageModel)\d+\s*=/i.exec(line);
       if (key) previousLists.add(key[1].toLowerCase());
+      if (key?.[1].toLowerCase() === "submodel") previousSubmodels.add(line.slice(line.indexOf("=")+1).trim().toLowerCase());
     }
   }
   if (owned) throw Error("Unclosed generator marker");
@@ -120,13 +140,27 @@ export function generate(original: string, model: string, root: ModelNode, roles
     }
   }
   const names = new Set(existing.sections.map(s=>s.name.toLowerCase()));
+  const reserved = new Set(["models","colliders","submodels","visibleparent",root.name.toLowerCase(),
+    ...flatten(root.children).map(node=>node.name.toLowerCase())]);
+  const stem = posix.parse(model.replace(/\\/g,"/")).name.toLowerCase();
+  function sectionName(node:ModelNode) {
+    // Keep IDs already exported into a target: another file may animate them by name.
+    if (!node.mesh || previousSubmodels.has(node.name.toLowerCase())) return node.name;
+    const candidate = submodelName(node.name,stem);
+    if (candidate.toLowerCase() === node.name.toLowerCase()) return node.name;
+    let name = candidate;
+    for (let i=2; reserved.has(name.toLowerCase()) || names.has(name.toLowerCase()); i++) name = candidate+"_"+i;
+    return name;
+  }
   const groups = {Submodel:[] as string[],Collider:[] as string[]};
   const sections: string[] = [];
   const pivots = new Map<string,number[]>();
   if (variants?.primaryPath) pivots.set(variants.primaryPath,[0,0,0]);
   function visit(n: ModelNode,parent: string, inherited: Matrix4, parentPose:Matrix4) {
     if (roles[n.path] === "Existing parent") {
-      n.children.forEach(child => visit(child, n.name, new Matrix4(),parentPose));
+      const parentName = sectionName(n);
+      names.add(parentName.toLowerCase());
+      n.children.forEach(child => visit(child, parentName, new Matrix4(),parentPose));
       return;
     }
     const local = inherited.clone().multiply(n.transform || new Matrix4().makeTranslation(n.position[0],n.position[1],n.position[2]));
@@ -136,7 +170,8 @@ export function generate(original: string, model: string, root: ModelNode, roles
       return;
     }
     if (!(role in groups)) throw Error("Unknown role for " + n.path);
-    const name = n.name, mesh = n.mesh || (role === "Collider" ? name : "Dummy");
+    const name = role === "Submodel" ? sectionName(n) : n.name;
+    const mesh = n.mesh || (role === "Collider" ? n.name : "Dummy");
     if ([name,mesh,parent].some(s=>/[\r\n\[\];#=]|\/\//.test(s))) throw Error("Invalid INI name in " + n.path);
     if (names.has(name.toLowerCase())) throw Error("Section ["+name+"] already exists. Skip the object or rename it.");
     names.add(name.toLowerCase());
