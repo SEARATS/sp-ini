@@ -2,10 +2,13 @@
 
 ## Unreleased
 
+## 0.17.0 - 2026-12-10
+
+- Export submodels with stock-style section names by default. Each model's sidecar can disable smart renaming or track names by object path. Empty keys default to comments and can also be omitted or written directly.
+- Regenerate a model's INI in place. One pair of versioned comments identifies the generated region and preserves hand-written sections outside it.
+- VS Code warns when a matching MTL and Sea Power material INI disagree on diffuse texture or base color. Right-click to align them. The recommended fix uses the INI value when present.
 - Open FBX previews, hierarchy trees and export panels reload after external saves and Reload Folder. Incomplete saves keep the last usable preview visible and disable stale exports.
-
 - Export a unit from its INI or entity preview as a portable OBJ, MTL, Sea Power material INIs and base-color texture folder.
-
 - Mesh sidecars can assign a material, material folder and per-part texture overrides for model previews and INI export.
 - Exported submodels retain their local rotation when a helper is skipped.
 - Generated INI transforms default to four decimal places. Set `seapowerIni.export.decimalPlaces` from 0 to 7 to change the export precision and editor hints.
