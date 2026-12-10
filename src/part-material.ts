@@ -18,7 +18,7 @@ export async function partDiffuse(entry:IniEntry, doc:ReturnType<typeof parse>, 
     const candidates = path.extname(stem) ? [stem] : [".png",".jpg",".jpeg",".tga"].map(ext=>stem+ext);
     const loose = catalog.ordered(candidates.flatMap(p=>catalog.assets.get(p) ?? []))[0]?.file;
     const image = await catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
-      const packed = await stock.read("Texture2D",path.parse(texture).name,stem.replace(/\.(png|jpe?g|tga)$/i,""));
+      const packed = await stock.read("Texture2D",path.parse(texture).name,stem.replace(/\.(png|jpe?g|tga)$/i,""),materials.fullTextures);
       if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
     });
     if (image) return {image};
