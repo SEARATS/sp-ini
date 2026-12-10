@@ -160,7 +160,8 @@ class StockArchive:
     @staticmethod
     def image(texture, size=384):
         image = texture.image.convert("RGBA")
-        image.thumbnail((size, size), Image.Resampling.LANCZOS)
+        if size:
+            image.thumbnail((size, size), Image.Resampling.LANCZOS)
         encoded = io.BytesIO()
         image.save(encoded, "PNG")
         return {"name": texture.m_Name, "png": base64.b64encode(encoded.getvalue()).decode("ascii")}
@@ -195,13 +196,15 @@ class StockArchive:
         if item is None:
             return None
         if kind == "Texture2D":
-            return self.image(item)
+            return self.image(item, None if query.get("fullTextures") else 384)
         maps = {}
         for slot, value in item.m_SavedProperties.m_TexEnvs:
+            if query.get("fullTextures") and slot != "_MainTex":
+                continue
             if value.m_Texture.m_PathID and len(maps) < 16:
                 texture = value.m_Texture.read()
                 if value.m_Texture.type.name == "Texture2D":
-                    maps[slot] = self.image(texture)
+                    maps[slot] = self.image(texture, None if query.get("fullTextures") else 384)
         return {"shader": item.m_Shader.read().m_ParsedForm.m_Name,
                 "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
 

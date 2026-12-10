@@ -68,10 +68,10 @@ function diffusePreview(image, doc) {
 class Materials {
   constructor(private readonly openIni: (uri: string) => ReturnType<typeof parse>,
     private readonly cache=new Map(), private readonly documents=new Map(), private readonly onRead?:(uri:string)=>void,
-    private readonly derived?:PreviewCache) {}
+    private readonly derived?:PreviewCache, readonly fullTextures=false) {}
 
-  forPreview(onRead:(uri:string)=>void, derived:PreviewCache) {
-    return new Materials(this.openIni,this.cache,this.documents,onRead,derived);
+  forPreview(onRead:(uri:string)=>void, derived:PreviewCache, fullTextures=false) {
+    return new Materials(this.openIni,this.cache,this.documents,onRead,derived,fullTextures);
   }
 
   private async readDocument<T>(file,decode:(text:string)=>T) {
@@ -92,7 +92,7 @@ class Materials {
     return this.openIni(file.uri) || await this.readDocument(file,parse);
   }
 
-  async texture(file, maxSize=384) {
+  async texture(file, maxSize=this.fullTextures ? Infinity : 384) {
     if (!file || !/\.(png|jpe?g|tga)$/i.test(file.rel)) return;
     this.onRead?.(file.uri);
     const stat = await fs.stat(file.full).catch(() => null);

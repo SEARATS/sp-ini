@@ -1,8 +1,9 @@
+import { exportPrecision } from "./export-precision";
 import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscode-languageserver/node";
 import { family, normalize, submodelNames } from "./catalog";
 import { misplacedKey, placementCode } from "./section-placement";
 import {deckZoneTypes} from "./entity-model";
-import { directives, sectionDetail, sectionGroup, unitSection } from "./ini";
+import { directives, isPlacementField, sectionDetail, sectionGroup, unitSection } from "./ini";
 import { materialProperties } from "./material-properties";
 import { submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
@@ -129,7 +130,8 @@ function exact(context) {
   return context.items.filter(ref => normalize(ref.name) === token);
 }
 
-function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog) {
+function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog, precision?: number) {
+  const places = exportPrecision(precision);
   const result = doc.issues.map(({ line, message }) => ({
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
   }));
@@ -196,6 +198,15 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     const report = (code, severity, message, start = key.valueStart, end = start + key.value.length) =>
       result.push({ range: span(key.line, start, end), severity, source: "Sea Power INI", code, message });
     const rule = valueRule(group, key.section?.name, key.name, catalog,key.section);
+    const numeric = rule ? /^(?:number|integer|count|latitude|longitude|vector[234])$/.test(rule.type)
+      : isPlacementField(key.name) || /^scale$/i.test(key.name);
+    if (numeric) {
+      for (const token of tokens(key.value, key.valueStart)) {
+        const fraction = /^[+-]?\d*\.(\d+)(?:e[+-]?\d+)?$/i.exec(token.name)?.[1];
+        if (fraction && fraction.length > places)
+          report("export-precision", DiagnosticSeverity.Hint, `Export precision is set to ${places} decimal places.`, token.start, token.end);
+      }
+    }
     if (rule && !validValue(rule.type, key.value)) {
       const message = rule.inferred ? "Vanilla examples use " + expected(rule.type) + " for " + key.name + "."
         : "Invalid " + key.name + " '" + key.value + "'. Expected " + expected(rule.type) + ".";
