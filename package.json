@@ -150,6 +150,10 @@
         "category": "Sea Power INI"
       },
       {
+        "command": "seapower-ini.exportTexturedObj",
+        "title": "Sea Power INI: Export Textured OBJ"
+      },
+      {
         "command": "seapower-ini.exportReferencedBlendMeshes",
         "title": "Export Referenced Meshes…",
         "category": "Sea Power INI"
@@ -250,6 +254,7 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini", "group": "seapower@2" },
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
@@ -327,6 +332,7 @@
         }
       ],
       "commandPalette": [
+        { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini" },
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
         {"command":"seapower-ini.promoteHeader","when":"false"},

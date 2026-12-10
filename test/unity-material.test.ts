@@ -22,7 +22,7 @@ test("shared material resolves each part's diffuse override from its own folder"
     await writeFile(join(root,folder,"finish.png"),PNG.sync.write(png));
   }
   const catalog = await buildCatalog([{dir:root,source:"Workspace"}]);
-  const stock = new StockAssets(), materials = new Materials();
+  const stock = new StockAssets(), materials = new Materials(()=>undefined);
   t.after(()=>stock.close());
   const colors = [];
   for (const folder of ["port","starboard"]) {
