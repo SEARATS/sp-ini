@@ -1,3 +1,4 @@
+import {watchModelFile} from "./watch-model-file";
 import { precisionSetting } from "./export-precision";
 import * as vscode from "vscode";
 import {requireWritableImport} from "./reference-access";
@@ -14,7 +15,7 @@ import { assignMeshMaterials, readMeshOverrides } from "./mesh-sidecar";
 import { orderedSiblings, orderHierarchy } from "./mesh-order";
 import { openExportPanel } from "./export-panel";
 
-export function registerHierarchy(context: vscode.ExtensionContext) {
+export function registerHierarchy(context: vscode.ExtensionContext, reloadModels: vscode.Event<void>) {
   const precision = () => vscode.workspace.getConfiguration().get<number>(precisionSetting);
   const changed = new vscode.EventEmitter<void>();
   let file: vscode.Uri, loading: Promise<ModelNode[]> = Promise.resolve([]);
@@ -35,15 +36,22 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     file = uri;
     activeRoots = [];
     watcher?.dispose();
-    watcher = watchMeshTags(uri, () => { matchFlags = readFlags(); changed.fire(); });
-    matchFlags = readFlags();
-    loading = readFile(uri.fsPath).then(bytes => {
-      const roots = sceneHierarchy(readFbx(bytes,"counts"));
-      if (file === uri) { activeRoots = roots; matchFlags = readFlags(); }
-      return roots;
-    });
-    loading.catch(() => {});
-    changed.fire();
+    let version = 0;
+    function read() {
+      const current = ++version;
+      loading = readFile(uri.fsPath).then(bytes => {
+        const roots = sceneHierarchy(readFbx(bytes,"counts"));
+        if (file === uri && current === version) {
+          activeRoots = roots;
+          matchFlags = readFlags();
+        }
+        return activeRoots;
+      }).catch(() => activeRoots);
+      void loading.then(() => changed.fire());
+    }
+    watcher = vscode.Disposable.from(watchMeshTags(uri, () => { matchFlags = readFlags(); changed.fire(); }),
+      watchModelFile(uri,reloadModels,()=>{ version++; },read));
+    read();
   };
   function active() {
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
@@ -137,7 +145,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     if (!clipboard && !target) return;
     const doc = target && (existing || await vscode.workspace.openTextDocument(target));
     const children = flatten(root.children), roles: Record<string,Role> = {};
-    const title = root.path+" → "+(clipboard ? "Clipboard" : basename(target.fsPath));
+    const title = root.path+" â†’ "+(clipboard ? "Clipboard" : basename(target.fsPath));
     while (true) {
       const items = children.map(n=>({label:n.name,description:roles[n.path] || defaultRole(n),detail:n.path,node:n}));
       const choice = await vscode.window.showQuickPick([{label:clipboard ? "$(preview) Preview INI" : "$(diff) Preview Changes",description:"",detail:target?.fsPath || "Clipboard",node:undefined},...items],
@@ -190,7 +198,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     const uri = target && "fsPath" in target ? target : target && "children" in target ? file :
       target && "spIniExportUri" in target && target.spIniExportUri ? vscode.Uri.parse(target.spIniExportUri) : activeUri;
     const model = uri && /\.(obj|fbx|blend)$/i.test(uri.path) ? uri : (await vscode.window.showOpenDialog({filters:{Models:["obj","fbx","blend"]}}))?.[0];
-    if (model) await openExportPanel(context, model).catch(error => vscode.window.showErrorMessage(error.message));
+    if (model) await openExportPanel(context, model, reloadModels).catch(error => vscode.window.showErrorMessage(error.message));
   });
   context.subscriptions.push(exportData,copy("copyHierarchy","copy"),copy("copyColliders","colliders"),changed,tree,preview,command("generate","palette"),command("generateFromModel","model"),
     {dispose:() => watcher?.dispose()},

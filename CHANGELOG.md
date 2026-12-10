@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open FBX previews, hierarchy trees and export panels reload after external saves and Reload Folder. Incomplete saves keep the last usable preview visible and disable stale exports.
+
 - Export a unit from its INI or entity preview as a portable OBJ, MTL and base-color texture folder.
 
 - Mesh sidecars can assign a material, material folder and per-part texture overrides for model previews and INI export.

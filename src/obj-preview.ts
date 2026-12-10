@@ -1,3 +1,4 @@
+import {watchModelFile} from "./watch-model-file";
 import { basename, extname } from "node:path";
 import { exportUnitObj } from "./unit-obj-export";
 import {revealSourceDefinition} from "./source-navigation";
@@ -32,7 +33,7 @@ function openSourceBeside(document, column) {
   });
 }
 
-function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials) {
+function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
   async function exportObj(document:vscode.TextDocument, selection = {}) {
     const picked = await vscode.window.showOpenDialog({title:"Choose a parent folder for the textured OBJ",canSelectFolders:true,canSelectFiles:false,canSelectMany:false});
@@ -45,7 +46,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         controller.signal.throwIfAborted();
         const result = await exportUnitObj(picked[0].fsPath,basename(document.fileName,extname(document.fileName)),scene,controller.signal);
         const message = "Exported OBJ, MTL and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
-        if (result.warnings.length) void vscode.window.showWarningMessage(message+" "+result.warnings.join(" · "));
+        if (result.warnings.length) void vscode.window.showWarningMessage(message+" "+result.warnings.join(" Â· "));
         else void vscode.window.showInformationMessage(message);
       } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
       finally { listener.dispose(); }
@@ -101,7 +102,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
     const updateModelTags = showViewer(panel, document.uri);
     pair();
   }
-  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening model…") {
+  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening modelâ€¦") {
     const colorKey = "seapowerIni.missingTextureColor";
     const hasProject = () => !!(vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile);
     const sendColor = () => panel.webview.postMessage({type:"missingTextureColor", project:hasProject(),
@@ -241,7 +242,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
-      <button id="export-obj" type="button">Export textured OBJ…</button><span></span>
+      <button id="export-obj" type="button">Export textured OBJâ€¦</button><span></span>
       <label for="entity">Entity</label><select id="entity"></select>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
@@ -285,7 +286,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const workspace = vscode.workspace.getWorkspaceFolder(document.uri);
         panel.webview.options = { enableScripts: true, localResourceRoots: [dist, workspace?.uri ?? folder] };
         let revision = 0;
-        let conversion: AbortController | undefined, timer: ReturnType<typeof setTimeout>;
+        let conversion: AbortController | undefined;
         const send = async (fallback = false) => {
           const current = ++revision;
           conversion?.abort();
@@ -299,11 +300,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
             if (revision !== current) return;
             const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             const scene = blend || fallback || needsFbxReader(file) ? readFbx(file) : undefined;
-            await panel.webview.postMessage({ ...message, revision: current, scene });
+            const roots = sceneHierarchy(scene ?? readFbx(file,"counts"));
+            await panel.webview.postMessage({ ...message, revision: current, scene, nodes:fbxOutline(roots) });
             if (revision === current) {
-              const roots = sceneHierarchy(scene ?? readFbx(file,"counts"));
               void updateModelTags(roots);
-              await panel.webview.postMessage({ type:"outline", nodes:fbxOutline(roots) });
             }
           } catch (error) {
             if (revision === current) await panel.webview.postMessage({ ...message, error: String(error), revision: current });
@@ -313,16 +313,13 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           if (message.type === "ready") void send();
           if (!blend && message.type === "fbxFallback" && message.revision === revision) void send(true);
         });
-        const watcher = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(folder, "*"));
-        const refresh = (uri: vscode.Uri) => {
-          if (uri.toString() !== document.uri.toString()) return;
-          clearTimeout(timer);
-          timer = setTimeout(() => void send(), 250);
-        };
-        watcher.onDidChange(refresh);
-        watcher.onDidCreate(refresh);
-        panel.onDidDispose(() => { revision++; conversion?.abort(); clearTimeout(timer); watcher.dispose(); messages.dispose(); });
-        const updateModelTags = showViewer(panel, document.uri, blend ? "Opening scene in Blender…" : undefined);
+        const watcher = watchModelFile(document.uri,reloadModels,() => {
+          revision++;
+          conversion?.abort();
+          void panel.webview.postMessage({type:"modelInvalidated"});
+        },()=>void send());
+        panel.onDidDispose(() => { revision++; conversion?.abort(); watcher.dispose(); messages.dispose(); });
+        const updateModelTags = showViewer(panel, document.uri, blend ? "Opening scene in Blenderâ€¦" : undefined);
       }
     }, {webviewOptions:{retainContextWhenHidden:blend}});
   }

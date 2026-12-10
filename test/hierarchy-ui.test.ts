@@ -16,12 +16,13 @@ test("INI and model context commands share the CLI preview and respect the clipb
     const before = "[Models]\nResourcesRoot=ship.fbx\n";
     await writeFile(ini.fsPath,before);
     const doc = {uri:ini,getText:()=>before,version:1,positionAt:n=>n};
-    let chooser, provider, visible, copied, applied, picks;
+    let chooser, provider, visible, copied, applied, picks, tree, reload;
     const commands = new Map();
     const noop = ()=>{};
     class Input { constructor(public uri) {} }
     const vscode = {
-      Uri:{file: value=>({toString:()=>value}),parse: () => model, from: value=>({...value,toString:()=>value.path+"?"+value.query})},
+      Disposable:{from:()=>({dispose:noop})},
+      Uri:{joinPath:(uri,...parts)=>path.join(uri.fsPath,...parts),file: value=>({toString:()=>value}),parse: () => model, from: value=>({...value,toString:()=>value.path+"?"+value.query})},
       RelativePattern:class {},
       TabInputCustom:Input,TabInputText:class {},Position:class {},Range:class {},
       EventEmitter:class {fire() {}}, WorkspaceEdit:class {text: string; replace(uri,range,text){this.text=text;}},
@@ -29,7 +30,7 @@ test("INI and model context commands share the CLI preview and respect the clipb
       env:{clipboard:{writeText:text=>{copied=text;}}},
       window:{activeTextEditor:{document:doc,selection:{active:{line:1}}},
         tabGroups:{activeTabGroup:{activeTab:{input:new Input(model)}},onDidChangeTabs:noop},
-        createTreeView:()=>({}),showOpenDialog:()=>[ini],
+        createTreeView:(_,options)=>{tree=options.treeDataProvider;return {};},showOpenDialog:()=>[ini],
         showQuickPick:(items,options)=>options.canPickMany ? items.filter(i=>i.picked && picks[0]!=="cancel") : chooser(items,picks.shift()),showTextDocument:d=>{visible=d;},
         showInformationMessage:noop,showErrorMessage:message=>assert.fail(message)},
       workspace:{getConfiguration:()=>({get:()=>[]}),onDidChangeConfiguration:noop,
@@ -44,7 +45,7 @@ test("INI and model context commands share the CLI preview and respect the clipb
       Module.prototype.require = function(id) {return id==="vscode" ? vscode : native.apply(this,arguments);};
       ({registerHierarchy}=require("../src/hierarchy-ui"));
     } finally {Module.prototype.require=native;}
-    registerHierarchy({subscriptions:[]});
+    registerHierarchy({subscriptions:[]},fn=>{reload=fn;return {dispose:noop};});
     chooser=(items,wanted)=>{
       if (wanted==="parent") return items[0];
       return items.find(i=>typeof i==="string" ? i===wanted : i.label.includes(wanted));
@@ -88,5 +89,12 @@ test("INI and model context commands share the CLI preview and respect the clipb
     picks = [];
     await commands.get("seapower-ini.copyColliders")(model);
     assert.equal(copied, "no colliders");
+    await writeFile(model.fsPath,Buffer.from(source.toString().replace("Model::Hull_Col","Model::Replacement")));
+    reload(); // No watcher events are delivered by this host.
+    for (let i=0;i<50;i++) {
+      if ((await tree.getChildren())[0]?.children[0]?.name==="Replacement") break;
+      await new Promise(resolve=>setTimeout(resolve,20));
+    }
+    assert.equal((await tree.getChildren())[0].children[0].name,"Replacement");
   } finally {await rm(dir,{recursive:true,force:true});}
 });
