@@ -44,7 +44,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const scene = await entityRequest({uri:document.uri.toString(),text:document.getText(),render:true,fullTextures:true,...selection},token);
         controller.signal.throwIfAborted();
         const result = await exportUnitObj(picked[0].fsPath,basename(document.fileName,extname(document.fileName)),scene,controller.signal);
-        const message = "Exported OBJ, MTL and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
+        const message = "Exported OBJ, MTL, Sea Power material INIs and base-color textures to "+result.folder+". MTL omits Sea Power shader effects.";
         if (result.warnings.length) void vscode.window.showWarningMessage(message+" "+result.warnings.join(" · "));
         else void vscode.window.showInformationMessage(message);
       } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
