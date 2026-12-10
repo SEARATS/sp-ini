@@ -83,7 +83,9 @@ async function activate(context) {
     watchFile(stamp, { interval: 350 }, onBuild);
     context.subscriptions.push({ dispose: () => unwatchFile(stamp, onBuild) });
   }
-  registerHierarchy(context);
+  const reloadModels = new vscode.EventEmitter<void>();
+  context.subscriptions.push(reloadModels);
+  registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
   const indexed = new vscode.EventEmitter<void>();
   context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event));
@@ -93,7 +95,7 @@ async function activate(context) {
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params)),
+  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event),
     registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
@@ -211,7 +213,7 @@ async function activate(context) {
         await config.update(setting, true, vscode.ConfigurationTarget.Workspace);
       }
     }),
-    vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
+    vscode.commands.registerCommand("seapower-ini.refresh", async () => { reloadModels.fire(); void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration("seapowerIni.workshopDirectories")) void protectCustomWorkshopFolders();
       if (event.affectsConfiguration(precisionSetting))
