@@ -14,12 +14,14 @@ import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
 import { registerMaterialAlignment } from "./material-alignment-ui";
+import {gameSettingsController} from "./game-settings-ui";
 import { registerIniForm } from "./ini-form-editor";
 import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 let client;
+let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
 
 function registerModIniLanguage() {
   const checked = new WeakSet();
@@ -67,7 +69,7 @@ function registerObjFolding() {
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
   return { exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
-    imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
+    gameSettings:gameSettings?.value,imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
@@ -85,6 +87,8 @@ async function activate(context) {
     context.subscriptions.push({ dispose: () => unwatchFile(stamp, onBuild) });
   }
   const reloadModels = new vscode.EventEmitter<void>();
+  gameSettings=await gameSettingsController();
+  context.subscriptions.push(gameSettings);
   context.subscriptions.push(registerMaterialAlignment());
   context.subscriptions.push(reloadModels);
   registerHierarchy(context,reloadModels.event);
@@ -138,6 +142,9 @@ async function activate(context) {
         }
       } });
   await client.start();
+  const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
+  context.subscriptions.push(gameSettings.onChange(sendGameSettings));
+  sendGameSettings();
   await protectCustomWorkshopFolders();
   registerAnalysisPages(context,indexed.event,()=>client.sendRequest("seapower/detectedDllMods"));
   registerAdjustImports(context,options,indexed.event,
