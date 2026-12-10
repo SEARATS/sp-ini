@@ -1,4 +1,10 @@
 file	url
+01-mesh-links.png	https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-links.png
+02-mesh-hover.png	https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-hover.png
+03-material-hover.png	https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/material-hover.png
+04-mesh-collider.png	https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-collider.png
+05-box-collider.png	https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/box-collider.png
+39-adjust-imports.png	https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/adjust-imports.png
 48-base.png	https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/archive/pr-previews/48-base.a35915b3ff.png
 48-head.png	https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/archive/pr-previews/48-head.9b3d332d8e.png
 49-base.png	https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/archive/pr-previews/49-base.95ced62b64.png
