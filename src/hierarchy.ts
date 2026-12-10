@@ -1,7 +1,7 @@
 import { exportPrecision } from "./export-precision";
 import { readFbx, type FbxScene } from "./fbx-reader";
 import { fbxBasis } from "./fbx-scene";
-import { Matrix4, Vector3 } from "three";
+import { Euler, MathUtils, Matrix4, Quaternion, Vector3 } from "three";
 import { createHash } from "node:crypto";
 import { createTwoFilesPatch } from "diff";
 import { parse } from "./ini";
@@ -122,15 +122,15 @@ export function generate(original: string, model: string, root: ModelNode, roles
   const sections: string[] = [];
   const pivots = new Map<string,number[]>();
   if (variants?.primaryPath) pivots.set(variants.primaryPath,[0,0,0]);
-  function visit(n: ModelNode,parent: string, inherited: Matrix4, parentPosition:number[]) {
+  function visit(n: ModelNode,parent: string, inherited: Matrix4, parentPose:Matrix4) {
     if (roles[n.path] === "Existing parent") {
-      n.children.forEach(child => visit(child, n.name, new Matrix4(),parentPosition));
+      n.children.forEach(child => visit(child, n.name, new Matrix4(),parentPose));
       return;
     }
     const local = inherited.clone().multiply(n.transform || new Matrix4().makeTranslation(n.position[0],n.position[1],n.position[2]));
     const role = roles[n.path] ?? defaultRole(n);
     if (role === "Skip") {
-      n.children.forEach(c=>visit(c,parent,local,parentPosition));
+      n.children.forEach(c=>visit(c,parent,local,parentPose));
       return;
     }
     if (!(role in groups)) throw Error("Unknown role for " + n.path);
@@ -143,11 +143,19 @@ export function generate(original: string, model: string, root: ModelNode, roles
       "Parent="+(name.toLowerCase()===parent.toLowerCase() && parent===root.name ? "VisibleParent" : parent));
     const position = new Vector3().setFromMatrixPosition(local).toArray().map(round);
     if (position.some(v => v !== 0)) sections.push("Position=" + position.join(","));
-    const pivot = position.map((v,i) => v + parentPosition[i]);
-    pivots.set(n.path,pivot);
-    n.children.forEach(c=>visit(c,name,new Matrix4(),pivot));
+    const orientation = new Quaternion();
+    if (local.determinant() !== 0) local.decompose(new Vector3(),orientation,new Vector3());
+    // Unity applies the Z, X and Y rotations in sequence (intrinsic YXZ).
+    const angles = new Euler().setFromQuaternion(orientation.normalize(),"YXZ");
+    const rotation = [angles.x,angles.y,angles.z].map(v=>round(MathUtils.radToDeg(v)));
+    if (rotation.some(v=>v !== 0)) sections.push("Rotation="+rotation.join(","));
+    angles.set(...rotation.map(MathUtils.degToRad) as [number,number,number],"YXZ");
+    const pose = parentPose.clone().multiply(new Matrix4().makeRotationFromEuler(angles)
+      .setPosition(position[0],position[1],position[2]));
+    pivots.set(n.path,new Vector3().setFromMatrixPosition(pose).toArray());
+    n.children.forEach(c=>visit(c,name,new Matrix4(),pose));
   }
-  root.children.forEach(n=>visit(n,root.name,new Matrix4(),[0,0,0]));
+  root.children.forEach(n=>visit(n,root.name,new Matrix4(),new Matrix4()));
   const primitives: string[] = [];
   for (const hitbox of variants?.primitives ?? []) {
     if (/[\r\n\[\];#=]|\/\//.test(hitbox.name)) throw Error("Invalid INI collider name: " + hitbox.name);
