@@ -3,6 +3,7 @@
 ## Unreleased
 
 - The entity preview's **System arcs** toggle shows sensor viewing angles in teal alongside weapon arcs. Select a sensor to inspect its horizontal and vertical limits.
+- Hover `ViewArcs` in an INI to see bearing, elevation and isometric diagrams. For rotating search radar, the isometric sector sweeps at the configured RPM and direction.
 
 ## 0.17.0 - 2026-12-10
 
