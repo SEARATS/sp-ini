@@ -1,4 +1,5 @@
 import { mkdir, mkdtemp, rm, writeFile, open } from "node:fs/promises";
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { Euler, MathUtils, Matrix3, Matrix4, Quaternion, Vector3 } from "three";
 import type { EntityScene } from "./entity-model";
@@ -28,7 +29,7 @@ export async function exportUnitObj(directory:string, label:string, scene:Entity
   try {
     const obj = await open(join(folder,"model.obj"),"wx");
     const materials = new Map<string,string>(), mtl:string[] = [];
-    const textures = new Set<number>();
+    const textures = new Map<number,string>();
     try {
       await obj.writeFile("mtllib model.mtl\n");
       let vertex = 1, uvIndex = 1, normalIndex = 1;
@@ -42,15 +43,20 @@ export async function exportUnitObj(directory:string, label:string, scene:Entity
           const name = "mat_"+materials.size+"_"+safe(material);
           materials.set(key,name);
           mtl.push("newmtl "+name,"Kd 1 1 1");
+          const ini = ["[Shader]","Path=Marmoset/Bumped Specular IBL","","[Properties]","_Color=Color,white"];
           if (part.texture!==undefined) {
-            const path = "textures/"+part.texture+".png";
-            if (!textures.has(part.texture)) {
+            let path = textures.get(part.texture);
+            if (!path) {
+              const png = Buffer.from(scene.textures[part.texture].png,"base64");
+              path = "textures/"+createHash("sha256").update(png).digest("hex").slice(0,20)+".png";
               await mkdir(join(folder,"textures"),{recursive:true});
-              await writeFile(join(folder,path),Buffer.from(scene.textures[part.texture].png,"base64"));
-              textures.add(part.texture);
+              await writeFile(join(folder,path),png);
+              textures.set(part.texture,path);
             }
             mtl.push("map_Kd "+path);
+            ini.push("","[Textures]","_MainTex="+path);
           }
+          await writeFile(join(folder,name+".ini"),ini.join("\n")+"\n");
           mtl.push("");
         }
         await obj.writeFile("o "+safe(part.name)+"\nusemtl "+materials.get(key)+"\n");
