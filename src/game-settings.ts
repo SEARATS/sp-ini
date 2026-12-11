@@ -4,10 +4,10 @@ export const sideDelays={Off:0,QuarterTime:0.25,HalfTime:0.5,Full:1};
 export interface GameSettings {
   reactionTimeScale:number; observeScanRate:boolean;
   playerReactionTime:keyof typeof sideDelays; hostileReactionTime:keyof typeof sideDelays;
-  previewSide:"player"|"hostile";
+  previewSide:"player"|"hostile"; previewPlaybackSpeed:number;
 }
 export const manualDefaults:GameSettings={reactionTimeScale:1,observeScanRate:true,playerReactionTime:"Full",
-  hostileReactionTime:"Full",previewSide:"player"};
+  hostileReactionTime:"Full",previewSide:"player",previewPlaybackSpeed:1};
 
 export function readGameSettings(manual:GameSettings,config?:string,user?:string):GameSettings {
   const settings={...manual};

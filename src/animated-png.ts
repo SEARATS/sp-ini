@@ -2,7 +2,7 @@ import { deflateSync } from "node:zlib";
 import { crc32 } from "pngjs/lib/crc";
 import type { PNG } from "pngjs";
 
-function chunk(type:string,data:Buffer) {
+export function chunk(type:string,data:Buffer) {
   const result=Buffer.alloc(12+data.length);
   result.writeUInt32BE(data.length);
   result.write(type,4,4,"ascii");
