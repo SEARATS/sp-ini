@@ -179,13 +179,15 @@ class StockArchive:
         return sorted(owners)
 
     def mesh_inventory(self, with_sizes):
-        """Decode vertices only for potential six-sided boxes. Share results across instances."""
+        """Read local bounds for all meshes and sample low-poly geometry once per asset."""
         result = {}
         sizes = {}
         samples = {}
+        measurements = {}
         for root_id, scopes in self.prefab_paths.items():
             paths = {}
             simple = {}
+            shapes = {}
             pending = [(self.prefabs[root_id], "")]
             visited = set()
             while pending:
@@ -205,20 +207,23 @@ class StockArchive:
                             sample = None
                             try:
                                 data = mesh.read()
+                                dims = [2 * abs(v) for v in xyz(data.m_LocalAABB.m_Extent)]
+                                measurements[key] = [str(mesh.m_FileID)+"/"+str(mesh.m_PathID), dims]
                                 if with_sizes:
                                     sizes[key] = 2 * max(xyz(data.m_LocalAABB.m_Extent))
                                 count = sum(s.indexCount for s in data.m_SubMeshes)
                                 if 0 < count <= 96 and all(s.topology == 0 for s in data.m_SubMeshes):
                                     sample = True
-                                    if count == 36:
-                                        geometry = mesh_geometry(data)
-                                        if geometry:
-                                            sample = geometry["positions"]
+                                    geometry = mesh_geometry(data)
+                                    if geometry:
+                                        sample = geometry["positions"]
                             except (AttributeError, ValueError, KeyError, IndexError, TypeError, struct.error):
                                 pass
                             samples[key] = sample
                         if samples[key]:
                             simple[prefix or go.m_Name] = samples[key]
+                        if key in measurements:
+                            shapes[prefix or go.m_Name] = measurements[key]
                         paths.setdefault(prefix or go.m_Name, sizes.get(key))
                         break
                 transform = next((c.component for c in go.m_Component if c.component.type.name in ("Transform", "RectTransform")), None)
@@ -229,7 +234,7 @@ class StockArchive:
             yield
             if paths:
                 for scope in scopes:
-                    result[scope] = {"root": self.prefabs[root_id].peek_name(), "sizes": paths, "simple": simple}
+                    result[scope] = {"root": self.prefabs[root_id].peek_name(), "sizes": paths, "simple": simple, "shapes": shapes}
         return result
 
     def find(self, kind, name, scope):
