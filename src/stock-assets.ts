@@ -11,10 +11,15 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
-type StockTypes = { MeshInventory:Record<string,string[]>, MeshSurface:{images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+export interface StockMeshNode {
+  path:string; name:string; parent:number; drawable:boolean;
+  position:[number,number,number]; scale:[number,number,number]; quaternion:[number,number,number,number];
+}
+type StockTypes = { MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>}>, MeshSurface:{images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;
+  previewCache?:import("./preview-cache").PreviewCache;
   private stamp = "";
   private process?: ChildProcessWithoutNullStreams;
   private id = 0;
@@ -61,13 +66,17 @@ export class StockAssets {
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
     const key = JSON.stringify([kind,name,scope,fullTextures]);
     if (!this.cache.has(key)) {
-      const child = this.process || this.start(directory);
-      const id = ++this.id;
-      const result = new Promise<unknown>(resolve => {
-        const timer = setTimeout(() => { if (this.process === child) this.close(); }, 90000);
-        this.pending.set(id, value => { clearTimeout(timer); resolve(value); });
-        child.stdin.write(JSON.stringify({id, kind, name, scope, fullTextures}) + "\n");
-      });
+      const read=()=>{
+        if (this.directory!==directory || this.stamp!==stamp) return Promise.resolve(undefined);
+        const child=this.process || this.start(directory),id=++this.id;
+        return new Promise<unknown>(resolve=>{
+          const timer=setTimeout(()=>{if (this.process===child) this.close();},90000);
+          this.pending.set(id,value=>{clearTimeout(timer);resolve(value);});
+          child.stdin.write(JSON.stringify({id,kind,name,scope,fullTextures})+"\n");
+        });
+      };
+      const persist=this.previewCache && ["MeshGeometry","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
+      const result=persist ? this.previewCache.get(["stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
     }
@@ -81,8 +90,11 @@ const materialDoc = (m: StockMaterial) => parse(["[Shader]", "Path=" + m.shader,
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
 export async function stockDiffuse(stock: StockAssets, name: string, scope: string, fullTextures=false) {
-  const m = await stock.read("Material",name,scope,fullTextures);
-  if (m?.maps._MainTex) return diffusePreview(decode(m.maps._MainTex),materialDoc(m));
+  const m = await stock.read("MaterialDiffuse",name,scope,fullTextures);
+  if (!m) return;
+  const terrainDecal=m.shader==="Nils/Terrain/Terrain Decal";
+  const diffuse=(terrainDecal && m.maps._Texture1) || m.maps._MainTex || m.maps._BaseMap || m.maps._BaseColorMap;
+  if (diffuse) return terrainDecal ? decode(diffuse) : diffusePreview(decode(diffuse),materialDoc(m));
 }
 
 export function resolvedDiffuse(stock: StockAssets, materials: Materials, catalog, loose, name: string, scope: string) {

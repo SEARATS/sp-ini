@@ -20,6 +20,7 @@ import { containingGame, roots } from "./roots";
 import { Catalog, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import {KitAssets,type KitAssetRequest} from "./kitbash-assets";
+import {packInventory} from "./kitbash-inventory";
 import {donorMeshes} from "./kitbash-library";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
@@ -160,6 +161,7 @@ connection.onInitialize(params => {
   options = params.initializationOptions || {};
   missing=new MissingEntries(options.missingEntries);
   meshes.previewCache = new PreviewCache(options.previewCacheDirectory);
+  stock.previewCache=meshes.previewCache;
   folders = params.workspaceFolders || (params.rootUri ? [{ uri: params.rootUri }] : []);
   return { capabilities: { textDocumentSync: TextDocumentSyncKind.Incremental,
     completionProvider: { triggerCharacters: ["[", "=", "/", "!"] }, hoverProvider: true,
@@ -227,18 +229,28 @@ connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
   }
   await kitInherited;
   const lang=locale?.toLowerCase().split("-")[0] || "en";
-  const names=index.cardDictionaries.get("language_"+({zh:"cn",vi:"vn"}[lang] || lang)+"/vessel_names");
-  const english=index.cardDictionaries.get("language_en/vessel_names");
+  const localeFolder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
   return [...index.kitParts.values()].filter(part=>!part.origin).map(part=>{
-    if (part.family!=="Vessels") return part;
-    const key=part.donor.toLowerCase(),local=names?.get(key),fallback=english?.get(key);
+    const dictionary=({"Vessels":"vessel_names","Aircraft":"aircraft_names","Ammunition":"ammunition_names","Land units":"land_units_names"})[part.family];
+    if (!dictionary) return part;
+    const key=part.donor.toLowerCase();
+    const local=index.cardDictionaries.get(localeFolder+"/"+dictionary)?.get(key);
+    const fallback=index.cardDictionaries.get("language_en/"+dictionary)?.get(key);
     return {...part,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
       hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
   });
 });
-connection.onRequest("seapower/kitInventory",async ()=>{
+connection.onRequest("seapower/kitInventory",async ({withSizes}:{withSizes:boolean})=>{
   await building;
-  return kitCatalog===catalog && kitAssets ? kitAssets.modelInventory() : [];
+  if (kitCatalog!==catalog || !kitAssets) return {groups:[],metrics:{}};
+  const {entries,metrics}=await kitAssets.modelInventory(withSizes);
+  return packInventory(entries,metrics);
+});
+connection.onRequest("seapower/kitMembers",async ({id,hull}:{id:string;hull:boolean},token)=>{
+  const part=catalog.kitParts.get(id);
+  if (!part || !kitAssets || kitCatalog!==catalog) return [];
+  const owners=hull ? [...catalog.kitParts.values()].filter(p=>!p.origin && p.uri===part.uri) : [part];
+  return kitAssets.members(owners,()=>token.isCancellationRequested);
 });
 connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>{
   const index=catalog,part=index.kitParts.get(id);

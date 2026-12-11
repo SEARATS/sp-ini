@@ -4,6 +4,9 @@ from collections import defaultdict
 import io
 import json
 import math
+import struct
+from queue import Empty, Queue
+from threading import Thread
 from pathlib import Path
 import sys
 
@@ -19,6 +22,31 @@ from UnityPy.helpers.MeshHelper import MeshHandler
 
 def xyz(vector):
     return [vector.x, vector.y, vector.z]
+
+
+def mesh_geometry(mesh):
+    handler = MeshHandler(mesh)
+    handler.process()
+    indices = [i for group in handler.get_triangles() for a, b, c in group for i in (c, b, a)]
+    if not indices or not handler.m_Vertices:
+        return None
+
+    def encode(values, dimensions, mirror=False):
+        pack = struct.Struct("<" + "f" * dimensions).pack
+        packed = []
+        for vector in values:
+            coords = [v if math.isfinite(v) else 0 for v in vector[:dimensions]]
+            if mirror:
+                coords[0] = -coords[0]
+            packed.append(pack(*coords))
+        return base64.b64encode(b"".join(packed[i] for i in indices)).decode("ascii")
+
+    result = {"positions": encode(handler.m_Vertices, 3, True),
+              "uvs": encode(handler.m_UV0, 2) if handler.m_UV0 else
+                     base64.b64encode(bytes(len(indices) * 8)).decode("ascii")}
+    if handler.m_Normals:
+        result["normals"] = encode(handler.m_Normals, 3, True)
+    return result
 
 
 def curve_range(curve):
@@ -150,11 +178,12 @@ class StockArchive:
                               if self.mesh_object(path, name) is not None)
         return sorted(owners)
 
-    def mesh_inventory(self):
+    def mesh_inventory(self, with_sizes):
         """List reusable GameObject paths without decoding vertices or textures."""
         result = {}
+        sizes = {}
         for root_id, scopes in self.prefab_paths.items():
-            paths = []
+            paths = {}
             pending = [(self.prefabs[root_id], "")]
             visited = set()
             while pending:
@@ -162,20 +191,30 @@ class StockArchive:
                 if obj.path_id in visited:
                     continue
                 visited.add(obj.path_id)
+                if len(visited) % 32 == 0:
+                    yield
                 go = obj.read()
                 for component in go.m_Component:
                     ptr = component.component
                     if ptr.type.name in ("MeshFilter", "SkinnedMeshRenderer") and ptr.read().m_Mesh.m_PathID:
-                        paths.append(prefix or go.m_Name)
+                        mesh = ptr.read().m_Mesh
+                        key = (mesh.m_FileID, mesh.m_PathID)
+                        if with_sizes and key not in sizes:
+                            try:
+                                sizes[key] = 2 * max(xyz(mesh.read().m_LocalAABB.m_Extent))
+                            except (AttributeError, ValueError, KeyError):
+                                sizes[key] = None
+                        paths.setdefault(prefix or go.m_Name, sizes.get(key))
                         break
                 transform = next((c.component for c in go.m_Component if c.component.type.name in ("Transform", "RectTransform")), None)
                 for link in transform.read().m_Children if transform else ():
                     child = self.prefabs.get(link.read().m_GameObject.m_PathID)
                     if child:
                         pending.append((child, (prefix + "/" if prefix else "") + (child.peek_name() or "")))
+            yield
             if paths:
                 for scope in scopes:
-                    result[scope] = sorted(set(paths))
+                    result[scope] = {"root": self.prefabs[root_id].peek_name(), "sizes": paths}
         return result
 
     def find(self, kind, name, scope):
@@ -196,8 +235,30 @@ class StockArchive:
 
     def read(self, query):
         kind, name = query["kind"], query["name"]
-        if kind == "MeshInventory":
-            return self.mesh_inventory()
+        if kind == "MeshHierarchy":
+            nodes = []
+            for pid in self.paths.get(query["scope"].strip("/").casefold(), ()):
+                root = self.prefabs.get(pid)
+                if not root:
+                    continue
+                pending = [(root, "", -1)]
+                while pending:
+                    obj, path, parent = pending.pop()
+                    go = obj.read()
+                    tr = self.transform(obj)
+                    q = tr.m_LocalRotation
+                    idx = len(nodes)
+                    drawable = any(c.component.type.name in ("MeshFilter", "SkinnedMeshRenderer")
+                                   and c.component.read().m_Mesh.m_PathID for c in go.m_Component)
+                    nodes.append(dict(path=path, name=go.m_Name, parent=parent, drawable=drawable,
+                                      position=xyz(tr.m_LocalPosition), scale=xyz(tr.m_LocalScale),
+                                      quaternion=[q.x, q.y, q.z, q.w]))
+                    for link in reversed(tr.m_Children):
+                        child = self.prefabs.get(link.read().m_GameObject.m_PathID)
+                        if child:
+                            pending.append((child, (path + "/" if path else "") + child.peek_name(), idx))
+                break
+            return nodes
         if kind == "MeshSurface":
             obj = self.mesh_object(query["scope"], name)
             if obj is None:
@@ -210,8 +271,10 @@ class StockArchive:
             for binding in renderer.read().m_Materials:
                 image = None
                 if binding.m_PathID:
-                    slots = dict(binding.read().m_SavedProperties.m_TexEnvs)
-                    for key in ("_BaseMap", "_BaseColorMap", "_MainTex"):
+                    material = binding.read()
+                    slots = dict(material.m_SavedProperties.m_TexEnvs)
+                    terrain_decal = material.m_Shader.read().m_ParsedForm.m_Name == "Nils/Terrain/Terrain Decal"
+                    for key in (("_Texture1",) if terrain_decal else ()) + ("_BaseMap", "_BaseColorMap", "_MainTex"):
                         slot = slots.get(key)
                         if slot and slot.m_Texture.m_PathID and slot.m_Texture.type.name == "Texture2D":
                             image = self.image(slot.m_Texture.read())
@@ -228,7 +291,7 @@ class StockArchive:
             return {"images": images, "counts": counts}
         if kind == "MeshOwners":
             return self.mesh_owners(name)
-        if kind in ("Mesh", "MeshExists"):
+        if kind in ("Mesh", "MeshGeometry", "MeshExists"):
             obj = self.mesh_object(query["scope"], name)
             if kind == "MeshExists":
                 return obj is not None
@@ -237,6 +300,8 @@ class StockArchive:
                     if c.component.type.name in ("MeshFilter", "SkinnedMeshRenderer"):
                         mesh = c.component.read().m_Mesh
                         if mesh.m_PathID:
+                            if kind == "MeshGeometry":
+                                return mesh_geometry(mesh.read())
                             return {"obj": "o " + name + "\n" + mesh.read().export()}
             return None
         if kind == "ParticlePrefab":
@@ -250,20 +315,24 @@ class StockArchive:
                 if asset_id in self.textures:
                     return self.image(self.textures[asset_id].read(), 1024)
             return None
-        item = self.find(kind, name, query.get("scope", ""))
+        item = self.find("Material" if kind == "MaterialDiffuse" else kind, name, query.get("scope", ""))
         if item is None:
             return None
         if kind == "Texture2D":
             return self.image(item, None if query.get("fullTextures") else 384)
+        shader = item.m_Shader.read().m_ParsedForm.m_Name
+        color_slots = {"_MainTex", "_BaseMap", "_BaseColorMap"}
+        if shader == "Nils/Terrain/Terrain Decal":
+            color_slots.add("_Texture1")
         maps = {}
         for slot, value in item.m_SavedProperties.m_TexEnvs:
-            if query.get("fullTextures") and slot != "_MainTex":
+            if (kind == "MaterialDiffuse" or query.get("fullTextures")) and slot not in color_slots:
                 continue
             if value.m_Texture.m_PathID and len(maps) < 16:
                 texture = value.m_Texture.read()
                 if value.m_Texture.type.name == "Texture2D":
-                    maps[slot] = self.image(texture, None if query.get("fullTextures") else 384)
-        return {"shader": item.m_Shader.read().m_ParsedForm.m_Name,
+                    maps[slot] = self.image(texture, None if query.get("fullTextures") else 1024 if slot in color_slots else 384)
+        return {"shader": shader,
                 "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
 
 
@@ -272,13 +341,46 @@ def main():
         from UnityPy.export import MeshExporter, Texture2DConverter
         return
     archive = StockArchive(Path(sys.argv[1]))
-    for line in sys.stdin:
-        query = json.loads(line)
+    # UnityPy objects stay on one thread. Only stdin is read concurrently, so opening
+    # an entity can interrupt a library scan between batches without racing the archive.
+    requests = Queue()
+
+    def read_requests():
         try:
-            reply = {"id": query["id"], "value": archive.read(query)}
-        except Exception as error:
-            reply = {"id": query["id"], "error": str(error)}
-        print(json.dumps(reply, separators=(",", ":")), flush=True)
+            for line in sys.stdin:
+                requests.put(json.loads(line))
+        finally:
+            requests.put(None)
+
+    def reply(ticket, **fields):
+        print(json.dumps({"id": ticket, **fields}, separators=(",", ":")), flush=True)
+
+    Thread(target=read_requests, daemon=True).start()
+    scans = []
+    eof = False
+    while not eof or scans:
+        try:
+            query = requests.get(block=not scans)
+        except Empty:
+            ticket, scan = scans[0]
+            try:
+                next(scan)
+            except StopIteration as result:
+                scans.pop(0)
+                reply(ticket, value=result.value)
+            except Exception as error:
+                scans.pop(0)
+                reply(ticket, error=str(error))
+            continue
+        if query is None:
+            eof = True
+        elif query["kind"] == "MeshInventory":
+            scans.append((query["id"], archive.mesh_inventory(query["name"] == "*")))
+        else:
+            try:
+                reply(query["id"], value=archive.read(query))
+            except Exception as error:
+                reply(query["id"], error=str(error))
 
 
 if __name__ == "__main__":
