@@ -39,7 +39,7 @@ import {sectionImage} from "./section-preview";
 import {particleField,particleDetails} from "./entity-particles";
 import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
-import { entityDocument, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
+import { entityDocument, paintTexture, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
 import {manualDefaults} from "./game-settings";
 import {unitCard} from "./unit-card";
@@ -252,6 +252,24 @@ connection.onRequest("seapower/kitMembers",async ({id,hull}:{id:string;hull:bool
   if (!part || !kitAssets || kitCatalog!==catalog) return [];
   const owners=hull ? [...catalog.kitParts.values()].filter(p=>!p.origin && p.uri===part.uri) : [part];
   return kitAssets.members(owners,()=>token.isCancellationRequested);
+});
+connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;appearance?:string})=>{
+  const index=catalog,part=index.kitParts.get(id);
+  const file=part && index.filesByUri.get(uriKey(part.uri));
+  const doc=file && await materials.readIni(file);
+  if (!doc) return {};
+  const selection=await selectEntity({uri:file.uri,text:doc.lines.join("\n"),appearance},index,materials);
+  const overrides:Record<string,{texture:string;opaque:boolean}>={};
+  if (selection.appearances.length) {
+    const parts=[...index.kitParts.values()].filter(p=>p.uri===file.uri && !p.origin);
+    const hull=parts.find(p=>p.role==="Body")?.material.toLowerCase();
+    for (const p of parts) {
+      const opaque=!!hull && p.material.toLowerCase()===hull;
+      const texture=paintTexture(selection.paint,p.section.toLowerCase(),opaque);
+      if (texture) overrides[p.id]={texture,opaque};
+    }
+  }
+  return {appearances:selection.appearances,appearance:selection.appearance,overrides};
 });
 connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>{
   const index=catalog,part=index.kitParts.get(id);

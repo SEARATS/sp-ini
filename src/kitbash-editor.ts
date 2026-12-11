@@ -94,14 +94,14 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
         post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
       }
-      if (message.type!=="asset" || !["geometry","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
+      if (message.type!=="asset" || !["appearance","geometry","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
           !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
       const task=new vscode.CancellationTokenSource();
       pending.set(message.ticket,task);
       try {
         const grouped=message.kind==="members" || message.kind==="hullMembers";
-        const data=grouped ? {members:await request<KitMember[]>("seapower/kitMembers",{id:part.id,hull:message.kind==="hullMembers"},task.token)} : message.kind==="hull" ? {scene:await request<EntityScene>("seapower/kitHull",{id:part.id},task.token)} :
-          await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind},task.token);
+        const data=message.kind==="appearance" ? await request<KitAsset>("seapower/kitAppearance",{id:part.id,appearance:message.appearance},task.token) : grouped ? {members:await request<KitMember[]>("seapower/kitMembers",{id:part.id,hull:message.kind==="hullMembers"},task.token)} : message.kind==="hull" ? {scene:await request<EntityScene>("seapower/kitHull",{id:part.id},task.token)} :
+          await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind,appearanceTexture:message.appearanceTexture,opaque:message.opaque},task.token);
         if (!task.token.isCancellationRequested) {
           if ("members" in data) for (const child of data.members) parts.set(child.part.id,child.part);
           post({type:"asset",ticket:message.ticket,data});

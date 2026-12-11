@@ -18,7 +18,7 @@ function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle);
 }
 type State={tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
-type Reply=KitAsset & {scene?:EntityScene};
+type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const previous=api.getState();
 const state:State={tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
@@ -53,10 +53,10 @@ function notify(text:string) {
 }
 // Retain the last assembly while the user browses its individual parts.
 let lastAssembly:{id:string;scene:EntityScene};
-function fetchAsset(id:string,kind:string,owner:number) {
+function fetchAsset(id:string,kind:string,owner:number,params:object={}) {
   const key=++ticket;
   const result=new Promise<Reply>(resolve=>pending.set(key,{resolve,owner}));
-  api.postMessage({type:"asset",id,kind,ticket:key});return result;
+  api.postMessage({type:"asset",id,kind,ticket:key,...params});return result;
 }
 function cancelDetail() {
   for (const [key,p] of pending) if (p.owner>0) {
@@ -260,6 +260,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
     '<div class="detail-heading"><div><span class="section-label">'+(assembly?"MODEL ASSEMBLY":"SUBMESH")+'</span><h2>'+esc(title(p))+'</h2></div><span class="source-tag">'+esc(p.source)+'</span></div></div>'+
     '<div class="detail-grid"><section class="viewer"><div class="stage" id="stage"><div id="stage-note" role="status">Loading geometry…</div></div>'+
     '<div class="view-tools"><label>View <select id="angle" aria-label="Camera view"><option>Perspective</option><option>Side</option><option>Top</option><option>Front</option></select></label>'+
+    '<label id="appearance-control" hidden><span></span> <select id="appearance"></select></label>'+
     tool("fit","Fit model","screen-full")+btn("wire","Wireframe","symbol-structure","toggle",'aria-pressed="false"')+
     btn("texture","Textures","symbol-color","toggle",'aria-pressed="true"')+
     btn("solo","Isolate","eye","toggle",'id="solo" aria-pressed="false"'+(assembly?"":" hidden"))+'</div>'+
@@ -288,10 +289,12 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
   }
   const note=(s:string)=>{if (rev===epoch) {$("stage-note").textContent=s;$("stage-note").hidden=!s;}};
   const stats=(suffix="")=>{const n=stage.stats();$("stats").textContent=num(Math.round(n.triangles))+" triangles"+suffix;};
-  async function loadPaint(bindings:{part:KitPart;node:string}[]) {
+  const choices=assembly ? fetchAsset(p.id,"appearance",rev) : Promise.resolve<Reply>({});
+  const paintedNodes=new Set<string>();
+  async function loadPaint(bindings:{part:KitPart;node:string}[],look:Reply={}) {
     const groups=new Map<string,{part:KitPart;nodes:Set<string>}>();
     for (const {part,node} of bindings) {
-      const key=kitMaterialKey(part);
+      const key=JSON.stringify([kitMaterialKey(part),look.overrides?.[part.id]]);
       if (!groups.has(key)) groups.set(key,{part,nodes:new Set()});
       groups.get(key).nodes.add(node);
     }
@@ -299,7 +302,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
     const total=jobs.length;
     let done=0,applied=0;
     const update=()=>{
-      const el=$("stage");el.dataset.materials=done===total?"complete":"loading";el.dataset.painted=String(applied);
+      const el=$("stage");el.dataset.materials=done===total?"complete":"loading";el.dataset.painted=String(paintedNodes.size);
       stats(done<total ? " · Loading materials "+done+"/"+total : applied===total ? " · Textured" :
         applied ? " · "+applied+"/"+total+" materials textured" : " · Diffuse unavailable");
     };
@@ -307,11 +310,16 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
     const work=async ()=>{
       while (rev===epoch && jobs.length) {
         const {part,nodes}=jobs.shift();
-        const data=await fetchAsset(part.id,"texture",rev);
+        const override=look.overrides?.[part.id];
+        const data=await fetchAsset(part.id,"texture",rev,{appearanceTexture:override?.texture,opaque:override?.opaque});
         if (rev!==epoch) return;
         if (data.paint?.maps.some(Boolean)) {
-          try {await stage.applyPaint(nodes,data.paint);applied++;}
+          try {await stage.applyPaint(nodes,data.paint);for (const node of nodes) paintedNodes.add(node);applied++;}
           catch { /* Keep the mesh interactive if a donor image cannot be decoded. */ }
+        }
+        else if (look.appearances?.length) {
+          await stage.applyPaint(nodes,{maps:[null],alpha:["opaque"]});
+          for (const node of nodes) paintedNodes.delete(node);
         }
         if (rev!==epoch) return;
         done++;update();
@@ -353,7 +361,37 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
       note(missing?num(missing)+" referenced meshes unavailable":"");
       const parts=new Map(donors.get(p.uri).map(part=>[part.section.toLowerCase(),part]));
       const members=await addMembers();if (rev!==epoch) return;
-      void loadPaint([...data.scene.parts.filter(node=>node.geometry!==undefined && parts.has(node.id)).map(node=>({part:parts.get(node.id),node:node.id})),...(members??[])]);
+      const bindings=[...data.scene.parts.filter(node=>node.geometry!==undefined && parts.has(node.id)).map(node=>({part:parts.get(node.id),node:node.id})),...(members??[])];
+      let look=await choices;
+      if (rev!==epoch) return;
+      const picker=$<HTMLSelectElement>("appearance");
+      if (look.appearances?.length>1) {
+        const control=$("appearance-control");
+        control.querySelector("span").textContent=look.appearances.some(c=>/^squadron/i.test(c.id))?"Squadron":"Variant";
+        picker.replaceChildren(...look.appearances.map(c=>new Option(c.label,c.id)));
+        picker.value=look.appearance;
+        control.hidden=false;
+        picker.onchange=async ()=>{
+          picker.disabled=true;
+          const next=await fetchAsset(p.id,"appearance",rev,{appearance:picker.value});
+          if (rev!==epoch) return;
+          if (next.appearance) {
+            const changed=bindings.filter(({part})=>JSON.stringify(look.overrides?.[part.id])!==JSON.stringify(next.overrides?.[part.id]));
+            look=next;
+            if (changed.length) {
+              await loadPaint(changed,look);
+              if (rev===epoch) {
+                stage.releaseUnusedTextures();
+                stats(" · "+num(paintedNodes.size)+" textured parts");
+              }
+            }
+          } else {picker.value=look.appearance;notify(next.error || "Could not load this appearance.");}
+          picker.disabled=false;
+        };
+      }
+      picker.disabled=true;
+      await loadPaint(bindings,look);
+      picker.disabled=false;
     } else {await single;note(("error" in data && data.error) || "Assembly unavailable. The donor parts are listed at right.");if (rev===epoch) void loadPaint([{part:p,node:"mesh"}]);}
   } else await single;
 }
