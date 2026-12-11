@@ -59,6 +59,23 @@ test("raw model paths match declared references by resource and nested mesh path
   assert.notEqual(rawMesh("ships/workboat/workboat","deck/rail",file).id,packed.id);
 });
 
+test("standalone preview uses the same primary prefab and effective section as the assembly",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  const refs=donorMeshes(file,parse(ini+"\n[Starboard]\nMesh=replacement"));
+  assert.deepEqual(refs.filter(p=>p.section==="Starboard").map(p=>p.mesh),["replacement"]);
+  const port=refs.find(p=>p.section==="Port");
+  catalog.kitParts.set(port.id,port);
+  stock.directory="game";
+  t.mock.method(stock,"read",async(kind,name,scope)=>{
+    assert.equal(scope,"ships/workboat/workboat");
+    if (kind==="MeshExists") return true;
+    if (kind==="MeshHierarchy") return [{path:"wheel",scale:[0.01,0.01,0.01]}];
+    if (kind==="MeshGeometry") return {positions:"",uvs:""};
+  });
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
+  assert.deepEqual((await assets.get({kind:"geometry",id:port.id})).scale,[0.01,0.01,0.01]);
+});
+
 test("geometry is available before materials; shared geometry keeps each diffuse override in gallery and inspector",async t=>{
   const archive=new Catalog(),refs=donorMeshes(file,parse(ini));
   const red={...refs[1],root:"tug",diffuse:"red"},blue={...red,id:refs[2].id,diffuse:"blue"};
