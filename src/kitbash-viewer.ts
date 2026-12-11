@@ -1,3 +1,4 @@
+import {inventoryParts} from "./kitbash-inventory";
 import "./kitbash-viewer.css";
 import {KitStage,type KitAngle} from "./kitbash-stage";
 import type {KitPart} from "./kitbash-library";
@@ -6,11 +7,23 @@ import type {EntityScene} from "./entity-model";
 import {kitMaterialKey} from "./kitbash-material-key";
 
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState:()=>Partial<State>;setState:(state:State)=>void};
-type Tab="hulls"|"parts"|"kit";
-type State={tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;order:string};
+const collections={
+  hulls:{label:"Hulls",family:"Vessels"},aircraft:{label:"Aircraft",family:"Aircraft"},
+  munitions:{label:"Munitions",family:"Ammunition"},ground:{label:"Ground vehicles",family:"Land units"}
+};
+type Tab=keyof typeof collections|"parts"|"kit";
+const collection=()=>collections[state.tab as keyof typeof collections];
+const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":"Submeshes");
+function inCollection(p:KitPart) {
+  return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle);
+}
+type State={tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
-const state:State={tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,order:"name",...api.getState()};
+const previous=api.getState();
+const state:State={tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+if (state.order==="small") state.order="size";
+if (state.order==="few") state.order="count";
 const persist=()=>api.setState(state);
 const esc=(value:unknown)=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const icon=(name:string)=>'<i aria-hidden="true" class="codicon codicon-'+name+'"></i>';
@@ -21,9 +34,12 @@ const title=(p:KitPart)=>p.role==="Body" ? p.hullName || p.donor : p.mesh.split(
 const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+extra+'>'+icon(glyph)+esc(label)+'</button>';
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
 let entries:KitPart[]=[],saved=new Set<string>(),loaded=false;
+let inventorySized=false;
 let inventory:"idle"|"loading"|"ready"|"error"="idle";
 let byId=new Map<string,KitPart>(),donors=new Map<string,KitPart[]>();
 let detail:KitPart,selected:KitPart,assembly=false,searchPart="",solo=false,wire=false,textured=false;
+let memberRows:{node:string;owner:KitPart;part:KitPart}[]=[],selectedNode="";
+const nodeFor=(p:KitPart)=>assembly?p.section.toLowerCase():"mesh";
 let stage:KitStage,assemblyLoaded=false,epoch=0,ticket=0,activeThumbs=0,noticeTimer:number;
 const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number}>();
 const thumbs=new Map<string,string>(),thumbQueue=new Map<string,HTMLImageElement>();
@@ -35,6 +51,8 @@ function notify(text:string) {
   const n=$("notice");n.textContent=text;n.classList.add("show");
   clearTimeout(noticeTimer);noticeTimer=window.setTimeout(()=>n.classList.remove("show"),2500);
 }
+// Retain the last assembly while the user browses its individual parts.
+let lastAssembly:{id:string;scene:EntityScene};
 function fetchAsset(id:string,kind:string,owner:number) {
   const key=++ticket;
   const result=new Promise<Reply>(resolve=>pending.set(key,{resolve,owner}));
@@ -104,39 +122,60 @@ function observeThumbs() {
 }
 function header() {
   app.innerHTML='<header class="mast"><div class="brand">'+icon("library")+'<h1>Mesh browser</h1></div>'+
-    '<nav aria-label="Library views">'+[["hulls","Hulls","layers"],["parts","Submeshes","symbol-misc"],["kit","My kit","archive"]].map(([id,label,glyph])=>
-      '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+icon(glyph)+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
+    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["parts","Submeshes"],["kit","My kit"]].map(([id,label])=>
+      '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
 }
 function filtered() {
   const tokens=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const items=entries.filter(p=>{
-    if (state.tab==="kit" ? !saved.has(p.id) : state.tab==="hulls" ? p.role!=="Body" || p.family!=="Vessels" : p.role!=="Submodel") return false;
+    if (state.tab==="kit" ? !saved.has(p.id) : collection() ? !inCollection(p) : p.role!=="Submodel") return false;
     if (state.source && state.source!==p.source || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
-    if (state.tab==="hulls" && state.hullClass && p.hullClass!==state.hullClass) return false;
+    if (collection() && state.hullClass && p.hullClass!==state.hullClass) return false;
     return !tokens.length || tokens.every(t=>[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass].some(field=>field?.toLowerCase().includes(t)));
   });
-  return items.sort((a,b)=>state.order==="count" && state.tab==="hulls" && donors.get(b.uri).length-donors.get(a.uri).length ||
-    compare(title(a),title(b)) || compare(a.donor,b.donor) || compare(a.section,b.section));
+  return items.sort((a,b)=>sortMetric(a,b) || (state.order==="name" && state.descending?-1:1)*compare(title(a),title(b)) || compare(a.donor,b.donor) || compare(a.section,b.section) || a.id.localeCompare(b.id));
 }
+const orders={name:"Name",size:"Size",count:"Parts",random:"Random"};
+function directionButton() {
+  if (state.order==="random") return tool("shuffle","Shuffle again","refresh");
+  return tool("direction",state.descending?"Descending. Switch to ascending":"Ascending. Switch to descending",
+    state.descending?"arrow-down":"arrow-up");
+}
+function shuffleRank(id:string) {
+  let x=parseInt(id.slice(0,8),16)^state.seed;
+  x=Math.imul(x^(x>>>16),0x21f0aaad);
+  x=Math.imul(x^(x>>>15),0x735a2d97);
+  return (x^(x>>>15))>>>0;
+}
+function sortMetric(a:KitPart,b:KitPart) {
+  if (state.order==="random") return shuffleRank(a.id)-shuffleRank(b.id);
+  if (state.order==="name") return 0;
+  const size=state.order==="size";
+  const x=size?a.meshSize:a.pickCount,y=size?b.meshSize:b.pickCount;
+  if (x==null || y==null) return Number(x==null)-Number(y==null);
+  return state.descending ? y-x : x-y;
+}
+function needsMetrics() {return ["size","count"].includes(state.order);}
 function options(values:string[],active:string,any:string) {
   return '<option value="">'+esc(any)+'</option>'+values.map(v=>'<option '+(active===v?"selected":"")+' value="'+esc(v)+'">'+esc(v)+'</option>').join("");
 }
 function library() {
   cancelDetail();detail=selected=undefined;header();
-  const hulls=state.tab==="hulls",kit=state.tab==="kit";
-  if (!hulls && inventory==="idle") {inventory="loading";api.postMessage({type:"inventory"});}
-  const pool=entries.filter(p=>kit ? saved.has(p.id) : hulls ? p.role==="Body" && p.family==="Vessels" : p.role==="Submodel");
+  const units=collection(),kit=state.tab==="kit";
+  if ((!units || needsMetrics()) && (inventory==="idle" || (inventory==="ready" && state.order==="size" && !inventorySized))) {inventory="loading";api.postMessage({type:"inventory",withSizes:state.order==="size"});}
+  const pool=entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
-  $("workspace").innerHTML='<div class="library-title"><div><h2>'+(kit?"My kit":hulls?"Hulls":"Submeshes")+'</h2></div>'+
-    (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : hulls?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
-    '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(hulls?"Search hulls, donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
+  $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+'</h2></div>'+
+    (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
+    '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
     '<select id="source" aria-label="Filter by source">'+options(sources,state.source,"All sources")+'</select>'+
     (state.tab==="parts" ? '<select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select>' : "")+
-    (hulls ? '<select id="hullClass" aria-label="Filter by vessel class">'+options([...new Set(pool.map(p=>p.hullClass).filter(Boolean))].sort(),state.hullClass,"All vessel classes")+'</select>'+
-      '<select id="order" aria-label="Sort hulls"><option value="name">Name A–Z</option><option value="count" '+(state.order==="count"?"selected":"")+'>Most submeshes</option></select>' : "")+
+    (units ? '<select id="hullClass" aria-label="Filter by class">'+options([...new Set(pool.map(p=>p.hullClass).filter(Boolean))].sort(),state.hullClass,state.tab==="hulls"?"All vessel classes":"All classes")+'</select>' : "")+
+    '<span class="sort-controls"><select id="order" aria-label="Sort models">'+Object.entries(orders).map(([id,label])=>'<option value="'+id+'" '+(state.order===id?"selected":"")+'>'+label+'</option>').join("")+'</select>'+
+    directionButton()+'</span>'+
     '</div><div id="results"></div>';
   drawCards();persist();
 }
@@ -150,14 +189,16 @@ function drawCards() {
   const pagination='<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
   for (const b of $("workspace").querySelectorAll<HTMLButtonElement>('[data-act="copyKit"],[data-act="draftKit"]')) b.disabled=!saved.size || Boolean(missing);
-  $("results").innerHTML='<div class="result-bar"><span>'+num(filteredParts.length)+' '+(state.tab==="hulls"?"hulls":state.tab==="parts"?"submeshes":"saved parts")+
-    (state.tab!=="hulls" && inventory==="loading"?' · Reading model contents…':state.tab!=="hulls" && inventory==="error"?' · Model inventory unavailable':'')+'</span>'+pagination+'</div>'+
+  $("results").innerHTML='<div class="result-bar"><span>'+num(filteredParts.length)+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":"saved parts"))+
+    ((!collection() || needsMetrics()) && inventory==="loading"?' · Reading model contents…':(!collection() || needsMetrics()) && inventory==="error"?' · Model inventory unavailable':'')+'</span>'+pagination+'</div>'+
     (missing && inventory==="ready"?'<div class="unavailable-kit">'+num(missing)+' saved references unavailable. '+btn("forgetMissing","Remove unavailable references","close")+'</div>':"")+
     (slice.length ? '<div class="cards">'+slice.map(p=>{
       const hull=p.role==="Body",has=saved.has(p.id),subCount=(donors.get(p.uri)??[]).filter(x=>x.role==="Submodel").length;
+      const metric=state.order==="size" ? (p.meshSize==null?"Size unavailable":num(p.meshSize)+" model units") :
+        state.order==="count" ? (p.pickCount==null?"Count pending":num(p.pickCount)+" pickable "+(p.pickCount===1?"part":"parts")) : "";
       return '<article class="card"><button class="card-main" data-act="inspect" data-id="'+p.id+'"><div class="plate">'+
         '<img alt="" data-thumb="'+p.id+'"><span class="plate-fallback">'+icon("symbol-misc")+'<small>Preview unavailable</small></span></div>'+
-        '<div class="card-text"><strong title="'+esc(title(p))+'">'+esc(title(p))+'</strong><span>'+esc(hull ? [p.hullClass,num(subCount)+" submeshes"].filter(Boolean).join(" · ") : p.hullName || p.donor)+(showSource?' � '+esc(p.source):'')+'</span></div></button>'+
+        '<div class="card-text"><strong title="'+esc(title(p))+'">'+esc(title(p))+'</strong><span>'+esc(metric || (hull ? [p.hullClass,num(subCount)+" submeshes"].filter(Boolean).join(" · ") : p.hullName || p.donor))+(showSource?' &middot; '+esc(p.source):'')+'</span></div></button>'+
         '<button class="pin" data-act="save" data-id="'+p.id+'" aria-pressed="'+has+'" aria-label="'+(has?"Remove from":"Add to")+' kit" title="'+(has?"Remove from":"Add to")+' kit">'+icon(has?"check":"add")+'</button></article>';
     }).join("")+'</div>' :
     '<div class="empty">'+icon(state.tab==="kit"?"archive":"search")+'<h3>'+(state.tab==="kit" && !saved.size?"Your kit is empty":entries.length?"No matching meshes":"No indexed meshes")+'</h3><p>'+
@@ -177,44 +218,62 @@ function metadata(p:KitPart) {
 }
 function updatePart() {
   if (!selected) return;
-  $("pick").innerHTML='<span class="section-label">'+(assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(assembly?selected.section:title(selected))+'</h3>'+
+  const member=memberRows.find(m=>m.node===selectedNode);
+  const children=memberRows.filter(m=>m.owner.id===selected.id);
+  $("pick").innerHTML='<span class="section-label">'+(member?"NAMED MESH":children.length?"MESH GROUP":assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(member?title(selected):assembly?selected.section:title(selected))+'</h3>'+
+    (member?'<p class="membership">Part of '+esc(member.owner.section)+'</p>':children.length?'<p class="membership">'+num(children.length)+' named '+(children.length===1?'child':'children')+'</p>':'')+
     '<div class="actions">'+savedButton(selected)+btn("copy","Copy INI","copy","secondary")+'</div>'+
     metadata(selected)+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+'</div>';
-  if (assembly) {
-    stage?.select(selected.section.toLowerCase(),solo);
+  if (assembly || memberRows.length) {
+    stage?.select(selectedNode,solo);
     $("solo")?.setAttribute("aria-pressed",String(solo));
-    $("partlist")?.querySelectorAll<HTMLElement>("button[data-id]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.id===selected.id)));
+    $("partlist")?.querySelectorAll<HTMLElement>("button[data-id]").forEach(b=>b.setAttribute("aria-selected",String(b.dataset.node===selectedNode)));
   }
 }
 function drawPartList() {
-  const parts=donors.get(detail.uri)??[],words=searchPart.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches=parts.filter(p=>words.every(w=>[p.section,p.mesh,p.material].some(s=>s.toLowerCase().includes(w))));
-  $("partlist").innerHTML=matches.map(p=>'<button role="option" data-act="pick" data-id="'+p.id+'" aria-selected="'+(p.id===selected.id)+'">'+
-    icon(p.role==="Body"?"layers":"symbol-misc")+'<span>'+esc(p.role==="Body"?"Hull body":p.section)+'</span>'+(saved.has(p.id)?icon("check"):"")+'</button>').join("") || '<p class="muted">No matching parts.</p>';
-  $("part-total").textContent=num(matches.length);
+  const owners=assembly ? donors.get(detail.uri)??[] : [detail];
+  const words=searchPart.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matches=(p:KitPart)=>words.every(w=>[p.section,p.mesh,p.material].some(s=>s.toLowerCase().includes(w)));
+  const rows:string[]=[];
+  function row(p:KitPart,node:string,label:string,child:boolean,count:number) {
+    rows.push('<button role="option" data-act="pick" data-id="'+p.id+'" data-node="'+esc(node)+'" class="'+(child?"member-row":"")+'" aria-selected="'+(node===selectedNode)+'">'+
+      icon(child?"indent":count?"symbol-namespace":p.role==="Body"?"layers":"symbol-misc")+'<span>'+esc(label)+'</span>'+
+      (count?'<small>'+count+' named</small>':'')+(saved.has(p.id)?icon("check"):"")+'</button>');
+  }
+  for (const p of owners) {
+    const members=memberRows.filter(m=>m.owner.id===p.id),matched=matches(p);
+    const visible=members.filter(m=>matched || matches(m.part));
+    if (!matched && !visible.length) continue;
+    row(p,nodeFor(p),p.role==="Body"?(p.family==="Vessels"?"Hull body":"Body"):p.section,false,members.length);
+    for (const m of visible) row(m.part,m.node,title(m.part),true,0);
+  }
+  $("partlist").innerHTML=rows.join("") || '<p class="muted">No matching parts.</p>';
+  $("part-total").textContent=num(rows.length);
 }
 async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
   cancelDetail();observer?.disconnect();thumbQueue.clear();
   const rev=epoch;detail=p;selected=initial??p;assembly=whole;assemblyLoaded=false;solo=wire=false;textured=true;searchPart="";
+  memberRows=[];selectedNode=nodeFor(selected);
   header();
   const inspectorOpen=window.innerWidth>680;
-  $("workspace").innerHTML='<div class="detail-title"><div class="crumb">'+btn("back",state.tab==="hulls"?"Hulls":state.tab==="parts"?"Submeshes":"My kit","arrow-left")+'<span>/</span><span>'+esc(p.donor)+'</span></div>'+
-    '<div class="detail-heading"><div><span class="section-label">'+(assembly?"HULL ASSEMBLY":"SUBMESH")+'</span><h2>'+esc(title(p))+'</h2></div><span class="source-tag">'+esc(p.source)+'</span></div></div>'+
+  $("workspace").innerHTML='<div class="detail-title"><div class="crumb">'+btn("back",tabLabel(),"arrow-left")+'<span>/</span><span>'+esc(p.donor)+'</span></div>'+
+    '<div class="detail-heading"><div><span class="section-label">'+(assembly?"MODEL ASSEMBLY":"SUBMESH")+'</span><h2>'+esc(title(p))+'</h2></div><span class="source-tag">'+esc(p.source)+'</span></div></div>'+
     '<div class="detail-grid"><section class="viewer"><div class="stage" id="stage"><div id="stage-note" role="status">Loading geometry…</div></div>'+
     '<div class="view-tools"><label>View <select id="angle" aria-label="Camera view"><option>Perspective</option><option>Side</option><option>Top</option><option>Front</option></select></label>'+
     tool("fit","Fit model","screen-full")+btn("wire","Wireframe","symbol-structure","toggle",'aria-pressed="false"')+
     btn("texture","Textures","symbol-color","toggle",'aria-pressed="true"')+
-    (assembly?btn("solo","Isolate","eye","toggle",'id="solo" aria-pressed="false"'):"")+'</div>'+
-    '<div class="stage-footer"><span id="stats"></span><span>'+(assembly?"Click a part · ":"")+'Drag to orbit · Scroll to zoom</span></div></section>'+
+    btn("solo","Isolate","eye","toggle",'id="solo" aria-pressed="false"'+(assembly?"":" hidden"))+'</div>'+
+    '<div class="stage-footer"><span id="stats"></span><span>'+(assembly?"Click a part · ":"")+'Drag to orbit · Scroll to zoom &middot; F to frame selection</span></div></section>'+
     btn("inspector","Inspector","layout-sidebar-right","inspector-toggle",'aria-controls="mesh-inspector" aria-expanded="'+inspectorOpen+'"')+
-    '<aside class="inspector" id="mesh-inspector" '+(inspectorOpen?"":"hidden")+'>'+(assembly?'<section class="part-browser"><div class="aside-heading"><h3>Parts on this hull</h3><b id="part-total"></b></div><label class="search compact">'+icon("filter")+'<input id="partquery" type="search" aria-label="Filter hull parts" placeholder="Filter parts…"></label><div id="partlist" role="listbox" aria-label="Hull parts"></div></section>':"")+
+    '<aside class="inspector" id="mesh-inspector" '+(inspectorOpen?"":"hidden")+'>'+'<section class="part-browser" id="part-browser" '+(assembly?"":"hidden")+'><div class="aside-heading"><h3>'+(assembly?(p.family==="Vessels"?"Parts on this hull":"Parts on this model"):"Meshes in this group")+'</h3><b id="part-total"></b></div><label class="search compact">'+icon("filter")+'<input id="partquery" type="search" aria-label="Filter model parts" placeholder="Filter parts…"></label><div id="partlist" role="listbox" aria-label="Model parts"></div></section>'+
     '<section id="pick"></section>'+(!assembly && donors.get(p.uri)?.some(x=>x.role==="Body")?btn("donor","Inspect donor assembly","layers","donor-link"):"")+'</aside></div>';
   if (assembly) drawPartList();
   updatePart();
   try {
     stage=new KitStage($("stage"),id=>{
-      if (!assembly) return;
-      const hit=donors.get(detail.uri)?.find(x=>x.section.toLowerCase()===id);
+      if (!assembly && !memberRows.length) return;
+      const hit=memberRows.find(m=>m.node===id)?.part ?? (assembly?donors.get(detail.uri)?.find(x=>nodeFor(x)===id):detail);
+      selectedNode=id;
       if (hit) {selected=hit;updatePart();$("partlist").querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});}
     });
   } catch {
@@ -260,24 +319,42 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
     };
     await Promise.all([work(),work()]);
   }
-  const single=fetchAsset(p.id,"geometry",rev).then(data=>{
+  async function addMembers() {
+    const response=await fetchAsset(p.id,assembly?"hullMembers":"members",rev);
+    if (rev!==epoch || !response.members?.length) return [];
+    const bindings:{part:KitPart;node:string}[]=[];
+    for (const member of response.members) {
+      const owner=byId.get(member.owner);
+      if (!owner) continue;
+      const node=owner.id+"/"+member.part.id;
+      stage.addMember(member,nodeFor(owner),node);
+      byId.set(member.part.id,member.part);
+      memberRows.push({owner,node,part:member.part});bindings.push({part:member.part,node});
+    }
+    $("part-browser").hidden=false;$("solo").hidden=false;
+    drawPartList();updatePart();stage.fit();return bindings;
+  }
+  const single=(assembly && lastAssembly?.id===p.id ? Promise.resolve<Reply>({}) : fetchAsset(p.id,"geometry",rev)).then(async data=>{
     if (rev!==epoch || assemblyLoaded) return;
     if (data.geometry) {
       stage.setMesh(data.geometry);stage.setWire(wire);stage.setTextured(textured);stats();note(assembly?"Loading assembled parts…":"");
-      if (!assembly) void loadPaint([{part:p,node:"mesh"}]);
+      if (!assembly) {const members=await addMembers();if (rev===epoch) void loadPaint([{part:p,node:"mesh"},...(members??[])]);}
     }
     else note(assembly?"Loading assembled parts…":data.error || "Geometry unavailable.");
   });
   if (assembly) {
-    const data=await fetchAsset(p.id,"hull",rev);
+    const data=lastAssembly?.id===p.id ? lastAssembly : await fetchAsset(p.id,"hull",rev);
     if (rev!==epoch) return;
     if (data.scene?.geometry.length) {
+      const length=data.scene.geometry.reduce((n,g)=>n+g.positions.length+g.uvs.length+(g.normals?.length??0),0);
+      lastAssembly=length<=32*1024*1024 ? {id:p.id,scene:data.scene} : undefined;
       assemblyLoaded=true;stage.setHull(data.scene);stage.select(selected.section.toLowerCase(),solo);stage.setTextured(textured);stats();
       const missing=data.scene.warnings.filter(w=>w.startsWith("Missing mesh ")).length;
       note(missing?num(missing)+" referenced meshes unavailable":"");
       const parts=new Map(donors.get(p.uri).map(part=>[part.section.toLowerCase(),part]));
-      void loadPaint(data.scene.parts.filter(node=>node.geometry!==undefined && parts.has(node.id)).map(node=>({part:parts.get(node.id),node:node.id})));
-    } else {await single;note(data.error || "Assembly unavailable. The donor parts are listed at right.");if (rev===epoch) void loadPaint([{part:p,node:"mesh"}]);}
+      const members=await addMembers();if (rev!==epoch) return;
+      void loadPaint([...data.scene.parts.filter(node=>node.geometry!==undefined && parts.has(node.id)).map(node=>({part:parts.get(node.id),node:node.id})),...(members??[])]);
+    } else {await single;note(("error" in data && data.error) || "Assembly unavailable. The donor parts are listed at right.");if (rev===epoch) void loadPaint([{part:p,node:"mesh"}]);}
   } else await single;
 }
 app.addEventListener("input",e=>{
@@ -288,7 +365,12 @@ app.addEventListener("input",e=>{
 app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
   if (input.id==="angle") {stage?.view(input.value as KitAngle);return;}
-  if (input.id==="source" || input.id==="family" || input.id==="hullClass" || input.id==="order" || input.id==="reference") {state[input.id]=input.value;state.page=0;drawCards();}
+  if (input.id==="order") {
+    state.order=input.value;state.descending=needsMetrics();state.page=0;
+    if (state.order==="random") state.seed=crypto.getRandomValues(new Uint32Array(1))[0];
+    library();$("order").focus();return;
+  }
+  if (input.id==="source" || input.id==="family" || input.id==="hullClass" || input.id==="reference") {state[input.id]=input.value;state.page=0;drawCards();}
 });
 app.addEventListener("click",async e=>{
   const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
@@ -298,12 +380,17 @@ app.addEventListener("click",async e=>{
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":state.source=state.family=state.query=state.hullClass=state.reference="";state.page=0;library();break;
+    case "direction":
+      state.descending=!state.descending;state.page=0;
+      b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();
+      drawCards();break;
+    case "shuffle":state.seed=crypto.getRandomValues(new Uint32Array(1))[0];state.page=0;drawCards();break;
     case "parts":tab("parts");break;
     case "next":case "prev":state.page+=a==="next"?1:-1;drawCards();$("workspace").scrollTop=0;break;
     case "inspect":if (p) void inspect(p);break;
     case "donor":{const root=donors.get(p.uri)?.find(x=>x.role==="Body");if (root) void inspect(root,true,p);break;}
     case "back":library();break;
-    case "pick":selected=p;updatePart();break;
+    case "pick":selectedNode=b.dataset.node;selected=p;updatePart();break;
     case "inspector": {
       const pane=$("mesh-inspector");
       pane.hidden=!pane.hidden;
@@ -325,6 +412,10 @@ app.addEventListener("click",async e=>{
   }
 });
 document.addEventListener("keydown",e=>{
+  if (detail && stage && e.key.toLowerCase()==="f" && !e.ctrlKey && !e.metaKey && !e.altKey &&
+      !(e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")) {
+    stage.fit(assemblyLoaded || memberRows.length ? selectedNode : "mesh");e.preventDefault();return;
+  }
   if ((e.key==="ArrowDown" || e.key==="ArrowUp") && (e.target as HTMLElement).closest("#partlist")) {
     const rows=Array.from($("partlist").querySelectorAll<HTMLButtonElement>("button"));
     const i=rows.indexOf(e.target as HTMLButtonElement),next=rows[i+(e.key==="ArrowDown"?1:-1)];
@@ -342,18 +433,20 @@ window.addEventListener("message",e=>{
   if (m.type==="libraryError") {loading(m.error);return;}
   if (m.type==="library") {
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly;
-    inventory="idle";entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
+    lastAssembly=undefined;inventory="idle";inventorySized=false;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
     for (const p of entries) {if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);}
     loaded=true;
     if (byId.has(focus)) void inspect(byId.get(focus),wasAssembly,byId.get(pick));else library();
   }
   if (m.type==="inventory") {
-    inventory="ready";
-    for (const p of m.entries as KitPart[]) {
-      if (byId.has(p.id)) continue;
+    inventory="ready";inventorySized=m.withSizes;
+    for (const [id,meter] of Object.entries(m.metrics??{})) if (byId.has(id)) Object.assign(byId.get(id),meter);
+    const existing=new Map(entries.map(p=>[p.id,p]));
+    for (const p of inventoryParts(m.groups)) {
+      if (existing.has(p.id)) {Object.assign(existing.get(p.id),p);continue;}
       entries.push(p);byId.set(p.id,p);if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);
     }
-    if (!detail && state.tab!=="hulls") {
+    if (!detail && (!collection() || needsMetrics())) {
       const input=$("query") as HTMLInputElement,focus=document.activeElement===input,caret=input?.selectionStart;
       library();
       if (focus) {const next=$<HTMLInputElement>("query");next.focus();next.setSelectionRange(caret,caret);}
@@ -362,7 +455,7 @@ window.addEventListener("message",e=>{
   if (m.type==="inventoryError") {inventory="error";if (!detail) drawCards();notify(m.text);}
   if (m.type==="saved") {
     saved=new Set(m.ids);$("kit-count").textContent=num(saved.size);
-    if (detail) {if (assembly) drawPartList();updatePart();} else drawCards();
+    if (detail) {if (assembly || memberRows.length) drawPartList();updatePart();} else drawCards();
   }
 });
 loading("Reading the mesh library…");api.postMessage({type:"ready"});

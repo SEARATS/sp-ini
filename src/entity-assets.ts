@@ -5,7 +5,7 @@ import { PNG } from "pngjs";
 import { Catalog, normalize } from "./catalog";
 import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
-import { MeshFiles, parseObj, triangles } from "./meshes";
+import { MeshFiles } from "./meshes";
 import { referenceContext } from "./references";
 import { partDiffuse } from "./part-material";
 import { StockAssets } from "./stock-assets";
@@ -93,13 +93,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       const source=chosenModels.get(root.key);
       return source?.lookup(name,source.obj && root.mirrorObjX);
     }
-    const packed=await stock?.read("Mesh",name,root.stem);
-    if (!packed) return;
-    const digest=createHash("sha256").update(packed.obj).digest("hex");
-    return meshes.previewCache.get(["packed",digest],async()=>{
-      const model=parseObj(packed.obj), object=model.objects.find(o=>o.faces.length);
-      if (object) return triangles(model,object);
-    });
+    return stock?.read("MeshGeometry",name,root.stem);
   }
   const missingDiffuse = new Set<string>();
   await emit?.({kind:"parts",parts:definitions.map(({part})=>({...part}))});
@@ -118,7 +112,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const key=JSON.stringify([roots,mesh.value]);
     const newGeometry=!geometry.has(key);
     if (newGeometry) {
-      let data:ReturnType<typeof triangles>;
+      let data:EntityScene["geometry"][number];
       for (const root of roots) {
         data=await readPart(root,mesh.value);
         if (data || (roots.length>1 && !resources.groups.has(root.key) && await stock?.read("MeshExists",mesh.value,root.stem))) break;

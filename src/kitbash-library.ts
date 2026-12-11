@@ -9,7 +9,7 @@ export interface KitPart {
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
   origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;
-  hullName?:string; hullClass?:string;
+  hullName?:string; hullClass?:string; groundVehicle?:boolean; meshSize?:number; pickCount?:number;
 }
 
 /** Index references, not vertex buffers. A donor's material and texture override are part of the reference. */
@@ -20,9 +20,13 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
   const declared=new Set((submodels?.keys ?? models.keys.filter(k=>/^submodel(?:\d|_)/i.test(k.name))).map(k=>k.value.toLowerCase()));
   const donor=path.basename(file.rel.replaceAll("\\","/")).replace(/\.ini$/i,"");
   const category=file.rel.toLowerCase().replaceAll("\\","/").split("/").at(-2);
-  const unit=field(doc.sections.find(s=>/^general$/i.test(s.name)),"unittype")?.value.toLowerCase();
+  const general=doc.sections.find(s=>/^general$/i.test(s.name));
+  const unit=field(general,"unittype")?.value.toLowerCase();
   const family=({vessels:"Vessels",aircraft:"Aircraft",land_units:"Land units",ammunition:"Ammunition",biologic:"Biologics"})[category] ??
     ({vessel:"Vessels",submarine:"Vessels",aircraft:"Aircraft",helicopter:"Aircraft",landunit:"Land units"})[unit] ?? "Other";
+  const tag=field(doc.sections.find(s=>/^tacview$/i.test(s.name)),"tag")?.value ?? "";
+  const groundVehicle=family==="Land units" && (/^(true|1|yes)$/i.test(field(general,"ismobile")?.value ?? "") ||
+    /^mobileunit$/i.test(field(general,"landunitsubtype")?.value ?? "") || tag.split("+").some(t=>t.trim().toLowerCase()==="vehicle"));
   const parts:KitPart[]=[];
   for (const section of doc.sections) {
     const body=section===models;
@@ -38,7 +42,7 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
     const diffuse=field(section,"materialtexturediffuse")?.value ?? "";
     const scale=field(section,"scale")?.value ?? "";
     const id=createHash("sha256").update(JSON.stringify([file.uri,section.name,mesh.value])).digest("hex").slice(0,32);
-    parts.push({id,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
+    parts.push({id,groundVehicle,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
       line:section.source?.line ?? section.line,sourceUri:section.source?.uri,
       root,folder,material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
       normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});

@@ -5,22 +5,25 @@ import {posix as path} from "node:path";
 import * as jpeg from "jpeg-js";
 import {readFile} from "node:fs/promises";
 import {readFbx} from "./fbx-reader";
-import {type MeshFiles,parseObj,triangles} from "./meshes";
+import {type MeshFiles} from "./meshes";
 import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
 import {meshLibraryThumbnail} from "./section-preview";
 import {partDiffuse} from "./part-material";
 import {resize,type Materials} from "./materials";
-import type {StockAssets} from "./stock-assets";
+import type {StockAssets,StockMeshNode} from "./stock-assets";
 import {rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey} from "./kitbash-material-key";
 
-export type KitGeometry=NonNullable<ReturnType<typeof triangles>>;
+export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
 export interface KitAssetRequest {id:string;kind:"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
-export interface KitAsset {image?:string;geometry?:KitGeometry;paint?:KitPaint;error?:string}
+export interface KitMember {
+  owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
+}
+export interface KitAsset {members?:KitMember[];image?:string;geometry?:KitGeometry;paint?:KitPaint;error?:string}
 const floats=(encoded:string)=>{
   const bytes=Buffer.from(encoded,"base64");
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
@@ -30,22 +33,42 @@ export class KitAssets {
   private thumbs=new Map<string,string>();
   private recent=new Map<string,Promise<KitGeometry>>();
   private paints=new Map<string,Promise<SurfacePaint>>();
-  private inventory?:Promise<KitPart[]>;
+  private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{meshSize?:number;pickCount:number}>}>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
 
-  modelInventory() {
-    return this.inventory??=this.scanInventory().catch(error=>{this.inventory=undefined;throw error;});
+  private sizedInventory?:typeof this.inventory;
+  modelInventory(withSizes=true) {
+    if (withSizes) return this.sizedInventory??=this.scanInventory(true).catch(error=>{this.sizedInventory=undefined;throw error;});
+    if (this.sizedInventory) return this.sizedInventory;
+    return this.inventory??=this.scanInventory(false).catch(error=>{this.inventory=undefined;throw error;});
   }
-  private async scanInventory() {
-    const known=new Set([...this.catalog.kitParts.values()].map(resourceMeshKey)),parts:KitPart[]=[];
-    const add=(part:KitPart)=>{
-      if (known.has(resourceMeshKey(part)) || this.catalog.kitParts.has(part.id)) return;
-      parts.push(part);
-    };
+  private async scanInventory(withSizes:boolean) {
+    const declared=[...this.catalog.kitParts.values()].filter(p=>!p.origin);
+    const known=new Set(declared.map(resourceMeshKey)),parts:KitPart[]=[];
+    const measurements=new Map<string,{meshSize?:number;pickCount:number}>();
+    function add(part:KitPart,meshSize:number|null,pickCount:number) {
+      part.meshSize=meshSize??undefined;part.pickCount=pickCount;
+      measurements.set(resourceMeshKey(part),{meshSize:part.meshSize,pickCount});
+      if (!known.has(resourceMeshKey(part)) || part.mesh.includes("/")) parts.push(part);
+    }
     if (this.stock.directory) {
-      const packed=await this.stock.read("MeshInventory","*", "");
+      const packed=await this.stock.read("MeshInventory",withSizes?"*":"names", "");
       if (!packed) throw Error("The stock reader could not list packed model meshes.");
-      for (const [scope,names] of Object.entries(packed)) for (const name of names) add(rawMesh(scope,name));
+      for (const [scope,{sizes,root}] of Object.entries(packed)) {
+        const names=Object.keys(sizes),children=new Map<string,number>();
+        for (const name of names) {
+          let i=name.indexOf("/");
+          while (i>=0) {
+            const parent=name.slice(0,i);
+            children.set(parent,(children.get(parent)??0)+1);
+            i=name.indexOf("/",i+1);
+          }
+        }
+        // A referenced transform can have children even if it has no renderer itself.
+        for (const [mesh,count] of children) measurements.set(resourceMeshKey(rawMesh(scope,mesh)),{pickCount:1+count});
+        measurements.set(resourceMeshKey(rawMesh(scope,root)),{pickCount:1+names.length});
+        for (const mesh of names) add(rawMesh(scope,mesh),sizes[mesh],mesh===root?names.length:1+(children.get(mesh)??0));
+      }
     }
     for (const file of this.catalog.filesByUri.values()) {
       if (!/\.(obj|fbx)$/i.test(file.rel)) continue;
@@ -58,26 +81,68 @@ export class KitAssets {
         scope=resource[1];
       }
       try {
-        let names:string[];
-        if (/\.obj$/i.test(file.rel)) {
-          const text=await readFile(file.full,"utf8");
-          const objects=new Set<string>();
-          let name="";
-          for (const line of text.split(/\r?\n/)) {
-            const header=/^\s*o\s+([^#]+)/.exec(line);
-            if (header) name=header[1].trim();
-            else if (name && /^\s*f\s+/.test(line)) objects.add(name);
+        const model=await this.meshes.model(file);
+        if (!model) continue;
+        const names=new Set<string>();
+        for (const object of model.objects) {
+          if (!object.faces.length || names.has(object.name)) continue;
+          names.add(object.name);
+          const low=[Infinity,Infinity,Infinity],high=[-Infinity,-Infinity,-Infinity];
+          if (withSizes) for (const face of object.faces) for (const i of face.indices) {
+            const v=model.vertices[i];
+            if (v) for (let axis=0;axis<3;axis++) {
+              low[axis]=Math.min(low[axis],v[axis]);high[axis]=Math.max(high[axis],v[axis]);
+            }
           }
-          names=[...objects];
-        } else {
-          const scene=readFbx(await readFile(file.full),"hierarchy");
-          names=[...new Set(scene.nodes.filter(n=>n.mesh>=0).map(n=>n.name))];
+          const span=Math.max(...high.map((v,i)=>v-low[i]));
+          add(rawMesh(scope,object.name,file),Number.isFinite(span)?span:null,1);
         }
-        for (const name of names) add(rawMesh(scope,name,file));
       } catch { /* Other donors remain browsable if an individual asset is unreadable. */ }
     }
     for (const part of parts) this.catalog.kitParts.set(part.id,part);
-    return parts;
+    const metrics:Record<string,{meshSize?:number;pickCount:number}>=Object.create(null);
+    const totals=new Map<string,number>();
+    for (const part of declared) {
+      const value=measurements.get(resourceMeshKey(part)) ?? {pickCount:1};
+      metrics[part.id]={...value};
+      totals.set(part.uri,(totals.get(part.uri)??0)+value.pickCount);
+    }
+    for (const part of declared) if (part.role==="Body") metrics[part.id].pickCount=totals.get(part.uri);
+    return {entries:parts,metrics};
+  }
+
+  async members(owners:KitPart[],cancelled:()=>boolean) {
+    const members:KitMember[]=[];
+    const geometry=new Map<string,KitGeometry>();
+    const hierarchies=new Map<string,StockMeshNode[]>();
+    for (const owner of owners) {
+      if (cancelled()) break;
+      const scope=modelResources(undefined,parse("[Models]\nResourcesFolder="+owner.folder+"\nResourcesRoot="+owner.root).sections[0])[0];
+      if (owner.origin==="loose" || !this.stock.directory || resourceFiles(this.catalog,scope).length) continue;
+      if (!hierarchies.has(scope.stem)) hierarchies.set(scope.stem,await this.stock.read("MeshHierarchy","*",scope.stem) ?? []);
+      const nodes=hierarchies.get(scope.stem);
+      if (!nodes?.length) continue;
+      let anchor=nodes.findIndex(n=>n.path===owner.mesh);
+      if (anchor<0 && nodes[0].name===owner.mesh) anchor=0;
+      if (anchor<0) continue;
+      for (const node of nodes) {
+        if (!node.drawable || node===nodes[anchor]) continue;
+        const chain:KitMember["chain"]=[];
+        let cursor=node;
+        while (cursor && cursor!==nodes[anchor]) {
+          chain.unshift({position:cursor.position,quaternion:cursor.quaternion,scale:cursor.scale});
+          cursor=nodes[cursor.parent];
+        }
+        if (!cursor || cancelled()) continue;
+        const part=rawMesh(scope.stem,node.path);
+        const data=geometry.get(part.id) ?? await this.load(part);
+        if (!data) continue;
+        geometry.set(part.id,data);
+        this.catalog.kitParts.set(part.id,part);
+        members.push({owner:owner.id,part,geometry:data,chain});
+      }
+    }
+    return members;
   }
 
   private async load(part:KitPart):Promise<KitGeometry> {
@@ -97,11 +162,7 @@ export class KitAssets {
         if (data) return data;
       }
     }
-    const packed=await this.stock.read("Mesh",part.mesh,resource.stem);
-    if (packed) {
-      const model=parseObj(packed.obj),object=model.objects.find(o=>o.faces.length);
-      if (object) return triangles(model,object);
-    }
+    return this.stock.read("MeshGeometry",part.mesh,resource.stem);
   }
 
   private async surface(part:KitPart):Promise<SurfacePaint> {
