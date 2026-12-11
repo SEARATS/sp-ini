@@ -1,3 +1,4 @@
+import {perspectiveFitDistance,placeOrbitCamera} from "./preview-camera";
 import type { ModelSourceChoice } from "./entity-resources";
 import { previewFbx } from "./fbx-scene";
 import { loadObjDiffuseMaps, previewObj } from "./obj-geometry";
@@ -784,10 +785,8 @@ function render() {
 
 function frame(fitVisibleRoutes=false) {
   const extent = fitVisibleRoutes && active && settings.objects && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
-  const halfAngle = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
-  const distance = Math.max(extent.radius,0.001) * 1.1 / Math.sin(halfAngle);
-  controls.target.copy(extent.center);
-  camera.position.set(1, 0.65, 1).normalize().multiplyScalar(distance).add(extent.center);
+  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001));
+  placeOrbitCamera(camera,controls,extent.center,distance);
   camera.near = bounds.radius / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
   controls.maxDistance = camera.far / 2;
