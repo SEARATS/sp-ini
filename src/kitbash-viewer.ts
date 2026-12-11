@@ -9,19 +9,20 @@ import {kitMaterialKey} from "./kitbash-material-key";
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState:()=>Partial<State>;setState:(state:State)=>void};
 const collections={
   hulls:{label:"Hulls",family:"Vessels"},aircraft:{label:"Aircraft",family:"Aircraft"},
-  munitions:{label:"Munitions",family:"Ammunition"},ground:{label:"Ground vehicles",family:"Land units"},airfields:{label:"Airfields",family:"Land units"}
+  munitions:{label:"Munitions",family:"Ammunition"},ground:{label:"Ground vehicles",family:"Land units"},statics:{label:"Statics",family:"Land units"}
 };
 type Tab=keyof typeof collections|"parts"|"kit";
 const collection=()=>collections[state.tab as keyof typeof collections];
 const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":"Submeshes");
 function inCollection(p:KitPart) {
-  return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="airfields" || p.airfield);
+  return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
 type State={advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const previous=api.getState();
 const state:State={advanced:false,include:[],exclude:[],tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
 const persist=()=>api.setState(state);
@@ -136,7 +137,7 @@ function observeThumbs() {
 }
 function header() {
   app.innerHTML='<header class="mast"><div class="brand">'+icon("library")+'<h1>Mesh browser</h1></div>'+
-    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["airfields","Airfields"],["parts","Submeshes"],["kit","My kit"]].map(([id,label])=>
+    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["statics","Statics"],["parts","Submeshes"],["kit","My kit"]].map(([id,label])=>
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
 }
@@ -161,7 +162,7 @@ function filtered() {
     if (!tokens.length) return true;
     let fields=searchFields.get(p);
     if (fields===undefined) {
-      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,...(p.nations??[])].join("\0").toLowerCase();
+      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,p.landSubtype,...(p.nations??[])].join("\0").toLowerCase();
       searchFields.set(p,fields);
     }
     return tokens.every(t=>fields.includes(t));
