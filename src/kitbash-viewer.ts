@@ -202,8 +202,11 @@ function nationFilters(nations:string[]) {
   return '<fieldset class="nation-rules"><legend>Nations</legend><input id="nation-search" type="search" aria-label="Find a nation" placeholder="Find a nation…" value="'+esc(nationQuery)+'"><div class="nation-list">'+
     choices.map(n=>{
       const rule=state.exclude.includes(n)?"exclude":state.include.includes(n)?"include":"any";
-      return '<label data-nation-row="'+esc(n)+'" '+(n.toLowerCase().includes(nationQuery.toLowerCase())?"":"hidden")+'><span>'+esc(n)+'</span><select data-nation="'+esc(n)+'" aria-label="Rule for '+esc(n)+'">'+
-        ["any","include","exclude"].map(value=>'<option value="'+value+'" '+(rule===value?"selected":"")+'>'+({any:"Any",include:"Include",exclude:"Exclude"})[value]+'</option>').join("")+'</select></label>';
+      const buttons=["include","exclude"].map(action=>{
+        const label=action==="include"?"Include":"Exclude";
+        return '<button data-act="'+action+'" aria-label="'+label+' '+esc(n)+'" aria-pressed="'+(rule===action)+'">'+label+'</button>';
+      }).join("");
+      return '<div class="nation-row" data-nation-row="'+esc(n)+'" '+(n.toLowerCase().includes(nationQuery.trim().toLowerCase())?"":"hidden")+'><span>'+esc(n)+'</span>'+buttons+'</div>';
     }).join("")+'</div></fieldset>';
 }
 function library() {
@@ -219,12 +222,12 @@ function library() {
     '<span class="sort-controls"><select id="order" aria-label="Sort models">'+Object.entries(orders).map(([id,label])=>'<option value="'+id+'" '+(state.order===id?"selected":"")+'>'+label+'</option>').join("")+'</select>'+
     directionButton()+'</span>'+
     '</div><details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
-    '<select id="source" aria-label="Filter by source">'+options(sources,state.source,"All sources")+'</select>'+
+    '<fieldset class="source-rules"><legend>Model filters</legend><select id="source" aria-label="Filter by source">'+options(sources,state.source,"All sources")+'</select>'+
     (state.tab==="parts" ? '<select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select>' : "")+
     (units ? '<select id="hullClass" aria-label="Filter by class">'+options([...new Set(pool.map(p=>p.hullClass).filter(Boolean))].sort(),state.hullClass,state.tab==="hulls"?"All vessel classes":"All classes")+'</select>' : "")+
-    (!units ? '<fieldset class="lod-rules"><legend>Mesh detail</legend><label><input id="hideLod1" type="checkbox" '+(state.hideLod1?"checked":"")+'> Hide LOD1 meshes</label><label><input id="hideLod2" type="checkbox" '+(state.hideLod2?"checked":"")+'> Hide LOD2 meshes</label></fieldset>' : "")+
-    nationFilters(nations)+btn("clearAdvanced","Clear filters","clear-all")+'</div></details><div id="results"></div>';
+    '</fieldset>'+(!units ? '<fieldset class="lod-rules"><legend>Mesh detail</legend><label><input id="hideLod1" type="checkbox" '+(state.hideLod1?"checked":"")+'> Hide LOD1 meshes</label><label><input id="hideLod2" type="checkbox" '+(state.hideLod2?"checked":"")+'> Hide LOD2 meshes</label></fieldset>' : "")+
+    nationFilters(nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
   drawCards();persist();
 }
@@ -459,12 +462,6 @@ app.addEventListener("input",e=>{
 });
 app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
-  if (input.dataset.nation) {
-    const nation=input.dataset.nation;
-    state.include=state.include.filter(n=>n!==nation);state.exclude=state.exclude.filter(n=>n!==nation);
-    if (input.value==="exclude" || input.value==="include") state[input.value].push(nation);
-    state.page=0;drawCards();return;
-  }
   if (input.id==="hideLod1" || input.id==="hideLod2") {
     state[input.id]=(input as unknown as HTMLInputElement).checked;
     state.page=0;drawCards();return;
@@ -482,6 +479,14 @@ app.addEventListener("click",async e=>{
   if (!b || b.disabled) return;
   const a=b.dataset.act,p=byId.get(b.dataset.id)??selected;
   switch(a) {
+    case "include":case "exclude": {
+      const row=b.closest<HTMLElement>("[data-nation-row]"),nation=row.dataset.nationRow;
+      const enable=!state[a].includes(nation);
+      state.include=state.include.filter(n=>n!==nation);state.exclude=state.exclude.filter(n=>n!==nation);
+      if (enable) state[a].push(nation);
+      for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed",String(enable && button===b));
+      state.page=0;drawCards();break;
+    }
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":case "clearAdvanced":
