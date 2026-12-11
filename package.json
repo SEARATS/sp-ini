@@ -439,6 +439,12 @@
           "default": "",
           "description": "Optional path to Sea Power's usersettings.ini. Leave empty to use the Windows player profile."
         },
+        "seapowerIni.gameSettings.previewPlaybackSpeed": {
+          "type": "number",
+          "enum": [0.25, 0.5, 1, 2, 4],
+          "default": 1,
+          "description": "Playback speed for the rotating sensor hover animation. 1 plays at game speed."
+        },
         "seapowerIni.gameSettings.previewSide": {
           "type": "string",
           "enum": ["player", "hostile"],
