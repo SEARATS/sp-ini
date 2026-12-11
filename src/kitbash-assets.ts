@@ -9,14 +9,14 @@ import {type MeshFiles} from "./meshes";
 import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
 import {meshLibraryThumbnail} from "./section-preview";
-import {partDiffuse} from "./part-material";
+import {appearanceTexture,partDiffuse} from "./part-material";
 import {resize,type Materials} from "./materials";
 import type {StockAssets,StockMeshNode} from "./stock-assets";
 import {rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey} from "./kitbash-material-key";
 
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
-export interface KitAssetRequest {id:string;kind:"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
+export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
@@ -230,8 +230,10 @@ export class KitAssets {
     const part=this.catalog.kitParts.get(request.id);
     if (!part) return {error:"This part is no longer in the library."};
     if (request.kind==="texture") {
-      const {maps,groups,error}=await this.paint(part);
+      const override=request.appearanceTexture && await appearanceTexture(request.appearanceTexture,this.catalog,this.materials,this.stock);
+      const {maps,groups,error}:SurfacePaint=override ? {maps:[override]} : await this.paint(part);
       const alpha=maps.map(image=>{
+        if (override && request.opaque) return "opaque";
         let mode:"opaque"|"cutout"="opaque";
         for (let i=3;i<(image?.data.length??0);i+=4) {
           const a=image.data[i];if (a>0 && a<255) return "blend";if (!a) mode="cutout";

@@ -82,6 +82,9 @@ test("geometry is available before materials; shared geometry keeps each diffuse
   assert.ok(a.image && b.image);assert.notEqual(a.image,b.image);assert.notEqual(a.image,clay.image);
   const r=await assets.get({kind:"texture",id:red.id}),s=await assets.get({kind:"texture",id:blue.id});
   assert.notEqual(r.paint.maps[0],s.paint.maps[0]);assert.equal(materialReads,2);
+  const switched=await assets.get({kind:"texture",id:red.id,appearanceTexture:"liveries/blue.png",opaque:true});
+  assert.equal(switched.paint.maps[0],s.paint.maps[0]);
+  assert.deepEqual((await assets.get({kind:"texture",id:red.id})).paint,r.paint);
 });
 
 test("packed group picks preserve the child path and intermediate transform, excluding siblings",async t=>{

@@ -28,3 +28,12 @@ export async function partDiffuse(entry:IniEntry, doc:ReturnType<typeof parse>, 
   const image = await resolvedDiffuse(stock,materials,catalog,file,entry.value,path.join(folder,entry.value));
   return {image,missing};
 }
+
+export async function appearanceTexture(override:string, catalog:Catalog, materials:Materials, stock:StockAssets) {
+  const paths = /\.(png|jpe?g)$/i.test(override) ? [override] : [override+".png",override+".jpg",override+".jpeg"];
+  const loose = catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
+  return catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
+    const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g)$/i,""),materials.fullTextures);
+    if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
+  });
+}
