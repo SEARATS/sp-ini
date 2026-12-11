@@ -100,3 +100,10 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .rule-chips:not(:empty){padding:4px 0}
 .rule-chips button{background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);border-radius:3px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
 .rule-chips button .codicon{font-size:12px}
+.similar-bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:6px 0}
+.mesh-variants{border-top:1px solid var(--line);font-size:12px}
+.mesh-variants summary,.tag-evidence summary{cursor:pointer;padding:5px 10px}
+.mesh-variants[open]{max-height:180px;overflow:auto}
+.mesh-variants button{display:block;width:100%;padding:4px 10px;text-align:left;overflow-wrap:anywhere}
+.mesh-variants button:hover{background:var(--hover)}
+.tag-evidence{margin:6px 0;color:var(--muted)}

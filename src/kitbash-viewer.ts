@@ -1,3 +1,4 @@
+import {geometryTags,shapeDistance} from "./kitbash-profile";
 import {inventoryParts} from "./kitbash-inventory";
 import "./kitbash-viewer.css";
 import {KitStage,type KitAngle} from "./kitbash-stage";
@@ -158,6 +159,13 @@ function header() {
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
 }
+let similar:KitPart,matchSubsystem=false;
+let previousSearch:Pick<State,"query"|"tab"|"page"|"systemTags">;
+function findSimilar(part:KitPart) {
+  if (!part?.profile) return;
+  if (!similar) previousSearch={query:state.query,tab:state.tab,page:state.page,systemTags:state.systemTags};
+  similar=part;matchSubsystem=false;state.systemTags=emptyRules();state.query="";state.page=0;state.tab="parts";library();
+}
 let sortedKey="",sortedParts:KitPart[]=[];
 let searchFields=new WeakMap<KitPart,string>();
 function filtered() {
@@ -250,27 +258,45 @@ function library() {
     '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
     '<span class="sort-controls"><select id="order" aria-label="Sort models">'+Object.entries(orders).map(([id,label])=>'<option value="'+id+'" '+(state.order===id?"selected":"")+'>'+label+'</option>').join("")+'</select>'+
     directionButton()+'</span>'+
-    '</div><details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
+    '</div>'+(similar?'<div class="similar-bar">Similar to '+esc(title(similar))+' '+(similar.systemTags?.length?'<label><input id="match-system" type="checkbox" '+(matchSubsystem?'checked':'')+'> Match subsystem</label>':'')+btn("endSimilar","Clear similarity","close")+'</div>':'')+'<details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
     facetFilter("sources","Sources",sources)+
     (state.tab==="parts" ? '<fieldset class="source-rules"><legend>Model filters</legend><select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select></fieldset>' : "")+
     (units ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
-    (!units ? facetFilter("shapeTags","Geometry",["Simple","Box","Rectangular prism"]) : "")+
+    (!units ? facetFilter("shapeTags","Geometry",geometryTags) : "")+
     (!units ? facetFilter("systemTags","Subsystem",pool.flatMap(p=>p.systemTags ?? [])) : "")+
     (!units ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
     (!units ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
     facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
+  if (similar) {
+    $<HTMLSelectElement>("order").disabled=true;
+    $("order").closest<HTMLElement>(".sort-controls").hidden=true;
+  }
   drawCards();persist();
 }
 const pageSize=24;
 function drawCards() {
   const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
-  const filteredParts=filtered();
-  const pages=Math.max(1,Math.ceil(filteredParts.length/pageSize));
+  let filteredParts=filtered();
+  if (similar) {
+    const ranked=filteredParts.filter(p=>p.profile && p.profile.geometryId!==similar.profile.geometryId &&
+      (!matchSubsystem || p.systemTags?.some(tag=>similar.systemTags?.includes(tag))))
+      .map(p=>({part:p,score:shapeDistance(similar.profile.dimensions,p.profile.dimensions)}));
+    ranked.sort((a,b)=>a.score-b.score);
+    filteredParts=ranked.map(r=>r.part);
+  }
+  const groups=new Map<string,KitPart[]>();
+  if (state.tab==="parts") for (const part of filteredParts) {
+    const key=part.profile && part.pickCount===1 ? part.profile.geometryId : part.id;
+    if (!groups.has(key)) groups.set(key,[]);
+    groups.get(key).push(part);
+  }
+  const cards=state.tab==="parts"?Array.from(groups.values(),g=>g[0]):filteredParts;
+  const pages=Math.max(1,Math.ceil(cards.length/pageSize));
   state.page=Math.max(0,Math.min(state.page,pages-1));persist();
-  const slice=filteredParts.slice(state.page*pageSize,(state.page+1)*pageSize);
+  const slice=cards.slice(state.page*pageSize,(state.page+1)*pageSize);
   const showSource=filteredParts.some(p=>p.source!==filteredParts[0]?.source);
   const pagination='<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
@@ -282,19 +308,26 @@ function drawCards() {
       const hull=p.role==="Body",has=saved.has(p.id),subCount=(donors.get(p.uri)??[]).filter(x=>x.role==="Submodel").length;
       const metric=state.order==="size" ? (p.meshSize==null?"Size unavailable":num(p.meshSize)+" model units") :
         state.order==="count" ? (p.pickCount==null?"Count pending":num(p.pickCount)+" pickable "+(p.pickCount===1?"part":"parts")) : "";
-      return '<article class="card"><button class="card-main" data-act="inspect" data-id="'+p.id+'"><div class="plate">'+
+      const context=p.profile && !collection()?' data-vscode-context="'+esc(JSON.stringify({kitbashSimilarId:p.id}))+'"':"";
+      return '<article class="card"'+context+'><button class="card-main" data-act="inspect" data-id="'+p.id+'"><div class="plate">'+
         '<img alt="" data-thumb="'+p.id+'"><span class="plate-fallback">'+icon("symbol-misc")+'<small>Preview unavailable</small></span></div>'+
         '<div class="card-text"><strong title="'+esc(title(p))+'">'+esc(title(p))+'</strong><span>'+esc(metric || (hull ? [p.hullClass,num(subCount)+" submeshes"].filter(Boolean).join(" · ") : p.hullName || p.donor))+(showSource?' &middot; '+esc(p.source):'')+'</span></div></button>'+
-        '<button class="pin" data-act="save" data-id="'+p.id+'" aria-pressed="'+has+'" aria-label="'+(has?"Remove from":"Add to")+' kit" title="'+(has?"Remove from":"Add to")+' kit">'+icon(has?"check":"add")+'</button></article>';
+        '<button class="pin" data-act="save" data-id="'+p.id+'" aria-pressed="'+has+'" aria-label="'+(has?"Remove from":"Add to")+' kit" title="'+(has?"Remove from":"Add to")+' kit">'+icon(has?"check":"add")+'</button>'+variants(p)+'</article>';
     }).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' :
     '<div class="empty">'+icon(state.tab==="kit"?"archive":"search")+'<h3>'+(state.tab==="kit" && !saved.size?"Your kit is empty":entries.length?"No matching meshes":"No indexed meshes")+'</h3><p>'+
     (state.tab==="kit" && !saved.size?"Add parts from a hull or the submesh library.":entries.length?"Try a shorter search or clear the filters.":"Open a Sea Power project or configure the game directory to browse donor meshes.")+'</p>'+
     (state.query || count ? btn("reset","Clear filters","clear-all","secondary") : state.tab==="kit"?btn("parts","Browse submeshes","library","secondary"):"")+'</div>');
   observeThumbs();
+  function variants(part:KitPart) {
+    const rows=part.profile && groups.get(part.profile.geometryId);
+    if (!rows || rows.length<2 || part.pickCount!==1) return "";
+    return '<details class="mesh-variants"><summary>'+num(rows.length)+' references</summary>'+rows.map(p=>
+      btn("inspect",[p.donor,p.section,p.material,p.diffuse].filter(Boolean).join(" · "),"go-to-file","","data-id="+p.id)).join("")+'</details>';
+  }
 }
 function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
-function tab(value:Tab) {state.tab=value;state.query=state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();}
+function tab(value:Tab) {similar=undefined;state.tab=value;state.query=state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
@@ -302,14 +335,35 @@ function metadata(p:KitPart) {
   const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel],["Geometry",p.shapeTags?.join(" · ")],["Subsystem",p.systemLabels?.join(" · ")]];
   return '<dl>'+rows.filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd title="'+esc(v)+'">'+esc(v)+'</dd>').join("")+'</dl>';
 }
+function tagEvidence(p:KitPart) {
+  const dims=p.profile?.dimensions;
+  const terms=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+  const matched=(values:string[])=>values.filter(v=>v && terms.some(t=>v.toLowerCase().includes(t))).join(" · ");
+  const rows=[
+    ["Matching mesh or donor",matched([p.mesh,p.section,p.donor,p.material,p.hullName,p.hullClass,p.rel])],
+    ["Matching tags",matched([...(p.systemTags??[]),...(p.shapeTags??[])])],
+    ["Matching system names",matched(p.systemLabels??[])],
+    ["Dimensions (model units)",dims?.map(v=>Number(v.toPrecision(4))).join(" × ")],
+    ["Geometry rules",p.shapeTags?.map(t=>({
+      Simple:"32 triangles or fewer",Box:"six closed rectangular faces","Rectangular prism":"verified box geometry",
+      Long:"length ≥ 3 × width",Thin:"length ≥ 8 × thickness",Wide:"width ≥ half the length of a flat mesh",Flat:"width ≥ 4 × thickness","Flat panel":"coplanar within measurement tolerance"
+    })[t]).filter(Boolean).join(" · ")],
+    ["Donor INI sections",p.bindingSections?.join(", ")],["Localized names",p.localizedNames?.join(", ")]
+  ].filter(([,v])=>v);
+  return rows.length?'<details class="tag-evidence"><summary>Why this matched</summary><dl>'+rows.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl></details>':"";
+}
 function updatePart() {
   if (!selected) return;
+  if (selected.role==="Submodel" && inventory==="idle") {
+    inventory="loading";
+    api.postMessage({type:"inventory",withSizes:false});
+  }
   const member=memberRows.find(m=>m.node===selectedNode);
   const children=memberRows.filter(m=>m.owner.id===selected.id);
   $("pick").innerHTML='<span class="section-label">'+(member?"NAMED MESH":children.length?"MESH GROUP":assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(member?title(selected):assembly?selected.section:title(selected))+'</h3>'+
     (member?'<p class="membership">Part of '+esc(member.owner.section)+'</p>':children.length?'<p class="membership">'+num(children.length)+' named '+(children.length===1?'child':'children')+'</p>':'')+
     '<div class="actions">'+savedButton(selected)+btn("copy","Copy INI","copy","secondary")+'</div>'+
-    metadata(selected)+(usesAirbaseRadarAtlas(selected)?'<p>The stock INI assigns a ship-parts atlas. Toggle Textures to inspect the mapping.</p>':'')+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
+    metadata(selected)+tagEvidence(selected)+(selected.profile?btn("similar","Find similar","search","secondary",'data-id="'+selected.id+'"'):"")+(usesAirbaseRadarAtlas(selected)?'<p>The stock INI assigns a ship-parts atlas. Toggle Textures to inspect the mapping.</p>':'')+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
   if (assembly || memberRows.length) {
     stage?.select(selectedNode,solo);
     $("solo")?.setAttribute("aria-pressed",String(solo));
@@ -426,6 +480,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
       if (!owner) continue;
       const node=owner.id+"/"+member.part.id;
       stage.addMember(member,nodeFor(owner),node);
+      member.part.profile ??= byId.get(member.part.id)?.profile;
       member.part.shapeTags ??= byId.get(member.part.id)?.shapeTags;
       byId.set(member.part.id,member.part);
       memberRows.push({owner,node,part:member.part});bindings.push({part:member.part,node});
@@ -499,6 +554,7 @@ app.addEventListener("input",e=>{
 });
 app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
+  if (input.id==="match-system") {matchSubsystem=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
   if (input.id==="angle") {stage?.view(input.value as KitAngle);return;}
   if (input.id==="order") {
     state.order=input.value;state.descending=needsMetrics();state.page=0;
@@ -512,6 +568,8 @@ app.addEventListener("click",async e=>{
   if (!b || b.disabled) return;
   const a=b.dataset.act,p=byId.get(b.dataset.id)??selected;
   switch(a) {
+    case "similar":findSimilar(p);break;
+    case "endSimilar":similar=undefined;Object.assign(state,previousSearch);library();break;
     case "addRule": {
       const picker=$(b.getAttribute("aria-controls"));
       picker.hidden=!picker.hidden;b.setAttribute("aria-expanded",String(!picker.hidden));
@@ -534,7 +592,7 @@ app.addEventListener("click",async e=>{
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":case "clearAdvanced":
-      if (a==="reset") state.query="";
+      if (a==="reset") {similar=undefined;state.query="";}
       state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
@@ -585,6 +643,7 @@ document.addEventListener("keydown",e=>{
 });
 window.addEventListener("message",e=>{
   const m=e.data;
+  if (m.type==="similar") {findSimilar(byId.get(m.id));return;}
   if (m.type==="asset") {const p=pending.get(m.ticket);pending.delete(m.ticket);p?.resolve(m.data??{});return;}
   if (m.type==="notice") {notify(m.text);return;}
   if (m.type==="libraryError") {loading(m.error);return;}
@@ -605,7 +664,10 @@ window.addEventListener("message",e=>{
       if (existing.has(p.id)) {Object.assign(existing.get(p.id),p);continue;}
       entries.push(p);byId.set(p.id,p);if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);
     }
-    if (!detail && (!collection() || needsMetrics())) {
+    if (detail) {
+      if (selected && byId.get(selected.id)?.profile) selected.profile=byId.get(selected.id).profile;
+      updatePart();
+    } else if (!collection() || needsMetrics()) {
       const input=$("query") as HTMLInputElement,focus=document.activeElement===input,caret=input?.selectionStart;
       library();
       if (focus) {const next=$<HTMLInputElement>("query");next.focus();next.setSelectionRange(caret,caret);}

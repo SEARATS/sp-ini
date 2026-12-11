@@ -125,5 +125,8 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     <body><main id="app" aria-label="Kitbash mesh browser"></main><div id="notice" role="status" aria-live="polite"></div>
     <script nonce="${nonce}" src="${asset("kitbash-viewer.js")}"></script></body></html>`;
   });
-  context.subscriptions.push(command,{dispose:()=>panel?.dispose()});
+  const similar=vscode.commands.registerCommand("seapower-ini.findSimilarMesh",args=>{
+    if (typeof args?.kitbashSimilarId==="string") void panel?.webview.postMessage({type:"similar",id:args.kitbashSimilarId});
+  });
+  context.subscriptions.push(command,similar,{dispose:()=>panel?.dispose()});
 }

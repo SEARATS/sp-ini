@@ -38,3 +38,31 @@ export function isBoxMesh(positions:ArrayLike<number>) {
 }
 
 export const simpleTags=["Simple"],boxTags=["Simple","Box","Rectangular prism"];
+
+// Choose the tightest frame formed by a face normal and one of its edges.
+// For sheets, area breaks ties between frames whose volume is effectively zero.
+export function orientedDimensions(positions:ArrayLike<number>) {
+  const points:Vector3[]=[];
+  for (let i=0;i<positions.length;i+=3) points.push(new Vector3().fromArray(positions,i));
+  let best:number[],score=Infinity;
+  const frames=new Set<string>();
+  for (let i=0;i+2<points.length;i+=3) {
+    const tri=points.slice(i,i+3);
+    const normal=tri[1].clone().sub(tri[0]).cross(tri[2].clone().sub(tri[0])).normalize();
+    if (!normal.lengthSq()) continue;
+    for (let j=0;j<3;j++) {
+      const axis=tri[(j+1)%3].clone().sub(tri[j]).normalize();
+      const axes=[axis,normal,normal.clone().cross(axis)];
+      const key=axes.map(v=>v.toArray().map(n=>Math.round(n*1e6)).join(",")).join("/");
+      if (frames.has(key)) continue;
+      frames.add(key);
+      const dims=axes.map(v=>{
+        const projections=points.map(p=>v.dot(p));
+        return Math.max(...projections)-Math.min(...projections);
+      }).sort((a,b)=>b-a);
+      const value=dims[0]*dims[1]*Math.max(dims[2],dims[0]*1e-7);
+      if (value<score) {score=value;best=dims;}
+    }
+  }
+  return best;
+}

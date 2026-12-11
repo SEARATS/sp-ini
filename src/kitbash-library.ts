@@ -1,3 +1,4 @@
+import type {MeshProfile} from "./kitbash-profile";
 import {bindMeshSystems,type MeshSystem} from "./kitbash-systems";
 import {createHash} from "node:crypto";
 import {posix as path} from "node:path";
@@ -9,7 +10,9 @@ export interface KitPart {
   id:string; mesh:string; section:string; donor:string; source:string; family:string;
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
+  profile?:MeshProfile;
   shapeTags?:string[];
+  bindingSections?:string[];localizedNames?:string[];
   systems?:MeshSystem[];systemTags?:string[];systemLabels?:string[];
   primary?:{folder:string;root:string};
   origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;
