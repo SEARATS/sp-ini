@@ -75,6 +75,9 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         await context.workspaceState.update(savedKey,ids);
         return;
       }
+      if (message.type==="airfieldPreview" && part.airfield) {
+        await vscode.commands.executeCommand("seapower-ini.previewEntity",vscode.Uri.parse(part.uri));return;
+      }
       if (message.type==="source") {
         try {
           if (part.origin==="packed") return;

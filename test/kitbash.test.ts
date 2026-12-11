@@ -147,3 +147,11 @@ test("a unit card includes visible instances in their parent frames and omits hi
   for (let pixel=0;pixel<image.width*image.height;pixel++) if (image.data[pixel*4+3]) columns[pixel%image.width]=true;
   assert.equal(columns.filter((filled,i)=>filled && !columns[i-1]).length,2);
 });
+
+test("a land airbase tagged Ground+Vehicle is browsable with its placed parts as an airfield",()=>{
+  const donor={...file,rel:"land_units/station.ini"};
+  const parts=donorMeshes(donor,parse("[General]\nLandUnitSubType=Airbase // game subtype\n[Tacview]\nTag=Ground+Vehicle\n"+ini));
+  assert.ok(parts.length>1);
+  assert.ok(parts.every(p=>p.airfield && !p.groundVehicle));
+  assert.ok(donorMeshes(file,parse(ini)).every(p=>!p.airfield));
+});

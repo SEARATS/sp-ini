@@ -9,7 +9,7 @@ export interface KitPart {
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
   origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;
-  nations?:string[]; hullName?:string; hullClass?:string; groundVehicle?:boolean; meshSize?:number; pickCount?:number;
+  nations?:string[]; hullName?:string; hullClass?:string; groundVehicle?:boolean; airfield?:boolean; meshSize?:number; pickCount?:number;
 }
 
 export function donorNations(doc:ReturnType<typeof parse>) {
@@ -30,7 +30,8 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
   const family=({vessels:"Vessels",aircraft:"Aircraft",land_units:"Land units",ammunition:"Ammunition",biologic:"Biologics"})[category] ??
     ({vessel:"Vessels",submarine:"Vessels",aircraft:"Aircraft",helicopter:"Aircraft",landunit:"Land units"})[unit] ?? "Other";
   const tag=field(doc.sections.find(s=>/^tacview$/i.test(s.name)),"tag")?.value ?? "";
-  const groundVehicle=family==="Land units" && (/^(true|1|yes)$/i.test(field(general,"ismobile")?.value ?? "") ||
+  const airfield=family==="Land units" && /^airbase$/i.test(field(general,"landunitsubtype")?.value ?? "");
+  const groundVehicle=family==="Land units" && !airfield && (/^(true|1|yes)$/i.test(field(general,"ismobile")?.value ?? "") ||
     /^mobileunit$/i.test(field(general,"landunitsubtype")?.value ?? "") || tag.split("+").some(t=>t.trim().toLowerCase()==="vehicle"));
   const nations=donorNations(doc);
   const parts:KitPart[]=[];
@@ -48,7 +49,7 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
     const diffuse=field(section,"materialtexturediffuse")?.value ?? "";
     const scale=field(section,"scale")?.value ?? "";
     const id=createHash("sha256").update(JSON.stringify([file.uri,section.name,mesh.value])).digest("hex").slice(0,32);
-    parts.push({id,nations,groundVehicle,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
+    parts.push({id,nations,groundVehicle,airfield,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
       line:section.source?.line ?? section.line,sourceUri:section.source?.uri,
       root,folder,material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
       normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});
