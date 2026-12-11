@@ -8,6 +8,7 @@ export interface KitPart {
   id:string; mesh:string; section:string; donor:string; source:string; family:string;
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
+  primary?:{folder:string;root:string};
   origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;
   nations?:string[]; hullName?:string; hullClass?:string; groundVehicle?:boolean; airfield?:boolean; landSubtype?:string; meshSize?:number; pickCount?:number;
 }
@@ -19,9 +20,10 @@ export function donorNations(doc:ReturnType<typeof parse>) {
 
 /** Index references, not vertex buffers. A donor's material and texture override are part of the reference. */
 export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPart[] {
-  const models=doc.sections.find(s=>/^models$/i.test(s.name));
+  const sections=new Map(doc.sections.map(section=>[section.name.toLowerCase(),section]));
+  const models=sections.get("models");
   if (!models) return [];
-  const submodels=doc.sections.find(s=>/^submodels$/i.test(s.name));
+  const submodels=sections.get("submodels");
   const declared=new Set((submodels?.keys ?? models.keys.filter(k=>/^submodel(?:\d|_)/i.test(k.name))).map(k=>k.value.toLowerCase()));
   const donor=path.basename(file.rel.replaceAll("\\","/")).replace(/\.ini$/i,"");
   const category=file.rel.toLowerCase().replaceAll("\\","/").split("/").at(-2);
@@ -38,7 +40,7 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
       !landSubtype && tag.split("+").some(t=>t.trim().toLowerCase()==="vehicle"));
   const nations=donorNations(doc);
   const parts:KitPart[]=[];
-  for (const section of doc.sections) {
+  for (const section of sections.values()) {
     const body=section===models;
     if (!body && !declared.has(section.name.toLowerCase())) continue;
     const mesh=body ? field(models,"resourcesmesh") ?? field(models,"mesh") : field(section,"mesh");
@@ -54,7 +56,8 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
     const id=createHash("sha256").update(JSON.stringify([file.uri,section.name,mesh.value])).digest("hex").slice(0,32);
     parts.push({id,nations,groundVehicle,airfield,landSubtype,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
       line:section.source?.line ?? section.line,sourceUri:section.source?.uri,
-      root,folder,material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
+      root,folder,primary:alternate ? {folder:field(models,"resourcesfolder")?.value ?? "",root:field(models,"resourcesroot")?.value ?? field(models,"resourcesmesh")?.value ?? ""} : undefined,
+      material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
       normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});
   }
   return parts;

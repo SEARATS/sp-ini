@@ -8,7 +8,7 @@ import { Materials } from "./materials";
 import { MeshFiles } from "./meshes";
 import { referenceContext } from "./references";
 import { appearanceTexture, partDiffuse } from "./part-material";
-import { StockAssets } from "./stock-assets";
+import { StockAssets, stockHierarchies, stockMeshNode } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
 import { entityResourceSources } from "./entity-resources";
@@ -72,10 +72,35 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
   const hoverSection=hover?.id, flightHover=flightSection.test(hoverSection ?? "");
   const parts=definitions.map(d=>d.part);
+  const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
+  if (stock?.directory) {
+    const hierarchy=stockHierarchies(stock);
+    const worldScales=new Map<string,typeof parts[number]["scale"]>();
+    for (const {part,mesh} of definitions) {
+      signal.throwIfAborted();
+      const parent=worldScales.get(part.parent) ?? [1,1,1];
+      if (mesh && !part.collider && !field(mesh.section,"scale") && !/^dummy$/i.test(mesh.value)) {
+        const roots=modelResources(mesh.section,models);
+        for (const root of roots) {
+          if (resources.groups.has(root.key)) {
+            // The loose source owns its transforms. Only continue if this name is missing there.
+            if (root===roots.at(-1) || await readPart(root,mesh.value)) break;
+            continue;
+          }
+          const node=stockMeshNode(await hierarchy(root.stem),mesh.value);
+          if (!node) continue;
+          // Instantiated parts retain their scale when Unity parents them. An authored
+          // INI Scale instead sets localScale after parenting.
+          part.scale=node.scale.map((v,i)=>parent[i] ? v/parent[i] : v) as typeof part.scale;
+          break;
+        }
+      }
+      worldScales.set(part.id,part.scale.map((v,i)=>v*parent[i]) as typeof part.scale);
+    }
+  }
   if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
   const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
-  const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
   async function chooseModel(key:string) {
     const choice = resources.choices.find(c=>c.key===key);
     const files = resources.groups.get(key);
