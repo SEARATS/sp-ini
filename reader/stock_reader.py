@@ -150,6 +150,34 @@ class StockArchive:
                               if self.mesh_object(path, name) is not None)
         return sorted(owners)
 
+    def mesh_inventory(self):
+        """List reusable GameObject paths without decoding vertices or textures."""
+        result = {}
+        for root_id, scopes in self.prefab_paths.items():
+            paths = []
+            pending = [(self.prefabs[root_id], "")]
+            visited = set()
+            while pending:
+                obj, prefix = pending.pop()
+                if obj.path_id in visited:
+                    continue
+                visited.add(obj.path_id)
+                go = obj.read()
+                for component in go.m_Component:
+                    ptr = component.component
+                    if ptr.type.name in ("MeshFilter", "SkinnedMeshRenderer") and ptr.read().m_Mesh.m_PathID:
+                        paths.append(prefix or go.m_Name)
+                        break
+                transform = next((c.component for c in go.m_Component if c.component.type.name in ("Transform", "RectTransform")), None)
+                for link in transform.read().m_Children if transform else ():
+                    child = self.prefabs.get(link.read().m_GameObject.m_PathID)
+                    if child:
+                        pending.append((child, (prefix + "/" if prefix else "") + (child.peek_name() or "")))
+            if paths:
+                for scope in scopes:
+                    result[scope] = sorted(set(paths))
+        return result
+
     def find(self, kind, name, scope):
         candidates = self.names.get((kind, name.casefold()), [])
         if len(candidates) != 1:
@@ -168,6 +196,36 @@ class StockArchive:
 
     def read(self, query):
         kind, name = query["kind"], query["name"]
+        if kind == "MeshInventory":
+            return self.mesh_inventory()
+        if kind == "MeshSurface":
+            obj = self.mesh_object(query["scope"], name)
+            if obj is None:
+                return None
+            components = {c.component.type.name: c.component for c in obj.read().m_Component}
+            renderer = components.get("MeshRenderer") or components.get("SkinnedMeshRenderer")
+            if not renderer:
+                return None
+            images = []
+            for binding in renderer.read().m_Materials:
+                image = None
+                if binding.m_PathID:
+                    slots = dict(binding.read().m_SavedProperties.m_TexEnvs)
+                    for key in ("_BaseMap", "_BaseColorMap", "_MainTex"):
+                        slot = slots.get(key)
+                        if slot and slot.m_Texture.m_PathID and slot.m_Texture.type.name == "Texture2D":
+                            image = self.image(slot.m_Texture.read())
+                            break
+                images.append(image)
+            if not any(images):
+                return None
+            counts = []
+            if len(images) > 1:
+                source = components.get("MeshFilter") or renderer
+                handler = MeshHandler(source.read().m_Mesh.read())
+                handler.process()
+                counts = [len(tris) * 3 for tris in handler.get_triangles()]
+            return {"images": images, "counts": counts}
         if kind == "MeshOwners":
             return self.mesh_owners(name)
         if kind in ("Mesh", "MeshExists"):

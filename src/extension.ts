@@ -20,6 +20,7 @@ import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
+import {registerKitbashBrowser} from "./kitbash-editor";
 let client;
 let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
 
@@ -142,6 +143,7 @@ async function activate(context) {
         }
       } });
   await client.start();
+  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),indexed.event);
   const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
   context.subscriptions.push(gameSettings.onChange(sendGameSettings));
   sendGameSettings();

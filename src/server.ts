@@ -19,6 +19,8 @@ import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { containingGame, roots } from "./roots";
 import { Catalog, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
+import {KitAssets,type KitAssetRequest} from "./kitbash-assets";
+import {donorMeshes} from "./kitbash-library";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
 import { colliderType, type MeshTags } from "./mesh-names";
@@ -206,6 +208,55 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
   options.missingEntries=settings;
   missing=new MissingEntries(settings);
   parsed.forEach((_,uri)=>publish(uri));
+});
+let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:Promise<void>;
+connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
+  await building;
+  const index=catalog;
+  if (kitCatalog!==index) {
+    kitCatalog=index;
+    kitAssets=new KitAssets(index,meshes,materials,stock);
+    kitInherited=(async ()=>{
+      for (const file of index.kitTemplates) {
+        const source=await materials.readIni(file);
+        if (!source) continue;
+        const doc=await entityDocument(source.lines.join("\n"),file.uri,index,materials).catch(()=>source);
+        if (doc) for (const part of donorMeshes(file,doc)) index.kitParts.set(part.id,part);
+      }
+    })();
+  }
+  await kitInherited;
+  const lang=locale?.toLowerCase().split("-")[0] || "en";
+  const names=index.cardDictionaries.get("language_"+({zh:"cn",vi:"vn"}[lang] || lang)+"/vessel_names");
+  const english=index.cardDictionaries.get("language_en/vessel_names");
+  return [...index.kitParts.values()].filter(part=>!part.origin).map(part=>{
+    if (part.family!=="Vessels") return part;
+    const key=part.donor.toLowerCase(),local=names?.get(key),fallback=english?.get(key);
+    return {...part,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
+      hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
+  });
+});
+connection.onRequest("seapower/kitInventory",async ()=>{
+  await building;
+  return kitCatalog===catalog && kitAssets ? kitAssets.modelInventory() : [];
+});
+connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>{
+  const index=catalog,part=index.kitParts.get(id);
+  if (!part) return;
+  const file=index.filesByUri.get(uriKey(part.uri));
+  const source=await materials.readIni(file);
+  if (!source || token.isCancellationRequested) return;
+  const doc=await entityDocument(source.lines.join("\n"),file.uri,index,materials);
+  const abort=new AbortController(),cancel=token.onCancellationRequested(()=>abort.abort());
+  try {
+    const sources=await entityResourceSources(doc,part.uri,index,{},options.blenderPath);
+    return await entityAssets(doc,part.uri,index,meshes,materials,stock,{},sources,abort.signal,undefined,undefined,"kitbash");
+  } finally {cancel.dispose();}
+});
+connection.onRequest("seapower/kitAsset",async (request:KitAssetRequest,token)=>{
+  await building;
+  if (token.isCancellationRequested) return {};
+  return kitCatalog===catalog && kitAssets ? kitAssets.get(request) : {error:"Reload the library to see the updated index."};
 });
 connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
   await building;
