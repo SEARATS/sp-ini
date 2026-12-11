@@ -155,3 +155,12 @@ test("a land airbase tagged Ground+Vehicle is browsable with its placed parts as
   assert.ok(parts.every(p=>p.airfield && !p.groundVehicle));
   assert.ok(donorMeshes(file,parse(ini)).every(p=>!p.airfield));
 });
+
+test("ports and fixed SAM sites stay in statics while mobile SAMs stay in ground vehicles",()=>{
+  const donor={...file,rel:"land_units/test.ini"};
+  const body=(kind:string,mobility="")=>donorMeshes(donor,parse("[General]\nLandUnitSubType="+kind+"\n"+mobility+"\n[Tacview]\nTag=Ground+Vehicle\n"+ini))[0];
+  assert.equal(body("Port").groundVehicle,false);
+  assert.equal(body("SAM").groundVehicle,false);
+  assert.equal(body("SAM","IsMobile=True").groundVehicle,true);
+  assert.equal(body("MobileUnit").groundVehicle,true);
+});
