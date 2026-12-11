@@ -1,3 +1,4 @@
+import {bindMeshSystems,type MeshSystem} from "./kitbash-systems";
 import {createHash} from "node:crypto";
 import {posix as path} from "node:path";
 import {field,type parse} from "./ini";
@@ -8,6 +9,7 @@ export interface KitPart {
   id:string; mesh:string; section:string; donor:string; source:string; family:string;
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
+  systems?:MeshSystem[];systemTags?:string[];systemLabels?:string[];
   primary?:{folder:string;root:string};
   origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;
   nations?:string[]; hullName?:string; hullClass?:string; groundVehicle?:boolean; airfield?:boolean; landSubtype?:string; meshSize?:number; pickCount?:number;
@@ -60,6 +62,7 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
       material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
       normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});
   }
+  bindMeshSystems(parts,sections);
   return parts;
 }
 
