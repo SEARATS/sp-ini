@@ -114,7 +114,7 @@ class Catalog {
       tokens(m.args,m.argsStart).map(t=>({path:normalize(t.name),line:m.line,start:t.start})));
     this.symbolFiles.set(uriKey(file.uri),{file,headers:doc.sections.map(({name,line,start})=>({name,line,start})),words,bases});
     const ref = (name, line, start = 0) => ({ name, line, start, file });
-    for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)) {
+    for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint|TaxiPoint)\d+$/i.test(s.name)) {
       getOrCreate(this.deckSections,normalize(file.rel),()=>[]).push(ref(s.name,s.line,s.start));
     }
     const colliderNames=new Set(doc.entries.filter(isColliderDeclaration).map(e=>e.value.toLowerCase()));

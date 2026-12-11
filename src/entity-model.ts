@@ -32,10 +32,14 @@ export interface EntityObject {
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
   anchor?: string; position?: Vector; heading?:number; placement: string;
   firingArcs?: string; elevationArc?: string;
-  route?: {kind:"taxiPaths" | "airPaths"; points:Vector[]; taxiEnd?:number; queueClearance?:number; elevator?:string; operation?:"launch"|"recovery"; taxiSpeed?:"forward"|"backward"|"slow"; from?:string; to?:string; types?:string[]; arrivals?:string[]; ride?:{start:number; end:number}};
+  route?: {kind:"taxiPaths" | "airPaths"; points:Vector[]; runwayExit?:Vector; taxiEnd?:number; queueClearance?:number; elevator?:string; operation?:"launch"|"recovery"; taxiSpeed?:"forward"|"backward"|"slow"; from?:string; to?:string; types?:string[]; arrivals?:string[]; ride?:{start:number; end:number}};
+}
+export function recoveryExit(start:Vector,exit?:Vector) {
+  if (exit?.some(Boolean) && Math.hypot(start[0]-exit[0],start[1]-exit[1],start[2]-exit[2])>0.14880937) return exit;
 }
 export function visibleRoutePoints(route:EntityObject["route"]) {
-  return route?.taxiEnd===undefined ? route?.points : route.points.slice(0,route.taxiEnd+1);
+  const points=route?.taxiEnd===undefined ? route?.points : route.points.slice(0,route.taxiEnd+1);
+  return route?.runwayExit ? [points[0],route.runwayExit,...points.slice(1)] : points;
 }
 export interface EntityPart {
   id: string; name: string; parent?: string; geometry?: number; texture?: number;
@@ -132,6 +136,10 @@ function taxiRoute(section:IniSection, sections:Map<string,IniSection>, lifts:Re
     const name = field(section,key)?.value.toLowerCase();
     const target = sections.get(name);
     if (!target) return;
+    const endpoint=/^(elevator|launchpoint|recoverypoint|taxipoint)([1-9]\d*)$/.exec(name);
+    if (!endpoint) return;
+    const count=field(sections.get("flightdeck"),"numberof"+endpoint[1]+"s")?.value;
+    if (count!==undefined && /^\d+$/.test(count) && Number(endpoint[2])>Number(count)) return;
     if (/^elevator\d+$/i.test(name)) {
       const recovery = key==="to" && field(target,"recoveryposition");
       const raised=lifts.get(name)?.raisedRide;
@@ -419,7 +427,9 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
     if (taxi) {
       const from = field(section,"from")?.value, to = field(section,"to")?.value;
       const points = Number(taxi[1])<=taxiPaths && taxiRoute(section,sections,lifts);
-      if (points) obj.route = {kind:"taxiPaths",points,
+      const origin=sections.get(from?.toLowerCase());
+      const exit=origin && /^recoverypoint\d+$/i.test(origin.name) && point(field(origin,"exitposition")?.value);
+      if (points) obj.route = {kind:"taxiPaths",points,runwayExit:recoveryExit(points[0],exit || undefined),
         queueClearance:/^true$/i.test(field(section,"allowqueue")?.value) ? Number(field(section,"queueclearance")?.value) || 0 : undefined,
         taxiSpeed:/^true$/i.test(field(section,"isbackwards")?.value) ? "backward" :
         /^true$/i.test(field(section,"isslow")?.value) ? "slow" : "forward",from:from.toLowerCase(),to:to.toLowerCase()};
