@@ -11,13 +11,13 @@ import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
 import {partNode} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
-import {Group} from "three";
+import {Group,Matrix4} from "three";
 import {memberFrame} from "./kitbash-frame";
 import {paintTexture,type Appearance} from "./entity-selection";
 import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
 import {appearanceTexture,partDiffuse} from "./part-material";
 import {resize,type Materials} from "./materials";
-import type {StockAssets,StockMeshNode} from "./stock-assets";
+import {stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
 import {rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey} from "./kitbash-material-key";
 
@@ -31,7 +31,7 @@ interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGrou
 export interface KitMember {
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {members?:KitMember[];image?:string;geometry?:KitGeometry;paint?:KitPaint;error?:string}
+export interface KitAsset {members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 const floats=(encoded:string)=>{
   const bytes=Buffer.from(encoded,"base64");
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
@@ -44,6 +44,28 @@ export class KitAssets {
   private paints=new Map<string,Promise<SurfacePaint>>();
   private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{meshSize?:number;pickCount:number}>}>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
+
+  private resource(part:KitPart) {
+    return modelResources(undefined,parse("[Models]\nResourcesFolder="+part.folder+"\nResourcesRoot="+part.root).sections[0])[0];
+  }
+  private async resolvedDonor(part:KitPart) {
+    if (!part.primary?.root) return part;
+    const primary={...part,...part.primary,primary:undefined},scope=this.resource(primary);
+    const present=resourceFiles(this.catalog,scope).length ? await this.geometry(primary) :
+      await this.stock.read("MeshExists",part.mesh,scope.stem);
+    return present ? primary : part;
+  }
+  private async displayScale(part:KitPart) {
+    if (part.scale) {
+      const values=part.scale.split(",").map(Number);
+      if (values.length===3 && values.every(Number.isFinite)) return values as StockMeshNode["scale"];
+      return;
+    }
+    if (part.origin==="loose" || !this.stock.directory) return;
+    const scope=this.resource(part);
+    if (resourceFiles(this.catalog,scope).length) return;
+    return stockMeshNode(await this.stock.read("MeshHierarchy","*",scope.stem) ?? [],part.mesh)?.scale;
+  }
 
   private sizedInventory?:typeof this.inventory;
   modelInventory(withSizes=true) {
@@ -133,26 +155,25 @@ export class KitAssets {
   async members(owners:KitPart[],cancelled:()=>boolean) {
     const members:KitMember[]=[];
     const geometry=new Map<string,KitGeometry>();
-    const hierarchies=new Map<string,StockMeshNode[]>();
-    for (const owner of owners) {
+    const hierarchy=stockHierarchies(this.stock);
+    for (const donor of owners) {
       if (cancelled()) break;
+      const owner=await this.resolvedDonor(donor);
       const cache=this.meshes.previewCache.meshes,key=this.generation+"/members/"+owner.id;
       const existing=cache.recall<KitMember[]>(key);
       if (existing) {members.push(...existing);continue;}
       const start=members.length;
-      const scope=modelResources(undefined,parse("[Models]\nResourcesFolder="+owner.folder+"\nResourcesRoot="+owner.root).sections[0])[0];
+      const scope=this.resource(owner);
       if (owner.origin==="loose" || !this.stock.directory || resourceFiles(this.catalog,scope).length) continue;
-      if (!hierarchies.has(scope.stem)) hierarchies.set(scope.stem,await this.stock.read("MeshHierarchy","*",scope.stem) ?? []);
-      const nodes=hierarchies.get(scope.stem);
+      const nodes=await hierarchy(scope.stem);
       if (!nodes?.length) continue;
-      let anchor=nodes.findIndex(n=>n.path===owner.mesh);
-      if (anchor<0 && nodes[0].name===owner.mesh) anchor=0;
-      if (anchor<0) continue;
+      const anchor=stockMeshNode(nodes,owner.mesh);
+      if (!anchor) continue;
       for (const node of nodes) {
-        if (!node.drawable || node===nodes[anchor]) continue;
+        if (!node.drawable || node===anchor) continue;
         const chain:KitMember["chain"]=[];
         let cursor=node;
-        while (cursor && cursor!==nodes[anchor]) {
+        while (cursor && cursor!==anchor) {
           chain.unshift({position:cursor.position,quaternion:cursor.quaternion,scale:cursor.scale});
           cursor=nodes[cursor.parent];
         }
@@ -191,8 +212,7 @@ export class KitAssets {
       const lookup=file && await this.meshes.previewSource(file);
       return lookup?.(part.mesh,/\.obj$/i.test(file.rel));
     }
-    const doc=parse("[Models]\nResourcesFolder="+part.folder+"\nResourcesRoot="+part.root);
-    const resource=modelResources(doc.sections[0],doc.sections[0])[0];
+    const resource=this.resource(part);
     for (const {file} of resourceFiles(this.catalog,resource)) {
       const files=/\.(obj|fbx)$/i.test(file.rel) ? [file] : await siblingModels(file);
       for (const source of files) {
@@ -226,7 +246,7 @@ export class KitAssets {
       const {image,missing}=await partDiffuse(field(doc.sections[1],"material"),doc,part.uri,this.catalog,this.materials,this.stock);
       if (image) return {maps:[image],error:missing && "Missing override: "+missing};
     }
-    const resource=modelResources(undefined,parse("[Models]\nResourcesFolder="+part.folder+"\nResourcesRoot="+part.root).sections[0])[0];
+    const resource=this.resource(part);
     const file=part.origin==="loose" ? this.catalog.filesByUri.get(uriKey(part.uri)) : resourceFiles(this.catalog,resource)[0]?.file;
     if (file && /\.obj$/i.test(file.rel)) {
       const model=await this.meshes.model(file),object=model?.objects.find(o=>o.name===part.mesh && o.faces.length);
@@ -303,7 +323,7 @@ export class KitAssets {
           const image=await appearanceTexture(override,this.catalog,this.materials,this.stock);
           appearances.set(override,image ? {maps:[image]} : undefined);
         }
-        surface=appearances.get(override) ?? await this.paint(part);
+        surface=appearances.get(override) ?? await this.paint(await this.resolvedDonor(part));
       }
       surfaces.push({positions:floats(data.positions),world:frame.matrixWorld,uvs:surface && floats(data.uvs),paint:surface});
     };
@@ -324,8 +344,9 @@ export class KitAssets {
   }
 
   async get(request:KitAssetRequest):Promise<KitAsset> {
-    const part=this.catalog.kitParts.get(request.id);
-    if (!part) return {error:"This part is no longer in the library."};
+    const donor=this.catalog.kitParts.get(request.id);
+    if (!donor) return {error:"This part is no longer in the library."};
+    const part=await this.resolvedDonor(donor);
     if (request.kind==="texture") {
       const override=request.appearanceTexture && await appearanceTexture(request.appearanceTexture,this.catalog,this.materials,this.stock);
       const {maps,groups,error}:SurfacePaint=override ? {maps:[override]} : await this.paint(part);
@@ -339,15 +360,16 @@ export class KitAssets {
       });
       return {paint:{maps:maps.map(image=>image ? "data:image/png;base64,"+PNG.sync.write(image as PNG).toString("base64") : null),alpha,groups},error};
     }
-    const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh]);
+    const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh,part.scale]);
     const imageKey=request.kind==="texturedThumbnail" ? key+kitMaterialKey(part) : key;
     if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return {image:this.thumbs.get(imageKey)};
     const paint=request.kind==="texturedThumbnail" ? await this.paint(part) : undefined;
     if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
     const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
-    if (request.kind==="geometry") return {geometry};
-    return this.thumbnail(imageKey,[{positions:floats(geometry.positions),uvs:paint && floats(geometry.uvs),paint}]);
+    const scale=await this.displayScale(part);
+    if (request.kind==="geometry") return {geometry,scale};
+    return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}]);
   }
 
   private thumbnail(imageKey:string,surfaces:ThumbnailSurface[]) {

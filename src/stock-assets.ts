@@ -15,6 +15,18 @@ export interface StockMeshNode {
   path:string; name:string; parent:number; drawable:boolean;
   position:[number,number,number]; scale:[number,number,number]; quaternion:[number,number,number,number];
 }
+export function stockMeshNode(nodes:StockMeshNode[],name:string) {
+  return nodes.find(node=>node.path===name) ?? (nodes[0]?.name===name ? nodes[0] : undefined);
+}
+// Keep a hierarchy for the duration of a build, even if geometry reads evict it
+// from the stock reader's small request cache.
+export function stockHierarchies(stock:StockAssets) {
+  const roots=new Map<string,Promise<StockMeshNode[]>>();
+  return (stem:string)=>{
+    if (!roots.has(stem)) roots.set(stem,stock.read("MeshHierarchy","*",stem).then(nodes=>nodes ?? []));
+    return roots.get(stem);
+  };
+}
 type StockTypes = { MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>}>, MeshSurface:{images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {

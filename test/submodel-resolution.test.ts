@@ -57,6 +57,24 @@ test("primary mesh takes precedence over a valid alternate",async()=>{
   assert.deepEqual(requested,[native]);
 });
 
+test("INI and kitbash assemblies retain packed scale and respect local INI overrides",async()=>{
+  const source=["[Models]","ResourcesFolder=aircraft/","ResourcesRoot=test","ResourcesMesh=Body",
+    "[Submodels]","A=Canopy","B=Antenna","C=Cover",
+    "[Canopy]","Mesh=Glass","[Antenna]","Parent=Canopy","Mesh=Stem",
+    "ResourcesMeshFolder=shared/","RootMesh=extras","[Cover]","Parent=Canopy","Mesh=Glass","Scale=2,3,4"].join("\n");
+  const stock={directory:"game",read:async(kind,name,scope)=>{
+    const names=scope==="aircraft/test" ? ["Body","Glass"] : ["Stem"];
+    if (kind==="MeshHierarchy") return names.map(path=>({path,scale:path==="Glass" ? [0.125,0.125,0.125] : path==="Stem" ? [0.25,0.25,0.25] : [1,1,1]}));
+    if (kind==="MeshGeometry" && names.includes(name)) return {positions:"",uvs:""};
+  }} as StockAssets;
+  for (const mode of [undefined,"kitbash"] as const) {
+    const scene=await entityAssets(parse(source),uri,catalog,meshes,undefined,stock,{},{
+      groups:new Map(),choices:[],blender:undefined,needsBlender:false
+    },new AbortController().signal,undefined,undefined,mode);
+    assert.deepEqual(scene.parts.map(p=>p.scale),[[1,1,1],[0.125,0.125,0.125],[2,2,2],[2,3,4]]);
+  }
+});
+
 test("moving the registration fixes preview parenting and keeps INI sections and annotations intact",()=>{
   const source=["[Models]","ResourcesMesh=Dummy","[Submodels]","A=Base_Plate ; plate",
     "B=Base_rotator ; pivot","[Base_rotator]","Position=0,0,0.02","[Base_Plate]","Parent=Base_rotator","Position=0,0.011,0.015"].join("\r\n");
