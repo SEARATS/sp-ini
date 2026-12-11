@@ -11,7 +11,7 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
-type StockTypes = { MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+type StockTypes = { MeshInventory:Record<string,string[]>, MeshSurface:{images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;

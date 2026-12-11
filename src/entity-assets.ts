@@ -65,8 +65,8 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette") {
-  const hover=mode==="silhouette" ? undefined : mode;
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash") {
+  const hover=typeof mode==="object" ? mode : undefined;
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
@@ -108,6 +108,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
     scene.parts.push(part);
+    if (mode==="kitbash" && part.collider) return;
     if (mode==="silhouette" && !silhouettePart(part)) return;
     if (hoverSection==="colliders" && !part.collider) return;
     if (hoverSection && part.id!=="models" && !hover.roles.has(part.id) &&
@@ -127,7 +128,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
     part.geometry = geometry.get(key);
     if (part.geometry!==undefined) await emit?.({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined});
-    if (mode!=="silhouette" && !hoverSection && part.geometry !== undefined && material) {
+    if (mode!=="silhouette" && mode!=="kitbash" && !hoverSection && part.geometry !== undefined && material) {
       // One background texture job at a time leaves the mesh lane free and bounds decoded image memory.
       textureWork=textureWork.then(async()=>{
         await yieldToIO();
@@ -179,6 +180,11 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   }
   try {
     for (const definition of definitions) await loadGeometry(definition);
+    if (mode==="kitbash") {
+      scene.parts=scene.parts.filter(part=>!part.collider);
+      scene.warnings=[...warnings];
+      return scene;
+    }
     if (mode==="silhouette") return scene;
     if (hoverSection) {
       if (hoverSection==="particles") {
