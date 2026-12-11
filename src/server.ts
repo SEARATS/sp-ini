@@ -245,8 +245,10 @@ connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
       index.cardDictionaries.get("language_en/nations")?.get("nations")?.get(code.toLowerCase()) || code);
     const {systems,...entry}=part;
     const systemTags=systems && [...new Set(systems.flatMap(s=>s.tags))];
-    const systemLabels=systems && systemSearchLabels(systems,index,localeFolder);
-    return {...entry,systemTags,systemLabels,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
+    const localized=new Set<string>();
+    const systemLabels=systems && systemSearchLabels(systems,index,localeFolder,localized);
+    const bindingSections=systems && [...new Set(systems.map(s=>s.names[0]))];
+    return {...entry,systemTags,systemLabels,bindingSections,localizedNames:localized.size?[...localized]:undefined,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
       hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
   });
 });

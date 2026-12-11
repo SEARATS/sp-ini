@@ -57,7 +57,7 @@ export function bindMeshSystems(parts:KitPart[],sections:Map<string,IniSection>)
   }
 }
 
-export function systemSearchLabels(systems:MeshSystem[],index:Catalog,localeFolder:string) {
+export function systemSearchLabels(systems:MeshSystem[],index:Catalog,localeFolder:string,localized?:Set<string>) {
   const labels=new Set<string>();
   for (const {names,ammo,tags} of systems) {
     for (const name of [...names,...ammo,...tags]) labels.add(name);
@@ -69,11 +69,11 @@ export function systemSearchLabels(systems:MeshSystem[],index:Catalog,localeFold
       }
       for (const name of names) {
         const label=dictionary?.get("systemnames")?.get(name.toLowerCase())?.split("|")[0].trim();
-        if (label) labels.add(label);
+        if (label) {labels.add(label);localized?.add(label);}
       }
       for (const id of ammo) {
         const text=index.cardDictionaries.get(folder+"/ammunition_names")?.get("ammunitionnames")?.get(id.toLowerCase());
-        for (const value of text?.split(",").slice(0,2) ?? []) if (value.trim()) labels.add(value.trim());
+        for (const value of text?.split(",").slice(0,2) ?? []) if (value.trim()) {labels.add(value.trim());localized?.add(value.trim());}
       }
     }
   }
