@@ -34,12 +34,12 @@ function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
 const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
-const state:State={shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
@@ -183,7 +183,7 @@ function filtered() {
       const rules=state[facet],tags=p[facet] ?? [];
       if (rules.exclude.length && tags.some(tag=>rules.exclude.includes(tag)) || rules.include.length && !tags.some(tag=>rules.include.includes(tag))) return false;
     }
-    if (!matchesRule(state.sources,p.source) || state.tab==="parts" && state.family && state.family!==p.family) return false;
+    if ((state.vanillaOnly ? p.source!=="Vanilla" : !matchesRule(state.sources,p.source)) || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
     if (collection() && !matchesRule(state.classes,p.hullClass || "Unspecified")) return false;
     if (state.include.length || state.exclude.length) {
@@ -228,11 +228,17 @@ function matchesRule(rules:Rules,value:string) {
 }
 function facetRules(facet:Facet):Rules {return facet==="nations" ? state : state[facet];}
 const modes=["include","exclude"] as const;
+function ruleName(facet:Facet,value:string) {
+  if (facet!=="sources") return value;
+  const workshop=/^Workshop (.+) \(\d+\)$/.exec(value);
+  if (workshop) return workshop[1];
+  return value.replace(/^(?:Installed mod|Local|User mod) /,"").replace(/([a-z])([A-Z])/g,"$1 $2");
+}
 function ruleChips(facet:Facet) {
   const rules=facetRules(facet);
   return modes.flatMap(mode=>rules[mode].map(value=>{
     const label=(mode==="include"?"Include ":"Exclude ")+value;
-    return '<button data-act="removeRule" data-value="'+esc(value)+'" aria-label="Remove rule: '+esc(label)+'" title="Remove rule: '+esc(label)+'">'+esc(label)+icon("close")+'</button>';
+    return '<button data-act="removeRule" data-mode="'+mode+'" data-value="'+esc(value)+'" aria-label="Remove rule: '+esc(label)+'" title="Remove rule: '+esc(label)+'">'+esc(ruleName(facet,value))+icon("close")+'</button>';
   })).join("");
 }
 function facetFilter(facet:Facet,label:string,values:string[]) {
@@ -243,8 +249,10 @@ function facetFilter(facet:Facet,label:string,values:string[]) {
       const text=mode==="include"?"Include":"Exclude";
       return '<button data-act="'+mode+'" aria-label="'+text+' '+esc(value)+'" aria-pressed="'+rules[mode].includes(value)+'">'+text+'</button>';
     }).join("")+'</div>').join("");
-  return '<section class="rule-tile" data-facet="'+facet+'"><div class="rule-heading"><strong>'+esc(label)+'</strong><button data-act="addRule" aria-expanded="false" aria-controls="picker-'+facet+'" aria-label="Add rule for '+esc(label)+'" title="Add rule">'+icon("add")+'</button></div>'+
-    '<div class="rule-chips">'+ruleChips(facet)+'</div><div hidden id="picker-'+facet+'" class="rule-picker"><input type="search" aria-label="Search '+esc(label)+'" placeholder="Search '+esc(label.toLowerCase())+'…"><div class="nation-list">'+rows+'</div></div></section>';
+  const sources=facet==="sources", locked=sources && state.vanillaOnly;
+  const toggle=sources ? '<label class="vanilla-switch"><input id="vanilla-only" type="checkbox" role="switch" '+(locked?'checked':'')+'> Vanilla only</label>' : "";
+  return '<section class="rule-tile" data-facet="'+facet+'"><div class="rule-heading"><strong>'+esc(label)+'</strong><button data-act="addRule" aria-expanded="false" aria-controls="picker-'+facet+'" aria-label="Add rule for '+esc(label)+'" title="Add rule" '+(locked?"disabled":"")+'>'+icon("add")+'</button></div>'+
+    toggle+'<div class="rule-chips">'+(locked?'':ruleChips(facet))+'</div><div hidden id="picker-'+facet+'" class="rule-picker"><input type="search" aria-label="Search '+esc(label)+'" placeholder="Search '+esc(label.toLowerCase())+'…"><div class="nation-list">'+rows+'</div></div></section>';
 }
 function library() {
   cancelDetail();detail=selected=undefined;header();
@@ -277,7 +285,7 @@ function library() {
 }
 const pageSize=24;
 function drawCards() {
-  const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
+  const count=[...(state.vanillaOnly ? ["Vanilla"] : [...state.sources.include,...state.sources.exclude]),...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
   let filteredParts=filtered();
   if (similar) {
@@ -327,7 +335,7 @@ function drawCards() {
 }
 function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
-function tab(value:Tab) {similar=undefined;state.tab=value;state.query=state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();}
+function tab(value:Tab) {similar=undefined;state.tab=value;state.query=state.family=state.reference="";state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
@@ -554,6 +562,10 @@ app.addEventListener("input",e=>{
 });
 app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
+  if (input.id==="vanilla-only") {
+    state.vanillaOnly=(input as unknown as HTMLInputElement).checked;
+    state.page=0;library();$("vanilla-only").focus();return;
+  }
   if (input.id==="match-system") {matchSubsystem=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
   if (input.id==="angle") {stage?.view(input.value as KitAngle);return;}
   if (input.id==="order") {
@@ -592,6 +604,7 @@ app.addEventListener("click",async e=>{
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":case "clearAdvanced":
+      state.vanillaOnly=false;
       if (a==="reset") {similar=undefined;state.query="";}
       state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":

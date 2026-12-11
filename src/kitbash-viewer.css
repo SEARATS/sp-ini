@@ -98,7 +98,9 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .rule-picker input{width:100%}
 .rule-chips{flex-wrap:wrap}
 .rule-chips:not(:empty){padding:4px 0}
-.rule-chips button{background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);border-radius:3px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.rule-chips button{color:white;border:1px solid var(--vscode-contrastBorder,transparent);border-radius:999px;padding:2px 8px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.rule-chips button[data-mode=include],.nation-row button[data-act=include][aria-pressed=true]{background:#176791;color:white}
+.rule-chips button[data-mode=exclude],.nation-row button[data-act=exclude][aria-pressed=true]{background:#a2333d;color:white}
 .rule-chips button .codicon{font-size:12px}
 .similar-bar{display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin:6px 0}
 .mesh-variants{border-top:1px solid var(--line);font-size:12px}
@@ -107,3 +109,8 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .mesh-variants button{display:block;width:100%;padding:4px 10px;text-align:left;overflow-wrap:anywhere}
 .mesh-variants button:hover{background:var(--hover)}
 .tag-evidence{margin:6px 0;color:var(--muted)}
+.vanilla-switch{display:flex;align-items:center;gap:6px;margin:4px 0;cursor:pointer}
+.vanilla-switch input{appearance:none;box-sizing:border-box;width:26px;height:16px;margin:0;padding:2px;border:1px solid currentColor;border-radius:9px;background:transparent;color:var(--vscode-foreground);cursor:pointer}
+.vanilla-switch input::before{content:"";display:block;width:10px;height:10px;border-radius:50%;background:currentColor}
+.vanilla-switch input:checked{background:#176791;color:white}
+.vanilla-switch input:checked::before{transform:translateX(10px)}
