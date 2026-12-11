@@ -1,11 +1,35 @@
 import { readBlendPreview } from "./blend-export";
 import { fbxGeometry } from "./fbx-geometry";
 import * as fs from "node:fs/promises";
+import {createReadStream} from "node:fs";
+import type {CatalogFile} from "./catalog";
 import {modelResources,resourceFiles} from "./model-resources";
 import { PreviewCache } from "./preview-cache";
 import { referenceContext, isMesh } from "./references";
 
 const objectHeader = /^\s*o\s+([^#]+?)(?:\s*#.*)?$/;
+
+// Sea Power's OBJ loader starts a part at either o or g, and only builds parts with faces.
+async function readObjNames(file:string, text?:string) {
+  const names=new Set<string>();
+  let part="", tail="";
+  function scan(lines:string) {
+    for (const m of lines.matchAll(/^[ \t]*(?:([og])(?=[ \t]|$)([^#\r\n]*)|f(?:[ \t]+[^\s#]+){3})/gm)) {
+      if (m[1]) part=m[2].trim();
+      else if (part) { names.add(part); part=""; }
+    }
+  }
+  if (text!==undefined) scan(text);
+  else {
+    for await (const chunk of createReadStream(file,{encoding:"utf8", highWaterMark:256*1024})) {
+      const data=tail+chunk, end=Math.max(data.lastIndexOf("\n"),data.lastIndexOf("\r"))+1;
+      scan(data.slice(0,end));
+      tail=data.slice(end);
+    }
+    scan(tail);
+  }
+  return names;
+}
 
 function parseObj(text: string, groupObjects = false) {
   const vertices = [], normals = [], uvs = [], objects = [], libraries = [];
@@ -78,6 +102,18 @@ export function triangles(model: ReturnType<typeof parseObj>, object: ReturnType
 class MeshFiles {
   constructor(private readonly openDocument: (uri: string) => Pick<import('vscode-languageserver-textdocument').TextDocument, 'getText' | 'version'> = () => undefined) {}
   cache = new Map();
+  private readonly objHeaders=new WeakMap<CatalogFile,{version:string;document:object;names:Promise<Set<string>>}>();
+  async objNames(file:CatalogFile) {
+    const document=this.openDocument(file.uri);
+    const stat=!document && await fs.stat(file.full).catch(()=>undefined);
+    if (!document && !stat) return;
+    const version=document ? String(document.version) : [stat.mtimeMs,stat.ctimeMs,stat.size].join(":");
+    const cached=this.objHeaders.get(file);
+    if (cached?.version===version && cached.document===document) return cached.names;
+    const names=readObjNames(file.full,document?.getText()).catch(()=>undefined);
+    this.objHeaders.set(file,{version,document,names});
+    return names;
+  }
   previewCache = new PreviewCache();
   private buffers = new WeakMap<object,Map<boolean,ReturnType<typeof triangles>>>();
 
