@@ -9,13 +9,13 @@ import {kitMaterialKey} from "./kitbash-material-key";
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState:()=>Partial<State>;setState:(state:State)=>void};
 const collections={
   hulls:{label:"Hulls",family:"Vessels"},aircraft:{label:"Aircraft",family:"Aircraft"},
-  munitions:{label:"Munitions",family:"Ammunition"},ground:{label:"Ground vehicles",family:"Land units"}
+  munitions:{label:"Munitions",family:"Ammunition"},ground:{label:"Ground vehicles",family:"Land units"},airfields:{label:"Airfields",family:"Land units"}
 };
 type Tab=keyof typeof collections|"parts"|"kit";
 const collection=()=>collections[state.tab as keyof typeof collections];
 const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":"Submeshes");
 function inCollection(p:KitPart) {
-  return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle);
+  return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="airfields" || p.airfield);
 }
 type State={advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
@@ -136,7 +136,7 @@ function observeThumbs() {
 }
 function header() {
   app.innerHTML='<header class="mast"><div class="brand">'+icon("library")+'<h1>Mesh browser</h1></div>'+
-    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["parts","Submeshes"],["kit","My kit"]].map(([id,label])=>
+    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["airfields","Airfields"],["parts","Submeshes"],["kit","My kit"]].map(([id,label])=>
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
 }
@@ -263,7 +263,7 @@ function updatePart() {
   $("pick").innerHTML='<span class="section-label">'+(member?"NAMED MESH":children.length?"MESH GROUP":assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(member?title(selected):assembly?selected.section:title(selected))+'</h3>'+
     (member?'<p class="membership">Part of '+esc(member.owner.section)+'</p>':children.length?'<p class="membership">'+num(children.length)+' named '+(children.length===1?'child':'children')+'</p>':'')+
     '<div class="actions">'+savedButton(selected)+btn("copy","Copy INI","copy","secondary")+'</div>'+
-    metadata(selected)+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+'</div>';
+    metadata(selected)+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
   if (assembly || memberRows.length) {
     stage?.select(selectedNode,solo);
     $("solo")?.setAttribute("aria-pressed",String(solo));
@@ -480,6 +480,7 @@ app.addEventListener("click",async e=>{
     case "next":case "prev":state.page+=a==="next"?1:-1;drawCards();$("workspace").scrollTop=0;break;
     case "inspect":if (p) void inspect(p);break;
     case "donor":{const root=donors.get(p.uri)?.find(x=>x.role==="Body");if (root) void inspect(root,true,p);break;}
+    case "airfieldPreview":api.postMessage({type:a,id:detail.id});break;
     case "back":library();break;
     case "pick":selectedNode=b.dataset.node;selected=p;updatePart();break;
     case "inspector": {
