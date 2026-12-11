@@ -17,7 +17,7 @@ import { importData, importUsage } from "./import-usage";
 import { isReferenceLocked } from "./previews";
 import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { containingGame, roots } from "./roots";
-import { Catalog, uriKey } from "./catalog";
+import { Catalog, normalize, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import {KitAssets,type KitAssetRequest} from "./kitbash-assets";
 import {packInventory} from "./kitbash-inventory";
@@ -237,7 +237,12 @@ connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
     const key=part.donor.toLowerCase();
     const local=index.cardDictionaries.get(localeFolder+"/"+dictionary)?.get(key);
     const fallback=index.cardDictionaries.get("language_en/"+dictionary)?.get(key);
-    return {...part,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
+    const companion=part.rel.replace(/\.ini$/i,part.family==="Aircraft"?"_squadrons.ini":"_variants.ini");
+    const ref=index.paths.get(normalize(companion))?.[0];
+    const codes=new Set([...(part.nations??[]),...(ref && index.kitNations.get(uriKey(ref.file.uri)) || [])]);
+    const nations=[...codes].map(code=>index.cardDictionaries.get(localeFolder+"/nations")?.get("nations")?.get(code.toLowerCase()) ||
+      index.cardDictionaries.get("language_en/nations")?.get("nations")?.get(code.toLowerCase()) || code);
+    return {...part,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
       hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
   });
 });
@@ -271,7 +276,7 @@ connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;
   }
   return {appearances:selection.appearances,appearance:selection.appearance,overrides};
 });
-async function kitAssembly(id:string,token:import("vscode-languageserver").CancellationToken,withAppearance=false) {
+async function kitAssembly(id:string,token:import("vscode-languageserver").CancellationToken) {
   const index=catalog,part=index.kitParts.get(id);
   if (!part) return;
   const file=index.filesByUri.get(uriKey(part.uri));
@@ -281,19 +286,19 @@ async function kitAssembly(id:string,token:import("vscode-languageserver").Cance
   const abort=new AbortController(),cancel=token.onCancellationRequested(()=>abort.abort());
   try {
     const sources=await entityResourceSources(doc,part.uri,index,{},options.blenderPath);
-    const paint=withAppearance ? (await selectEntity({uri:part.uri,text:source.lines.join("\n")},index,materials)).paint : {};
+    const {paint}=await selectEntity({uri:part.uri,text:source.lines.join("\n")},index,materials);
     const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash");
     return {scene,paint};
   } finally {cancel.dispose();}
 }
-connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>(await kitAssembly(id,token))?.scene);
+connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>(await kitAssets?.assembly(id,()=>kitAssembly(id,token)))?.scene);
 connection.onRequest("seapower/kitAsset",async (request:KitAssetRequest,token)=>{
   await building;
   if (token.isCancellationRequested) return {};
   const part=catalog.kitParts.get(request.id);
   if (kitCatalog===catalog && kitAssets && part?.role==="Body" && ["thumbnail","texturedThumbnail"].includes(request.kind)) {
     const textured=request.kind==="texturedThumbnail";
-    return kitAssets.assemblyThumbnail(part,textured,()=>kitAssembly(part.id,token,textured),()=>token.isCancellationRequested);
+    return kitAssets.assemblyThumbnail(part,textured,()=>kitAssembly(part.id,token),()=>token.isCancellationRequested);
   }
   return kitCatalog===catalog && kitAssets ? kitAssets.get(request) : {error:"Reload the library to see the updated index."};
 });

@@ -141,6 +141,7 @@ test("a unit card includes visible instances in their parent frames and omits hi
   scene.parts.push(root,{...root,id:"pivot",parent:"models",geometry:undefined,position:[8,0,0]},
     {...root,id:"deck",parent:"pivot"},{...root,id:"hidden",position:[10000,0,0],visible:false});
   const result=await assets.assemblyThumbnail(body,false,async()=>({scene,paint:{}}),()=>false);
+  assert.equal((await assets.assembly(body.id,async()=>assert.fail("thumbnail geometry was rebuilt"))).scene,scene);
   const image=PNG.sync.read(Buffer.from(result.image.split(",")[1],"base64"));
   const columns=Array<boolean>(image.width).fill(false);
   for (let pixel=0;pixel<image.width*image.height;pixel++) if (image.data[pixel*4+3]) columns[pixel%image.width]=true;
