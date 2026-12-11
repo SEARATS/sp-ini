@@ -31,13 +31,21 @@ class AssetCache {
     }
   }
 
-  private remember(name: string, value: unknown, size: number) {
+  remember(name: string, value: unknown, size: number) {
     if (size > this.budget / 4) return;
     this.memorySize -= this.memory.get(name)?.size ?? 0;
     this.memory.delete(name);
     this.memory.set(name, { value, size });
     this.memorySize += size;
     this.trimMemory();
+  }
+
+  recall<T>(name:string):T | undefined {
+    const hit=this.memory.get(name);
+    if (!hit) return;
+    this.memory.delete(name);
+    this.memory.set(name,hit);
+    return hit.value as T;
   }
 
   setBudget(budget: number) {
@@ -70,12 +78,8 @@ class AssetCache {
   async get<T>(key: unknown[], build: () => Promise<T>): Promise<T> {
     if (!this.directory || !this.budget) return build();
     const name = createHash("sha256").update(JSON.stringify(key)).digest("hex");
-    const hit = this.memory.get(name);
-    if (hit) {
-      this.memory.delete(name);
-      this.memory.set(name, hit);
-      return hit.value as T;
-    }
+    const hit = this.recall<T>(name);
+    if (hit !== undefined) return hit;
     const file = join(this.directory, name);
     try {
       const stored = await fs.readFile(file);
