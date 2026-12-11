@@ -1,0 +1,79 @@
+import {createHash} from "node:crypto";
+import {posix as path} from "node:path";
+import {field,type parse} from "./ini";
+import type {CatalogFile} from "./catalog";
+import {modelResourcePath} from "./model-resource-path";
+
+export interface KitPart {
+  id:string; mesh:string; section:string; donor:string; source:string; family:string;
+  uri:string; rel:string; line:number; folder:string; root:string; material:string;
+  materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
+  origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;
+  hullName?:string; hullClass?:string;
+}
+
+/** Index references, not vertex buffers. A donor's material and texture override are part of the reference. */
+export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPart[] {
+  const models=doc.sections.find(s=>/^models$/i.test(s.name));
+  if (!models) return [];
+  const submodels=doc.sections.find(s=>/^submodels$/i.test(s.name));
+  const declared=new Set((submodels?.keys ?? models.keys.filter(k=>/^submodel(?:\d|_)/i.test(k.name))).map(k=>k.value.toLowerCase()));
+  const donor=path.basename(file.rel.replaceAll("\\","/")).replace(/\.ini$/i,"");
+  const category=file.rel.toLowerCase().replaceAll("\\","/").split("/").at(-2);
+  const unit=field(doc.sections.find(s=>/^general$/i.test(s.name)),"unittype")?.value.toLowerCase();
+  const family=({vessels:"Vessels",aircraft:"Aircraft",land_units:"Land units",ammunition:"Ammunition",biologic:"Biologics"})[category] ??
+    ({vessel:"Vessels",submarine:"Vessels",aircraft:"Aircraft",helicopter:"Aircraft",landunit:"Land units"})[unit] ?? "Other";
+  const parts:KitPart[]=[];
+  for (const section of doc.sections) {
+    const body=section===models;
+    if (!body && !declared.has(section.name.toLowerCase())) continue;
+    const mesh=body ? field(models,"resourcesmesh") ?? field(models,"mesh") : field(section,"mesh");
+    if (!mesh?.value || /^dummy$/i.test(mesh.value)) continue;
+    const alternate=!body && field(section,"rootmesh")?.value && field(section,"resourcesmeshfolder")?.value;
+    const folder=(alternate ? field(section,"resourcesmeshfolder") : field(models,"resourcesfolder"))?.value ?? "";
+    const root=(alternate ? field(section,"rootmesh") : field(models,"resourcesroot") ?? field(models,"resourcesmesh"))?.value ?? "";
+    if (!root) continue;
+    const material=field(section,body ? "resourcesmaterial" : "material")?.value ?? "";
+    const materialFolder=(field(section,"resourcesmaterialfolder") ?? field(models,"resourcesmaterialfolder") ?? field(models,"resourcesfolder"))?.value ?? "";
+    const diffuse=field(section,"materialtexturediffuse")?.value ?? "";
+    const scale=field(section,"scale")?.value ?? "";
+    const id=createHash("sha256").update(JSON.stringify([file.uri,section.name,mesh.value])).digest("hex").slice(0,32);
+    parts.push({id,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
+      line:section.source?.line ?? section.line,sourceUri:section.source?.uri,
+      root,folder,material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
+      normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});
+  }
+  return parts;
+}
+
+export function resourceMeshKey(part:Pick<KitPart,"folder"|"root"|"mesh">) {
+  return JSON.stringify([(part.folder+modelResourcePath(part.root).file).replaceAll("\\","/").toLowerCase(),part.mesh]);
+}
+
+export function rawMesh(scope:string,mesh:string,file?:CatalogFile):KitPart {
+  const split=scope.lastIndexOf("/")+1,folder=scope.slice(0,split),root=scope.slice(split);
+  const uri=file?.uri ?? "resource:"+scope;
+  const id=createHash("sha256").update(JSON.stringify(["model",uri,mesh])).digest("hex").slice(0,32);
+  const family=scope.startsWith("ships/") ? "Vessels" : scope.startsWith("aircraft/") ? "Aircraft" : "Other";
+  return {id,uri,rel:file?.rel ?? scope,line:0,source:file?.source ?? "Vanilla",section:mesh,donor:root,
+    folder,root,mesh,material:"",materialFolder:"",diffuse:"",scale:"",family,role:"Submodel",origin:file?"loose":"packed"};
+}
+
+export function kitSections(parts:KitPart[],includeList=false) {
+  const used=new Set<string>(["models","submodels","colliders"]),names:string[]=[];
+  const sections=parts.map(part=>{
+    const base=part.mesh.split(/[\\/]/).at(-1).replace(/[^\p{L}\p{N}_.-]+/gu,"_") || "Mesh";
+    let name=base, suffix=2;
+    while (used.has(name.toLowerCase())) name=base+"_"+suffix++;
+    used.add(name.toLowerCase());
+    names.push(name);
+    return ["["+name+"]","Parent=RootObject","ResourcesMeshFolder="+part.folder,"RootMesh="+part.root,"Mesh="+part.mesh,
+      ...(part.material ? ["ResourcesMaterialFolder="+part.materialFolder,"Material="+part.material] : []),
+      ...(part.diffuse ? ["MaterialTextureDiffuse="+part.diffuse] : []),
+      ...(part.specular ? ["MaterialTextureSpecular="+part.specular] : []),...(part.normal ? ["MaterialTextureNormal="+part.normal] : []),
+      "Position=0,0,0",...(part.scale ? ["Scale="+part.scale] : [])].join("\n");
+  });
+  if (includeList && names.length) sections.unshift(["[Submodels]","NumberOfSubmodels="+names.length,
+    ...names.map((name,i)=>"SubModel"+(i+1)+"="+name)].join("\n"));
+  return sections.join("\n\n");
+}

@@ -8,7 +8,7 @@ import {objectColor,previewColors,selectedWidgetColor} from "./preview-colors";
 import {flightSection,type SectionTargets} from "./section-targets";
 import {emitterWidgetMarks,type WidgetMark} from "./particle-preview";
 
-interface Face {a:Vector3;b:Vector3;c:Vector3;color:number;layer:number;wire:boolean}
+interface Face {a:Vector3;b:Vector3;c:Vector3;color:number;layer:number;wire:boolean;uv?:Float32Array;map?:Pick<PNG,"width"|"height"|"data">;light?:number}
 const width=238, height=154;
 const cyan=0x45cafa;
 
@@ -52,7 +52,17 @@ function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:Wi
         if (Math.min(u,w,t)<0) continue;
         const at=y*width+x,z=u*a.z+w*b.z+t*c.z;
         if (face.layer===layers[at] && z<depth[at]) continue;
-        layers[at]=face.layer;depth[at]=z;image.data.writeUInt32BE(face.color,4*at);
+        let color=face.color;
+        if (face.map) {
+          const uv=face.uv,map=face.map,tx=u*uv[0]+w*uv[2]+t*uv[4],ty=u*uv[1]+w*uv[3]+t*uv[5];
+          const x=Math.min(map.width-1,Math.floor((tx-Math.floor(tx))*map.width));
+          const y=map.height-1-Math.min(map.height-1,Math.floor((ty-Math.floor(ty))*map.height));
+          const i=4*(y*map.width+x),alpha=map.data[i+3];
+          if (alpha<16) continue;
+          color=(((Math.round(map.data[i]*face.light)*256+Math.round(map.data[i+1]*face.light))*256+
+            Math.round(map.data[i+2]*face.light))*256)+alpha;
+        }
+        layers[at]=face.layer;depth[at]=z;image.data.writeUInt32BE(color,4*at);
       }
     }
   }
@@ -77,6 +87,36 @@ function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:Wi
   }
   return image;
 }
+
+/** Fit a single donor mesh in its own coordinate system for the library's clay thumbnails. */
+export function meshLibraryThumbnail(positions:Float32Array,uvs?:Float32Array,paint?:{
+  maps:Pick<PNG,"width"|"height"|"data">[];groups?:{start:number;count:number;slot:number}[]
+}) {
+  const camera=hoverCamera(new Vector3(1,1,1),false),bounds=new Box2(),faces:Face[]=[];
+  const point=new Vector3(),xy=new Vector2(),edge=new Vector3(),normal=new Vector3();
+  const projected=(offset:number)=>{
+    point.fromArray(positions,offset);
+    return new Vector3(point.dot(camera.right),point.dot(camera.down),point.dot(camera.eye));
+  };
+  let group=0;
+  for (let i=0;i+8<positions.length;i+=9) {
+    const a=projected(i),b=projected(i+3),c=projected(i+6);
+    normal.subVectors(b,a).cross(edge.subVectors(c,a)).normalize();
+    if (!Number.isFinite(normal.z) || normal.lengthSq()===0) continue;
+    if (normal.z<0) normal.negate();
+    const light=Math.max(0,normal.dot(thumbnailLight));
+    const shade=(Math.round(94+143*light)<<16)+(Math.round(111+119*light)<<8)+Math.round(119+95*light);
+    for (const p of [a,b,c]) bounds.expandByPoint(xy.set(p.x,p.y));
+    while (paint?.groups?.[group+1]?.start<=i/3) group++;
+    const map=paint?.maps[paint.groups?.[group]?.slot ?? 0];
+    faces.push({a,b,c,color:shade*256+255,wire:false,layer:1,map,light:.73+.27*light,
+      uv:map && uvs?.subarray(i/3*2,i/3*2+6)});
+  }
+  if (!faces.length) return;
+  const scale=Math.min((width-30)/Math.max(1e-9,bounds.max.x-bounds.min.x),(height-24)/Math.max(1e-9,bounds.max.y-bounds.min.y));
+  return render(faces,bounds.getCenter(new Vector2()),scale,[],[]);
+}
+const thumbnailLight=new Vector3(-.32,-.72,.62).normalize();
 
 export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
   const view=assembledEntity(scene,new LoadingManager()), flight=flightSection.test(id), all=id==="colliders";

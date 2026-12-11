@@ -1,0 +1,123 @@
+import {randomBytes} from "node:crypto";
+import * as vscode from "vscode";
+import {kitSections,type KitPart} from "./kitbash-library";
+import type {KitAsset} from "./kitbash-assets";
+import type {EntityScene} from "./entity-model";
+
+type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>;
+const savedKey="kitbash.savedMeshes";
+
+export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<void>) {
+  let panel:vscode.WebviewPanel;
+  const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",()=>{
+    if (panel) {panel.reveal();return;}
+    const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
+    panel=vscode.window.createWebviewPanel("seapower-ini.kitbash","Kitbash Mesh Browser",vscode.ViewColumn.Active,
+      {enableScripts:true,retainContextWhenHidden:true,localResourceRoots:[dist]});
+    panel.iconPath=vscode.Uri.joinPath(dist,"icon.png");
+    const current=panel,web=panel.webview;
+    const saved=new Set(context.workspaceState.get<string[]>(savedKey,[]));
+    const pending=new Map<number,vscode.CancellationTokenSource>();
+    let parts=new Map<string,KitPart>(),load:vscode.CancellationTokenSource,inventory:Promise<void>;
+    function post(message:object) {if (panel===current) void web.postMessage(message);}
+    async function library(rebuild=false) {
+      load?.cancel();load?.dispose();
+      const task=load=new vscode.CancellationTokenSource();
+      inventory=undefined;
+      try {
+        if (rebuild) await request("seapower/rebuild",undefined,task.token);
+        const entries=await request<KitPart[]>("seapower/kitLibrary",{locale:vscode.env.language},task.token);
+        if (task.token.isCancellationRequested) return;
+        parts=new Map(entries.map(part=>[part.id,part]));
+        post({type:"library",entries,saved:[...saved]});
+      } catch (error) {
+        if (!task.token.isCancellationRequested) post({type:"libraryError",error:String(error.message || error)});
+      }
+    }
+    const changes=indexed(()=>void library());
+    const events=web.onDidReceiveMessage(async message=>{
+      if (message.type==="ready" || message.type==="reload") {await library(message.type==="reload");return;}
+      if (message.type==="inventory" && load) {
+        const task=load;
+        inventory??=(async ()=>{
+          try {
+            const entries=await request<KitPart[]>("seapower/kitInventory",{},task.token);
+            if (task!==load || task.token.isCancellationRequested) return;
+            for (const part of entries) parts.set(part.id,part);
+            post({type:"inventory",entries});
+          } catch(error) {if (task===load) {inventory=undefined;post({type:"inventoryError",text:error.message});}}
+        })();
+        return;
+      }
+      if (message.type==="cancel") {pending.get(message.ticket)?.cancel();return;}
+      const part=parts.get(message.id);
+      if (message.type==="copyKit" || message.type==="draftKit") {
+        const selected=[...saved].map(id=>parts.get(id)).filter(Boolean);
+        if (selected.length) {
+          if (message.type==="draftKit") {
+            const doc=await vscode.workspace.openTextDocument({language:"seapower-ini",content:kitSections(selected,true)+"\n"});
+            await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,preview:false});return;
+          }
+          await vscode.env.clipboard.writeText(kitSections(selected));
+          post({type:"notice",text:"Copied "+selected.length+" mesh section"+(selected.length===1 ? "" : "s")});
+        }
+        return;
+      }
+      if (message.type==="forgetMissing") {
+        for (const id of saved) if (!parts.has(id)) saved.delete(id);
+        post({type:"saved",ids:[...saved]});
+        await context.workspaceState.update(savedKey,[...saved]);return;
+      }
+      if (!part) return;
+      if (message.type==="save") {
+        if (message.value===true) saved.add(part.id);else saved.delete(part.id);
+        const ids=[...saved];
+        post({type:"saved",ids});
+        await context.workspaceState.update(savedKey,ids);
+        return;
+      }
+      if (message.type==="source") {
+        try {
+          if (part.origin==="packed") return;
+          const uri=vscode.Uri.parse(part.sourceUri ?? part.uri);
+          if (part.origin==="loose") {await vscode.commands.executeCommand("vscode.open",uri,vscode.ViewColumn.Beside);return;}
+          const doc=await vscode.workspace.openTextDocument(uri);
+          const header="["+part.section.toLowerCase()+"]";
+          let line=part.line;
+          if (line>=doc.lineCount || !doc.lineAt(line).text.trim().toLowerCase().startsWith(header))
+            line=doc.getText().split(/\r?\n/).findIndex(text=>text.trim().toLowerCase().startsWith(header));
+          await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,preview:true,
+            selection:line>=0 ? new vscode.Range(line,0,line,doc.lineAt(line).text.length) : undefined});
+        } catch (error) {post({type:"notice",text:"Could not open donor: "+error.message});}
+        return;
+      }
+      if (message.type==="copy") {
+        await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
+        post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
+      }
+      if (message.type!=="asset" || !["geometry","thumbnail","texturedThumbnail","texture","hull"].includes(message.kind) ||
+          !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
+      const task=new vscode.CancellationTokenSource();
+      pending.set(message.ticket,task);
+      try {
+        const data=message.kind==="hull" ? {scene:await request<EntityScene>("seapower/kitHull",{id:part.id},task.token)} :
+          await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind},task.token);
+        if (!task.token.isCancellationRequested) post({type:"asset",ticket:message.ticket,data});
+      } catch(error) {if (!task.token.isCancellationRequested) post({type:"asset",ticket:message.ticket,data:{error:error.message}});}
+      finally {pending.delete(message.ticket);task.dispose();}
+    });
+    current.onDidDispose(()=>{
+      panel=undefined;load?.cancel();load?.dispose();changes.dispose();events.dispose();
+      for (const task of pending.values()) task.cancel();
+    });
+    const nonce=randomBytes(16).toString("hex");
+    const asset=(name:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,name));
+    web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
+    <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src ${web.cspSource}; style-src ${web.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("kitbash-viewer.css")}"></head>
+    <body><main id="app" aria-label="Kitbash mesh browser"></main><div id="notice" role="status" aria-live="polite"></div>
+    <script nonce="${nonce}" src="${asset("kitbash-viewer.js")}"></script></body></html>`;
+  });
+  context.subscriptions.push(command,{dispose:()=>panel?.dispose()});
+}
