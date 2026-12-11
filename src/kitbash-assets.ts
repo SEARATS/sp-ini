@@ -8,7 +8,12 @@ import {readFbx} from "./fbx-reader";
 import {type MeshFiles} from "./meshes";
 import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
-import {meshLibraryThumbnail} from "./section-preview";
+import {partNode} from "./entity-viewer";
+import type {EntityScene} from "./entity-model";
+import {Group} from "three";
+import {memberFrame} from "./kitbash-frame";
+import {paintTexture,type Appearance} from "./entity-selection";
+import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
 import {appearanceTexture,partDiffuse} from "./part-material";
 import {resize,type Materials} from "./materials";
 import type {StockAssets,StockMeshNode} from "./stock-assets";
@@ -226,6 +231,47 @@ export class KitAssets {
     return this.paints.get(key);
   }
 
+  async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean):Promise<KitAsset> {
+    const key=JSON.stringify(["assembly",body.id,textured]);
+    if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+    const result=await load();
+    if (!result || cancelled()) return {};
+    const {scene,paint}=result;
+    const owners=[...this.catalog.kitParts.values()].filter(p=>!p.origin && p.uri===body.uri);
+    const sections=new Map(owners.map(p=>[p.section.toLowerCase(),p]));
+    const frames=new Map(scene.parts.map(p=>[p.id,partNode(p)]));
+    for (const p of scene.parts) frames.get(p.parent)?.add(frames.get(p.id));
+    const surfaces:ThumbnailSurface[]=[];
+    const appearances=new Map<string,SurfacePaint>();
+    const append=async (data:KitGeometry,frame:Group,part?:KitPart)=>{
+      frame.updateWorldMatrix(true,false);
+      let surface:SurfacePaint;
+      if (textured && part) {
+        const override=part.origin ? undefined : paintTexture(paint,part.section.toLowerCase(),!!body.material && part.material.toLowerCase()===body.material.toLowerCase());
+        if (override && !appearances.has(override)) {
+          const image=await appearanceTexture(override,this.catalog,this.materials,this.stock);
+          appearances.set(override,image ? {maps:[image]} : undefined);
+        }
+        surface=appearances.get(override) ?? await this.paint(part);
+      }
+      surfaces.push({positions:floats(data.positions),world:frame.matrixWorld,uvs:surface && floats(data.uvs),paint:surface});
+    };
+    for (const p of scene.parts) {
+      if (cancelled()) return {};
+      if (p.visible && scene.geometry[p.geometry]) await append(scene.geometry[p.geometry],frames.get(p.id),sections.get(p.id));
+    }
+    const visible=new Set(scene.parts.filter(p=>p.visible).map(p=>p.id));
+    const members=await this.members(owners.filter(p=>visible.has(p.section.toLowerCase())),cancelled);
+    for (const member of members) {
+      if (cancelled()) return {};
+      const owner=this.catalog.kitParts.get(member.owner);
+      const parent=frames.get(owner.section.toLowerCase());
+      await append(member.geometry,memberFrame(parent,member.chain),member.part);
+    }
+    if (cancelled()) return {};
+    return this.thumbnail(key,surfaces);
+  }
+
   async get(request:KitAssetRequest):Promise<KitAsset> {
     const part=this.catalog.kitParts.get(request.id);
     if (!part) return {error:"This part is no longer in the library."};
@@ -255,7 +301,11 @@ export class KitAssets {
     const geometry=await this.recent.get(key);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
     if (request.kind==="geometry") return {geometry};
-    const png=meshLibraryThumbnail(floats(geometry.positions),paint && floats(geometry.uvs),paint);
+    return this.thumbnail(imageKey,[{positions:floats(geometry.positions),uvs:paint && floats(geometry.uvs),paint}]);
+  }
+
+  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[]) {
+    const png=meshLibraryThumbnail(surfaces);
     if (!png) return {error:"The mesh has no drawable faces."};
     const image="data:image/png;base64,"+PNG.sync.write(png).toString("base64");
     if (this.thumbs.size>=384) this.thumbs.delete(this.thumbs.keys().next().value);
