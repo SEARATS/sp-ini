@@ -90,3 +90,14 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .nation-row button:hover{background:var(--hover)}
 .nation-row button[aria-pressed=true]{background:var(--vscode-button-background);color:var(--vscode-button-foreground);border-color:var(--vscode-contrastActiveBorder,var(--focus));font-weight:600}
 .bottom-pages{display:flex;justify-content:flex-end;margin:12px 0}
+.rule-tile{min-width:0;padding:5px 9px;background:var(--panel);border:1px solid var(--line);border-radius:3px}
+.rule-heading,.rule-chips{display:flex;align-items:center;gap:5px}
+.rule-heading{justify-content:space-between}
+.rule-heading button{height:24px;width:24px;border-radius:3px}
+.rule-heading button:hover,.rule-heading button[aria-expanded=true]{background:var(--hover)}
+.rule-picker{padding:6px 0 2px}
+.rule-picker input{width:100%}
+.rule-chips{flex-wrap:wrap}
+.rule-chips:not(:empty){padding:4px 0}
+.rule-chips button{background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);border-radius:3px;font-size:12px;max-width:100%;overflow-wrap:anywhere}
+.rule-chips button .codicon{font-size:12px}
