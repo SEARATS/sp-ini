@@ -271,7 +271,7 @@ connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;
   }
   return {appearances:selection.appearances,appearance:selection.appearance,overrides};
 });
-connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>{
+async function kitAssembly(id:string,token:import("vscode-languageserver").CancellationToken,withAppearance=false) {
   const index=catalog,part=index.kitParts.get(id);
   if (!part) return;
   const file=index.filesByUri.get(uriKey(part.uri));
@@ -281,12 +281,20 @@ connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>{
   const abort=new AbortController(),cancel=token.onCancellationRequested(()=>abort.abort());
   try {
     const sources=await entityResourceSources(doc,part.uri,index,{},options.blenderPath);
-    return await entityAssets(doc,part.uri,index,meshes,materials,stock,{},sources,abort.signal,undefined,undefined,"kitbash");
+    const paint=withAppearance ? (await selectEntity({uri:part.uri,text:source.lines.join("\n")},index,materials)).paint : {};
+    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash");
+    return {scene,paint};
   } finally {cancel.dispose();}
-});
+}
+connection.onRequest("seapower/kitHull",async ({id}:{id:string},token)=>(await kitAssembly(id,token))?.scene);
 connection.onRequest("seapower/kitAsset",async (request:KitAssetRequest,token)=>{
   await building;
   if (token.isCancellationRequested) return {};
+  const part=catalog.kitParts.get(request.id);
+  if (kitCatalog===catalog && kitAssets && part?.role==="Body" && ["thumbnail","texturedThumbnail"].includes(request.kind)) {
+    const textured=request.kind==="texturedThumbnail";
+    return kitAssets.assemblyThumbnail(part,textured,()=>kitAssembly(part.id,token,textured),()=>token.isCancellationRequested);
+  }
   return kitCatalog===catalog && kitAssets ? kitAssets.get(request) : {error:"Reload the library to see the updated index."};
 });
 connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{

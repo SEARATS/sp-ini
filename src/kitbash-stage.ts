@@ -1,3 +1,4 @@
+import {memberFrame} from "./kitbash-frame";
 import {placeOrbitCamera} from "./preview-camera";
 import {AmbientLight,Box3,DirectionalLight,DoubleSide,Group,HemisphereLight,LoadingManager,Mesh,
   MeshPhongMaterial,OrthographicCamera,Raycaster,RepeatWrapping,Scene,SRGBColorSpace,Texture,TextureLoader,Vector2,Vector3,WebGLRenderer} from "three";
@@ -105,13 +106,7 @@ export class KitStage {
   addMember(member:KitMember,owner:string,id:string) {
     const anchor=this.anchors.get(owner);
     if (!anchor) return;
-    let parent=anchor;
-    for (const {position,quaternion,scale} of member.chain) {
-      const frame=new Group();
-      frame.position.set(-position[0],position[1],position[2]);
-      frame.quaternion.set(quaternion[0],-quaternion[1],-quaternion[2],quaternion[3]);
-      frame.scale.fromArray(scale);parent.add(frame);parent=frame;
-    }
+    const parent=memberFrame(anchor,member.chain);
     const mesh=new Mesh(entityGeometry(member.geometry),new MeshPhongMaterial({side:DoubleSide,shininess:24}));
     mesh.userData.partId=id;mesh.userData.owner=owner;
     mesh.userData.sourceHidden=this.surfaces.find(s=>s.userData.partId===owner)?.userData.sourceHidden;
