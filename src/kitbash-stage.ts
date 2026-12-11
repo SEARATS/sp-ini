@@ -147,15 +147,26 @@ export class KitStage {
     if (this.disposed || this.model!==model) return;
     for (const mesh of this.surfaces) {
       if (!ids.has(mesh.userData.partId)) continue;
-      const base=[mesh.material].flat()[0];
+      const [base,...extra]=[mesh.material].flat();
+      for (const mat of extra) mat.dispose();
+      mesh.material=base;
       if (paint.groups?.length && maps.length>1) {
-        this.extraShapes.add(mesh.geometry);mesh.geometry=mesh.geometry.clone();mesh.geometry.clearGroups();
+        if (!mesh.userData.hasPrivateGeometry) {
+          this.extraShapes.add(mesh.geometry);mesh.geometry=mesh.geometry.clone();mesh.userData.hasPrivateGeometry=true;
+        }
+        mesh.geometry.clearGroups();
         for (const g of paint.groups) mesh.geometry.addGroup(g.start,g.count,Math.min(g.slot,maps.length-1));
         mesh.material=maps.map((_,i)=>i===0?base:base.clone());
       }
       [mesh.material].flat().forEach((mat,i)=>{mat.userData.diffuse=maps[i];mat.userData.alpha=paint.alpha[i];});
     }
     this.applyStyle();
+  }
+  releaseUnusedTextures() {
+    const used=new Set(this.surfaces.flatMap(mesh=>[mesh.material].flat().map(mat=>mat.userData.diffuse)));
+    for (const [url,pending] of this.textures) void pending.then(texture=>{
+      if (!used.has(texture) && this.textures.get(url)===pending) {this.textures.delete(url);texture.dispose();}
+    },()=>this.textures.delete(url));
   }
   private applyStyle() {
     for (const mesh of this.surfaces) {
