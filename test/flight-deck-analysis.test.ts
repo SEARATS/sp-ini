@@ -56,3 +56,15 @@ test("outlier warnings use local units on deck and nautical miles and feet on ai
     ["0.044,3500.0,0.41","0,0,200","60,500,0","0,35001,0"]);
   assert.ok(issues.every(d=>d.severity===2));
 });
+
+test("airfield taxi endpoints link to active points and diagnose broken links on their values",()=>{
+  const catalog=new Catalog(),file="file:///mod/land_units/airfield.ini";
+  const text="[FlightDeck]\nNumberOfTaxiPaths=1\nNumberOfTaxiPoints=1\n[TaxiPath1]\nFrom=TaxiPoint2\nTo=ParkingShed\n[TaxiPoint2]\nPosition=0,0,1\n[ParkingShed]\nMesh=shed";
+  const doc=parse(text);
+  const issues=diagnostics(doc,catalog,file);
+  assert.ok(issues.some(d=>d.code==="inactive-taxi-endpoint" && d.range.start.line===4 && d.range.start.character===5));
+  assert.ok(issues.some(d=>d.code==="missing-reference" && d.range.start.line===5));
+  assert.ok(documentLinks(doc,file,catalog).some(l=>l.range.start.line===4 && l.target.endsWith("#L7")));
+  assert.ok(!diagnostics(parse(text.replaceAll("TaxiPoint2","TaxiPoint1").replace("To=ParkingShed","To=TaxiPoint1")),catalog,file)
+    .some(d=>d.code==="inactive-taxi-endpoint" || d.code==="missing-reference"));
+});
