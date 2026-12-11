@@ -1,71 +1,125 @@
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { deserialize, serialize } from "node:v8";
+import { gzip, gunzip } from "node:zlib";
 
-// Cache only derived assets. INI hierarchy, source resolution and diagnostics stay live.
-export class PreviewCache {
-  private writes = 0;
-  private pruning?: Promise<void>;
-  private memory = new Map<string,{value:unknown;size:number}>();
-  private memorySize=0;
-  constructor(readonly directory?: string, readonly budget = 256 * 1024 * 1024) {}
+const compress = promisify(gzip);
+const decompress = promisify(gunzip);
+const entryName = /^[0-9a-f]{64}$/;
+const MiB = 1024 * 1024;
+export interface PreviewCacheSettings { meshMiB?: number; textureMiB?: number }
 
-  private remember<T>(key:string,value:T,size:number) {
-    const limit=this.budget/4;
-    if (size>limit) return value;
-    this.memorySize-=this.memory.get(key)?.size ?? 0;
-    this.memory.delete(key);
-    this.memory.set(key,{value,size});
-    this.memorySize+=size;
-    while (this.memorySize>limit) {
-      const oldest=this.memory.keys().next().value;
-      this.memorySize-=this.memory.get(oldest).size;
+function bytes(value?: number) {
+  return (Number.isSafeInteger(value) && value >= 0 ? value : 128) * MiB;
+}
+
+class AssetCache {
+  private memory = new Map<string, { value: unknown; size: number }>();
+  private memorySize = 0;
+  private free = 0;
+  private maintenance = Promise.resolve();
+
+  constructor(private directory: string, private budget: number) {}
+
+  private trimMemory() {
+    while (this.memorySize > this.budget / 4) {
+      const oldest = this.memory.keys().next().value;
+      this.memorySize -= this.memory.get(oldest).size;
       this.memory.delete(oldest);
     }
-    return value;
+  }
+
+  private remember(name: string, value: unknown, size: number) {
+    if (size > this.budget / 4) return;
+    this.memorySize -= this.memory.get(name)?.size ?? 0;
+    this.memory.delete(name);
+    this.memory.set(name, { value, size });
+    this.memorySize += size;
+    this.trimMemory();
+  }
+
+  setBudget(budget: number) {
+    this.budget = budget;
+    this.trimMemory();
+    return this.account(0, true);
+  }
+
+  private account(size: number, force = false) {
+    if (!this.directory) return Promise.resolve();
+    this.maintenance = this.maintenance.then(async () => {
+      this.free -= size;
+      if (this.free >= 0 && !force) return;
+      const names = (await fs.readdir(this.directory)).filter(name => entryName.test(name));
+      const files = await Promise.all(names.map(async name => {
+        const file = join(this.directory, name);
+        const stat = await fs.stat(file).catch(() => undefined);
+        return { file, size: stat?.size ?? 0, time: stat?.mtimeMs ?? 0 };
+      }));
+      let total = files.reduce((sum, item) => sum + item.size, 0);
+      for (const item of files.sort((a,b) => a.time - b.time)) {
+        if (total <= this.budget) break;
+        if (await fs.unlink(item.file).then(() => true, () => false)) total -= item.size;
+      }
+      this.free = Math.max(0, this.budget - total);
+    }).catch(() => { this.free = 0; });
+    return this.maintenance;
   }
 
   async get<T>(key: unknown[], build: () => Promise<T>): Promise<T> {
-    if (!this.directory) return build();
+    if (!this.directory || !this.budget) return build();
     const name = createHash("sha256").update(JSON.stringify(key)).digest("hex");
-    const hit=this.memory.get(name);
-    if (hit) return this.remember(name,hit.value as T,hit.size);
-    const file = join(this.directory,name);
+    const hit = this.memory.get(name);
+    if (hit) {
+      this.memory.delete(name);
+      this.memory.set(name, hit);
+      return hit.value as T;
+    }
+    const file = join(this.directory, name);
     try {
-      const bytes = await fs.readFile(file);
-      return this.remember(name,deserialize(bytes) as T,bytes.length);
-    } catch { /* A missing or unreadable entry is rebuilt from the asset. */ }
+      const stored = await fs.readFile(file);
+      const raw = stored[0] === 0x1f && stored[1] === 0x8b ? await decompress(stored) : stored;
+      const value = deserialize(raw) as T;
+      this.remember(name, value, raw.length);
+      const now = new Date();
+      await fs.utimes(file, now, now).catch(() => {});
+      return value;
+    } catch { /* Missing or damaged entries are regenerated. */ }
     const result = await build();
-    if (result === undefined) return result;
+    if (result === undefined || !this.budget) return result;
     const temp = file + "." + randomUUID() + ".tmp";
     try {
-      const bytes = serialize(result);
-      if (bytes.length > this.budget / 4) return result;
-      this.remember(name,result,bytes.length);
-      await fs.mkdir(this.directory,{recursive:true});
-      await fs.writeFile(temp,bytes);
-      await fs.rename(temp,file);
-      if (++this.writes % 16 === 1 || bytes.length > this.budget / 16) {
-        this.pruning ??= this.prune().finally(()=>{this.pruning=undefined;});
-        await this.pruning;
-      }
-    } catch { /* The preview still works with full or read-only storage. */ }
-    finally { await fs.unlink(temp).catch(()=>{}); }
+      const raw = serialize(result);
+      this.remember(name, result, raw.length);
+      const packed = raw.length >= 256 ? await compress(raw, { level: 1 }) : raw;
+      const stored = packed.length < raw.length ? packed : raw;
+      if (stored.length > this.budget) return result;
+      await fs.mkdir(this.directory, { recursive: true });
+      await fs.writeFile(temp, stored);
+      await fs.rename(temp, file);
+      await this.account(stored.length);
+    } catch { /* Cache failures must not prevent rendering. */ }
+    finally { await fs.unlink(temp).catch(() => {}); }
     return result;
   }
+}
 
-  private async prune() {
-    const entries = (await fs.readdir(this.directory)).filter(name=>/^[0-9a-f]{64}$/.test(name));
-    const files = await Promise.all(entries.map(async name=>{
-      const file = join(this.directory,name);
-      const stat = await fs.stat(file).catch(()=>undefined);
-      return {file,size:stat?.size ?? 0,time:stat?.mtimeMs ?? 0};
-    }));
-    let total = 0;
-    for (const item of files.sort((a,b)=>b.time-a.time)) {
-      total += item.size;
-      if (total > this.budget) await fs.unlink(item.file).catch(()=>{});
+export class PreviewCache {
+  readonly meshes: AssetCache;
+  readonly textures: AssetCache;
+  constructor(readonly directory?: string, settings: PreviewCacheSettings = {}) {
+    this.meshes = new AssetCache(directory && join(directory, "meshes"), bytes(settings.meshMiB));
+    this.textures = new AssetCache(directory && join(directory, "textures"), bytes(settings.textureMiB));
+    if (directory) {
+      void this.setBudgets(settings);
+      // The original flat cache stored only a digest, without its asset type.
+      void fs.readdir(directory).then(names => Promise.all(names.filter(name => entryName.test(name))
+        .map(name => fs.unlink(join(directory, name)).catch(() => {})))).catch(() => {});
     }
+  }
+
+  async setBudgets(settings: PreviewCacheSettings = {}) {
+    await Promise.all([this.meshes.setBudget(bytes(settings.meshMiB)), this.textures.setBudget(bytes(settings.textureMiB))]);
   }
 }

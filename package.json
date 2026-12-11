@@ -521,6 +521,20 @@
           "scope": "resource",
           "description": "Default format for exporting INI-referenced meshes from a Blender file."
         },
+        "seapowerIni.previewCache.meshMiB": {
+          "type": "integer",
+          "scope": "machine",
+          "minimum": 0,
+          "default": 128,
+          "description": "Disk space in MiB for cached mesh previews. Set to 0 to disable this cache."
+        },
+        "seapowerIni.previewCache.textureMiB": {
+          "type": "integer",
+          "scope": "machine",
+          "minimum": 0,
+          "default": 128,
+          "description": "Disk space in MiB for cached texture previews. Set to 0 to disable this cache."
+        },
         "seapowerIni.blenderPath": {
           "type": "string",
           "default": "",

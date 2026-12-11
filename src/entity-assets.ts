@@ -164,7 +164,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       if (image) {
         const opaque = !!override && usesHullMaterial;
         const digest = createHash("sha256").update(image.data).digest("hex");
-        texture = await meshes.previewCache.get(["texture",image.width,image.height,opaque,digest],async()=>previewTexture(image,opaque));
+        texture = await meshes.previewCache.textures.get(["texture",image.width,image.height,opaque,digest],async()=>previewTexture(image,opaque));
       }
       textures.set(textureKey,texture ? scene.textures.push(texture)-1 : undefined);
     }
