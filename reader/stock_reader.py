@@ -179,11 +179,13 @@ class StockArchive:
         return sorted(owners)
 
     def mesh_inventory(self, with_sizes):
-        """List reusable GameObject paths without decoding vertices or textures."""
+        """Decode vertices only for potential six-sided boxes. Share results across instances."""
         result = {}
         sizes = {}
+        samples = {}
         for root_id, scopes in self.prefab_paths.items():
             paths = {}
+            simple = {}
             pending = [(self.prefabs[root_id], "")]
             visited = set()
             while pending:
@@ -199,11 +201,24 @@ class StockArchive:
                     if ptr.type.name in ("MeshFilter", "SkinnedMeshRenderer") and ptr.read().m_Mesh.m_PathID:
                         mesh = ptr.read().m_Mesh
                         key = (mesh.m_FileID, mesh.m_PathID)
-                        if with_sizes and key not in sizes:
+                        if key not in samples:
+                            sample = None
                             try:
-                                sizes[key] = 2 * max(xyz(mesh.read().m_LocalAABB.m_Extent))
-                            except (AttributeError, ValueError, KeyError):
-                                sizes[key] = None
+                                data = mesh.read()
+                                if with_sizes:
+                                    sizes[key] = 2 * max(xyz(data.m_LocalAABB.m_Extent))
+                                count = sum(s.indexCount for s in data.m_SubMeshes)
+                                if 0 < count <= 96 and all(s.topology == 0 for s in data.m_SubMeshes):
+                                    sample = True
+                                    if count == 36:
+                                        geometry = mesh_geometry(data)
+                                        if geometry:
+                                            sample = geometry["positions"]
+                            except (AttributeError, ValueError, KeyError, IndexError, TypeError, struct.error):
+                                pass
+                            samples[key] = sample
+                        if samples[key]:
+                            simple[prefix or go.m_Name] = samples[key]
                         paths.setdefault(prefix or go.m_Name, sizes.get(key))
                         break
                 transform = next((c.component for c in go.m_Component if c.component.type.name in ("Transform", "RectTransform")), None)
@@ -214,7 +229,7 @@ class StockArchive:
             yield
             if paths:
                 for scope in scopes:
-                    result[scope] = {"root": self.prefabs[root_id].peek_name(), "sizes": paths}
+                    result[scope] = {"root": self.prefabs[root_id].peek_name(), "sizes": paths, "simple": simple}
         return result
 
     def find(self, kind, name, scope):
