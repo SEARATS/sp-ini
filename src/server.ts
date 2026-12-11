@@ -1,3 +1,4 @@
+import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
 import { partDiffuse } from "./part-material";
 import type { MeshMaterial } from "./mesh-sidecar";
@@ -242,7 +243,10 @@ connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
     const codes=new Set([...(part.nations??[]),...(ref && index.kitNations.get(uriKey(ref.file.uri)) || [])]);
     const nations=[...codes].map(code=>index.cardDictionaries.get(localeFolder+"/nations")?.get("nations")?.get(code.toLowerCase()) ||
       index.cardDictionaries.get("language_en/nations")?.get("nations")?.get(code.toLowerCase()) || code);
-    return {...part,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
+    const {systems,...entry}=part;
+    const systemTags=systems && [...new Set(systems.flatMap(s=>s.tags))];
+    const systemLabels=systems && systemSearchLabels(systems,index,localeFolder);
+    return {...entry,systemTags,systemLabels,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
       hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
   });
 });

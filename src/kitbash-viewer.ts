@@ -18,7 +18,7 @@ function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
 type Rules={include:string[];exclude:string[]};
-type Facet="sources"|"classes"|"nations"|"meshDetail"|"meshRole";
+type Facet="sources"|"classes"|"nations"|"meshDetail"|"meshRole"|"systemTags";
 const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
 function meshRole(part:KitPart) {
   const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
@@ -33,12 +33,12 @@ function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
 const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
-const state:State={meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
@@ -171,6 +171,10 @@ function filtered() {
   return sortedParts.filter(p=>{
     if (!collection() && !matchesRule(state.meshRole,meshRole(p))) return false;
     if (!collection() && !matchesRule(state.meshDetail,meshDetail(p.mesh))) return false;
+    if (!collection() && (state.systemTags.include.length || state.systemTags.exclude.length)) {
+      const tags=p.systemTags ?? [];
+      if (tags.some(tag=>state.systemTags.exclude.includes(tag)) || state.systemTags.include.length && !tags.some(tag=>state.systemTags.include.includes(tag))) return false;
+    }
     if (!matchesRule(state.sources,p.source) || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
     if (collection() && !matchesRule(state.classes,p.hullClass || "Unspecified")) return false;
@@ -181,7 +185,7 @@ function filtered() {
     if (!tokens.length) return true;
     let fields=searchFields.get(p);
     if (fields===undefined) {
-      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,p.landSubtype,...(p.nations??[])].join("\0").toLowerCase();
+      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,p.landSubtype,...(p.systemLabels??[]),...(p.nations??[])].join("\0").toLowerCase();
       searchFields.set(p,fields);
     }
     return tokens.every(t=>fields.includes(t));
@@ -251,6 +255,7 @@ function library() {
     (state.tab==="parts" ? '<fieldset class="source-rules"><legend>Model filters</legend><select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select></fieldset>' : "")+
     (units ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
+    (!units ? facetFilter("systemTags","Subsystem",pool.flatMap(p=>p.systemTags ?? [])) : "")+
     (!units ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
     (!units ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
     facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
@@ -259,7 +264,7 @@ function library() {
 }
 const pageSize=24;
 function drawCards() {
-  const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude] : [])].filter(Boolean).length;
+  const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude] : [])].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
   const filteredParts=filtered();
   const pages=Math.max(1,Math.ceil(filteredParts.length/pageSize));
@@ -293,7 +298,7 @@ function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
 function metadata(p:KitPart) {
-  const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel]];
+  const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel],["Subsystem",p.systemLabels?.join(" · ")]];
   return '<dl>'+rows.filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd title="'+esc(v)+'">'+esc(v)+'</dd>').join("")+'</dl>';
 }
 function updatePart() {
@@ -313,7 +318,7 @@ function updatePart() {
 function drawPartList() {
   const owners=assembly ? donors.get(detail.uri)??[] : [detail];
   const words=searchPart.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches=(p:KitPart)=>words.every(w=>[p.section,p.mesh,p.material].some(s=>s.toLowerCase().includes(w)));
+  const matches=(p:KitPart)=>words.every(w=>[p.section,p.mesh,p.material,...(p.systemLabels??[])].some(s=>s.toLowerCase().includes(w)));
   const rows:string[]=[];
   function row(p:KitPart,node:string,label:string,child:boolean,count:number) {
     rows.push('<button role="option" data-act="pick" data-id="'+p.id+'" data-node="'+esc(node)+'" class="'+(child?"member-row":"")+'" aria-selected="'+(node===selectedNode)+'">'+
@@ -524,7 +529,7 @@ app.addEventListener("click",async e=>{
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":case "clearAdvanced":
       if (a==="reset") state.query="";
-      state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
+      state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
       b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();
