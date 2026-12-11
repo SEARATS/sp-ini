@@ -8,7 +8,7 @@ import { scalarType } from "./values";
 import {DllMods,type DllSettings} from "./dll-mods";
 import { MaterialFolders } from "./material-folders";
 import { modelResourcePath } from "./model-resource-path";
-import {donorMeshes,type KitPart} from "./kitbash-library";
+import {donorNations,donorMeshes,type KitPart} from "./kitbash-library";
 
 const unitFolders = { aircraft: ["aircraft", "helicopter"], vessels: ["vessel", "submarine"], land_units: ["landunit"], biologic: ["biologic"] };
 const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
@@ -87,6 +87,7 @@ class Catalog {
   modelParts = new Map();
   kitParts = new Map<string,KitPart>();
   kitTemplates:CatalogFile[]=[];
+  kitNations=new Map<string,string[]>();
   colliderSections = new Map();
   symbolFiles = new Map<string,{file:CatalogFile;headers:{name:string;line:number;start:number}[];words:Set<string>;
     bases:{path:string;line:number;start:number}[]}>();
@@ -108,6 +109,7 @@ class Catalog {
       /(?:^|\/)(vessels|aircraft|land_units|biologic|ammunition)\/(?![^/]*_(variants|squadrons)\.ini$)[^/]+\.ini$/i.test(file.rel))) {
       this.kitTemplates.push(file);
     } else for (const part of donorMeshes(file,doc)) this.kitParts.set(part.id,part);
+    if (/_(variants|squadrons)\.ini$/i.test(file.rel)) this.kitNations.set(uriKey(file.uri),donorNations(doc));
     const group = family(file.rel, doc);
     if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
     const words = new Set<string>();

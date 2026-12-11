@@ -17,11 +17,11 @@ const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":"Submeshes
 function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle);
 }
-type State={tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const previous=api.getState();
-const state:State={tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={advanced:false,include:[],exclude:[],tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
 const persist=()=>api.setState(state);
@@ -154,10 +154,14 @@ function filtered() {
     if (state.source && state.source!==p.source || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
     if (collection() && state.hullClass && p.hullClass!==state.hullClass) return false;
+    if (state.include.length || state.exclude.length) {
+      const nations=p.nations?.length?p.nations:["Unspecified"];
+      if (nations.some(n=>state.exclude.includes(n)) || state.include.length && !nations.some(n=>state.include.includes(n))) return false;
+    }
     if (!tokens.length) return true;
     let fields=searchFields.get(p);
     if (fields===undefined) {
-      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass].join("\0").toLowerCase();
+      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,...(p.nations??[])].join("\0").toLowerCase();
       searchFields.set(p,fields);
     }
     return tokens.every(t=>fields.includes(t));
@@ -187,26 +191,36 @@ function needsMetrics() {return ["size","count"].includes(state.order);}
 function options(values:string[],active:string,any:string) {
   return '<option value="">'+esc(any)+'</option>'+values.map(v=>'<option '+(active===v?"selected":"")+' value="'+esc(v)+'">'+esc(v)+'</option>').join("");
 }
+function nationFilter(mode:"include"|"exclude",nations:string[]) {
+  const label=mode==="include"?"Include nations":"Exclude nations";
+  return '<div class="nation-field"><label>'+label+' <select id="'+mode+'">'+options(nations.filter(n=>!state[mode].includes(n)),"","Add nation…")+'</select></label>'+
+    state[mode].map(n=>btn("removeNation",n,"close","nation-chip",'data-mode="'+mode+'" data-nation="'+esc(n)+'" aria-label="Remove '+esc(n)+' from '+label.toLowerCase()+'"')).join("")+'</div>';
+}
 function library() {
   cancelDetail();detail=selected=undefined;header();
   const units=collection(),kit=state.tab==="kit";
   if ((!units || needsMetrics()) && (inventory==="idle" || (inventory==="ready" && state.order==="size" && !inventorySized))) {inventory="loading";api.postMessage({type:"inventory",withSizes:state.order==="size"});}
   const pool=entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
+  const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
   $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+'</h2></div>'+
     (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
     '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
+    '<span class="sort-controls"><select id="order" aria-label="Sort models">'+Object.entries(orders).map(([id,label])=>'<option value="'+id+'" '+(state.order===id?"selected":"")+'>'+label+'</option>').join("")+'</select>'+
+    directionButton()+'</span>'+
+    '</div><details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
     '<select id="source" aria-label="Filter by source">'+options(sources,state.source,"All sources")+'</select>'+
     (state.tab==="parts" ? '<select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select>' : "")+
     (units ? '<select id="hullClass" aria-label="Filter by class">'+options([...new Set(pool.map(p=>p.hullClass).filter(Boolean))].sort(),state.hullClass,state.tab==="hulls"?"All vessel classes":"All classes")+'</select>' : "")+
-    '<span class="sort-controls"><select id="order" aria-label="Sort models">'+Object.entries(orders).map(([id,label])=>'<option value="'+id+'" '+(state.order===id?"selected":"")+'>'+label+'</option>').join("")+'</select>'+
-    directionButton()+'</span>'+
-    '</div><div id="results"></div>';
+    nationFilter("include",nations)+nationFilter("exclude",nations)+btn("clearAdvanced","Clear filters","clear-all")+'</div></details><div id="results"></div>';
+  $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
   drawCards();persist();
 }
 const pageSize=24;
 function drawCards() {
+  const count=[state.source,state.family,state.reference,state.hullClass,...state.include,...state.exclude].filter(Boolean).length;
+  $("filter-count").textContent=count?"("+count+")":"";
   const filteredParts=filtered();
   const pages=Math.max(1,Math.ceil(filteredParts.length/pageSize));
   state.page=Math.max(0,Math.min(state.page,pages-1));persist();
@@ -229,7 +243,7 @@ function drawCards() {
     }).join("")+'</div>' :
     '<div class="empty">'+icon(state.tab==="kit"?"archive":"search")+'<h3>'+(state.tab==="kit" && !saved.size?"Your kit is empty":entries.length?"No matching meshes":"No indexed meshes")+'</h3><p>'+
     (state.tab==="kit" && !saved.size?"Add parts from a hull or the submesh library.":entries.length?"Try a shorter search or clear the filters.":"Open a Sea Power project or configure the game directory to browse donor meshes.")+'</p>'+
-    (state.query || state.source || state.family || state.hullClass || state.reference ? btn("reset","Clear filters","clear-all","secondary") : state.tab==="kit"?btn("parts","Browse submeshes","library","secondary"):"")+'</div>');
+    (state.query || count ? btn("reset","Clear filters","clear-all","secondary") : state.tab==="kit"?btn("parts","Browse submeshes","library","secondary"):"")+'</div>');
   observeThumbs();
 }
 function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
@@ -368,7 +382,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
     $("part-browser").hidden=false;$("solo").hidden=false;
     drawPartList();updatePart();stage.fit();return bindings;
   }
-  const single=(assembly && lastAssembly?.id===p.id ? Promise.resolve<Reply>({}) : fetchAsset(p.id,"geometry",rev)).then(async data=>{
+  const loadSingle=()=>fetchAsset(p.id,"geometry",rev).then(async data=>{
     if (rev!==epoch || assemblyLoaded) return;
     if (data.geometry) {
       stage.setMesh(data.geometry);stage.setWire(wire);stage.setTextured(textured);stats();note(assembly?"Loading assembled parts…":"");
@@ -376,6 +390,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
     }
     else note(assembly?"Loading assembled parts…":data.error || "Geometry unavailable.");
   });
+  const single=assembly && (lastAssembly?.id===p.id || thumbs.has(p.id)) ? undefined : loadSingle();
   if (assembly) {
     const data=lastAssembly?.id===p.id ? lastAssembly : await fetchAsset(p.id,"hull",rev);
     if (rev!==epoch) return;
@@ -418,7 +433,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
       picker.disabled=true;
       await loadPaint(bindings,look);
       picker.disabled=false;
-    } else {await single;note(("error" in data && data.error) || "Assembly unavailable. The donor parts are listed at right.");if (rev===epoch) void loadPaint([{part:p,node:"mesh"}]);}
+    } else {await (single??loadSingle());note(("error" in data && data.error) || "Assembly unavailable. The donor parts are listed at right.");if (rev===epoch) void loadPaint([{part:p,node:"mesh"}]);}
   } else await single;
 }
 app.addEventListener("input",e=>{
@@ -428,6 +443,12 @@ app.addEventListener("input",e=>{
 });
 app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
+  if (input.id==="include" || input.id==="exclude") {
+    const mode=input.id,other=mode==="include"?"exclude":"include";
+    if (!input.value) return;
+    state[mode].push(input.value);state[other]=state[other].filter(n=>n!==input.value);
+    state.page=0;library();$(mode).focus();return;
+  }
   if (input.id==="angle") {stage?.view(input.value as KitAngle);return;}
   if (input.id==="order") {
     state.order=input.value;state.descending=needsMetrics();state.page=0;
@@ -443,7 +464,13 @@ app.addEventListener("click",async e=>{
   switch(a) {
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
-    case "reset":state.source=state.family=state.query=state.hullClass=state.reference="";state.page=0;library();break;
+    case "removeNation":{
+      const mode=b.dataset.mode==="include"?"include":"exclude";
+      state[mode]=state[mode].filter(n=>n!==b.dataset.nation);state.page=0;library();$(mode).focus();break;
+    }
+    case "reset":case "clearAdvanced":
+      if (a==="reset") state.query="";
+      state.include=[];state.exclude=[];state.source=state.family=state.hullClass=state.reference="";state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
       b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();
