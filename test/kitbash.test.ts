@@ -131,3 +131,18 @@ test("packed terrain decals use their color layer and retain transparent edges",
   const image=await stockDiffuse(stock,"site_decal","ground objects/site/site_decal");
   assert.deepEqual([...image.data],[58,84,32,71]);
 });
+test("a unit card includes visible instances in their parent frames and omits hidden parts",async ()=>{
+  const catalog=new Catalog(),[body]=donorMeshes(file,parse(ini));
+  catalog.kitParts.set(body.id,body);
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),new StockAssets());
+  const geometry={positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:""};
+  const scene:import("../src/entity-model").EntityScene={geometry:[geometry],textures:[],warnings:[],parts:[]};
+  const root:typeof scene.parts[number]={id:"models",name:"Hull",geometry:0,visible:true,collider:false,position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]};
+  scene.parts.push(root,{...root,id:"pivot",parent:"models",geometry:undefined,position:[8,0,0]},
+    {...root,id:"deck",parent:"pivot"},{...root,id:"hidden",position:[10000,0,0],visible:false});
+  const result=await assets.assemblyThumbnail(body,false,async()=>({scene,paint:{}}),()=>false);
+  const image=PNG.sync.read(Buffer.from(result.image.split(",")[1],"base64"));
+  const columns=Array<boolean>(image.width).fill(false);
+  for (let pixel=0;pixel<image.width*image.height;pixel++) if (image.data[pixel*4+3]) columns[pixel%image.width]=true;
+  assert.equal(columns.filter((filled,i)=>filled && !columns[i-1]).length,2);
+});
