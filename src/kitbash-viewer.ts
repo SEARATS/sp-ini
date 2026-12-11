@@ -18,19 +18,27 @@ function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
 type Rules={include:string[];exclude:string[]};
-type Facet="sources"|"classes"|"nations"|"meshDetail";
+type Facet="sources"|"classes"|"nations"|"meshDetail"|"meshRole";
+const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
+function meshRole(part:KitPart) {
+  const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
+  if (/^_?cargo_volume(?:_|$)/i.test(name) || /^cargo_volumes(?:\.\w+)?$/i.test(part.root)) return meshRoles[2];
+  if (/(?:^|[/_. -])helper(?:$|[/_. -])/i.test(path) ||
+      (/(?:^|\/)_root\//i.test(path) && name.startsWith("_"))) return meshRoles[1];
+  return meshRoles[0];
+}
 const baseMesh="Base mesh";
 function meshDetail(name:string) {
   const level=/(?:^|[/_. -])lod[_ -]?(\d+)(?=$|[/_. -])/i.exec(name);
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={sources:Rules;classes:Rules;meshDetail:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
 const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
-const state:State={meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
@@ -161,6 +169,7 @@ function filtered() {
   }
   const tokens=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
   return sortedParts.filter(p=>{
+    if (!collection() && !matchesRule(state.meshRole,meshRole(p))) return false;
     if (!collection() && !matchesRule(state.meshDetail,meshDetail(p.mesh))) return false;
     if (!matchesRule(state.sources,p.source) || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
@@ -242,6 +251,7 @@ function library() {
     (state.tab==="parts" ? '<fieldset class="source-rules"><legend>Model filters</legend><select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select></fieldset>' : "")+
     (units ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
+    (!units ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
     (!units ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
     facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
@@ -249,7 +259,7 @@ function library() {
 }
 const pageSize=24;
 function drawCards() {
-  const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude] : [])].filter(Boolean).length;
+  const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude] : [])].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
   const filteredParts=filtered();
   const pages=Math.max(1,Math.ceil(filteredParts.length/pageSize));
@@ -514,7 +524,7 @@ app.addEventListener("click",async e=>{
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":case "clearAdvanced":
       if (a==="reset") state.query="";
-      state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
+      state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
       b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();
