@@ -12,7 +12,7 @@ const MiB = 1024 * 1024;
 export interface PreviewCacheSettings { meshMiB?: number; textureMiB?: number }
 
 function bytes(value?: number) {
-  return (Number.isSafeInteger(value) && value >= 0 ? value : 128) * MiB;
+  return (Number.isSafeInteger(value) && value >= 0 ? value : 256) * MiB;
 }
 
 class AssetCache {
