@@ -1,4 +1,4 @@
-import {Box2, Box3, Color, LoadingManager, Mesh, Vector2, Vector3} from "three";
+import {Box2, Box3, Color, LoadingManager, Matrix4, Mesh, Vector2, Vector3} from "three";
 import {PNG} from "pngjs";
 import {visibleRoutePoints,type EntityScene} from "./entity-model";
 import {assembledEntity} from "./entity-viewer";
@@ -36,8 +36,12 @@ function segment(image:PNG,a:Vector3,b:Vector3,color:number) {
   }
 }
 
-function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:WidgetMark[],ring?:{center:Vector2;radius:number}) {
-  const image=new PNG({width,height}),depth=new Float64Array(width*height).fill(-Infinity),layers=new Int8Array(width*height).fill(-1);
+function rasterTarget() {
+  return {image:new PNG({width,height}),depth:new Float64Array(width*height).fill(-Infinity),layers:new Int8Array(width*height).fill(-1)};
+}
+
+function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:WidgetMark[],ring?:{center:Vector2;radius:number},target=rasterTarget()) {
+  const {image,depth,layers}=target;
   const project=(p:Vector3)=>new Vector3(width/2+(p.x-center.x)*scale,height/2+(p.y-center.y)*scale,p.z);
   for (const face of faces) {
     const a=project(face.a),b=project(face.b),c=project(face.c);
@@ -88,33 +92,48 @@ function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:Wi
   return image;
 }
 
-/** Fit a single donor mesh in its own coordinate system for the library's clay thumbnails. */
-export function meshLibraryThumbnail(positions:Float32Array,uvs?:Float32Array,paint?:{
+export interface ThumbnailSurface {positions:Float32Array;uvs?:Float32Array;world?:Matrix4;paint?:{
   maps:Pick<PNG,"width"|"height"|"data">[];groups?:{start:number;count:number;slot:number}[]
-}) {
+}}
+
+export function meshLibraryThumbnail(surfaces:ThumbnailSurface[]) {
   const camera=hoverCamera(new Vector3(1,1,1),false),bounds=new Box2(),faces:Face[]=[];
   const point=new Vector3(),xy=new Vector2(),edge=new Vector3(),normal=new Vector3();
-  const projected=(offset:number)=>{
-    point.fromArray(positions,offset);
-    return new Vector3(point.dot(camera.right),point.dot(camera.down),point.dot(camera.eye));
-  };
-  let group=0;
-  for (let i=0;i+8<positions.length;i+=9) {
-    const a=projected(i),b=projected(i+3),c=projected(i+6);
-    normal.subVectors(b,a).cross(edge.subVectors(c,a)).normalize();
-    if (!Number.isFinite(normal.z) || normal.lengthSq()===0) continue;
-    if (normal.z<0) normal.negate();
-    const light=Math.max(0,normal.dot(thumbnailLight));
-    const shade=(Math.round(94+143*light)<<16)+(Math.round(111+119*light)<<8)+Math.round(119+95*light);
-    for (const p of [a,b,c]) bounds.expandByPoint(xy.set(p.x,p.y));
-    while (paint?.groups?.[group+1]?.start<=i/3) group++;
-    const map=paint?.maps[paint.groups?.[group]?.slot ?? 0];
-    faces.push({a,b,c,color:shade*256+255,wire:false,layer:1,map,light:.73+.27*light,
-      uv:map && uvs?.subarray(i/3*2,i/3*2+6)});
+  for (const {positions,world} of surfaces) for (let i=0;i+2<positions.length;i+=3) {
+    point.fromArray(positions,i);
+    if (world) point.applyMatrix4(world);
+    bounds.expandByPoint(xy.set(point.dot(camera.right),point.dot(camera.down)));
   }
-  if (!faces.length) return;
+  if (bounds.isEmpty()) return;
+  const center=bounds.getCenter(new Vector2()),target=rasterTarget();
   const scale=Math.min((width-30)/Math.max(1e-9,bounds.max.x-bounds.min.x),(height-24)/Math.max(1e-9,bounds.max.y-bounds.min.y));
-  return render(faces,bounds.getCenter(new Vector2()),scale,[],[]);
+  function flush() {
+    render(faces,center,scale,[],[],undefined,target);
+    faces.length=0;
+  }
+  for (const {positions,uvs,world,paint} of surfaces) {
+    const projected=(offset:number)=>{
+      point.fromArray(positions,offset);
+      if (world) point.applyMatrix4(world);
+      return new Vector3(point.dot(camera.right),point.dot(camera.down),point.dot(camera.eye));
+    };
+    let group=0;
+    for (let i=0;i+8<positions.length;i+=9) {
+      const a=projected(i),b=projected(i+3),c=projected(i+6);
+      normal.subVectors(b,a).cross(edge.subVectors(c,a)).normalize();
+      if (!Number.isFinite(normal.z) || normal.lengthSq()===0) continue;
+      if (normal.z<0) normal.negate();
+      const light=Math.max(0,normal.dot(thumbnailLight));
+      const shade=(Math.round(94+143*light)<<16)+(Math.round(111+119*light)<<8)+Math.round(119+95*light);
+      while (paint?.groups?.[group+1]?.start<=i/3) group++;
+      const map=uvs?.length>=i/3*2+6 && paint?.maps[paint.groups?.[group]?.slot ?? 0];
+      faces.push({a,b,c,color:shade*256+255,wire:false,layer:1,map,light:.73+.27*light,
+        uv:map && uvs?.subarray(i/3*2,i/3*2+6)});
+      if (faces.length>=4096) flush();
+    }
+  }
+  flush();
+  return target.image;
 }
 const thumbnailLight=new Vector3(-.32,-.72,.62).normalize();
 
