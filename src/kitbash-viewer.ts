@@ -17,11 +17,14 @@ const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":"Submeshes
 function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
-type State={hideLod1:boolean;hideLod2:boolean;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;source:string;family:string;hullClass:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type Rules={include:string[];exclude:string[]};
+type Facet="sources"|"classes"|"nations";
+const emptyRules=():Rules=>({include:[],exclude:[]});
+type State={sources:Rules;classes:Rules;hideLod1:boolean;hideLod2:boolean;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
-const previous=api.getState();
-const state:State={hideLod1:false,hideLod2:false,advanced:false,include:[],exclude:[],tab:"hulls",query:"",source:"",family:"",hullClass:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const {source,hullClass,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string} || {};
+const state:State={hideLod1:false,hideLod2:false,advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
@@ -156,9 +159,9 @@ function filtered() {
       if (state.hideLod1 && /(?:^|[/_. -])lod[_ -]?1(?:$|[/_. -])/i.test(p.mesh)) return false;
       if (state.hideLod2 && /(?:^|[/_. -])lod[_ -]?2(?:$|[/_. -])/i.test(p.mesh)) return false;
     }
-    if (state.source && state.source!==p.source || state.tab==="parts" && state.family && state.family!==p.family) return false;
+    if (!matchesRule(state.sources,p.source) || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
-    if (collection() && state.hullClass && p.hullClass!==state.hullClass) return false;
+    if (collection() && !matchesRule(state.classes,p.hullClass || "Unspecified")) return false;
     if (state.include.length || state.exclude.length) {
       const nations=p.nations?.length?p.nations:["Unspecified"];
       if (nations.some(n=>state.exclude.includes(n)) || state.include.length && !nations.some(n=>state.include.includes(n))) return false;
@@ -196,18 +199,28 @@ function needsMetrics() {return ["size","count"].includes(state.order);}
 function options(values:string[],active:string,any:string) {
   return '<option value="">'+esc(any)+'</option>'+values.map(v=>'<option '+(active===v?"selected":"")+' value="'+esc(v)+'">'+esc(v)+'</option>').join("");
 }
-let nationQuery="";
-function nationFilters(nations:string[]) {
-  const choices=[...new Set([...state.include,...state.exclude,...nations])];
-  return '<fieldset class="nation-rules"><legend>Nations</legend><input id="nation-search" type="search" aria-label="Find a nation" placeholder="Find a nation…" value="'+esc(nationQuery)+'"><div class="nation-list">'+
-    choices.map(n=>{
-      const rule=state.exclude.includes(n)?"exclude":state.include.includes(n)?"include":"any";
-      const buttons=["include","exclude"].map(action=>{
-        const label=action==="include"?"Include":"Exclude";
-        return '<button data-act="'+action+'" aria-label="'+label+' '+esc(n)+'" aria-pressed="'+(rule===action)+'">'+label+'</button>';
-      }).join("");
-      return '<div class="nation-row" data-nation-row="'+esc(n)+'" '+(n.toLowerCase().includes(nationQuery.trim().toLowerCase())?"":"hidden")+'><span>'+esc(n)+'</span>'+buttons+'</div>';
-    }).join("")+'</div></fieldset>';
+function matchesRule(rules:Rules,value:string) {
+  return !rules.exclude.includes(value) && (!rules.include.length || rules.include.includes(value));
+}
+function facetRules(facet:Facet):Rules {return facet==="nations" ? state : state[facet];}
+const modes=["include","exclude"] as const;
+function ruleChips(facet:Facet) {
+  const rules=facetRules(facet);
+  return modes.flatMap(mode=>rules[mode].map(value=>{
+    const label=(mode==="include"?"Include ":"Exclude ")+value;
+    return '<button data-act="removeRule" data-value="'+esc(value)+'" aria-label="Remove rule: '+esc(label)+'" title="Remove rule: '+esc(label)+'">'+esc(label)+icon("close")+'</button>';
+  })).join("");
+}
+function facetFilter(facet:Facet,label:string,values:string[]) {
+  const rules=facetRules(facet);
+  const choices=[...new Set([...values,...rules.include,...rules.exclude])].sort(compare);
+  const rows=choices.map(value=>'<div class="nation-row" data-value="'+esc(value)+'"><span>'+esc(value)+'</span>'+
+    modes.map(mode=>{
+      const text=mode==="include"?"Include":"Exclude";
+      return '<button data-act="'+mode+'" aria-label="'+text+' '+esc(value)+'" aria-pressed="'+rules[mode].includes(value)+'">'+text+'</button>';
+    }).join("")+'</div>').join("");
+  return '<section class="rule-tile" data-facet="'+facet+'"><div class="rule-heading"><strong>'+esc(label)+'</strong><button data-act="addRule" aria-expanded="false" aria-controls="picker-'+facet+'" aria-label="Add rule for '+esc(label)+'" title="Add rule">'+icon("add")+'</button></div>'+
+    '<div class="rule-chips">'+ruleChips(facet)+'</div><div hidden id="picker-'+facet+'" class="rule-picker"><input type="search" aria-label="Search '+esc(label)+'" placeholder="Search '+esc(label.toLowerCase())+'…"><div class="nation-list">'+rows+'</div></div></section>';
 }
 function library() {
   cancelDetail();detail=selected=undefined;header();
@@ -222,18 +235,18 @@ function library() {
     '<span class="sort-controls"><select id="order" aria-label="Sort models">'+Object.entries(orders).map(([id,label])=>'<option value="'+id+'" '+(state.order===id?"selected":"")+'>'+label+'</option>').join("")+'</select>'+
     directionButton()+'</span>'+
     '</div><details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
-    '<fieldset class="source-rules"><legend>Model filters</legend><select id="source" aria-label="Filter by source">'+options(sources,state.source,"All sources")+'</select>'+
-    (state.tab==="parts" ? '<select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
-    '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select>' : "")+
-    (units ? '<select id="hullClass" aria-label="Filter by class">'+options([...new Set(pool.map(p=>p.hullClass).filter(Boolean))].sort(),state.hullClass,state.tab==="hulls"?"All vessel classes":"All classes")+'</select>' : "")+
-    '</fieldset>'+(!units ? '<fieldset class="lod-rules"><legend>Mesh detail</legend><label><input id="hideLod1" type="checkbox" '+(state.hideLod1?"checked":"")+'> Hide LOD1 meshes</label><label><input id="hideLod2" type="checkbox" '+(state.hideLod2?"checked":"")+'> Hide LOD2 meshes</label></fieldset>' : "")+
-    nationFilters(nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
+    facetFilter("sources","Sources",sources)+
+    (state.tab==="parts" ? '<fieldset class="source-rules"><legend>Model filters</legend><select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
+    '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select></fieldset>' : "")+
+    (units ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
+    (!units ? '<fieldset class="lod-rules"><legend>Mesh detail</legend><label><input id="hideLod1" type="checkbox" '+(state.hideLod1?"checked":"")+'> Hide LOD1 meshes</label><label><input id="hideLod2" type="checkbox" '+(state.hideLod2?"checked":"")+'> Hide LOD2 meshes</label></fieldset>' : "")+
+    facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
   drawCards();persist();
 }
 const pageSize=24;
 function drawCards() {
-  const count=[state.source,state.family,state.reference,state.hullClass,...state.include,...state.exclude,!collection() && state.hideLod1,!collection() && state.hideLod2].filter(Boolean).length;
+  const count=[...state.sources.include,...state.sources.exclude,...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,!collection() && state.hideLod1,!collection() && state.hideLod2].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
   const filteredParts=filtered();
   const pages=Math.max(1,Math.ceil(filteredParts.length/pageSize));
@@ -262,7 +275,7 @@ function drawCards() {
 }
 function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
-function tab(value:Tab) {state.tab=value;state.query=state.source=state.family=state.hullClass=state.reference="";state.page=0;library();}
+function tab(value:Tab) {state.tab=value;state.query=state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
@@ -452,9 +465,9 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
 }
 app.addEventListener("input",e=>{
   const input=e.target as HTMLInputElement;
-  if (input.id==="nation-search") {
-    nationQuery=input.value;
-    for (const row of app.querySelectorAll<HTMLElement>("[data-nation-row]")) row.hidden=!row.dataset.nationRow.toLowerCase().includes(nationQuery.trim().toLowerCase());
+  if (input.matches(".rule-picker input")) {
+    const query=input.value.trim().toLowerCase();
+    for (const row of input.parentElement.querySelectorAll<HTMLElement>(".nation-row")) row.hidden=!row.dataset.value.toLowerCase().includes(query);
     return;
   }
   if (input.id==="query") {state.query=input.value;state.page=0;drawCards();}
@@ -472,26 +485,37 @@ app.addEventListener("change",e=>{
     if (state.order==="random") state.seed=crypto.getRandomValues(new Uint32Array(1))[0];
     library();$("order").focus();return;
   }
-  if (input.id==="source" || input.id==="family" || input.id==="hullClass" || input.id==="reference") {state[input.id]=input.value;state.page=0;drawCards();}
+  if (input.id==="family" || input.id==="reference") {state[input.id]=input.value;state.page=0;drawCards();}
 });
 app.addEventListener("click",async e=>{
   const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
   if (!b || b.disabled) return;
   const a=b.dataset.act,p=byId.get(b.dataset.id)??selected;
   switch(a) {
-    case "include":case "exclude": {
-      const row=b.closest<HTMLElement>("[data-nation-row]"),nation=row.dataset.nationRow;
-      const enable=!state[a].includes(nation);
-      state.include=state.include.filter(n=>n!==nation);state.exclude=state.exclude.filter(n=>n!==nation);
-      if (enable) state[a].push(nation);
-      for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed",String(enable && button===b));
+    case "addRule": {
+      const picker=$(b.getAttribute("aria-controls"));
+      picker.hidden=!picker.hidden;b.setAttribute("aria-expanded",String(!picker.hidden));
+      if (!picker.hidden) picker.querySelector("input").focus();
+      break;
+    }
+    case "include":case "exclude":case "removeRule": {
+      const tile=b.closest<HTMLElement>("[data-facet]"),facet=tile.dataset.facet as Facet;
+      const rules=facetRules(facet),value=b.closest<HTMLElement>("[data-value]").dataset.value;
+      const enable=a!=="removeRule" && !rules[a].includes(value);
+      for (const mode of modes) rules[mode]=rules[mode].filter(item=>item!==value);
+      if (enable) rules[a].push(value);
+      for (const row of tile.querySelectorAll<HTMLElement>(".nation-row")) {
+        if (row.dataset.value===value) for (const button of row.querySelectorAll("button")) button.setAttribute("aria-pressed",String(button.dataset.act===a && enable));
+      }
+      tile.querySelector(".rule-chips").innerHTML=ruleChips(facet);
+      if (a==="removeRule") tile.querySelector<HTMLButtonElement>("[data-act=addRule]").focus();
       state.page=0;drawCards();break;
     }
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
     case "reset":case "clearAdvanced":
       if (a==="reset") state.query="";
-      nationQuery="";state.hideLod1=state.hideLod2=false;state.include=[];state.exclude=[];state.source=state.family=state.hullClass=state.reference="";state.page=0;library();break;
+      state.hideLod1=state.hideLod2=false;state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
       b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();
