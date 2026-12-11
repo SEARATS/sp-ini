@@ -178,6 +178,7 @@ async function activate(context) {
   const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
   const textures = ["[pP][nN][gG]","[jJ][pP][gG]","[jJ][pP][eE][gG]","[tT][gG][aA]","[dD][dD][sS]"];
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
+  const vesselNames = vscode.workspace.createFileSystemWatcher("**/language_*/{vessel_names,vessel_names/*}.[jJ][sS][oO][nN]");
   const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT]," + textures.join(",") + "}", false, true, false);
   let timer;
   const schedule = () => {
@@ -201,6 +202,7 @@ async function activate(context) {
       });
     }),
     watcher, watcher.onDidCreate(schedule), watcher.onDidChange(schedule), watcher.onDidDelete(schedule),
+    vesselNames, vesselNames.onDidCreate(schedule), vesselNames.onDidChange(schedule), vesselNames.onDidDelete(schedule),
     assets, assets.onDidCreate(schedule), assets.onDidDelete(schedule),
     { dispose: () => clearTimeout(timer) },
     vscode.commands.registerCommand("seapower-ini.referencePreviews", async () => {
