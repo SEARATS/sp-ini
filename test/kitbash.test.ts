@@ -6,7 +6,7 @@ import {Catalog} from "../src/catalog";
 import {KitAssets} from "../src/kitbash-assets";
 import {Materials} from "../src/materials";
 import {MeshFiles} from "../src/meshes";
-import {StockAssets} from "../src/stock-assets";
+import {StockAssets,stockDiffuse} from "../src/stock-assets";
 import {PNG} from "pngjs";
 
 const file={uri:"file:///mod/vessels/workboat.ini",rel:"vessels/workboat.ini",source:"Workspace"};
@@ -66,7 +66,7 @@ test("geometry is available before materials; shared geometry keeps each diffuse
   let materialReads=0;
   const stock=new StockAssets();
   t.mock.method(stock,"read",async(kind:string,name:string)=>{
-    if (kind==="Mesh") return {obj:"o wheel\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3"};
+    if (kind==="MeshGeometry") return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
     if (kind==="Texture2D") {
       materialReads++;
       const png=new PNG({width:1,height:1});
@@ -82,4 +82,49 @@ test("geometry is available before materials; shared geometry keeps each diffuse
   assert.ok(a.image && b.image);assert.notEqual(a.image,b.image);assert.notEqual(a.image,clay.image);
   const r=await assets.get({kind:"texture",id:red.id}),s=await assets.get({kind:"texture",id:blue.id});
   assert.notEqual(r.paint.maps[0],s.paint.maps[0]);assert.equal(materialReads,2);
+});
+
+test("packed group picks preserve the child path and intermediate transform, excluding siblings",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  stock.directory="fixture";
+  const owner=rawMesh("ships/workboat/workboat","deck");
+  const node=(path:string,parent:number,drawable:boolean)=>({name:path.split("/").pop(),path,parent,drawable,
+    position:[0,parent+1,0],quaternion:[0,0,0,1],scale:[1,1,1]});
+  t.mock.method(stock,"read",async(kind:string)=>{
+    if (kind==="MeshHierarchy") return [node("",-1,false),node("deck",0,true),node("deck/mount",1,false),
+      node("deck/mount/rail",2,true),node("unused",0,true)];
+    if (kind==="MeshGeometry") return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
+  });
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
+  const members=await assets.members([owner],()=>false);
+  assert.equal(members.length,1);
+  assert.equal(members[0].owner,owner.id);
+  assert.deepEqual(members[0].chain.map(n=>n.position[1]),[2,3]);
+  assert.match(kitSections([members[0].part]),/^Mesh=deck\/mount\/rail$/m);
+  assert.equal(catalog.kitParts.get(members[0].part.id),members[0].part);
+});
+
+test("library sort metrics count placed instances and named children while preserving source mesh bounds",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  stock.directory="fixture";
+  const refs=donorMeshes(file,parse(ini));
+  for (const part of refs) catalog.kitParts.set(part.id,part);
+  t.mock.method(stock,"read",async()=>({
+    "ships/workboat/workboat":{root:"workboat",sizes:{hull:20,wheel:2,"wheel/spoke":0.5,unused:30}}
+  }));
+  const {entries,metrics}=await new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock).modelInventory();
+  assert.deepEqual(metrics[refs[0].id],{meshSize:20,pickCount:4});
+  assert.deepEqual(metrics[refs[2].id],{meshSize:2,pickCount:2});
+  assert.equal(metrics[refs[1].id].meshSize,undefined);
+  assert.equal(entries.find(p=>p.mesh==="wheel/spoke").pickCount,1);
+});
+
+test("packed terrain decals use their color layer and retain transparent edges",async t=>{
+  const stock=new StockAssets(),pixel=new PNG({width:1,height:1});
+  pixel.data.set([58,84,32,71]);
+  const color={name:"site_decal",png:PNG.sync.write(pixel).toString("base64")};
+  const maps={_Texture1:color,_Splat:{name:"mask",png:"invalid"}};
+  t.mock.method(stock,"read",async()=>({shader:"Nils/Terrain/Terrain Decal",floats:{},maps}));
+  const image=await stockDiffuse(stock,"site_decal","ground objects/site/site_decal");
+  assert.deepEqual([...image.data],[58,84,32,71]);
 });
