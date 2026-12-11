@@ -2,12 +2,12 @@ import { posix as path } from "node:path";
 import { createHash } from "node:crypto";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { PNG } from "pngjs";
-import { Catalog, normalize } from "./catalog";
+import { Catalog } from "./catalog";
 import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
 import { MeshFiles } from "./meshes";
 import { referenceContext } from "./references";
-import { partDiffuse } from "./part-material";
+import { appearanceTexture, partDiffuse } from "./part-material";
 import { StockAssets } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
@@ -141,12 +141,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       const file = materials.materialFile(material,doc,uri,catalog);
       let image;
       if (override) {
-        const paths = /\.(png|jpe?g)$/i.test(override) ? [override] : [override+".png",override+".jpg",override+".jpeg"];
-        const loose = catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
-        image = await catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
-          const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g)$/i,""),materials.fullTextures);
-          if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
-        });
+        image = await appearanceTexture(override,catalog,materials,stock);
         if (!image) warnings.add("Missing appearance texture "+override);
       }
       if (!image) {
