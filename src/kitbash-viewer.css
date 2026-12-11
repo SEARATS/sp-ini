@@ -67,3 +67,11 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
   .detail-grid .inspector{top:118px}
   .detail-grid .view-tools{bottom:38px}
 }
+#partlist .member-row{padding-left:22px}
+#partlist small{margin-left:auto;color:var(--muted);white-space:nowrap}
+#pick .membership{font-size:12px;color:var(--muted);margin:-7px 0 12px}
+.mast nav{min-width:0;overflow-x:auto;scrollbar-width:thin}
+.mast nav button{flex-shrink:0;white-space:nowrap}
+@media(max-width:900px){.mast{flex-wrap:wrap;gap:0}.mast nav{order:3;flex-basis:100%;height:36px}.detail-title,.inspector-toggle{top:80px}.detail-grid .inspector{top:118px}}
+
+.sort-controls{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}.sort-controls .icon-btn{width:30px;height:30px}

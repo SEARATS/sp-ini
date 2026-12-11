@@ -1,7 +1,8 @@
+import {inventoryParts,type KitInventory} from "./kitbash-inventory";
 import {randomBytes} from "node:crypto";
 import * as vscode from "vscode";
 import {kitSections,type KitPart} from "./kitbash-library";
-import type {KitAsset} from "./kitbash-assets";
+import type {KitAsset,KitMember} from "./kitbash-assets";
 import type {EntityScene} from "./entity-model";
 
 type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>;
@@ -18,12 +19,12 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     const current=panel,web=panel.webview;
     const saved=new Set(context.workspaceState.get<string[]>(savedKey,[]));
     const pending=new Map<number,vscode.CancellationTokenSource>();
-    let parts=new Map<string,KitPart>(),load:vscode.CancellationTokenSource,inventory:Promise<void>;
+    let parts=new Map<string,KitPart>(),load:vscode.CancellationTokenSource;
     function post(message:object) {if (panel===current) void web.postMessage(message);}
     async function library(rebuild=false) {
       load?.cancel();load?.dispose();
       const task=load=new vscode.CancellationTokenSource();
-      inventory=undefined;
+
       try {
         if (rebuild) await request("seapower/rebuild",undefined,task.token);
         const entries=await request<KitPart[]>("seapower/kitLibrary",{locale:vscode.env.language},task.token);
@@ -39,14 +40,12 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       if (message.type==="ready" || message.type==="reload") {await library(message.type==="reload");return;}
       if (message.type==="inventory" && load) {
         const task=load;
-        inventory??=(async ()=>{
-          try {
-            const entries=await request<KitPart[]>("seapower/kitInventory",{},task.token);
-            if (task!==load || task.token.isCancellationRequested) return;
-            for (const part of entries) parts.set(part.id,part);
-            post({type:"inventory",entries});
-          } catch(error) {if (task===load) {inventory=undefined;post({type:"inventoryError",text:error.message});}}
-        })();
+        try {
+          const {groups,metrics}=await request<KitInventory>("seapower/kitInventory",{withSizes:message.withSizes===true},task.token);
+          if (task!==load || task.token.isCancellationRequested) return;
+          for (const part of inventoryParts(groups)) parts.set(part.id,part);
+          post({type:"inventory",groups,metrics,withSizes:message.withSizes===true});
+        } catch(error) {if (task===load) post({type:"inventoryError",text:error.message});}
         return;
       }
       if (message.type==="cancel") {pending.get(message.ticket)?.cancel();return;}
@@ -95,14 +94,18 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
         post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
       }
-      if (message.type!=="asset" || !["geometry","thumbnail","texturedThumbnail","texture","hull"].includes(message.kind) ||
+      if (message.type!=="asset" || !["geometry","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
           !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
       const task=new vscode.CancellationTokenSource();
       pending.set(message.ticket,task);
       try {
-        const data=message.kind==="hull" ? {scene:await request<EntityScene>("seapower/kitHull",{id:part.id},task.token)} :
+        const grouped=message.kind==="members" || message.kind==="hullMembers";
+        const data=grouped ? {members:await request<KitMember[]>("seapower/kitMembers",{id:part.id,hull:message.kind==="hullMembers"},task.token)} : message.kind==="hull" ? {scene:await request<EntityScene>("seapower/kitHull",{id:part.id},task.token)} :
           await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind},task.token);
-        if (!task.token.isCancellationRequested) post({type:"asset",ticket:message.ticket,data});
+        if (!task.token.isCancellationRequested) {
+          if ("members" in data) for (const child of data.members) parts.set(child.part.id,child.part);
+          post({type:"asset",ticket:message.ticket,data});
+        }
       } catch(error) {if (!task.token.isCancellationRequested) post({type:"asset",ticket:message.ticket,data:{error:error.message}});}
       finally {pending.delete(message.ticket);task.dispose();}
     });

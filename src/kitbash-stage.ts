@@ -1,9 +1,10 @@
+import {placeOrbitCamera} from "./preview-camera";
 import {AmbientLight,Box3,DirectionalLight,DoubleSide,Group,HemisphereLight,LoadingManager,Mesh,
   MeshPhongMaterial,OrthographicCamera,Raycaster,RepeatWrapping,Scene,SRGBColorSpace,Texture,TextureLoader,Vector2,Vector3,WebGLRenderer} from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {assembledEntity,entityGeometry} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
-import type {KitGeometry,KitPaint} from "./kitbash-assets";
+import type {KitGeometry,KitPaint,KitMember} from "./kitbash-assets";
 
 type Surface=Mesh<ReturnType<typeof entityGeometry>,MeshPhongMaterial|MeshPhongMaterial[]>;
 const angles={Perspective:[1,.58,.62],Side:[1,0,0],Top:[0,1,.00001],Front:[0,0,1]} as const;
@@ -49,7 +50,14 @@ export class KitStage {
     this.observer.observe(host);
     this.resize();
   }
-  private render=()=>{if (!this.disposed) this.renderer.render(this.scene,this.camera);};
+  private frameRequest=0;
+  private render=()=>{
+    if (this.disposed || this.frameRequest) return;
+    this.frameRequest=requestAnimationFrame(()=>{
+      this.frameRequest=0;
+      this.renderer.render(this.scene,this.camera);
+    });
+  };
   refreshViewport() { this.resize(); }
   private inspectorWidth() {
     const pane=this.host.closest(".detail-grid")?.querySelector<HTMLElement>(".inspector");
@@ -93,16 +101,32 @@ export class KitStage {
     });
     this.applyStyle();this.fit();
   }
+  private anchors=new Map<string,Group>();
+  addMember(member:KitMember,owner:string,id:string) {
+    const anchor=this.anchors.get(owner);
+    if (!anchor) return;
+    let parent=anchor;
+    for (const {position,quaternion,scale} of member.chain) {
+      const frame=new Group();
+      frame.position.set(-position[0],position[1],position[2]);
+      frame.quaternion.set(quaternion[0],-quaternion[1],-quaternion[2],quaternion[3]);
+      frame.scale.fromArray(scale);parent.add(frame);parent=frame;
+    }
+    const mesh=new Mesh(entityGeometry(member.geometry),new MeshPhongMaterial({side:DoubleSide,shininess:24}));
+    mesh.userData.partId=id;mesh.userData.owner=owner;
+    mesh.userData.sourceHidden=this.surfaces.find(s=>s.userData.partId===owner)?.userData.sourceHidden;
+    parent.add(mesh);this.surfaces.push(mesh);
+  }
   setMesh(data:KitGeometry) {
     const group=new Group(),surface=new Mesh(entityGeometry(data),new MeshPhongMaterial());
-    surface.userData.partId="mesh";group.add(surface);
+    this.anchors=new Map([["mesh",group]]);surface.userData.partId="mesh";group.add(surface);
     this.selected="";this.solo=false;this.install(group);
   }
   setHull(scene:EntityScene) {
     const view=assembledEntity(scene,new LoadingManager());
     const visible=new Map(scene.parts.map(p=>[p.id,p.visible]));
     view.model.traverse(node=>{if (node instanceof Mesh) node.userData.sourceHidden=visible.get(node.userData.partId)===false;});
-    this.install(view.model);
+    this.anchors=view.nodes;this.install(view.model);
   }
   select(id:string,solo:boolean) {
     const reframe=solo!==this.solo || (solo && id!==this.selected);
@@ -135,32 +159,36 @@ export class KitStage {
   }
   private applyStyle() {
     for (const mesh of this.surfaces) {
-      const chosen=mesh.userData.partId===this.selected;
+      const chosen=mesh.userData.partId===this.selected || mesh.userData.owner===this.selected;
       mesh.visible=this.solo ? chosen : !mesh.userData.sourceHidden || chosen;
       for (const mat of [mesh.material].flat()) {
+        const oldMap=mat.map;
         mat.map=this.showTextures ? mat.userData.diffuse ?? null : null;
         mat.color.set(mat.map ? chosen ? 0xb2e8dc : 0xffffff : chosen ? 0x65cdb2 : 0xb3bcb9);
         mat.emissive.setHex(chosen ? 0x123b34 : 0);
         mat.alphaTest=mat.map && mat.userData.alpha==="cutout" ? .5 : 0;
         mat.transparent=!!mat.map && mat.userData.alpha==="blend";mat.depthWrite=!mat.transparent;
-        mat.wireframe=this.wire;mat.needsUpdate=true;
+        mat.wireframe=this.wire;if (mat.map!==oldMap) mat.needsUpdate=true;
       }
     }
     this.render();
   }
   view(angle:KitAngle) {this.angle=angle;this.fit();}
-  fit() {
-    this.model.updateMatrixWorld(true);this.bounds.makeEmpty();
+  fit(selection?:string) {
+    this.model.updateMatrixWorld(true);
+    const bounds=selection?new Box3():this.bounds.makeEmpty();
     for (const mesh of this.surfaces) if (mesh.visible) {
+      if (selection && mesh.userData.partId!==selection && mesh.userData.owner!==selection) continue;
       if (!mesh.geometry.boundingBox) mesh.geometry.computeBoundingBox();
-      this.bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
+      bounds.union(mesh.geometry.boundingBox.clone().applyMatrix4(mesh.matrixWorld));
     }
-    if (this.bounds.isEmpty()) return;
-    const center=this.bounds.getCenter(new Vector3()),extent=this.bounds.getSize(new Vector3());
-    const r=Math.max(extent.length(),.001),direction=new Vector3(...angles[this.angle]).normalize();
-    this.controls.target.copy(center);this.camera.position.copy(center).addScaledVector(direction,r*2);
-    this.camera.near=r*.0001;this.camera.far=r*10;
-    this.camera.zoom=1;this.camera.lookAt(center);this.camera.updateMatrixWorld();
+    if (bounds.isEmpty()) return;
+    const center=bounds.getCenter(new Vector3()),extent=bounds.getSize(new Vector3());
+    const r=Math.max(extent.length(),.001),direction=selection ? this.camera.position.clone().sub(this.controls.target).normalize() : new Vector3(...angles[this.angle]).normalize();
+    const distance=selection?Math.max(r*2,this.bounds.getSize(new Vector3()).length()*2):r*2;
+    placeOrbitCamera(this.camera,this.controls,center,distance,direction);
+    this.camera.near=r*.0001;this.camera.far=distance*5;
+    this.camera.zoom=1;
     const right=new Vector3().setFromMatrixColumn(this.camera.matrixWorld,0),up=new Vector3().setFromMatrixColumn(this.camera.matrixWorld,1);
     const span=(axis:Vector3)=>Math.abs(axis.x)*extent.x+Math.abs(axis.y)*extent.y+Math.abs(axis.z)*extent.z;
     this.height=Math.max(span(up),span(right)*this.host.clientHeight/Math.max(1,this.host.clientWidth-this.inspectorWidth()),r*.02)*1.2;
@@ -172,7 +200,7 @@ export class KitStage {
       size:size.toArray()};
   }
   dispose() {
-    this.disposed=true;this.observer.disconnect();this.controls.dispose();this.releaseModel();
+    this.disposed=true;cancelAnimationFrame(this.frameRequest);this.observer.disconnect();this.controls.dispose();this.releaseModel();
     this.renderer.domElement.remove();this.renderer.dispose();this.renderer.forceContextLoss();
   }
 }

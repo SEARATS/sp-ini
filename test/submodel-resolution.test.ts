@@ -29,9 +29,9 @@ test("unresolved packed mesh stays invisible and its two-field fix uses the real
   const stock={read:async(kind,name,scope)=>{
     if (kind==="MeshOwners") return [correct];
     if (kind==="MeshExists") return scope===correct;
-    if (kind==="Mesh") {
+    if (kind==="MeshGeometry") {
       requests.push(scope);
-      if (scope===correct) return {obj:"o wp_ural\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3"};
+      if (scope===correct) return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
     }
   }} as StockAssets;
   assert.equal(await geometry(text,stock),undefined);
@@ -51,7 +51,7 @@ test("primary mesh takes precedence over a valid alternate",async()=>{
   const requested=[];
   const stock={read:async(kind,name,scope)=>{
     requested.push(scope);
-    return {obj:"o wp_ural\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3"};
+    return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
   }} as StockAssets;
   assert.equal(await geometry(text,stock),0);
   assert.deepEqual(requested,[native]);
