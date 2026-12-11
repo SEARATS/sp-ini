@@ -82,7 +82,6 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .advanced-fields legend{padding:0 4px;font-weight:600}
 .source-rules select,.nation-rules input{display:block;width:100%}
 .source-rules select+select{margin-top:6px}
-.lod-rules label{display:block;padding:3px 0}
 .nation-list{max-height:144px;overflow:auto;margin-top:6px;scrollbar-gutter:stable}
 .nation-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px;padding:3px 2px}
 .nation-row span{overflow-wrap:anywhere}
