@@ -9,6 +9,7 @@ export interface KitPart {
   id:string; mesh:string; section:string; donor:string; source:string; family:string;
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
+  shapeTags?:string[];
   systems?:MeshSystem[];systemTags?:string[];systemLabels?:string[];
   primary?:{folder:string;root:string};
   origin?:"packed"|"loose"; sourceUri?:string; specular?:string; normal?:string;

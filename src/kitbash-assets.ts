@@ -1,3 +1,4 @@
+import {isBoxMesh,simpleTags,boxTags} from "./mesh-shape";
 import {randomUUID} from "node:crypto";
 import {PNG} from "pngjs";
 import {parse,field} from "./ini";
@@ -19,7 +20,7 @@ import {appearanceTexture,partDiffuse} from "./part-material";
 import {resize,type Materials} from "./materials";
 import {stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
 import {rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
-import {kitMaterialKey} from "./kitbash-material-key";
+import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
 type Assembly={scene:EntityScene;paint:Appearance};
@@ -42,7 +43,7 @@ export class KitAssets {
   private readonly generation=randomUUID();
   private loading=new Map<string,Promise<KitGeometry>>();
   private paints=new Map<string,Promise<SurfacePaint>>();
-  private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{meshSize?:number;pickCount:number}>}>;
+  private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{meshSize?:number;pickCount:number;shapeTags?:string[]}>}>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
 
   private resource(part:KitPart) {
@@ -76,16 +77,18 @@ export class KitAssets {
   private async scanInventory(withSizes:boolean) {
     const declared=[...this.catalog.kitParts.values()].filter(p=>!p.origin);
     const known=new Set(declared.map(resourceMeshKey)),parts:KitPart[]=[];
-    const measurements=new Map<string,{meshSize?:number;pickCount:number}>();
-    function add(part:KitPart,meshSize:number|null,pickCount:number) {
+    const measurements=new Map<string,{meshSize?:number;pickCount:number;shapeTags?:string[]}>();
+    function add(part:KitPart,meshSize:number|null,pickCount:number,shapeTags?:string[]) {
+      if (shapeTags) part.shapeTags=shapeTags;
       part.meshSize=meshSize??undefined;part.pickCount=pickCount;
-      measurements.set(resourceMeshKey(part),{meshSize:part.meshSize,pickCount});
+      measurements.set(resourceMeshKey(part),{meshSize:part.meshSize,pickCount,...(shapeTags && {shapeTags})});
       if (!known.has(resourceMeshKey(part)) || part.mesh.includes("/")) parts.push(part);
     }
     if (this.stock.directory) {
       const packed=await this.stock.read("MeshInventory",withSizes?"*":"names", "");
       if (!packed) throw Error("The stock reader could not list packed model meshes.");
-      for (const [scope,{sizes,root}] of Object.entries(packed)) {
+      const shapeCache=new Map<string,string[]>();
+      for (const [scope,{sizes,root,simple}] of Object.entries(packed)) {
         const names=Object.keys(sizes),children=new Map<string,number>();
         for (const name of names) {
           let i=name.indexOf("/");
@@ -98,7 +101,12 @@ export class KitAssets {
         // A referenced transform can have children even if it has no renderer itself.
         for (const [mesh,count] of children) measurements.set(resourceMeshKey(rawMesh(scope,mesh)),{pickCount:1+count});
         measurements.set(resourceMeshKey(rawMesh(scope,root)),{pickCount:1+names.length});
-        for (const mesh of names) add(rawMesh(scope,mesh),sizes[mesh],mesh===root?names.length:1+(children.get(mesh)??0));
+        for (const mesh of names) {
+          const sample=simple?.[mesh];
+          if (typeof sample==="string" && !shapeCache.has(sample)) shapeCache.set(sample,isBoxMesh(floats(sample))?boxTags:simpleTags);
+          const tags=typeof sample==="string"?shapeCache.get(sample):sample?simpleTags:undefined;
+          add(rawMesh(scope,mesh),sizes[mesh],mesh===root?names.length:1+(children.get(mesh)??0),tags);
+        }
       }
     }
     for (const file of this.catalog.filesByUri.values()) {
@@ -126,12 +134,20 @@ export class KitAssets {
             }
           }
           const span=Math.max(...high.map((v,i)=>v-low[i]));
-          add(rawMesh(scope,object.name,file),Number.isFinite(span)?span:null,1);
+          const triangles=object.faces.reduce((n,f)=>n+Math.max(0,f.indices.length-2),0);
+          let tags=triangles>0 && triangles<=32 ? simpleTags : undefined;
+          if (triangles===12) {
+            const positions:number[]=[];
+            for (const {indices} of object.faces) for (let i=1;i+1<indices.length;i++)
+              for (const index of [indices[0],indices[i],indices[i+1]]) positions.push(...(model.vertices[index] ?? []));
+            if (isBoxMesh(positions)) tags=boxTags;
+          }
+          add(rawMesh(scope,object.name,file),Number.isFinite(span)?span:null,1,tags);
         }
       } catch { /* Other donors remain browsable if an individual asset is unreadable. */ }
     }
     for (const part of parts) this.catalog.kitParts.set(part.id,part);
-    const metrics:Record<string,{meshSize?:number;pickCount:number}>=Object.create(null);
+    const metrics:Record<string,{meshSize?:number;pickCount:number;shapeTags?:string[]}>=Object.create(null);
     const totals=new Map<string,number>();
     for (const part of declared) {
       const value=measurements.get(resourceMeshKey(part)) ?? {pickCount:1};
@@ -363,7 +379,7 @@ export class KitAssets {
     const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh,part.scale]);
     const imageKey=request.kind==="texturedThumbnail" ? key+kitMaterialKey(part) : key;
     if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return {image:this.thumbs.get(imageKey)};
-    const paint=request.kind==="texturedThumbnail" ? await this.paint(part) : undefined;
+    const paint=request.kind==="texturedThumbnail" && !usesAirbaseRadarAtlas(part) ? await this.paint(part) : undefined;
     if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
     const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
