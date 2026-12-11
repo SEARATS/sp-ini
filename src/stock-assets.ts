@@ -76,7 +76,7 @@ export class StockAssets {
         });
       };
       const persist=this.previewCache && ["MeshGeometry","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
-      const result=persist ? this.previewCache.get(["stock-preview-v1",stamp,key],read) : read();
+      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get(["stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
     }
