@@ -41,7 +41,7 @@ let detail:KitPart,selected:KitPart,assembly=false,searchPart="",solo=false,wire
 let memberRows:{node:string;owner:KitPart;part:KitPart}[]=[],selectedNode="";
 const nodeFor=(p:KitPart)=>assembly?p.section.toLowerCase():"mesh";
 let stage:KitStage,assemblyLoaded=false,epoch=0,ticket=0,activeThumbs=0,noticeTimer:number;
-const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number}>();
+const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number;id:string}>();
 const thumbs=new Map<string,string>(),thumbQueue=new Map<string,HTMLImageElement>();
 const paintQueue=new Map<string,HTMLImageElement>(),paintedThumbs=new Map<string,boolean>();
 let painting="";
@@ -55,8 +55,14 @@ function notify(text:string) {
 let lastAssembly:{id:string;scene:EntityScene};
 function fetchAsset(id:string,kind:string,owner:number,params:object={}) {
   const key=++ticket;
-  const result=new Promise<Reply>(resolve=>pending.set(key,{resolve,owner}));
+  const result=new Promise<Reply>(resolve=>pending.set(key,{resolve,owner,id}));
   api.postMessage({type:"asset",id,kind,ticket:key,...params});return result;
+}
+function cancelOldThumbnails(keep:Set<string>) {
+  for (const [key,job] of pending) {
+    if (job.owner!==0 || keep.has(job.id)) continue;
+    pending.delete(key);api.postMessage({type:"cancel",ticket:key});job.resolve(undefined);
+  }
 }
 function cancelDetail() {
   for (const [key,p] of pending) if (p.owner>0) {
@@ -88,6 +94,7 @@ function pumpPaint() {
     if (!img.isConnected || paintedThumbs.has(id)) continue;
     painting=id;
     void fetchAsset(id,"texturedThumbnail",0).then(data=>{
+      if (!data) return;
       paintedThumbs.set(id,!!data.image);
       if (data.image) thumbResult(id,data.image);
     }).finally(()=>{painting="";pump();});
@@ -100,7 +107,7 @@ function pump() {
     thumbQueue.delete(id);
     if (!img.isConnected || inFlight.has(id)) continue;
     activeThumbs++;inFlight.add(id);
-    void fetchAsset(id,"thumbnail",0).then(data=>thumbResult(id,data.image)).finally(()=>{
+    void fetchAsset(id,"thumbnail",0).then(data=>data && thumbResult(id,data.image)).finally(()=>{
       activeThumbs--;inFlight.delete(id);pump();
     });
   }
@@ -108,7 +115,10 @@ function pump() {
 }
 function observeThumbs() {
   observer?.disconnect();thumbQueue.clear();paintQueue.clear();
-  observer=new IntersectionObserver(changes=>{
+  const images=Array.from(app.querySelectorAll<HTMLImageElement>("img[data-thumb]"));
+  cancelOldThumbnails(new Set(images.map(img=>img.dataset.thumb)));
+  observer=new IntersectionObserver((changes,source)=>{
+    if (source!==observer) return;
     for (const change of changes) {
       const img=change.target as HTMLImageElement,id=img.dataset.thumb;
       if (!change.isIntersecting) {thumbQueue.delete(id);paintQueue.delete(id);continue;}
@@ -118,7 +128,11 @@ function observeThumbs() {
     }
     pump();
   },{rootMargin:"80px"});
-  app.querySelectorAll<HTMLImageElement>("img[data-thumb]").forEach(img=>observer.observe(img));
+  for (const img of images) {
+    const cached=thumbs.get(img.dataset.thumb);
+    if (cached) {img.src=cached;img.closest(".plate").classList.add("ready");img.dataset.textured=String(paintedThumbs.get(img.dataset.thumb)===true);}
+    observer.observe(img);
+  }
 }
 function header() {
   app.innerHTML='<header class="mast"><div class="brand">'+icon("library")+'<h1>Mesh browser</h1></div>'+
@@ -126,16 +140,28 @@ function header() {
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
 }
+let sortedKey="",sortedParts:KitPart[]=[];
+let searchFields=new WeakMap<KitPart,string>();
 function filtered() {
+  const key=JSON.stringify([state.tab,state.order,state.descending,state.seed]);
+  if (key!==sortedKey) {
+    sortedParts=entries.filter(p=>state.tab==="kit" ? saved.has(p.id) : collection() ? inCollection(p) : p.role==="Submodel");
+    sortedParts.sort((a,b)=>sortMetric(a,b) || (state.order==="name" && state.descending?-1:1)*compare(title(a),title(b)) || compare(a.donor,b.donor) || compare(a.section,b.section) || a.id.localeCompare(b.id));
+    sortedKey=key;
+  }
   const tokens=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const items=entries.filter(p=>{
-    if (state.tab==="kit" ? !saved.has(p.id) : collection() ? !inCollection(p) : p.role!=="Submodel") return false;
+  return sortedParts.filter(p=>{
     if (state.source && state.source!==p.source || state.tab==="parts" && state.family && state.family!==p.family) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
     if (collection() && state.hullClass && p.hullClass!==state.hullClass) return false;
-    return !tokens.length || tokens.every(t=>[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass].some(field=>field?.toLowerCase().includes(t)));
+    if (!tokens.length) return true;
+    let fields=searchFields.get(p);
+    if (fields===undefined) {
+      fields=[p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass].join("\0").toLowerCase();
+      searchFields.set(p,fields);
+    }
+    return tokens.every(t=>fields.includes(t));
   });
-  return items.sort((a,b)=>sortMetric(a,b) || (state.order==="name" && state.descending?-1:1)*compare(title(a),title(b)) || compare(a.donor,b.donor) || compare(a.section,b.section) || a.id.localeCompare(b.id));
 }
 const orders={name:"Name",size:"Size",count:"Parts",random:"Random"};
 function directionButton() {
@@ -251,7 +277,7 @@ function drawPartList() {
   $("part-total").textContent=num(rows.length);
 }
 async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart) {
-  cancelDetail();observer?.disconnect();thumbQueue.clear();
+  cancelDetail();observer?.disconnect();observer=undefined;thumbQueue.clear();paintQueue.clear();cancelOldThumbnails(new Set());
   const rev=epoch;detail=p;selected=initial??p;assembly=whole;assemblyLoaded=false;solo=wire=false;textured=true;searchPart="";
   memberRows=[];selectedNode=nodeFor(selected);
   header();
@@ -471,12 +497,14 @@ window.addEventListener("message",e=>{
   if (m.type==="libraryError") {loading(m.error);return;}
   if (m.type==="library") {
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly;
+    sortedKey="";searchFields=new WeakMap();
     lastAssembly=undefined;inventory="idle";inventorySized=false;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
     for (const p of entries) {if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);}
     loaded=true;
     if (byId.has(focus)) void inspect(byId.get(focus),wasAssembly,byId.get(pick));else library();
   }
   if (m.type==="inventory") {
+    sortedKey="";searchFields=new WeakMap();
     inventory="ready";inventorySized=m.withSizes;
     for (const [id,meter] of Object.entries(m.metrics??{})) if (byId.has(id)) Object.assign(byId.get(id),meter);
     const existing=new Map(entries.map(p=>[p.id,p]));
@@ -492,6 +520,7 @@ window.addEventListener("message",e=>{
   }
   if (m.type==="inventoryError") {inventory="error";if (!detail) drawCards();notify(m.text);}
   if (m.type==="saved") {
+    if (state.tab==="kit") sortedKey="";
     saved=new Set(m.ids);$("kit-count").textContent=num(saved.size);
     if (detail) {if (assembly || memberRows.length) drawPartList();updatePart();} else drawCards();
   }
