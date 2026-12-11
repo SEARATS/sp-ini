@@ -1,3 +1,4 @@
+import {randomUUID} from "node:crypto";
 import {PNG} from "pngjs";
 import {parse,field} from "./ini";
 import {type Catalog,normalize,uriKey} from "./catalog";
@@ -21,6 +22,8 @@ import {rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey} from "./kitbash-material-key";
 
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
+type Assembly={scene:EntityScene;paint:Appearance};
+const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
 export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
@@ -36,7 +39,8 @@ const floats=(encoded:string)=>{
 
 export class KitAssets {
   private thumbs=new Map<string,string>();
-  private recent=new Map<string,Promise<KitGeometry>>();
+  private readonly generation=randomUUID();
+  private loading=new Map<string,Promise<KitGeometry>>();
   private paints=new Map<string,Promise<SurfacePaint>>();
   private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{meshSize?:number;pickCount:number}>}>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
@@ -116,12 +120,26 @@ export class KitAssets {
     return {entries:parts,metrics};
   }
 
+  async assembly(id:string,load:()=>Promise<Assembly>) {
+    const cache=this.meshes.previewCache.meshes,key=this.generation+"/assembly/"+id;
+    const existing=cache.recall<Assembly>(key);
+    if (existing) return existing;
+    const result=await load();
+    if (result?.scene.geometry.length) cache.remember(key,result,4096+result.scene.parts.length*512+
+      result.scene.geometry.reduce((n,g)=>n+geometryBytes(g),0));
+    return result;
+  }
+
   async members(owners:KitPart[],cancelled:()=>boolean) {
     const members:KitMember[]=[];
     const geometry=new Map<string,KitGeometry>();
     const hierarchies=new Map<string,StockMeshNode[]>();
     for (const owner of owners) {
       if (cancelled()) break;
+      const cache=this.meshes.previewCache.meshes,key=this.generation+"/members/"+owner.id;
+      const existing=cache.recall<KitMember[]>(key);
+      if (existing) {members.push(...existing);continue;}
+      const start=members.length;
       const scope=modelResources(undefined,parse("[Models]\nResourcesFolder="+owner.folder+"\nResourcesRoot="+owner.root).sections[0])[0];
       if (owner.origin==="loose" || !this.stock.directory || resourceFiles(this.catalog,scope).length) continue;
       if (!hierarchies.has(scope.stem)) hierarchies.set(scope.stem,await this.stock.read("MeshHierarchy","*",scope.stem) ?? []);
@@ -140,14 +158,31 @@ export class KitAssets {
         }
         if (!cursor || cancelled()) continue;
         const part=rawMesh(scope.stem,node.path);
-        const data=geometry.get(part.id) ?? await this.load(part);
+        const data=geometry.get(part.id) ?? await this.geometry(part);
         if (!data) continue;
         geometry.set(part.id,data);
         this.catalog.kitParts.set(part.id,part);
         members.push({owner:owner.id,part,geometry:data,chain});
       }
+      if (!cancelled()) {
+        const placed=members.slice(start);
+        cache.remember(key,placed,256+placed.reduce((n,m)=>n+512+geometryBytes(m.geometry),0));
+      }
     }
     return members;
+  }
+
+  private async geometry(part:KitPart) {
+    const key=this.generation+JSON.stringify([part.origin==="loose"?part.uri:"",part.folder,part.root,part.mesh]);
+    const cache=this.meshes.previewCache.meshes,hit=cache.recall<KitGeometry>(key);
+    if (hit) return hit;
+    if (!this.loading.has(key)) {
+      this.loading.set(key,this.load(part).then(data=>{
+        if (data) cache.remember(key,data,geometryBytes(data));
+        return data;
+      }).finally(()=>this.loading.delete(key)));
+    }
+    return this.loading.get(key);
   }
 
   private async load(part:KitPart):Promise<KitGeometry> {
@@ -234,7 +269,7 @@ export class KitAssets {
   async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean):Promise<KitAsset> {
     const key=JSON.stringify(["assembly",body.id,textured]);
     if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
-    const result=await load();
+    const result=await this.assembly(body.id,load);
     if (!result || cancelled()) return {};
     const {scene,paint}=result;
     const owners=[...this.catalog.kitParts.values()].filter(p=>!p.origin && p.uri===body.uri);
@@ -293,12 +328,7 @@ export class KitAssets {
     if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return {image:this.thumbs.get(imageKey)};
     const paint=request.kind==="texturedThumbnail" ? await this.paint(part) : undefined;
     if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
-    if (!this.recent.has(key)) {
-      if (this.recent.size>=4) this.recent.delete(this.recent.keys().next().value);
-      const loading=this.load(part).catch(error=>{this.recent.delete(key);throw error;});
-      this.recent.set(key,loading);
-    }
-    const geometry=await this.recent.get(key);
+    const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
     if (request.kind==="geometry") return {geometry};
     return this.thumbnail(imageKey,[{positions:floats(geometry.positions),uvs:paint && floats(geometry.uvs),paint}]);
