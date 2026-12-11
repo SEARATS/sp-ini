@@ -1,8 +1,14 @@
 import type { Catalog } from "./catalog";
 import { field, type EntityPart, type EntitySpin, type SpinAxis } from "./entity-model";
 import { readEntityDefinition } from "./entity-selection";
-import type { parse } from "./ini";
+import type { IniSection, parse } from "./ini";
 import type { Materials } from "./materials";
+
+export function searchRadarRpm(section:IniSection | undefined) {
+  if (!/^search$/i.test(field(section,"type")?.value ?? "")) return 0;
+  const rpm=Number(field(section,"rpm")?.value ?? 15)*Number(field(section,"rotationdirection")?.value ?? 1);
+  return Number.isFinite(rpm) ? rpm : 0;
+}
 
 export async function entitySpins(doc:ReturnType<typeof parse>, parts:EntityPart[], catalog:Catalog, materials:Materials) {
   const mounts = new Set(parts.filter(p=>!p.collider && p.id!=="models").map(p=>p.id));
@@ -54,8 +60,7 @@ export async function entitySpins(doc:ReturnType<typeof parse>, parts:EntityPart
     if (!file) continue;
     if (!definitions.has(file.uri)) definitions.set(file.uri,await readEntityDefinition(file,catalog,materials));
     const radar = definitions.get(file.uri)?.sections.find(s=>s.name.toLowerCase()===name);
-    if (!/^search$/i.test(field(radar,"type")?.value ?? "")) continue;
-    spin(mount,"y",Number(field(radar,"rpm")?.value ?? 15) * Number(field(radar,"rotationdirection")?.value ?? 1));
+    spin(mount,"y",searchRadarRpm(radar));
   }
   return [...spins.values()];
 }

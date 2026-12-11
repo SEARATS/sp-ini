@@ -31,12 +31,14 @@ import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
 import { entityResourceSources } from "./entity-resources";
 import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from "./section-targets";
-import {arcField,arcHover} from "./arc-hover";
+import {arcField,arcHover,sensorArcHover} from "./arc-hover";
 import {sectionImage} from "./section-preview";
 import {particleField,particleDetails} from "./entity-particles";
 import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
-import { entityDocument, selectEntity, type PreviewRequest } from "./entity-selection";
+import { entityDocument, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
+import { searchRadarRpm } from "./entity-spins";
+import {manualDefaults} from "./game-settings";
 import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
@@ -88,6 +90,7 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
   options.referenceExceptions=exceptions;
   invalidateNavigation();
 });
+connection.onNotification("seapower/gameSettings",settings=>{options.gameSettings=settings;});
 
 async function publish(uri:string) {
   const document=documents.get(uri);
@@ -95,7 +98,7 @@ async function publish(uri:string) {
   const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
   if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision);
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials);
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
@@ -533,6 +536,19 @@ connection.onHover(async (p,token) => {
       await building;
       const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
       section=effective.sections.find(s=>s.name.toLowerCase()===section.name.toLowerCase()) ?? section;
+    }
+    if (entry.name.toLowerCase()==="viewarcs") {
+      let definition=section;
+      if (/^sensorsystem\d+$/i.test(section.name)) {
+        definition=undefined;
+        if (/^radar$/i.test(field(section,"type")?.value ?? "")) {
+          await building;
+          const name=field(section,"systemname")?.value.toLowerCase();
+          const file=catalog.ordered(catalog.references.get("sensors")?.get(name) ?? [])[0]?.file;
+          if (file) definition=(await readEntityDefinition(file,catalog,materials))?.sections.find(s=>s.name.toLowerCase()===name);
+        }
+      }
+      return sensorArcHover(section,options.imagePreviews!==false,searchRadarRpm(definition),options.gameSettings ?? manualDefaults);
     }
     return arcHover(section,options.imagePreviews!==false);
   }

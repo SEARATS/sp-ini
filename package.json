@@ -429,6 +429,47 @@
     "configuration": {
       "title": "Sea Power INI",
       "properties": {
+        "seapowerIni.syncSettingsWithGame": {
+          "type": "boolean",
+          "default": false,
+          "description": "Read supported settings from Sea Power as its files change. Currently syncs global and per-side reaction times. Uses manual settings when their source file is unavailable."
+        },
+        "seapowerIni.gameUserSettingsFile": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to Sea Power's usersettings.ini. Leave empty to use the Windows player profile."
+        },
+        "seapowerIni.gameSettings.previewPlaybackSpeed": {
+          "type": "number",
+          "enum": [0.25, 0.5, 1, 2, 4],
+          "default": 1,
+          "description": "Playback speed for the rotating sensor hover animation. 1 plays at game speed."
+        },
+        "seapowerIni.gameSettings.previewSide": {
+          "type": "string",
+          "enum": ["player", "hostile"],
+          "default": "player",
+          "description": "Side that owns the radar in the INI hover example. Applies in both manual and sync modes."
+        },
+        "seapowerIni.gameSettings.reactionTimeScale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 1,
+          "description": "Global reaction delay multiplier. Fast is 0.5, Realistic is 1, Deliberate is 1.5 and Sluggish is 2. Zero disables the scan timer."
+        },
+        "seapowerIni.gameSettings.playerReactionTime": {
+          "type": "string",
+          "enum": ["Off", "QuarterTime", "HalfTime", "Full"],
+          "default": "Full",
+          "description": "Reaction time for the player side in manual previews."
+        },
+        "seapowerIni.gameSettings.hostileReactionTime": {
+          "type": "string",
+          "enum": ["Off", "QuarterTime", "HalfTime", "Full"],
+          "default": "Full",
+          "description": "Reaction time for the hostile side in manual previews."
+        },
         "seapowerIni.missingTextureColor": {
           "type": "string",
           "enum": ["black", "magenta", "grey"],

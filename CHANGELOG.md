@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+- The INI editor warns when a Search radar has authored viewing arcs. The warning highlights the sector in the sensor definition or unit override.
+
+- Set the global and per-side reaction times for radar previews in VS Code Settings. Enable **Sync Settings With Game** to follow Sea Power's saved values.
+
+- The entity preview's **System arcs** toggle shows sensor viewing angles in teal alongside weapon arcs. Select a sensor to inspect its horizontal and vertical limits.
+- Hover `ViewArcs` in an INI to see bearing, elevation and isometric diagrams. For rotating search radar, the isometric sector sweeps at the configured RPM and direction.
+
 ## 0.17.0 - 2026-12-10
 
 - Export submodels with stock-style section names by default. Each model's sidecar can disable smart renaming or track names by object path. Empty keys default to comments and can also be omitted or written directly.

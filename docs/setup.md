@@ -8,6 +8,12 @@ Install the VSIX using **Extensions: Install from VSIX...**. To select the langu
 
 The extension finds the game through Steam. For a custom installation, set `seapowerIni.gameDirectory` to the folder containing `Sea Power_Data`. Add other mod folders to `seapowerIni.localModDirectories` and other Workshop `content/1286220` folders to `seapowerIni.workshopDirectories`. After updating external content, run **Sea Power INI: Rebuild Content Index**.
 
+### Game settings in previews
+
+Search VS Code Settings for `@ext:searats.seapower-ini game`. **Sync Settings With Game** reads the installed game's `original/config.ini` (Observe and global reaction time) and the player's `usersettings.ini` (player and hostile reaction time). Saved changes refresh the preview settings. The extension only reads these files. Set **Game Directory** or **Game User Settings File** if your installation or player profile is elsewhere.
+
+With sync off, set the same values manually. **Preview Side** selects the radar owner's side in either mode. The radar hover reports that side's interval. Gold marks sample checks when the rotation and interval fit a short animation loop at a readable flash rate.
+
 ## Analyze saved INIs
 
 Run **Sea Power INI: Analyze INI Files…** from the Command Palette. Choose **Vanilla game** to check the installed `original` directory in isolation, or **Entire workspace** to check your project's saved INIs using your configured reference sources. Select a finding in **Problems** to jump to its line. Each scan replaces the previous scan's results. Open editors continue to check unsaved text.

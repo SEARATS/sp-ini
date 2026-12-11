@@ -10,7 +10,7 @@ function floats(encoded: string) {
   return new Float32Array(Uint8Array.from(atob(encoded), char=>char.charCodeAt(0)).buffer);
 }
 
-function transform(node:Group, position:Vector, rotation:Vector) {
+function transform(node:Pick<Group,"position"|"rotation">, position:Vector, rotation:Vector) {
   const [x,y,z]=position, [rx,ry,rz]=rotation.map(MathUtils.degToRad);
   node.position.set(-x,y,z);
   node.rotation.set(rx,-ry,-rz,"YXZ");
@@ -339,6 +339,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
         ...(deckPoint || obj.route ? {side:DoubleSide} : {})}));
     const [x,y,z] = obj.position;
     widget.position.set(-x,y,z);
+    if (obj.mountRotation) transform(widget,obj.position,obj.mountRotation);
     if (obj.heading!==undefined) widget.rotation.y=-MathUtils.degToRad(obj.heading);
     if (obj.route) {
       widget.userData.pathWidth = pathWidth;
@@ -362,7 +363,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
 // Most INI edits only move parts, toggle visibility or change source lines. Keep their GPU assets.
 export function patchEntity(view:ReturnType<typeof assembledEntity>, before:EntityScene, after:EntityScene, loader?:TextureLoader) {
   const partShape = ({source,position,rotation,visible,texture,missingDiffuse,...rest}:EntityPart)=>loader ? rest : {...rest,texture,missingDiffuse};
-  const objectShape = ({source,position,heading,placement,firingArcs,elevationArc,route,...rest}:EntityObject)=>({...rest,detail:source?.detail,placed:!!position,directed:heading!==undefined,kind:route?.kind,single:route?.points.length===1});
+  const objectShape = ({source,position,heading,placement,firingArcs,elevationArc,viewArcs,route,...rest}:EntityObject)=>({...rest,detail:source?.detail,placed:!!position,directed:heading!==undefined,kind:route?.kind,single:route?.points.length===1});
   if (before.geometry.length!==after.geometry.length || (!loader && before.textures.length!==after.textures.length) ||
     JSON.stringify(before.elevators?.map(e=>e.part))!==JSON.stringify(after.elevators?.map(e=>e.part)) ||
     before.geometry.some((g,i)=>g.positions!==after.geometry[i].positions || g.uvs!==after.geometry[i].uvs || g.normals!==after.geometry[i].normals) ||

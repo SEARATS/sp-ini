@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {PNG} from "pngjs";
 import {Vector3} from "three";
-import {arcHover} from "../src/arc-hover";
+import {arcHover,sensorArcHover} from "../src/arc-hover";
+import {manualDefaults,readGameSettings} from "../src/game-settings";
+
 import {hasSectionPreview,sectionTargets} from "../src/section-targets";
 import {primitiveHover} from "../src/colliders";
 import {Catalog} from "../src/catalog";
@@ -11,6 +13,47 @@ import {symbols} from "../src/features";
 import {propertyDetails,sectionDetails} from "../src/ini-hover";
 import {hoverCamera,sectionImage} from "../src/section-preview";
 import type {EntityPart,EntityScene} from "../src/entity-model";
+
+test("sensor ViewArcs hover draws three diagrams and supports text-only previews",()=>{
+  const section=parse("[SensorSystem1]\nViewArcs=-65,65|-15,45").sections[0];
+  const rich=sensorArcHover(section,true).contents.value;
+  assert.equal(rich.match(/data:image\/png/g)?.length,3);
+  const plain=sensorArcHover(section,false).contents.value;
+  assert.match(plain,/Horizontal view -65° to 65°/);
+  assert.match(plain,/Vertical view -15° to 45°/);
+  assert.doesNotMatch(plain,/data:image/);
+  const rotating=sensorArcHover(section,true,-12).contents.value;
+  const svg=(hover:string,alt:string)=>Buffer.from(hover.match(new RegExp(alt+"\\]\\(data:image/svg\\+xml;base64,([^)]*)"))[1],"base64").toString();
+  const top=svg(rotating,"Rotating top view");
+  const iso=svg(rotating,"Rotating sensor sweep");
+  const presets=[...iso.matchAll(/text-anchor="middle">([^<]+)/g)].map(match=>match[1]);
+  assert.deepEqual(presets,["1× / 1×","1.5× / 1×","2× / 1×","0.5× / 0.25×","0.5× / 0.5×","1.5× / 0.25×","0.5× / 1×","1.5× / 0.5×"]);
+  const timeline=(svg:string)=>svg.match(/<animate attributeName="y"[^>]+/)[0];
+  assert.equal(timeline(top),timeline(iso));
+  assert.match(top,/attributeName="x"[^>]+dur="5s"/);
+  const fast=sensorArcHover(section,true,-12,{...manualDefaults,previewPlaybackSpeed:4}).contents.value;
+  assert.match(svg(fast,"Rotating top view"),/attributeName="x"[^>]+dur="1.25s"/);
+  assert.match(fast,/Configured contact check interval: 5 s/);
+  assert.doesNotMatch(fast,/playback|in.game seconds|Bearing · forward/i);
+  assert.match(rotating,/12 RPM counterclockwise/);
+  assert.ok(rotating.length<64000);
+  assert.doesNotMatch(rich,/Rotating sensor sweep/);
+});
+
+test("radar timing combines the selected side and the game scale and preserves manual fallback values",()=>{
+  const manual={...manualDefaults,reactionTimeScale:0.8};
+  const config="[Realism]\nReactionTimeScale=Deliberate\nObserveScanRate=On";
+  const user="[Options]\nPlayerOodaLoop=HalfTime\nHostileOodaLoop=Off";
+  const settings=readGameSettings(manual,config,user);
+  const section=parse("[Radar]\nViewArcs=-30,30|-15,15").sections[0];
+  assert.match(sensorArcHover(section,true,15,settings).contents.value,/interval: 3 s \(player, 0.75×/);
+  assert.match(sensorArcHover(section,false,15,{...settings,previewSide:"hostile"}).contents.value,/timer off for the hostile/);
+  assert.equal(readGameSettings(manual,undefined,user).reactionTimeScale,0.8);
+  assert.equal(readGameSettings(manual,config).playerReactionTime,"Full");
+  assert.equal(readGameSettings(manual,config,"[Options]").playerReactionTime,"Off");
+  assert.equal(readGameSettings(manual,"[Realism]\nObserveScanRate=off").observeScanRate,false);
+  assert.deepEqual(readGameSettings(manual),manual);
+});
 
 test("taxi hovers and Outline share labels and only omit endpoints named in the label",()=>{
   const details=(comment:string,to="LaunchPoint4")=>{
