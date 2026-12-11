@@ -205,6 +205,20 @@ export class KitAssets {
     return this.stock.read("MeshGeometry",part.mesh,resource.stem);
   }
 
+  // LOD meshes can have an empty prefab renderer because the ship INI supplies the material.
+  private lodDonor(part:KitPart) {
+    if (!part.origin || !/_lod\d+$/i.test(part.mesh)) return;
+    const key=resourceMeshKey({...part,mesh:part.mesh.replace(/_lod\d+$/i,"")});
+    let donor:KitPart;
+    for (const candidate of this.catalog.kitParts.values()) {
+      if (candidate.origin || resourceMeshKey(candidate)!==key) continue;
+      if (!candidate.material || donor && (candidate.material!==donor.material ||
+        candidate.materialFolder!==donor.materialFolder || candidate.diffuse!==donor.diffuse)) return;
+      donor=candidate;
+    }
+    return donor;
+  }
+
   private async surface(part:KitPart):Promise<SurfacePaint> {
     if (part.material || part.diffuse) {
       const doc=parse("[Models]\nResourcesFolder="+part.folder+"\n[Part]\nResourcesMaterialFolder="+part.materialFolder+
@@ -255,6 +269,8 @@ export class KitAssets {
         return {maps:surface.images.map(image=>image && PNG.sync.read(Buffer.from(image.png,"base64"))),groups};
       }
     }
+    const donor=this.lodDonor(part);
+    if (donor) return this.paint(donor);
     return {maps:[],error:"Diffuse texture unavailable."};
   }
   private paint(part:KitPart) {

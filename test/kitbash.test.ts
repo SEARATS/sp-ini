@@ -164,3 +164,17 @@ test("ports and fixed SAM sites stay in statics while mobile SAMs stay in ground
   assert.equal(body("SAM","IsMobile=True").groundVehicle,true);
   assert.equal(body("MobileUnit").groundVehicle,true);
 });
+
+test("a packed LOD without renderer paint uses its same-scope INI material only when unambiguous",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  const body=donorMeshes(file,parse(ini))[0],lod=rawMesh(body.folder+body.root,body.mesh+"_lod1");
+  for (const p of [body,lod]) catalog.kitParts.set(p.id,p);
+  const png=new PNG({width:1,height:1});png.data.fill(255);
+  const tex={name:"hull",png:PNG.sync.write(png).toString("base64")};
+  t.mock.method(stock,"read",async(kind:string,name:string)=>kind==="MaterialDiffuse" && name===body.material
+    ? {shader:"",floats:{},maps:{_MainTex:tex}} : undefined);
+  const preview=()=>new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock).get({kind:"texture",id:lod.id});
+  assert.ok((await preview()).paint.maps[0]);
+  catalog.kitParts.set("conflict",{...body,id:"conflict",material:"alternate"});
+  assert.equal((await preview()).paint.maps.length,0);
+});
