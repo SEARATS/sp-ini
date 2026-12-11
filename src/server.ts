@@ -93,6 +93,7 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
   options.referenceExceptions=exceptions;
   invalidateNavigation();
 });
+connection.onNotification("seapower/previewCache", settings => meshes.previewCache.setBudgets(settings));
 connection.onNotification("seapower/gameSettings",settings=>{options.gameSettings=settings;});
 
 async function publish(uri:string) {
@@ -160,7 +161,7 @@ connection.onInitialize(params => {
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
   missing=new MissingEntries(options.missingEntries);
-  meshes.previewCache = new PreviewCache(options.previewCacheDirectory);
+  meshes.previewCache = new PreviewCache(options.previewCacheDirectory,options.previewCache);
   stock.previewCache=meshes.previewCache;
   folders = params.workspaceFolders || (params.rootUri ? [{ uri: params.rootUri }] : []);
   return { capabilities: { textDocumentSync: TextDocumentSyncKind.Incremental,

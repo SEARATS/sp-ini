@@ -119,7 +119,7 @@ class Materials {
       const image=await decode();
       if (image) return {width:image.width,height:image.height,data:image.data};
     };
-    const image=await (this.derived ? this.derived.get(["pixels",key,stamp],pixels) : pixels()).catch(()=>undefined);
+    const image=await (this.derived ? this.derived.textures.get(["pixels",key,stamp],pixels) : pixels()).catch(()=>undefined);
     if (this.cache.size >= 24) this.cache.delete(this.cache.keys().next().value);
     this.cache.set(key, {stamp,image});
     return image;
