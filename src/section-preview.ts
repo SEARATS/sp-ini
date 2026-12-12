@@ -111,6 +111,7 @@ export function meshLibraryThumbnail(surfaces:ThumbnailSurface[]) {
     render(faces,center,scale,[],[],undefined,target);
     faces.length=0;
   }
+  const solidUV = new Float32Array(6);
   for (const {positions,uvs,world,paint} of surfaces) {
     const projected=(offset:number)=>{
       point.fromArray(positions,offset);
@@ -126,9 +127,9 @@ export function meshLibraryThumbnail(surfaces:ThumbnailSurface[]) {
       const light=Math.max(0,normal.dot(thumbnailLight));
       const shade=(Math.round(94+143*light)<<16)+(Math.round(111+119*light)<<8)+Math.round(119+95*light);
       while (paint?.groups?.[group+1]?.start<=i/3) group++;
-      const map=uvs?.length>=i/3*2+6 && paint?.maps[paint.groups?.[group]?.slot ?? 0];
-      faces.push({a,b,c,color:shade*256+255,wire:false,layer:1,map,light:.73+.27*light,
-        uv:map && uvs?.subarray(i/3*2,i/3*2+6)});
+      const texture=paint?.maps[paint.groups?.[group]?.slot ?? 0];
+      const uv=texture && (texture.width===1 && texture.height===1 ? solidUV : uvs?.length>=i/3*2+6 ? uvs.subarray(i/3*2,i/3*2+6) : undefined);
+      faces.push({a,b,c,color:shade*256+255,wire:false,layer:1,map:uv && texture,light:.73+.27*light,uv});
       if (faces.length>=4096) flush();
     }
   }

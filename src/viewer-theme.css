@@ -1,0 +1,10 @@
+:root{color-scheme:light dark;--bg:var(--vscode-editor-background);--panel:var(--vscode-sideBar-background,var(--bg));--plate:color-mix(in srgb,var(--bg) 90%,var(--text));--line:var(--vscode-contrastBorder,var(--vscode-panel-border,var(--vscode-widget-border,color-mix(in srgb,var(--text) 18%,transparent))));--text:var(--vscode-foreground);--muted:var(--vscode-descriptionForeground);--accent:var(--vscode-textLink-foreground);--focus:var(--vscode-focusBorder);--hover:var(--vscode-toolbar-hoverBackground);--active:var(--vscode-toolbar-activeBackground,var(--hover));
+  --input-border:var(--vscode-input-border,var(--vscode-contrastBorder,transparent));
+  --selected:var(--vscode-inputOption-activeBackground,var(--active));
+  --selected-text:var(--vscode-inputOption-activeForeground,var(--text));
+  --selected-line:var(--vscode-inputOption-activeBorder,var(--focus));
+  --include:var(--vscode-charts-blue,#3794ff);
+  --exclude:var(--vscode-charts-red,#f14c4c);
+  --chip-text:var(--vscode-editor-background);
+  --control-radius:var(--vscode-cornerRadius-small,3px);
+}

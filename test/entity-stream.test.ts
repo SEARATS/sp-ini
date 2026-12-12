@@ -61,3 +61,21 @@ test("a slow texture lets later meshes through; reloads reuse unchanged assets",
   await writeFile(obj,model.replace("v 1","v 2"));
   assert.equal((await render()).parses,1);
 });
+
+test("entity materials apply solid colors and tint diffuse overrides independently",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-color-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"unit.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=ship.obj\nResourcesMesh=Hull\nResourcesMaterial=hull.ini\n[Submodels]\nSubModel1=Cabin\n[Cabin]\nMesh=Cabin\nMaterial=paint.ini\nMaterialTextureDiffuse=panel.png");
+  await writeFile(join(root,"ship.obj"),"o Hull\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no Cabin\nf 3 2 1");
+  await writeFile(join(root,"hull.ini"),"[Properties]\n_Color=Color,{*}708090");
+  await writeFile(join(root,"paint.ini"),"[Properties]\n_Color=Color,{*}80FF00");
+  const bitmap=new PNG({width:1,height:1});
+  bitmap.data.set([200,100,50,255]);
+  await writeFile(join(root,"panel.png"),PNG.sync.write(bitmap));
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const scene=await entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),undefined,{},sources,new AbortController().signal);
+  const colors=scene.parts.map(part=>[...PNG.sync.read(Buffer.from(scene.textures[part.texture].png,"base64")).data]);
+  assert.deepEqual(colors,[[112,128,144,255],[100,100,0,255]]);
+});
