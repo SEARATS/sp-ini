@@ -39,6 +39,30 @@ export function isBoxMesh(positions:ArrayLike<number>) {
 
 export const simpleTags=["Simple"],boxTags=["Simple","Box","Rectangular prism"];
 
+// Two right triangles must share a hypotenuse and have opposite corners
+// reflected through its midpoint. This rejects folded and overlapping faces.
+function rectangleFace(positions:ArrayLike<number>,epsilon:number) {
+  const points=Array.from({length:6},(_,i)=>new Vector3().fromArray(positions,i*3));
+  const [a,b,c]=points;
+  for (const [corner,u,v] of [[a,b,c],[b,c,a],[c,a,b]]) {
+    const x=u.clone().sub(corner),y=v.clone().sub(corner);
+    if (Math.min(x.length(),y.length())<=epsilon || Math.abs(x.normalize().dot(y.normalize()))>1e-4) continue;
+    const opposite=u.clone().add(v).sub(corner);
+    return [u,v,opposite].every(p=>points.slice(3).some(q=>p.distanceTo(q)<=epsilon));
+  }
+  return false;
+}
+
+export function simpleShapeTags(positions:ArrayLike<number>,dims=orientedDimensions(positions)) {
+  if (!dims?.every(Number.isFinite) || !(dims[1]>0)) return simpleTags;
+  const tolerance=dims[0]*1e-4;
+  if (positions.length===9) return ["Simple","Triangle"];
+  if (positions.length===18 && rectangleFace(positions,dims[1]*1e-4))
+    return dims[0]-dims[1]<=tolerance ? ["Simple","Rectangle","Square"] : ["Simple","Rectangle"];
+  if (isBoxMesh(positions)) return dims[0]-dims[2]<=tolerance ? [...boxTags,"Cube"] : boxTags;
+  return simpleTags;
+}
+
 // Choose the tightest frame formed by a face normal and one of its edges.
 // For sheets, area breaks ties between frames whose volume is effectively zero.
 export function orientedDimensions(positions:ArrayLike<number>) {

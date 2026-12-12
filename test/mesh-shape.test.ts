@@ -2,12 +2,43 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {BoxGeometry} from "three";
 import {proportions,shapeDistance} from "../src/kitbash-profile";
-import {isBoxMesh,orientedDimensions} from "../src/mesh-shape";
+import {isBoxMesh,orientedDimensions,simpleShapeTags} from "../src/mesh-shape";
 import {rawMesh} from "../src/kitbash-library";
 import {meshCategory,meshPartTags} from "../src/kitbash-category";
 import {assemblyMembers,meshAssembly} from "../src/kitbash-assemblies";
 import {meshStacks} from "../src/kitbash-stacks";
 import {packInventory,inventoryParts} from "../src/kitbash-inventory";
+
+test("primitive tags check the actual faces in any orientation",()=>{
+  const cube=new BoxGeometry().toNonIndexed().rotateY(.34);
+  assert.ok(simpleShapeTags(cube.getAttribute("position").array).includes("Cube"));
+  const a=[0,0,0],b=[1,1,0],c=[-1,1,0],d=[0,2,0];
+  const face=[...a,...b,...c];
+  assert.deepEqual(simpleShapeTags(face),["Simple","Triangle"]);
+  assert.deepEqual(simpleShapeTags([...face,...c,...b,...d]),["Simple","Rectangle","Square"]);
+  assert.deepEqual(simpleShapeTags([0,0,0,2,0,0,0,1,0,2,1,0,2,0,0,0,1,0]),["Simple","Rectangle"]);
+  for (const other of [a,[0,2,1],[0,3,0]])
+    assert.deepEqual(simpleShapeTags([...face,...b,...c,...other]),["Simple"]);
+  assert.deepEqual(simpleShapeTags([...a,...a,...b]),["Simple"]);
+});
+
+test("individual part names respect donor scope and export suffixes",()=>{
+  const plane=(mesh:string)=>meshPartTags(rawMesh("aircraft/jet",mesh));
+  const ship=(mesh:string)=>meshPartTags(rawMesh("ships/liner",mesh));
+  assert.ok(plane("main_gear_truck_1").includes("Landing gear"));
+  assert.ok(!plane("main_gear_truck_1").includes("Vehicles"));
+  assert.ok(plane("jet_fuel_tanks").includes("Fuel tanks"));
+  assert.ok(!plane("jet_fuel_tanks").includes("Storage tanks"));
+  assert.ok(!plane("jet_fuel_tank_pylon").includes("Fuel tanks"));
+  assert.ok(plane("jet_afterburner").includes("VFX"));
+  assert.ok(plane("crew_seat").includes("Seats"));
+  assert.ok(ship("liner_trans_d_lod1").includes("Transparent details"));
+  assert.ok(ship("liner_signals").includes("Signal flags"));
+  assert.ok(ship("liner_emblem").includes("Decals"));
+  assert.ok(!ship("cargo_volume_2x1").includes("Cargo"));
+  assert.ok(!ship("liner_sail").includes("Submarine sails"));
+  assert.ok(meshPartTags(rawMesh("ships/test_ss_boat","sail1")).includes("Submarine sails"));
+});
 
 test("optional near-duplicate stacks keep exact references, distinct components and hierarchies",()=>{
   const part=(donor:string,name:string,id:string,dims:number[],triangles=196,count=1)=>({
