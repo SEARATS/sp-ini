@@ -1,3 +1,4 @@
+import { baseTint } from "./material-color";
 import {decodeDDS} from "./dds";
 import * as fs from "node:fs/promises";
 import { posix as path } from "node:path";
@@ -50,7 +51,10 @@ function resize(source, limit) {
   return image;
 }
 
-function diffusePreview(image, doc) {
+// A color-only material samples white. A broken texture reference must still report a missing map.
+function diffusePreview(image, doc, allowSolid = false) {
+  const tint = baseTint(doc);
+  if (!image && tint && allowSolid) image = { width: 1, height: 1, data: Buffer.alloc(4, 255) };
   if (!image) return;
   const setting = (section, key) => doc?.sections.find(s => s.name.toLowerCase() === section)?.keys
     .find(k => k.name.toLowerCase() === key)?.value;
@@ -58,21 +62,31 @@ function diffusePreview(image, doc) {
   const mode = Number(setting("properties", "_mode")?.split(",").at(-1));
   const standard = /^standard(?:$| )/i.test(shader);
   const cutout = /cutout/i.test(shader) || (standard && mode === 1);
-  if (!cutout && (/transparent|alpha blended|additive/i.test(shader) || (standard && [2, 3].includes(mode)))) return image;
+  const blend = !cutout && (/transparent|alpha blended|additive/i.test(shader) || (standard && [2, 3].includes(mode)));
+  if (blend && !tint) return image;
   const threshold = Number(setting("properties", "_cutoff")?.split(",").at(-1) ?? 0.5);
   const cutoff = (Number.isFinite(threshold) ? Math.min(1, Math.max(0, threshold)) : 0.5) * 255;
+  // Never tint cached source pixels in place. Several parts can share one texture.
   const data = Buffer.from(image.data);
-  for (let i = 3; i < data.length; i += 4) data[i] = cutout && data[i] < cutoff ? 0 : 255;
+  for (let i = 0; i < data.length; i += 4) {
+    if (tint) {
+      data[i] = Math.round(data[i] * tint.red);
+      data[i+1] = Math.round(data[i+1] * tint.green);
+      data[i+2] = Math.round(data[i+2] * tint.blue);
+    }
+    const alpha = data[i+3] * (tint?.alpha ?? 1);
+    data[i+3] = blend ? Math.round(alpha) : cutout && alpha < cutoff ? 0 : 255;
+  }
   return { width: image.width, height: image.height, data };
 }
 
 class Materials {
   constructor(private readonly openIni: (uri: string) => ReturnType<typeof parse>,
     private readonly cache=new Map(), private readonly documents=new Map(), private readonly onRead?:(uri:string)=>void,
-    private readonly derived?:PreviewCache, readonly fullTextures=false) {}
+    private readonly derived?:PreviewCache) {}
 
-  forPreview(onRead:(uri:string)=>void, derived:PreviewCache, fullTextures=false) {
-    return new Materials(this.openIni,this.cache,this.documents,onRead,derived,fullTextures);
+  forPreview(onRead:(uri:string)=>void, derived:PreviewCache) {
+    return new Materials(this.openIni,this.cache,this.documents,onRead,derived);
   }
 
   private async readDocument<T>(file,decode:(text:string)=>T) {
@@ -93,7 +107,7 @@ class Materials {
     return this.openIni(file.uri) || await this.readDocument(file,parse);
   }
 
-  async texture(file, maxSize=this.fullTextures ? Infinity : 384) {
+  async texture(file, maxSize=384) {
     if (!file || !/\.(png|jpe?g|tga|dds)$/i.test(file.rel)) return;
     this.onRead?.(file.uri);
     const stat = await fs.stat(file.full).catch(() => null);
@@ -206,10 +220,17 @@ class Materials {
     return {contents:{kind:"markdown" as const,value:parts.join("\n\n")}};
   }
 
+  async tintAppearance(image, file, catalog) {
+    if (!image || !file) return image;
+    const {doc} = await this.materialData(file,catalog);
+    return baseTint(doc) ? diffusePreview(image,doc) : image;
+  }
+
   async diffuse(file, catalog) {
     const {doc,maps} = await this.materialData(file,catalog);
     const main = ["_basemap","_basecolormap","_maintex"].map(name => maps.find(m => m.key.name.toLowerCase() === name && m.file)).find(Boolean);
-    return diffusePreview(await this.texture(main?.file), doc);
+    const declared = maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value);
+    return diffusePreview(await this.texture(main?.file), doc, !declared);
   }
 
   async objTextures(file, model, object, catalog) {
