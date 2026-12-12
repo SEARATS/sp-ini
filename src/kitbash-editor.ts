@@ -1,3 +1,4 @@
+import type {ThumbnailNotice} from "./thumbnail-progress";
 import {inventoryParts,type KitInventory} from "./kitbash-inventory";
 import {randomBytes} from "node:crypto";
 import * as vscode from "vscode";
@@ -8,7 +9,7 @@ import type {EntityScene} from "./entity-model";
 type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>;
 const savedKey="kitbash.savedMeshes";
 
-export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<void>) {
+export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<void>,progress:vscode.Event<ThumbnailNotice>) {
   let panel:vscode.WebviewPanel;
   const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",()=>{
     if (panel) {panel.reveal();return;}
@@ -35,6 +36,10 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         if (!task.token.isCancellationRequested) post({type:"libraryError",error:String(error.message || error)});
       }
     }
+    const progressId=randomBytes(12).toString("hex");
+    const updates=progress(update=>{
+      if (update.panel===progressId && pending.has(update.ticket)) post({type:"thumbnailProgress",...update});
+    });
     const changes=indexed(()=>void library());
     const events=web.onDidReceiveMessage(async message=>{
       if (message.type==="ready" || message.type==="reload") {await library(message.type==="reload");return;}
@@ -116,7 +121,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       try {
         const grouped=message.kind==="members" || message.kind==="hullMembers";
         const data=message.kind==="appearance" ? await request<KitAsset>("seapower/kitAppearance",{id:part.id,appearance:message.appearance},task.token) : grouped ? {members:await request<KitMember[]>("seapower/kitMembers",{id:part.id,hull:message.kind==="hullMembers"},task.token)} : message.kind==="hull" ? {scene:await request<EntityScene>("seapower/kitHull",{id:part.id},task.token)} :
-          await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind,appearanceTexture:message.appearanceTexture,opaque:message.opaque},task.token);
+          await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind,panel:progressId,ticket:message.ticket,appearanceTexture:message.appearanceTexture,opaque:message.opaque},task.token);
         if (!task.token.isCancellationRequested) {
           if ("members" in data) for (const child of data.members) parts.set(child.part.id,child.part);
           post({type:"asset",ticket:message.ticket,data});
@@ -125,7 +130,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       finally {pending.delete(message.ticket);task.dispose();}
     });
     current.onDidDispose(()=>{
-      panel=undefined;load?.cancel();load?.dispose();changes.dispose();events.dispose();
+      panel=undefined;load?.cancel();load?.dispose();changes.dispose();updates.dispose();events.dispose();
       for (const task of pending.values()) task.cancel();
     });
     const nonce=randomBytes(16).toString("hex");

@@ -117,14 +117,11 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .assembly-plate{height:190px}.assembly-plate img{image-rendering:auto}
 @media(max-width:900px){.mast{flex-wrap:nowrap;padding-top:0}.mast nav{order:0;flex:1}.detail-title,.inspector-toggle{top:44px}.detail-grid .inspector{top:82px}}
 .load-ring{display:inline-block;width:1.1em;height:1.1em;vertical-align:-.17em;border-radius:50%;background:conic-gradient(var(--vscode-progressBar-background,var(--accent)) var(--progress,28%),var(--line) 0);mask:radial-gradient(closest-side,transparent 68%,#000 74%);flex:none}
-.thumb-bar{position:absolute;inset:auto 0 0;height:3px;pointer-events:none;overflow:hidden;background:var(--line);color:var(--vscode-progressBar-background,var(--accent))}
-.thumb-bar::before,.thumb-bar::after{content:"";position:absolute;inset:0;background:currentColor}
-.thumb-bar::before{transform:scaleX(0);transform-origin:left}
-.plate.ready .thumb-bar::before{transform:scaleX(.5)}
-.thumb-bar::after{width:22%;animation:thumb-load 1.2s ease-in-out infinite}
-.plate.ready .thumb-bar::after{left:50%}
-@keyframes thumb-load{0%{transform:translateX(0);opacity:.25}50%{opacity:1}100%{transform:translateX(127%);opacity:.25}}
-@media(prefers-reduced-motion:reduce){.thumb-bar::after{animation:none;opacity:.5}}
+.thumb-bar{position:absolute;inset:auto 0 0;height:2px;pointer-events:none;overflow:hidden}
+.thumb-bar::before{content:"";position:absolute;inset:0;background:var(--vscode-progressBar-background,#0e70c0);transform-origin:left;transform:scaleX(var(--loaded,0));transition:transform .12s linear}
+.thumb-bar:is(:not([aria-valuenow]),[aria-valuenow="0"])::before{width:30%;animation:thumb-load 2s linear infinite}
+@keyframes thumb-load{from{transform:translateX(-100%)}to{transform:translateX(334%)}}
+@media(prefers-reduced-motion:reduce){.thumb-bar::before{animation:none!important;transition:none}.thumb-bar:is(:not([aria-valuenow]),[aria-valuenow="0"])::before{transform:none}}
 .load-ring:not([aria-valuenow]){animation:turn 1s linear infinite}
 .empty .load-ring{width:26px;height:26px}
 @media(prefers-reduced-motion:reduce){.load-ring:not([aria-valuenow]){animation:none}}

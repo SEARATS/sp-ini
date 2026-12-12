@@ -1,4 +1,5 @@
 import {meshStacks} from "./kitbash-stacks";
+import type {ThumbnailUpdate} from "./thumbnail-progress";
 import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags} from "./kitbash-assemblies";
 import {meshPartTags,meshCategories} from "./kitbash-category";
 import {geometryTags,shapeDistance} from "./kitbash-profile";
@@ -107,6 +108,7 @@ function fetchAsset(id:string,kind:string,owner:number,params:object={},cacheId=
 function cancelOldThumbnails(keep:Set<string>) {
   for (const [key,job] of pending) {
     if (job.owner!==0 || keep.has(job.id)) continue;
+    if (!thumbs.has(job.id)) estimates.delete(job.id);
     pending.delete(key);api.postMessage({type:"cancel",ticket:key});job.resolve(undefined);
   }
 }
@@ -117,28 +119,71 @@ function cancelDetail() {
   epoch++;stage?.dispose();stage=undefined;
 }
 const thumbBar='<span class="thumb-bar" role="progressbar" aria-label="Loading geometry"></span>';
+const estimates=new Map<string,ThumbnailUpdate>();
+function showEstimate(bar:HTMLElement,update:ThumbnailUpdate) {
+  const percent=Math.floor(update.fraction*100);
+  const label=update.stage==="Rendering"?"Rendering thumbnail":update.stage+" "+update.done+"/"+update.total;
+  bar.style.setProperty("--loaded",String(update.fraction));
+  bar.setAttribute("aria-valuenow",String(percent));
+  bar.setAttribute("aria-label",label);
+  bar.setAttribute("aria-valuetext",label+", estimated "+percent+"%");
+}
+function thumbnailProgress(ticket:number,update:ThumbnailUpdate) {
+  const job=pending.get(ticket);
+  if (!job || job.owner!==0) return;
+  const id=job.id;
+  // Re-estimating the material cost after decoding geometry must never
+  // move a visible bar backwards, even when the card is redrawn.
+  const fraction=Math.max(estimates.get(id)?.fraction??0,update.fraction);
+  const value={stage:update.stage,done:update.done,total:update.total,fraction};
+  estimates.set(id,value);
+  const draw=()=>{
+    for (const bar of app.querySelectorAll<HTMLElement>('img[data-thumb="'+id+'"] ~ .thumb-bar')) showEstimate(bar,value);
+  };
+  draw();
+  // Interpolate only within the current work item. Wait for confirmation
+  // before crossing its boundary, even when a read outlasts the average.
+  if (update.unitMs>=100 && update.unitFraction>0) {
+    const start=performance.now();
+    const tick=()=>{
+      if (estimates.get(id)!==value || !pending.has(ticket)) return;
+      const t=(performance.now()-start)/update.unitMs;
+      value.fraction=Math.max(fraction,update.fraction+update.unitFraction*.9*(1-Math.exp(-t)));
+      draw();
+      if (t<4) window.setTimeout(tick,100);
+    };
+    window.setTimeout(tick,100);
+  }
+}
 function fetchThumbnail(key:string,paint:boolean) {
   const assembly=key.startsWith("assembly:");
   const kind=assembly ? (paint?"subassemblyThumbnail":"subassemblyGeometryThumbnail") : (paint?"texturedThumbnail":"thumbnail");
   return fetchAsset(assembly?key.slice(9):key,kind,0,{},key);
 }
 function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
-  const plate=img.parentElement,bar=plate.querySelector(".thumb-bar");
+  const plate=img.parentElement,bar=plate.querySelector<HTMLElement>(".thumb-bar");
   if (!image) plate.classList.add("unavailable");
   else {
     img.src=image;plate.classList.add("ready");
     img.dataset.textured=String(paintedThumbs.get(id)===true);
   }
   if (!image || paintedThumbs.has(id)) bar?.remove();
-  else bar?.setAttribute("aria-label","Loading textures");
+  else if (bar) {
+    const previous=estimates.get(id);
+    if (previous) showEstimate(bar,previous);
+    if (painting!==id) {
+      bar.setAttribute("aria-label","Loading textures");
+      bar.removeAttribute("aria-valuetext");
+    }
+  }
 }
 function thumbResult(id:string,image?:string) {
   if (image) {
     if (!thumbs.has(id) && thumbs.size>=384) {
-      const oldest=thumbs.keys().next().value;thumbs.delete(oldest);paintedThumbs.delete(oldest);
+      const oldest=thumbs.keys().next().value;thumbs.delete(oldest);paintedThumbs.delete(oldest);estimates.delete(oldest);
     }
     thumbs.set(id,image);
-  } else thumbFailures.add(id);
+  } else {thumbFailures.add(id);estimates.delete(id);}
   const elements=app.querySelectorAll<HTMLImageElement>('img[data-thumb="'+id+'"]');
   for (const img of elements) {
     showThumbnail(img,id,image);
@@ -154,6 +199,7 @@ function pumpPaint() {
     void fetchThumbnail(id,true).then(data=>{
       if (!data) return;
       paintedThumbs.set(id,!!data.image);
+      estimates.delete(id);
       if (data.image) thumbResult(id,data.image);
       else for (const bar of app.querySelectorAll('img[data-thumb="'+id+'"] ~ .thumb-bar')) bar.remove();
     }).finally(()=>{painting="";pump();});
@@ -190,6 +236,7 @@ function observeThumbs() {
   for (const img of images) {
     const cached=thumbs.get(img.dataset.thumb);
     if (cached) showThumbnail(img,img.dataset.thumb,cached);
+    else if (estimates.has(img.dataset.thumb)) showEstimate(img.parentElement.querySelector(".thumb-bar"),estimates.get(img.dataset.thumb));
     observer.observe(img);
   }
 }
@@ -785,7 +832,7 @@ app.addEventListener("click",async e=>{
       state.page=0;drawCards();break;
     }
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
-    case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();refresh();break;
+    case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();estimates.clear();refresh();break;
     case "reset":case "clearAdvanced":
       state.vanillaOnly=false;
       if (a==="reset") {similar=undefined;state.query="";}
@@ -842,6 +889,7 @@ document.addEventListener("keydown",e=>{
 window.addEventListener("message",e=>{
   const m=e.data;
   if (m.type==="similar") {findSimilar(byId.get(m.id));return;}
+  if (m.type==="thumbnailProgress") {thumbnailProgress(m.ticket,m);return;}
   if (m.type==="asset") {const p=pending.get(m.ticket);pending.delete(m.ticket);p?.resolve(m.data??{});return;}
   if (m.type==="notice") {notify(m.text);return;}
   if (m.type==="libraryError") {loading(m.error,false);return;}
