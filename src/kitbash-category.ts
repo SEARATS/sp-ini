@@ -72,7 +72,9 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   const buildingName=name.replace(/(?: (?:blue|red|green|grey|gray|low|old|small|large|medium|lod\d*|[a-d]|\d+[a-d]?))*$/,"");
   const structure=/\b(?:buildings?|warehouses?|hangars?|high *rises?|houses?|housing|residential|offices?|apartments?|hospitals?|huts?|hotels?|church(?:es)?|blockhouses?|garages?|barns?|barracks|terminals?|factories|factory|shops?|schools?|substations?)\d*$/;
   const generated=/\bautogen\b/.test(scope) && /\b(?:cit(?:y|ies)|cityblock|downtown|market|hall|farm|industrial|commercial|manufacturing|administration|colonial|village|placeholderbuilding|skyscraper|urban density|block \d+ stores|highrise \d+ stores)s?\d*$/.test(buildingName);
-  if (structure.test(buildingName) || generated) tags.push("Buildings");
+  const cityBlock=/^autogen sea (?:large|medium|small) \d+(?: \d+)*$/.test(name);
+  const annotatedBuilding=/^building \d+ mesh lods\b/.test(name);
+  if (structure.test(buildingName) || generated || cityBlock || annotatedBuilding) tags.push("Buildings");
   cachedTags.set(part,tags);
   return tags;
 }

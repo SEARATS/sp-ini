@@ -269,6 +269,40 @@ export class KitAssets {
     return donor;
   }
 
+  private stockBindings?:Map<string,KitPart[]>;
+  private async alternateMaterial(part:KitPart) {
+    if (part.origin!=="packed" || part.material || part.diffuse) return;
+    const keys=(p:KitPart)=>{
+      const folder=normalize(p.folder),name=p.mesh.split(/[\\/]/).at(-1).toLowerCase();
+      const local=folder+":"+name.replace(/_\d+$/,"_#");
+      // A standalone prefab may also be published in a collection under its full asset name.
+      return [local,folder.split("/")[0]+":"+name];
+    };
+    if (!this.stockBindings) {
+      this.stockBindings=new Map();
+      for (const p of this.catalog.kitParts.values()) {
+        if (p.origin || p.source!=="Vanilla" || !p.material) continue;
+        for (const key of keys(p)) {
+          if (!this.stockBindings.has(key)) this.stockBindings.set(key,[]);
+          this.stockBindings.get(key).push(p);
+        }
+      }
+    }
+    const [local,standalone]=keys(part);
+    for (const key of part.root.toLowerCase()===part.mesh.toLowerCase() ? [local,standalone] : [local]) {
+      const matches=this.stockBindings.get(key);
+      if (!matches?.length) continue;
+      const first=matches[0];
+      if (matches.some(p=>p.material!==first.material || p.materialFolder!==first.materialFolder || p.diffuse!==first.diffuse)) continue;
+      // Numbered siblings can use different atlases. Require identical UVs for that fallback.
+      if (first.mesh!==part.mesh) {
+        const [a,b]=await Promise.all([this.geometry(first),this.geometry(part)]);
+        if (!a?.uvs || a.uvs!==b?.uvs) continue;
+      }
+      return this.paint(first);
+    }
+  }
+
   private async surface(part:KitPart):Promise<SurfacePaint> {
     if (part.material || part.diffuse) {
       const doc=parse("[Models]\nResourcesFolder="+part.folder+"\n[Part]\nResourcesMaterialFolder="+part.materialFolder+
@@ -325,7 +359,7 @@ export class KitAssets {
     }
     const donor=this.lodDonor(part);
     if (donor) return this.paint(donor);
-    return {maps:[],error:"Diffuse texture unavailable."};
+    return await this.alternateMaterial(part) ?? {maps:[],error:"Diffuse texture unavailable."};
   }
   private paint(part:KitPart) {
     const key=kitMaterialKey(part);

@@ -38,15 +38,20 @@ export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalo
     const entry=parse("[List]\nSubModel_"+name+"="+name).sections[0].keys[0];
     list.keys.push({...entry,section:list});
     doc.sections.push(section);
+    sections.set(name.toLowerCase(),section);
     return name;
+  }
+  const hidden=new Set(split(value(sections.get("weaponsystems"),id+"_SubModelsToHide"),",").map(n=>n.toLowerCase()));
+  for (const system of doc.sections.filter(s=>/^WeaponSystem\d+$/i.test(s.name))) {
+    const variant=sections.get((system.name+id).toLowerCase()) ?? system;
+    for (const name of split(value(variant,"SubModelsToHide"),",")) {
+      hidden.add(name.toLowerCase());
+      hidden.add(name.toLowerCase()+"_d");
+    }
   }
   for (const station of hardpoints(doc)) {
     const variant=sections.get((station.name+id).toLowerCase());
     if (!variant) continue;
-    for (const name of split(value(variant,"SubModelsToHide"),",")) {
-      const part=sections.get(name.toLowerCase());
-      if (part) part.keys.unshift({...parse("[Part]\nIsVisible=false").sections[0].keys[0],section:part});
-    }
     for (const mount of variant.keys.filter(k=>/^Station\d+$/i.test(k.name))) {
       const [alias,rack]=split(mount.value,"|");
       const dated=value(sections.get("weaponsystems"),alias);
@@ -71,6 +76,19 @@ export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalo
           ResourcesMaterialFolder:value(model,"ResourcesMaterialFolder") || value(model,"ResourcesFolder"),
           Material:value(model,"ResourcesMaterial"),MaterialTextureDiffuse:value(model,"MaterialTextureDiffuse")},variant);
       }
+    }
+  }
+  // Disabling a Unity object also disables all authored children in its hierarchy.
+  for (const part of doc.sections) {
+    let node=part;
+    const visited=new Set<IniSection>();
+    while (node && !visited.has(node)) {
+      if (hidden.has(node.name.toLowerCase())) {
+        part.keys.unshift({...parse("[Part]\nIsVisible=false").sections[0].keys[0],section:part});
+        break;
+      }
+      visited.add(node);
+      node=sections.get(value(node,"Parent")?.toLowerCase());
     }
   }
   return [...warnings];
