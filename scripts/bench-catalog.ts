@@ -35,6 +35,7 @@ async function scenario(modded:boolean) {
     for (const phase of ["cold","warm","edit"]) {
       if (phase==="edit") await writeFile(join(roots[0].dir,"vessels","0.ini"),ini(0)+"; changed\n");
       if (phase==="warm") cache=new CatalogCache(dir);
+      if (phase==="edit") cache.useChanges(new Set([join(roots[0].dir,"vessels","0.ini")]));
       const start=performance.now();
       const catalog=await buildCatalog(roots,undefined,undefined,cache);
       const catalogMs=elapsed(start);
