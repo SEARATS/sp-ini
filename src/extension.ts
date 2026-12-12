@@ -143,7 +143,8 @@ async function activate(context) {
         }
       } });
   await client.start();
-  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),indexed.event);
+  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),indexed.event,
+    listener=>client.onNotification("seapower/thumbnailProgress",listener));
   const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
   context.subscriptions.push(gameSettings.onChange(sendGameSettings));
   sendGameSettings();

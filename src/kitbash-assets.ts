@@ -1,3 +1,4 @@
+import type {ThumbnailProgress} from "./thumbnail-progress";
 import stockBounds from "./kitbash-assembly-bounds.json";
 import baked from "./kitbash-stock-index.json";
 import {assemblyMembers,assemblyTransform,meshAssembly} from "./kitbash-assemblies";
@@ -29,7 +30,7 @@ import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
 type Assembly={scene:EntityScene;paint:Appearance};
 const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
-export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyGeometryThumbnail"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
+export interface KitAssetRequest {id:string;panel?:string;ticket?:number;appearanceTexture?:string;opaque?:boolean;kind:"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyGeometryThumbnail"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
@@ -436,7 +437,7 @@ export class KitAssets {
     return this.paints.get(key);
   }
 
-  async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean):Promise<KitAsset> {
+  async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean,progress?:ThumbnailProgress):Promise<KitAsset> {
     const key=JSON.stringify(["assembly",body.id,textured]);
     if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
     const result=await this.assembly(body.id,load);
@@ -448,6 +449,10 @@ export class KitAssets {
     for (const p of scene.parts) frames.get(p.parent)?.add(frames.get(p.id));
     const surfaces:ThumbnailSurface[]=[];
     const appearances=new Map<string,SurfacePaint>();
+    const visible=new Set(scene.parts.filter(p=>p.visible).map(p=>p.id));
+    const members=await this.members(owners.filter(p=>visible.has(p.section.toLowerCase())),cancelled);
+    const total=members.length+scene.parts.filter(p=>p.visible && scene.geometry[p.geometry]).length;
+    if (textured) progress?.work(0,total);
     const append=async (data:KitGeometry,frame:Group,part?:KitPart)=>{
       frame.updateWorldMatrix(true,false);
       let surface:SurfacePaint;
@@ -460,13 +465,12 @@ export class KitAssets {
         surface=appearances.get(override) ?? (usesAirbaseRadarAtlas(part) ? undefined : await this.paint(await this.resolvedDonor(part)));
       }
       surfaces.push({positions:floats(data.positions),world:frame.matrixWorld,uvs:surface && floats(data.uvs),paint:surface});
+      if (textured) progress?.work(surfaces.length,total);
     };
     for (const p of scene.parts) {
       if (cancelled()) return {};
       if (p.visible && scene.geometry[p.geometry]) await append(scene.geometry[p.geometry],frames.get(p.id),sections.get(p.id));
     }
-    const visible=new Set(scene.parts.filter(p=>p.visible).map(p=>p.id));
-    const members=await this.members(owners.filter(p=>visible.has(p.section.toLowerCase())),cancelled);
     for (const member of members) {
       if (cancelled()) return {};
       const owner=this.catalog.kitParts.get(member.owner);
@@ -474,10 +478,11 @@ export class KitAssets {
       await append(member.geometry,memberFrame(parent,member.chain),member.part);
     }
     if (cancelled()) return {};
+    progress?.render();
     return this.thumbnail(key,surfaces);
   }
 
-  async get(request:KitAssetRequest):Promise<KitAsset> {
+  async get(request:KitAssetRequest,progress?:ThumbnailProgress):Promise<KitAsset> {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
     if (["assemblyBounds","assemblyIni","subassemblyGeometryThumbnail","subassemblyThumbnail","subassembly"].includes(request.kind)) {
@@ -485,6 +490,7 @@ export class KitAssets {
       if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
       const key=JSON.stringify([request.kind,...members.map(m=>m.part.id)]);
       if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+      progress?.work(0,members.length);
       const placed:KitMember[]=[];
       const bounds=new Box3(),point=new Vector3();
       const nodes=donor.assembly ? [] : await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
@@ -528,12 +534,14 @@ export class KitAssets {
         const painted=request.kind==="subassemblyThumbnail" && !usesAirbaseRadarAtlas(part);
         surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,
           uvs:painted?floats(geometry.uvs):undefined,paint:painted?await this.paint(part):undefined});
+        progress?.work(surfaces.length,members.length);
       }
       if (request.kind==="assemblyBounds") {
         const dimensions=bounds.getSize(point).toArray();
         return !bounds.isEmpty() && dimensions.every(Number.isFinite) ? {dimensions} : {error:"Assembly bounds unavailable."};
       }
       if (request.kind==="assemblyIni") return {ini:kitSections(exportParts,true,placements)};
+      progress?.render();
       return request.kind==="subassembly" ? {members:placed} : this.thumbnail(key,surfaces);
     }
     const part=await this.resolvedDonor(donor);
@@ -553,12 +561,14 @@ export class KitAssets {
     const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh,part.scale]);
     const imageKey=request.kind==="texturedThumbnail" ? key+kitMaterialKey(part) : key;
     if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return {image:this.thumbs.get(imageKey)};
+    progress?.work(0,1);
     const paint=request.kind==="texturedThumbnail" && !usesAirbaseRadarAtlas(part) ? await this.paint(part) : undefined;
     if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
     const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
     const scale=await this.displayScale(part);
     if (request.kind==="geometry") return {geometry,scale};
+    progress?.render();
     return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}]);
   }
 
