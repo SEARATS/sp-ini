@@ -7,6 +7,7 @@ import {gzip,gunzip} from "node:zlib";
 import {parse} from "./ini";
 
 const compress=promisify(gzip),decompress=promisify(gunzip);
+const pathKey=(file:string)=>process.platform==="win32"?file.toLowerCase():file;
 type Entry={stamp:string;doc:ReturnType<typeof parse>;size:number};
 // Retain parse results only. Source ranks, exclusions and all derived indexes
 // are reapplied in discovery order even when the document is unchanged.
@@ -47,11 +48,21 @@ export class CatalogCache {
     }
   }
 
+  private changed?:Set<string>;
+  // Only trust unchanged paths after a full pass in this process.
+  useChanges(paths?:Set<string>) {
+    this.changed=this.loaded && paths ? new Set([...paths].map(pathKey)) : undefined;
+  }
+
   async read(full:string) {
+    const old=this.entries.get(full);
+    if (old && this.changed && !this.changed.has(pathKey(full))) {
+      this.hits++;
+      return old.doc;
+    }
     const stat=await fs.stat(full,{bigint:true}).catch(()=>undefined);
     const stamp=stat && [stat.size,stat.mtimeNs,stat.ctimeNs,stat.ino].join("/");
-    const old=this.entries.get(full);
-    if (old && stamp && old.stamp===stamp) {
+    if (old && !this.changed && stamp && old.stamp===stamp) {
       this.hits++;
       return old.doc;
     }
