@@ -559,7 +559,7 @@ function drawCards() {
   }
 }
 function loading(text:string,busy=true) {stopThumbnails();header();$("workspace").innerHTML='<div class="empty">'+(busy?ring(text):"")+'<p>'+esc(text)+'</p></div>';}
-function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
+function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload",vanillaOnly:state.vanillaOnly});}
 function tab(value:Tab) {similar=undefined;state.tab=value;if ((state.order==="duplicates" && !["parts","assemblies"].includes(value))) {state.order="name";state.descending=false;}state.query=state.reference="";state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
@@ -807,7 +807,9 @@ app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
   if (input.id==="vanilla-only") {
     state.vanillaOnly=(input as unknown as HTMLInputElement).checked;
-    state.page=0;library();$("vanilla-only").focus();return;
+    state.page=0;
+    api.postMessage({type:"scope",vanillaOnly:state.vanillaOnly});
+    library();$("vanilla-only").focus();return;
   }
   if (input.id==="stack-near") {state.stackNear=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
   if (input.id==="match-system") {matchSubsystem=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
@@ -857,6 +859,7 @@ app.addEventListener("click",async e=>{
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();estimates.clear();refresh();break;
     case "reset":case "clearAdvanced":
+      if (state.vanillaOnly) api.postMessage({type:"scope",vanillaOnly:false});
       state.vanillaOnly=false;
       if (a==="reset") {similar=undefined;state.query="";}
       state.assemblyType=emptyRules();state.memberTypes=emptyRules();state.category=emptyRules();state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.donorTypes=emptyRules();state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
@@ -952,4 +955,4 @@ window.addEventListener("message",e=>{
     if (detail) {if (assembly || memberRows.length) drawPartList();updatePart();} else drawCards();
   }
 });
-loading("Reading the mesh library…");api.postMessage({type:"ready"});
+loading("Reading the mesh library…");api.postMessage({type:"ready",vanillaOnly:state.vanillaOnly});
