@@ -5,12 +5,21 @@ import {posix as path} from "node:path";
 import {field,type parse} from "./ini";
 import type {CatalogFile} from "./catalog";
 import {modelResourcePath} from "./model-resource-path";
+import {entityParts,type EntityPart} from "./entity-model";
+
+type LocalPose=Pick<EntityPart,"position"|"rotation"|"scale">;
+export interface HullAssembly {
+  name:string;
+  members:{id:string;mesh:string;label:string}[];
+}
 
 export interface KitPart {
   id:string; mesh:string; section:string; donor:string; source:string; family:string;
   uri:string; rel:string; line:number; folder:string; root:string; material:string;
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
   profile?:MeshProfile;
+  assembly?:HullAssembly;
+  assemblyPose?:LocalPose[];
   shapeTags?:string[];
   bindingSections?:string[];localizedNames?:string[];
   systems?:MeshSystem[];systemTags?:string[];systemLabels?:string[];
@@ -70,7 +79,43 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
       normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});
   }
   bindMeshSystems(parts,sections);
+  if (family==="Vessels" && models) collectHullAssemblies(parts,doc);
   return parts;
+}
+
+// Use the same parent resolution as the entity viewer, including non-rendering transforms.
+function collectHullAssemblies(parts:KitPart[],doc:ReturnType<typeof parse>) {
+  const nodes=new Map(entityParts(doc,new Set()).filter(({part})=>!part.collider).map(({part})=>[part.id,part]));
+  const drawable=new Map(parts.filter(p=>p.role!=="Body").map(p=>[p.section.toLowerCase(),p]));
+  const groups=new Map<KitPart,{part:KitPart;chain:EntityPart[]}[]>();
+  for (const [id,part] of drawable) {
+    const chain:EntityPart[]=[];
+    for (let node=nodes.get(id);node && node.id!=="models";node=nodes.get(node.parent)) chain.unshift(node);
+    const root=chain.findIndex(n=>drawable.has(n.id));
+    if (root<0) continue;
+    const anchor=drawable.get(chain[root].id);
+    if (!groups.has(anchor)) groups.set(anchor,[]);
+    groups.get(anchor).push({part,chain:chain.slice(root)});
+  }
+  function bind(name:string,rows:{part:KitPart;chain:EntityPart[]}[],siblings=false) {
+    if (rows.length<2) return;
+    const assembly:HullAssembly={name,members:rows.map(({part})=>({
+      id:part.id,mesh:part.mesh,label:part.section.replaceAll("_"," ")
+    }))};
+    const origin=rows[0].chain[0].position;
+    for (const {part,chain} of rows) {
+      part.assembly=assembly;
+      part.assemblyPose=chain.map(({position,rotation,scale},i)=>i ? {position,rotation,scale} :
+        {position:position.map((x,j)=>x-origin[j]) as LocalPose["position"],rotation:siblings?rotation:[0,0,0],scale});
+    }
+  }
+  const free:{part:KitPart;chain:EntityPart[]}[]=[];
+  for (const [anchor,rows] of groups) {
+    if (rows.length===1 && rows[0].chain[0].parent==="models") free.push(rows[0]);
+    else bind(anchor.section.replaceAll("_"," "),rows.sort((a,b)=>a.chain.length-b.chain.length));
+  }
+  // Fitted hangar panels are authored as siblings. Proximity alone isn't a connection.
+  bind("Hangar",free.filter(({part})=>/^hangar(?:_?(?:door|ceiling|deck|trans|hatch)(?:_\w+)*)?$/i.test(part.section)),true);
 }
 
 export function resourceMeshKey(part:Pick<KitPart,"folder"|"root"|"mesh">) {
