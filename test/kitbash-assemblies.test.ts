@@ -120,6 +120,14 @@ test("nested assemblies preserve helper transforms, donor identity and relative 
   Object.assign(assets,{geometry:async()=>({positions,uvs:""})});
   const measured=await assets.get({kind:"assemblyBounds",id:child.id});
   assert.deepEqual(measured.dimensions,[1,4,2]);
+  let paints=0;
+  Object.assign(assets,{paint:async()=>{paints++;return {maps:[]};}});
+  const preview=await assets.get({kind:"subassemblyGeometryThumbnail",id:child.id});
+  assert.ok(preview.image);
+  assert.equal(paints,0);
+  const textured=await assets.get({kind:"subassemblyThumbnail",id:child.id});
+  assert.ok(textured.image);
+  assert.equal(paints,2);
   child.profile.stackId=5;
   const changed=trackedAssemblies(parts);
   assert.notEqual(changed[0].stack,changed[1].stack);
