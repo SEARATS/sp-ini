@@ -83,7 +83,7 @@ export function rawMesh(scope:string,mesh:string,file?:CatalogFile):KitPart {
     folder,root,mesh,material:"",materialFolder:"",diffuse:"",scale:"",family,role:"Submodel",origin:file?"loose":"packed"};
 }
 
-export function kitSections(parts:KitPart[],includeList=false) {
+export function kitSections(parts:KitPart[],includeList=false,placements?:Map<string,string[]>) {
   const used=new Set<string>(["models","submodels","colliders"]),names:string[]=[];
   const sections=parts.map(part=>{
     const base=part.mesh.split(/[\\/]/).at(-1).replace(/[^\p{L}\p{N}_.-]+/gu,"_") || "Mesh";
@@ -95,7 +95,7 @@ export function kitSections(parts:KitPart[],includeList=false) {
       ...(part.material ? ["ResourcesMaterialFolder="+part.materialFolder,"Material="+part.material] : []),
       ...(part.diffuse ? ["MaterialTextureDiffuse="+part.diffuse] : []),
       ...(part.specular ? ["MaterialTextureSpecular="+part.specular] : []),...(part.normal ? ["MaterialTextureNormal="+part.normal] : []),
-      "Position=0,0,0",...(part.scale ? ["Scale="+part.scale] : [])].join("\n");
+      ...(placements?.get(part.id) ?? ["Position=0,0,0",...(part.scale ? ["Scale="+part.scale] : [])])].join("\n");
   });
   if (includeList && names.length) sections.unshift(["[Submodels]","NumberOfSubmodels="+names.length,
     ...names.map((name,i)=>"SubModel"+(i+1)+"="+name)].join("\n"));
