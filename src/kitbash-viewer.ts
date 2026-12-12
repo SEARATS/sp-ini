@@ -1,5 +1,5 @@
 import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
-import {meshCategory,meshCategories} from "./kitbash-category";
+import {meshPartTags,meshCategories} from "./kitbash-category";
 import {geometryTags,shapeDistance} from "./kitbash-profile";
 import {inventoryParts} from "./kitbash-inventory";
 import "./kitbash-viewer.css";
@@ -36,7 +36,7 @@ function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={categoryDefaultsApplied?:boolean;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={categoryDefaultsApplied?:boolean|2;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
@@ -44,7 +44,10 @@ const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
 const state:State={category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (!state.categoryDefaultsApplied) {
   if (!state.category.include.length && !state.category.exclude.length) state.category.exclude=["Countries","VFX"];
-  state.categoryDefaultsApplied=true;
+}
+if (state.categoryDefaultsApplied!==2) {
+  if (!state.category.include.includes("Collider") && !state.category.exclude.includes("Collider")) state.category.exclude.push("Collider");
+  state.categoryDefaultsApplied=2;
 }
 if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
@@ -186,12 +189,11 @@ function filtered() {
   const parts=sortedParts.filter(p=>{
     if (state.vanillaOnly ? p.source!=="Vanilla" : !matchesRule(state.sources,p.source)) return false;
     sourceTotal++;
-    if (!collection() && (state.category.include.length || state.category.exclude.length) &&
-        !matchesRule(state.category,meshCategory(p) ?? "")) return false;
+
     if (!collection() && !matchesRule(state.meshRole,meshRole(p))) return false;
     if (!collection() && !matchesRule(state.meshDetail,meshDetail(p.mesh))) return false;
-    if (!collection()) for (const facet of ["systemTags","shapeTags"] as const) {
-      const rules=state[facet],tags=p[facet] ?? [];
+    if (!collection()) for (const facet of ["category","systemTags","shapeTags"] as const) {
+      const rules=state[facet],tags=facet==="category" ? meshPartTags(p) : p[facet] ?? [];
       if (rules.exclude.length && tags.some(tag=>rules.exclude.includes(tag)) || rules.include.length && !tags.some(tag=>rules.include.includes(tag))) return false;
     }
     if (state.tab==="parts" && state.family && state.family!==p.family) return false;
@@ -204,7 +206,7 @@ function filtered() {
     if (!tokens.length) return true;
     let fields=searchFields.get(p);
     if (fields===undefined) {
-      fields=[meshAssembly(p)?.name,meshCategory(p),p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,p.landSubtype,...(p.systemLabels??[]),...(p.shapeTags??[]),...(p.nations??[])].join("\0").toLowerCase();
+      fields=[meshAssembly(p)?.name,...meshPartTags(p),p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,p.landSubtype,...(p.systemLabels??[]),...(p.shapeTags??[]),...(p.nations??[])].join("\0").toLowerCase();
       searchFields.set(p,fields);
     }
     return tokens.every(t=>fields.includes(t));
@@ -354,7 +356,7 @@ function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
 function metadata(p:KitPart) {
-  const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel],["Part type",meshCategory(p)],["Geometry",p.shapeTags?.join(" · ")],["Subsystem",p.systemLabels?.join(" · ")]];
+  const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel],["Part type",meshPartTags(p).join(" · ")],["Geometry",p.shapeTags?.join(" · ")],["Subsystem",p.systemLabels?.join(" · ")]];
   const group=meshAssembly(p);
   const related=group ? '<div class="mesh-assembly"><strong>Assembly · '+esc(group.name)+'</strong><div>'+assemblyMembers(p,entries).map(member=>
     member.part.id===p.id ? '<span>'+esc(member.label)+'</span>' : btn("inspect",member.label,"go-to-file","secondary",'data-id="'+member.part.id+'"')
@@ -367,7 +369,7 @@ function tagEvidence(p:KitPart) {
   const matched=(values:string[])=>values.filter(v=>v && terms.some(t=>v.toLowerCase().includes(t))).join(" · ");
   const rows=[
     ["Matching mesh or donor",matched([p.mesh,p.section,p.donor,p.material,p.hullName,p.hullClass,p.rel])],
-    ["Matching tags",matched([meshCategory(p),...(p.systemTags??[]),...(p.shapeTags??[])])],
+    ["Matching tags",matched([...meshPartTags(p),...(p.systemTags??[]),...(p.shapeTags??[])])],
     ["Matching system names",matched(p.systemLabels??[])],
     ["Dimensions (model units)",dims?.map(v=>Number(v.toPrecision(4))).join(" × ")],
     ["Geometry rules",p.shapeTags?.map(t=>({
@@ -399,7 +401,7 @@ function updatePart() {
 function drawPartList() {
   const owners=assembly ? donors.get(detail.uri)??[] : [detail];
   const words=searchPart.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  const matches=(p:KitPart)=>words.every(w=>[meshCategory(p) ?? "",p.section,p.mesh,p.material,...(p.systemLabels??[]),...(p.shapeTags??[])].some(s=>s.toLowerCase().includes(w)));
+  const matches=(p:KitPart)=>words.every(w=>[...meshPartTags(p),p.section,p.mesh,p.material,...(p.systemLabels??[]),...(p.shapeTags??[])].some(s=>s.toLowerCase().includes(w)));
   const rows:string[]=[];
   function row(p:KitPart,node:string,label:string,child:boolean,count:number) {
     rows.push('<button role="option" data-act="pick" data-id="'+p.id+'" data-node="'+esc(node)+'" class="'+(child?"member-row":"")+'" aria-selected="'+(node===selectedNode)+'">'+
