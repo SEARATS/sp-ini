@@ -27,7 +27,7 @@ export function stockHierarchies(stock:StockAssets) {
     return roots.get(stem);
   };
 }
-type StockTypes = { MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+type StockTypes = { MeshInventoryPage:{models:StockTypes["MeshInventory"];total:number;next:number|null}, MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;
@@ -83,15 +83,18 @@ export class StockAssets {
         const child=this.process || this.start(directory),id=++this.id;
         return new Promise<unknown>(resolve=>{
           // A full inventory reads every model before returning one response.
-          const timer=setTimeout(()=>{if (this.process===child) this.close();},kind==="MeshInventory"?300000:90000);
+          const timer=setTimeout(()=>{if (this.process===child) this.close();},kind==="MeshInventory" || kind==="MeshInventoryPage"?300000:90000);
           this.pending.set(id,value=>{clearTimeout(timer);resolve(value);});
           child.stdin.write(JSON.stringify({id,kind,name,scope,fullTextures})+"\n");
         });
       };
-      const persist=this.previewCache && ["MeshGeometry","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
-      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":kind==="MaterialDiffuse"?"stock-material-v2":"stock-preview-v1",stamp,key],read) : read();
+      const persist=this.previewCache && ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
+      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventoryPage"?"stock-inventory-page-v3":kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":kind==="MaterialDiffuse"?"stock-material-v2":"stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
+      if (kind==="MeshInventoryPage") void result.then(value=>{
+        if (!value && this.cache.get(key)===result) this.cache.delete(key);
+      });
     }
     return await this.cache.get(key) as StockTypes[K];
   }

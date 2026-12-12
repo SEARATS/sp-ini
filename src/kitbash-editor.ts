@@ -41,10 +41,13 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       if (message.type==="inventory" && load) {
         const task=load;
         try {
-          const {groups,metrics}=await request<KitInventory>("seapower/kitInventory",{withSizes:message.withSizes===true},task.token);
-          if (task!==load || task.token.isCancellationRequested) return;
-          for (const part of inventoryParts(groups)) parts.set(part.id,part);
-          post({type:"inventory",groups,metrics,withSizes:message.withSizes===true});
+          for (let page=0;;page++) {
+            const {groups,metrics,more,progress}=await request<KitInventory & {more:boolean;progress?:number}>("seapower/kitInventory",{page},task.token);
+            if (task!==load || task.token.isCancellationRequested) return;
+            for (const part of inventoryParts(groups)) parts.set(part.id,part);
+            post({type:"inventory",groups,metrics,more,progress});
+            if (!more) break;
+          }
         } catch(error) {if (task===load) post({type:"inventoryError",text:error.message});}
         return;
       }
