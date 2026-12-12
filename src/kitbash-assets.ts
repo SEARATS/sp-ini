@@ -1,3 +1,4 @@
+import baked from "./kitbash-stock-index.json";
 import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,isBoxMesh,simpleTags,boxTags} from "./mesh-shape";
@@ -14,31 +15,33 @@ import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
 import {partNode} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
-import {Group,Matrix4} from "three";
+import {Euler,Group,Matrix4,Quaternion,Vector3} from "three";
 import {memberFrame} from "./kitbash-frame";
 import {paintTexture,type Appearance} from "./entity-selection";
 import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
 import {appearanceTexture,partDiffuse} from "./part-material";
 import {resize,type Materials} from "./materials";
 import {stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
-import {rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
+import {kitSections,rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
 type Assembly={scene:EntityScene;paint:Appearance};
 const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
-export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
+export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"assemblyIni"|"subassembly"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
 export interface KitMember {
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+export interface KitAsset {ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 const floats=(encoded:string)=>{
   const bytes=Buffer.from(encoded,"base64");
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
 };
+
+const stackByFingerprint=new Map(baked.groups.flatMap((keys,i)=>keys.map(key=>[key,i] as const)));
 
 export class KitAssets {
   private thumbs=new Map<string,string>();
@@ -115,7 +118,7 @@ export class KitAssets {
           }
           const analyzed=typeof sample==="string" ? shapeCache.get(sample) : undefined;
           const shape=shapes?.[mesh];
-          const profile=shape && {geometryId:analyzed?.geometryId ?? "stock:"+shape[0],dimensions:analyzed?.dimensions || shape[1].slice().sort((a,b)=>b-a)};
+          const profile=shape && {stackId:stackByFingerprint.get(shape[3]),triangles:shape[2],geometryId:analyzed?.geometryId ?? "stock:"+shape[0],dimensions:analyzed?.dimensions || shape[1].slice().sort((a,b)=>b-a)};
           add(rawMesh(scope,mesh),sizes[mesh],mesh===root?names.length:1+(children.get(mesh)??0),analyzed?.tags || (sample?simpleTags:undefined),profile);
         }
       }
@@ -153,7 +156,7 @@ export class KitAssets {
           if (positions && isBoxMesh(positions)) tags=boxTags;
           const dimensions=(positions && orientedDimensions(positions)) || high.map((v,i)=>v-low[i]).sort((a,b)=>b-a);
           const geometryId="triangles:"+createHash("sha256").update(geometry.positions).digest("hex");
-          add(rawMesh(scope,object.name,file),withSizes && Number.isFinite(span)?span:null,1,tags,{geometryId,dimensions});
+          add(rawMesh(scope,object.name,file),withSizes && Number.isFinite(span)?span:null,1,tags,{geometryId,dimensions,triangles});
         }
       } catch { /* Other donors remain browsable if an individual asset is unreadable. */ }
     }
@@ -373,24 +376,41 @@ export class KitAssets {
   async get(request:KitAssetRequest):Promise<KitAsset> {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
-    if (request.kind==="subassemblyThumbnail") {
+    if (["assemblyIni","subassemblyThumbnail","subassembly"].includes(request.kind)) {
       const members=assemblyMembers(donor,[...this.catalog.kitParts.values()]);
       if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
       const key=JSON.stringify(["subassembly",...members.map(m=>m.part.id)]);
-      if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+      if (request.kind==="subassemblyThumbnail" && this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+      const placed:KitMember[]=[];
       const nodes=await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
       const surfaces:ThumbnailSurface[]=[];
+      const placements=new Map<string,string[]>();
+      let anchor:Vector3;
       for (const {part} of members) {
-        const geometry=await this.geometry(part);
         let node=stockMeshNode(nodes,part.mesh);
-        if (!geometry || !node) return {error:"Assembly geometry or placement unavailable."};
+        if (!node) return {error:"Assembly placement unavailable."};
         const chain:StockMeshNode[]=[];
         while (node) {chain.unshift(node);node=nodes[node.parent];}
+        if (request.kind==="assemblyIni") {
+          const matrix=new Matrix4();
+          for (const n of chain) matrix.multiply(new Matrix4().compose(new Vector3(...n.position),new Quaternion(...n.quaternion),new Vector3(...n.scale)));
+          const pos=new Vector3(),q=new Quaternion(),scale=new Vector3();
+          matrix.decompose(pos,q,scale);
+          anchor ??= pos.clone();
+          const rot=new Euler().setFromQuaternion(q,"YXZ");
+          const vector=(values:number[])=>values.map(v=>Number(v.toFixed(8))).join(",");
+          placements.set(part.id,["Position="+vector(pos.sub(anchor).toArray()),"Rotation="+vector([rot.x,rot.y,rot.z].map(r=>r*180/Math.PI)),"Scale="+vector(scale.toArray())]);
+          continue;
+        }
+        const geometry=await this.geometry(part);
+        if (!geometry) return {error:"Assembly geometry unavailable."};
+        if (request.kind==="subassembly") {placed.push({owner:donor.id,part,geometry,chain});continue;}
         const frame=memberFrame(new Group(),chain);
         frame.updateWorldMatrix(true,false);
         surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:floats(geometry.uvs),paint:await this.paint(part)});
       }
-      return this.thumbnail(key,surfaces);
+      if (request.kind==="assemblyIni") return {ini:kitSections(members.map(m=>m.part),true,placements)};
+      return request.kind==="subassembly" ? {members:placed} : this.thumbnail(key,surfaces);
     }
     const part=await this.resolvedDonor(donor);
     if (request.kind==="texture") {

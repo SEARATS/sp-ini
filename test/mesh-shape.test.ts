@@ -6,7 +6,25 @@ import {isBoxMesh,orientedDimensions} from "../src/mesh-shape";
 import {rawMesh} from "../src/kitbash-library";
 import {meshCategory,meshPartTags} from "../src/kitbash-category";
 import {assemblyMembers,meshAssembly} from "../src/kitbash-assemblies";
+import {meshStacks} from "../src/kitbash-stacks";
 import {packInventory,inventoryParts} from "../src/kitbash-inventory";
+
+test("optional near-duplicate stacks keep exact references, distinct components and hierarchies",()=>{
+  const part=(donor:string,name:string,id:string,dims:number[],triangles=196,count=1)=>({
+    ...rawMesh("ships/"+donor,donor+"_"+name),profile:{geometryId:id,dimensions:dims,triangles,stackId:["a","b"].includes(id)?0:undefined},pickCount:count
+  });
+  const a=part("aliya","ciws_gun","a",[.040996,.031201,.015348]);
+  const b=part("iowa","ciws_gun","b",[.040996,.031198,.015343]);
+  const mount=part("iowa","ciws_mount","mount",a.profile.dimensions);
+  const large=part("large","ciws_gun","large",[1,1,1]);
+  const different=part("other","ciws_gun","other",a.profile.dimensions,40);
+  const hierarchy={...b,pickCount:2};
+  const refs=[a,mount,b,{...b,id:"another"},large,different,hierarchy];
+  assert.equal(meshStacks(refs,false).length,6);
+  const stacks=meshStacks(refs,true);
+  assert.deepEqual(stacks.map(s=>s.length),[3,1,1,1,1]);
+  assert.deepEqual(stacks[0].map(r=>r.id),[a.id,b.id,"another"]);
+});
 
 test("pier crane members stay within the selected resource and source",()=>{
   const root="scenery/ammo_storage_temporary/ammo_storage_temporary";

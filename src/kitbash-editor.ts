@@ -93,11 +93,20 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         } catch (error) {post({type:"notice",text:"Could not open donor: "+error.message});}
         return;
       }
+      if (message.type==="copyAssembly") {
+        try {
+          const data=await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:"assemblyIni"},load.token);
+          if (!data.ini) {post({type:"notice",text:data.error || "Assembly INI unavailable."});return;}
+          await vscode.env.clipboard.writeText(data.ini);
+          post({type:"notice",text:"Copied all subassembly sections"});
+        } catch(error) {post({type:"notice",text:"Could not copy subassembly: "+error.message});}
+        return;
+      }
       if (message.type==="copy") {
         await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
         post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
       }
-      if (message.type!=="asset" || !["appearance","geometry","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
+      if (message.type!=="asset" || !["appearance","geometry","subassembly","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
           !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
       const task=new vscode.CancellationTokenSource();
       pending.set(message.ticket,task);

@@ -1,5 +1,6 @@
 """Read named meshes and thumbnail-sized material maps from a local Unity player."""
 import base64
+import hashlib
 from collections import defaultdict
 import io
 import json
@@ -208,10 +209,16 @@ class StockArchive:
                             try:
                                 data = mesh.read()
                                 dims = [2 * abs(v) for v in xyz(data.m_LocalAABB.m_Extent)]
-                                measurements[key] = [str(mesh.m_FileID)+"/"+str(mesh.m_PathID), dims]
+                                count = sum(s.indexCount for s in data.m_SubMeshes)
+                                identity = hashlib.blake2b(digest_size=12)
+                                identity.update(data.m_Name.encode("utf8"))
+                                identity.update(struct.pack("<3f", *dims))
+                                identity.update(bytes(data.m_IndexBuffer))
+                                measurements[key] = [str(mesh.m_FileID)+"/"+str(mesh.m_PathID), dims,
+                                                     count // 3 if all(s.topology == 0 for s in data.m_SubMeshes) else 0,
+                                                     identity.hexdigest()]
                                 if with_sizes:
                                     sizes[key] = 2 * max(xyz(data.m_LocalAABB.m_Extent))
-                                count = sum(s.indexCount for s in data.m_SubMeshes)
                                 if 0 < count <= 96 and all(s.topology == 0 for s in data.m_SubMeshes):
                                     sample = True
                                     geometry = mesh_geometry(data)
