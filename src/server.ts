@@ -5,7 +5,7 @@ import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
 import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
-import { partDiffuse } from "./part-material";
+import { partDiffuse, stockHover } from "./part-material";
 import type { MeshMaterial } from "./mesh-sidecar";
 import {modelResources, resourceFiles} from "./model-resources";
 import { BulkRegistration, createConnection, DocumentFormattingRequest, DocumentHighlightKind, DocumentOnTypeFormattingRequest,
@@ -21,7 +21,7 @@ import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from ".
 import { analyze, analysisIndexes, checkIni } from "./analysis";
 import { importData, importUsage } from "./import-usage";
 import { isReferenceLocked } from "./previews";
-import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
+import { StockAssets } from "./stock-assets";
 import { containingGame, roots } from "./roots";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
@@ -610,9 +610,7 @@ async function objectHover(file, model, object, doc?, uri?, entry?) {
     const key = /^resourcesmesh$/i.test(mesh.name) ? "resourcesmaterial" : "material";
     const field = mesh.section?.keys.find(e => e.name.toLowerCase() === key);
     if (!field?.value) return;
-    const folder = mesh.section.keys.find(e=>/^resourcesmaterialfolder$/i.test(e.name))?.value ||
-      document.sections.find(s=>/^models$/i.test(s.name))?.keys.find(e=>/^resourcesfolder$/i.test(e.name))?.value || "";
-    return {file:materials.materialFile(field,document,id,catalog),name:field.value,scope:path.posix.join(folder,field.value)};
+    return {document,id,field};
   }
   if (entry) material = assigned(doc, uri, entry);
   if (!material && file) {
@@ -629,7 +627,7 @@ async function objectHover(file, model, object, doc?, uri?, entry?) {
     }
   }
   const textures = new Map();
-  const diffuse = material && await resolvedDiffuse(stock,materials,catalog,material.file,material.name,material.scope);
+  const diffuse = material && (await partDiffuse(material.field,material.document,material.id,catalog,materials,stock)).image;
   if (!diffuse) return meshHover(model,object,await materials.objTextures(file,model,object,catalog));
   textures.set("",diffuse);
   return meshHover(model, object, textures);
