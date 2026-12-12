@@ -4,13 +4,30 @@ import type {KitPart} from "./kitbash-library";
 import {meshPartTags} from "./kitbash-category";
 import {Euler,Matrix4,Quaternion,Vector3} from "three";
 
+// Keep model identifiers in search. The filter describes what the group is.
+export function assemblyType(name:string) {
+  const label=name.replace(/([a-z])([A-Z])/g,"$1 $2").replace(/[_-]/g," ").toLowerCase();
+  if (/hangar/.test(label)) return "Hangars";
+  if (/aircraft|parked|glazing|canop/.test(label)) return "Aircraft";
+  if (/crane|winch|davit|hoist|derrick/.test(label)) return "Cranes & lifting gear";
+  if (/elevator|lift\b/.test(label)) return "Elevators";
+  if (/hatch|door|ramp|gate/.test(label)) return "Doors & hatches";
+  if (/mast|antenna|aerial|radar|director|sight|gfcs|sensor/.test(label)) return "Masts & sensors";
+  if (/sail|surfaced|submerged|bowplanes/.test(label)) return "Submarine fittings";
+  if (/turret/.test(label)) return "Turrets";
+  if (/launcher/.test(label)) return "Launchers";
+  if (/mount|base|ciws|cradle/.test(label)) return "Mounts & bases";
+  if (/light|lamp|canvas|awning|rail|boat|bin/.test(label)) return "Deck fittings";
+  return "Other";
+}
+
 // Match whole instances before stacking. A filter must never remove a member
 // from the preview or combine evidence from different donors in a stack.
 export function assemblyMetadata(group:ReturnType<typeof trackedAssemblies>[number]) {
   const parts=group.members.map(m=>m.part);
   const unique=(values:string[])=>[...new Set(values)];
   return {
-    assemblyType:[group.name.replace(/\s+\d+$/,"")],
+    assemblyType:[assemblyType(group.name)],
     memberTypes:unique(parts.flatMap(p=>meshPartTags(p))),
     systemTags:unique(parts.flatMap(p=>p.systemTags??[])),
     shapeTags:unique(parts.flatMap(p=>p.shapeTags??[])),
