@@ -112,6 +112,17 @@ export class KitStage {
     mesh.userData.sourceHidden=this.surfaces.find(s=>s.userData.partId===owner)?.userData.sourceHidden;
     parent.add(mesh);this.surfaces.push(mesh);
   }
+  setSubassembly(members:KitMember[]) {
+    const group=new Group();
+    this.anchors.clear();
+    for (const member of members) {
+      const parent=memberFrame(group,member.chain);
+      const mesh=new Mesh(entityGeometry(member.geometry),new MeshPhongMaterial());
+      mesh.userData.partId=member.part.id;
+      parent.add(mesh);
+    }
+    this.selected="";this.solo=false;this.install(group);
+  }
   setMesh(data:KitGeometry,scale?:[number,number,number]) {
     const group=new Group(),surface=new Mesh(entityGeometry(data),new MeshPhongMaterial());
     if (scale) group.scale.fromArray(scale);
