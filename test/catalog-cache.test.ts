@@ -1,3 +1,4 @@
+import {CatalogChanges} from "../src/catalog-changes";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {mkdtemp,mkdir,rm,rename,writeFile} from "node:fs/promises";
@@ -27,9 +28,11 @@ test("persistent documents survive restarts and replay in current source order a
   assert.equal(cache.hits,2);
   assert.deepEqual(restored,await buildCatalog(roots));
   assert.deepEqual([...index.kitParts.values()].map(p=>p.mesh),["Part1"]);
+  cache.useChanges(new Set([files[1]]));
   await writeFile(files[1],"[General]\nUnitType=Vessel\n[Models]\nResourcesRoot=x\nResourcesMesh=Changed");
   assert.deepEqual(await build(),await buildCatalog(roots));
   assert.equal(cache.misses,1);
+  cache.useChanges(undefined);
   await rename(files[1],files[1]+".ini");
   await rm(files[0]);
   assert.deepEqual(await build(),await buildCatalog(roots));
@@ -38,4 +41,20 @@ test("persistent documents survive restarts and replay in current source order a
   cache=new CatalogCache(dir);
   assert.deepEqual(await build(),await buildCatalog(roots));
   assert.equal(cache.misses,1);
+});
+
+test("edits during an active pass coalesce by path and global requests take precedence",()=>{
+  const queue=new CatalogChanges();
+  queue.add();
+  assert.equal(queue.take(),undefined);
+  queue.add(["a.ini"]);
+  queue.add(["a.ini","b.ini"]);
+  assert.ok(queue.pending);
+  assert.deepEqual([...queue.take()],["a.ini","b.ini"]);
+  assert.ok(!queue.pending);
+  queue.add(["a.ini"]);
+  queue.add();
+  queue.add(["c.ini"]);
+  assert.equal(queue.take(),undefined);
+  assert.ok(!queue.pending);
 });
