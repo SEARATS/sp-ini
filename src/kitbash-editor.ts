@@ -22,13 +22,14 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     const pending=new Map<number,vscode.CancellationTokenSource>();
     let parts=new Map<string,KitPart>(),load:vscode.CancellationTokenSource;
     function post(message:object) {if (panel===current) void web.postMessage(message);}
+    let vanillaOnly=true;
     async function library(rebuild=false) {
       load?.cancel();load?.dispose();
       const task=load=new vscode.CancellationTokenSource();
 
       try {
         if (rebuild) await request("seapower/rebuild",undefined,task.token);
-        const entries=await request<KitPart[]>("seapower/kitLibrary",{locale:vscode.env.language},task.token);
+        const entries=await request<KitPart[]>("seapower/kitLibrary",{locale:vscode.env.language,vanillaOnly:vanillaOnly && !saved.size},task.token);
         if (task.token.isCancellationRequested) return;
         parts=new Map(entries.map(part=>[part.id,part]));
         post({type:"library",entries,saved:[...saved]});
@@ -42,7 +43,10 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     });
     const changes=indexed(()=>void library());
     const events=web.onDidReceiveMessage(async message=>{
-      if (message.type==="ready" || message.type==="reload") {await library(message.type==="reload");return;}
+      if (["ready","reload","scope"].includes(message.type)) {
+        vanillaOnly=message.vanillaOnly===true;
+        await library(message.type==="reload");return;
+      }
       if (message.type==="inventory" && load) {
         const task=load;
         try {
