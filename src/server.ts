@@ -1,3 +1,4 @@
+import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
 import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
@@ -283,7 +284,8 @@ connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;
   }
   return {appearances:selection.appearances,appearance:selection.appearance,overrides};
 });
-async function kitAssembly(id:string,token:import("vscode-languageserver").CancellationToken) {
+const thumbnailTimings=new ThumbnailTimings();
+async function kitAssembly(id:string,token:import("vscode-languageserver").CancellationToken,progress?:ThumbnailProgress) {
   const index=catalog,part=index.kitParts.get(id);
   if (!part) return;
   const file=index.filesByUri.get(uriKey(part.uri));
@@ -294,7 +296,7 @@ async function kitAssembly(id:string,token:import("vscode-languageserver").Cance
   try {
     const sources=await entityResourceSources(doc,part.uri,index,{},options.blenderPath);
     const {paint}=await selectEntity({uri:part.uri,text:source.lines.join("\n")},index,materials);
-    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash");
+    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash",progress?.work);
     return {scene,paint};
   } finally {cancel.dispose();}
 }
@@ -303,11 +305,20 @@ connection.onRequest("seapower/kitAsset",async (request:KitAssetRequest,token)=>
   await building;
   if (token.isCancellationRequested) return {};
   const part=catalog.kitParts.get(request.id);
-  if (kitCatalog===catalog && kitAssets && part?.role==="Body" && ["thumbnail","texturedThumbnail"].includes(request.kind)) {
-    const textured=request.kind==="texturedThumbnail";
-    return kitAssets.assemblyThumbnail(part,textured,()=>kitAssembly(part.id,token),()=>token.isCancellationRequested);
-  }
-  return kitCatalog===catalog && kitAssets ? kitAssets.get(request) : {error:"Reload the library to see the updated index."};
+  if (kitCatalog!==catalog || !kitAssets) return {error:"Reload the library to see the updated index."};
+  const {kind,panel,ticket}=request;
+  const body=part?.role==="Body" && ["thumbnail","texturedThumbnail"].includes(kind);
+  const paint=kind==="texturedThumbnail" || kind==="subassemblyThumbnail";
+  const family=body?"body":kind.startsWith("subassembly")?"assembly":"mesh";
+  const progress=panel && Number.isSafeInteger(ticket) && /thumbnail$/i.test(kind) ?
+    thumbnailTimings.start(family,paint,update=>{
+      if (!token.isCancellationRequested) void connection.sendNotification("seapower/thumbnailProgress",{panel,ticket,...update});
+    }) : undefined;
+  const result=body ?
+    await kitAssets.assemblyThumbnail(part,paint,()=>kitAssembly(part.id,token,paint?undefined:progress),()=>token.isCancellationRequested,progress) :
+    await kitAssets.get(request,progress);
+  if (!token.isCancellationRequested && result.image) progress?.finish();
+  return result;
 });
 connection.onRequest("seapower/formSuggestions",async ({uri,text,line})=>{
   await building;
