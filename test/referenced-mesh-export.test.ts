@@ -34,6 +34,7 @@ Mesh=Shaft_{side}
 
 test("Blender exports only referenced objects with materials and world placement",async t=>{
   const blender=await findBlender().catch(()=>undefined);
+  if (process.env.SP_REQUIRE_BLENDER==="1") assert.ok(blender,"Blender is required for this integration job");
   if (!blender) return t.skip("Blender is unavailable");
   const dir=await mkdtemp(join(tmpdir(),"sp-ini-mesh-test-"));
   const source=join(dir,"source.blend"), out=join(dir,"out");
