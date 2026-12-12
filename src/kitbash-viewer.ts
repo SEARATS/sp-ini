@@ -99,9 +99,9 @@ function notify(text:string) {
 }
 // Retain the last assembly while the user browses its individual parts.
 let lastAssembly:{id:string;scene:EntityScene};
-function fetchAsset(id:string,kind:string,owner:number,params:object={}) {
+function fetchAsset(id:string,kind:string,owner:number,params:object={},cacheId=id) {
   const key=++ticket;
-  const result=new Promise<Reply>(resolve=>pending.set(key,{resolve,owner,id}));
+  const result=new Promise<Reply>(resolve=>pending.set(key,{resolve,owner,id:cacheId}));
   api.postMessage({type:"asset",id,kind,ticket:key,...params});return result;
 }
 function cancelOldThumbnails(keep:Set<string>) {
@@ -116,6 +116,22 @@ function cancelDetail() {
   }
   epoch++;stage?.dispose();stage=undefined;
 }
+const thumbBar='<span class="thumb-bar" role="progressbar" aria-label="Loading geometry"></span>';
+function fetchThumbnail(key:string,paint:boolean) {
+  const assembly=key.startsWith("assembly:");
+  const kind=assembly ? (paint?"subassemblyThumbnail":"subassemblyGeometryThumbnail") : (paint?"texturedThumbnail":"thumbnail");
+  return fetchAsset(assembly?key.slice(9):key,kind,0,{},key);
+}
+function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
+  const plate=img.parentElement,bar=plate.querySelector(".thumb-bar");
+  if (!image) plate.classList.add("unavailable");
+  else {
+    img.src=image;plate.classList.add("ready");
+    img.dataset.textured=String(paintedThumbs.get(id)===true);
+  }
+  if (!image || paintedThumbs.has(id)) bar?.remove();
+  else bar?.setAttribute("aria-label","Loading textures");
+}
 function thumbResult(id:string,image?:string) {
   if (image) {
     if (!thumbs.has(id) && thumbs.size>=384) {
@@ -125,12 +141,8 @@ function thumbResult(id:string,image?:string) {
   } else thumbFailures.add(id);
   const elements=app.querySelectorAll<HTMLImageElement>('img[data-thumb="'+id+'"]');
   for (const img of elements) {
-    if (image) {
-      img.src=image;img.closest(".plate")?.classList.add("ready");
-      img.dataset.textured=String(paintedThumbs.get(id)===true);
-      if (!paintedThumbs.has(id) && painting!==id) paintQueue.set(id,img);
-    }
-    else img.closest(".plate")?.classList.add("unavailable");
+    showThumbnail(img,id,image);
+    if (image && !paintedThumbs.has(id) && painting!==id) paintQueue.set(id,img);
   }
 }
 function pumpPaint() {
@@ -139,10 +151,11 @@ function pumpPaint() {
     paintQueue.delete(id);
     if (!img.isConnected || paintedThumbs.has(id)) continue;
     painting=id;
-    void fetchAsset(id,"texturedThumbnail",0).then(data=>{
+    void fetchThumbnail(id,true).then(data=>{
       if (!data) return;
       paintedThumbs.set(id,!!data.image);
       if (data.image) thumbResult(id,data.image);
+      else for (const bar of app.querySelectorAll('img[data-thumb="'+id+'"] ~ .thumb-bar')) bar.remove();
     }).finally(()=>{painting="";pump();});
     break;
   }
@@ -153,7 +166,7 @@ function pump() {
     thumbQueue.delete(id);
     if (!img.isConnected || inFlight.has(id)) continue;
     activeThumbs++;inFlight.add(id);
-    void fetchAsset(id,"thumbnail",0).then(data=>data && thumbResult(id,data.image)).finally(()=>{
+    void fetchThumbnail(id,false).then(data=>data && thumbResult(id,data.image)).finally(()=>{
       activeThumbs--;inFlight.delete(id);pump();
     });
   }
@@ -176,7 +189,7 @@ function observeThumbs() {
   },{rootMargin:"80px"});
   for (const img of images) {
     const cached=thumbs.get(img.dataset.thumb);
-    if (cached) {img.src=cached;img.closest(".plate").classList.add("ready");img.dataset.textured=String(paintedThumbs.get(img.dataset.thumb)===true);}
+    if (cached) showThumbnail(img,img.dataset.thumb,cached);
     observer.observe(img);
   }
 }
@@ -425,18 +438,12 @@ function drawCards() {
         const metric=state.order==="duplicates"?duplicateText(duplicateCount(g)):state.order==="size"?
           (dims?dims.map(d=>num(d)).join(" × ")+" model units":missing.length?"Measuring…":"Size unavailable"):num(g.members.length)+" parts";
         const labels=[...g.tags.memberTypes,...g.tags.systemTags].join(" · ");
-        return '<article class="card"><button type="button" class="card-main" data-act="openAssembly" data-id="'+esc(g.members[0].part.id)+'"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'"></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+'</span><span>'+metric+(labels?' · <span title="'+esc(labels)+'">'+esc(labels)+'</span>':"")+'</span></div></button>'+
+        return '<article class="card"><button type="button" class="card-main" data-act="openAssembly" data-id="'+esc(g.members[0].part.id)+'"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'" data-thumb="assembly:'+esc(g.members[0].part.id)+'">'+thumbBar+'<span class="plate-fallback">Preview unavailable</span></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+'</span><span>'+metric+(labels?' · <span title="'+esc(labels)+'">'+esc(labels)+'</span>':"")+'</span></div></button>'+
         (g.members.length>4?'<details><summary>'+num(g.members.length)+' parts</summary>':'')+
         g.members.map(m=>btn("inspect",m.label,"go-to-file","secondary",'data-id="'+m.part.id+'"')).join(" ")+(g.members.length>4?'</details>':'')+
         btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+g.members[0].part.id+'"')+
         (instances.length>1?'<details class="mesh-variants"><summary>'+num(instances.length)+' assemblies</summary>'+instances.map(i=>btn("openAssembly",i.members[0].part.donor+" · "+i.name,"go-to-file","secondary",'data-id="'+i.members[0].part.id+'"')).join("")+'</details>':"")+'</article>';}).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
-    for (const image of $("results").querySelectorAll<HTMLImageElement>("[data-assembly-preview]")) {
-      void fetchAsset(image.dataset.assemblyPreview,"subassemblyThumbnail",epoch).then(data=>{
-        if (!image.isConnected) return;
-        if (data?.image) {image.src=data.image;image.parentElement.classList.add("ready");}
-        else image.parentElement.textContent=data?.error || "Assembly preview unavailable.";
-      });
-    }
+    observeThumbs();
     persist();return;
   }
   const {parts,sourceTotal}=filtered();
@@ -475,7 +482,7 @@ function drawCards() {
         state.order==="count" ? (p.pickCount==null?"Count pending":num(p.pickCount)+" pickable "+(p.pickCount===1?"part":"parts")) : "";
       const context=p.profile && !collection()?' data-vscode-context="'+esc(JSON.stringify({kitbashSimilarId:p.id}))+'"':"";
       return '<article class="card"'+context+'><button class="card-main" data-act="inspect" data-id="'+p.id+'"><div class="plate">'+
-        '<img alt="" data-thumb="'+p.id+'"><span class="plate-fallback">'+icon("symbol-misc")+'<small>Preview unavailable</small></span></div>'+
+        '<img alt="" data-thumb="'+p.id+'">'+thumbBar+'<span class="plate-fallback">'+icon("symbol-misc")+'<small>Preview unavailable</small></span></div>'+
         '<div class="card-text"><strong title="'+esc(title(p))+'">'+esc(title(p))+'</strong><span>'+esc(metric || (hull ? [p.hullClass,num(subCount)+" submeshes"].filter(Boolean).join(" · ") : p.hullName || p.donor))+(showSource?' &middot; '+esc(p.source):'')+'</span></div></button>'+
         '<button class="pin" data-act="save" data-id="'+p.id+'" aria-pressed="'+has+'" aria-label="'+(has?"Remove from":"Add to")+' kit" title="'+(has?"Remove from":"Add to")+' kit">'+icon(has?"check":"add")+'</button>'+variants(p)+'</article>';
     }).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' :
