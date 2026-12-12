@@ -95,3 +95,22 @@ test("opaque, cutout and glass shaders handle diffuse alpha independently", () =
   assert.equal(preview("Standard", "_Mode=Float,3.0"), image.data);
   assert.equal(image.data[3], 16);
 });
+
+test("section toggles leave template directives active and reversible",()=>{
+  for (const text of [
+    "#!repeat i=1-3\n[Item{i}]\nName=Example\n  #!end\n[General]",
+    "[General]\nName=Example\n#!repeat i=1-3\n[Item{i}]\n#!end",
+    "[General]\n#!repeat i=1-3\n#!repeat j=1-2\nName=Example\n#!end\n#!end"
+  ]) {
+    const lines=text.split("\n"), index=lines.findIndex(row=>row.startsWith("["));
+    const toggle=()=>{
+      for (const e of sectionEdit(lines,index).edits) lines[e.line]=e.text+lines[e.line].slice(e.length);
+    };
+    toggle();
+    assert.ok(lines.includes("; Name=Example"));
+    assert.deepEqual(parse(lines.join("\n")).modifiers,parse(text).modifiers);
+    assert.deepEqual(parse(lines.join("\n")).issues,parse(text).issues);
+    toggle();
+    assert.equal(lines.join("\n"),text);
+  }
+});
