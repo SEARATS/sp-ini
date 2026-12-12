@@ -134,6 +134,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
   if (vanilla) directories = content.filter(r => r.source === "Vanilla").map(r => r.dir);
   if (!directories.length) throw Error("Cannot find the vanilla original directory. Set seapowerIni.gameDirectory in VS Code or SEA_POWER_DIR in the terminal.");
   const index=(!vanilla && workspaceIndex) || await analysisIndexes(content,search,directories[0],directories);
+  const resolver=new Materials(()=>undefined);
   const meshes=new MeshFiles(), missing=new MissingEntries(settings.missingEntries);
   const seen = new Set<string>(), totals = [0,0,0,0,0];
   let skipped = 0, materials = 0;
@@ -155,7 +156,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
         }
         const isMaterial = /\.mat$/i.test(file);
         if (isMaterial) materials++;
-        const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock,settings.exportPrecision);
+        const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock,settings.exportPrecision,resolver);
         for (const issue of issues) totals[issue.severity]++;
         if (issues.length) report(file, issues);
       }
