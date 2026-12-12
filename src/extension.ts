@@ -179,10 +179,12 @@ async function activate(context) {
     }));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
-  const rebuild = async () => {
-    const result = await client.sendRequest("seapower/rebuild", { options: options(),
+  let rebuildId=0;
+  const rebuild = async (changed?:string[]) => {
+    const id=++rebuildId;
+    const result = await client.sendRequest("seapower/rebuild", { options: options(),changed,
       folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) });
-    indexed.fire();
+    if (id===rebuildId) indexed.fire();
     return result;
   };
   const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
@@ -190,9 +192,15 @@ async function activate(context) {
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
   const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT]," + textures.join(",") + "}", false, true, false);
   let timer;
-  const schedule = () => {
+  const queued=new Set<string>();
+  const schedule = (uri:vscode.Uri) => {
+    queued.add(uri.fsPath);
     clearTimeout(timer);
-    timer = setTimeout(update, 500);
+    timer = setTimeout(()=>{
+      const changed=[...queued];
+      queued.clear();
+      void rebuild(changed).catch(error=>client.error("Rebuilding content index",error));
+    }, 500);
   };
   context.subscriptions.push(
     vscode.commands.registerCommand("seapower-ini.analyze", async () => {
