@@ -195,3 +195,32 @@ test("a packed LOD without renderer paint uses its same-scope INI material only 
   catalog.kitParts.set("conflict",{...body,id:"conflict",material:"alternate"});
   assert.equal((await preview()).paint.maps.length,0);
 });
+
+test("cargo modules bind their own mesh and material folders without a Models block",()=>{
+  const doc=parse("[Cargo]\nMesh=ignore\n[Truck]\nResourcesMeshFolder=ships/_modular_parts/\nRootMesh=vehicles\nMesh=truck\nResourcesMaterialFolder=ground objects/truck/\nMaterial=truck_mat");
+  const parts=donorMeshes({...file,rel:"systems/cargo.ini"},doc);
+  assert.equal(parts.length,1);
+  assert.equal(resourceMeshKey(parts[0]),resourceMeshKey(rawMesh("ships/_modular_parts/vehicles","truck")));
+  assert.equal(parts[0].materialFolder,"ground objects/truck/");
+  assert.equal(parts[0].material,"truck_mat");
+  assert.equal(parts[0].primary,undefined);
+  assert.deepEqual(donorMeshes(file,doc),[]);
+});
+
+test("standalone child models borrow collection textures only for matching UVs",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  const child=rawMesh("ships/truck/truck","truck_body");
+  const donor={...donorMeshes(file,parse(ini))[0],source:"Vanilla",mesh:child.mesh};
+  for (const p of [child,donor]) catalog.kitParts.set(p.id,p);
+  const pixel=new PNG({width:1,height:1});pixel.data.fill(255);
+  const tex={name:"panel",png:PNG.sync.write(pixel).toString("base64")};
+  let match=false;
+  t.mock.method(stock,"read",async(kind:string,name:string,scope:string)=>{
+    if(kind==="MeshGeometry") return {positions:"AAAA",uvs:match?"same":scope};
+    if(kind==="MaterialDiffuse" && name===donor.material) return {shader:"",floats:{},maps:{_MainTex:tex}};
+  });
+  const preview=()=>new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock).get({kind:"texture",id:child.id});
+  assert.equal((await preview()).paint.maps.length,0);
+  match=true;
+  assert.ok((await preview()).paint.maps[0]);
+});

@@ -442,7 +442,7 @@ function updatePart() {
   $("pick").innerHTML='<span class="section-label">'+(member?"NAMED MESH":children.length?"MESH GROUP":assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(member?title(selected):assembly?selected.section:title(selected))+'</h3>'+
     (member?'<p class="membership">Part of '+esc(member.owner.section)+'</p>':children.length?'<p class="membership">'+num(children.length)+' named '+(children.length===1?'child':'children')+'</p>':'')+
     '<div class="actions">'+savedButton(selected)+btn("copy","Copy INI","copy","secondary")+'</div>'+
-    (tracked?btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+detail.id+'"'):"")+metadata(selected)+tagEvidence(selected)+(selected.profile?btn("similar","Find similar","search","secondary",'data-id="'+selected.id+'"'):"")+(usesAirbaseRadarAtlas(selected)?'<p>The stock INI assigns a ship-parts atlas. Toggle Textures to inspect the mapping.</p>':'')+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
+    (tracked?btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+detail.id+'"'):"")+metadata(selected)+tagEvidence(selected)+(selected.profile?btn("similar","Find similar","search","secondary",'data-id="'+selected.id+'"'):"")+(usesAirbaseRadarAtlas(selected)?'<p>The stock INI assigns a ship-parts atlas. Open this submesh individually and enable Textures to inspect the mapping.</p>':'')+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
   if (assembly || memberRows.length) {
     stage?.select(selectedNode,solo);
     $("solo")?.setAttribute("aria-pressed",String(solo));
@@ -518,6 +518,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
   async function loadPaint(bindings:{part:KitPart;node:string}[],look:Reply={}) {
     const groups=new Map<string,{part:KitPart;nodes:Set<string>}>();
     for (const {part,node} of bindings) {
+      if ((assembly || tracked) && usesAirbaseRadarAtlas(part) && !look.overrides?.[part.id]?.texture) continue;
       const key=JSON.stringify([kitMaterialKey(part),look.overrides?.[part.id]]);
       if (!groups.has(key)) groups.set(key,{part,nodes:new Set()});
       groups.get(key).nodes.add(node);
