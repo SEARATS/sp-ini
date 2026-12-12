@@ -9,7 +9,7 @@ import type {EntityScene} from "./entity-model";
 type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>;
 const savedKey="kitbash.savedMeshes";
 
-export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<void>,progress:vscode.Event<ThumbnailNotice>) {
+export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<string[] | undefined>,progress:vscode.Event<ThumbnailNotice>) {
   let panel:vscode.WebviewPanel;
   const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",()=>{
     if (panel) {panel.reveal();return;}
@@ -41,7 +41,10 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     const updates=progress(update=>{
       if (update.panel===progressId && pending.has(update.ticket)) post({type:"thumbnailProgress",...update});
     });
-    const changes=indexed(()=>void library());
+    const changes=indexed(changed=>{
+      post({type:"invalidate",changed});
+      void library();
+    });
     const events=web.onDidReceiveMessage(async message=>{
       if (["ready","reload","scope"].includes(message.type)) {
         vanillaOnly=message.vanillaOnly===true;
@@ -79,7 +82,10 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         post({type:"saved",ids:[...saved]});
         await context.workspaceState.update(savedKey,[...saved]);return;
       }
-      if (!part) return;
+      if (!part) {
+        if (message.type==="asset") post({type:"asset",ticket:message.ticket,data:{error:"This part left the library."}});
+        return;
+      }
       if (message.type==="save") {
         if (message.value===true) saved.add(part.id);else saved.delete(part.id);
         const ids=[...saved];

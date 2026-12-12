@@ -33,11 +33,11 @@ const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(d
 export interface KitAssetRequest {id:string;panel?:string;ticket?:number;appearanceTexture?:string;opaque?:boolean;kind:"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyGeometryThumbnail"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
-interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
+interface SurfacePaint {dependencies?:string[];maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
 export interface KitMember {
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+export interface KitAsset {dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 
 export function assemblyBoundsKey(parts:KitPart[],geometry=true) {
   const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,geometry?p.profile?.geometryId:undefined]);
@@ -59,7 +59,7 @@ const stackByFingerprint=new Map(baked.groups.flatMap((keys,i)=>keys.map(key=>[k
 type InventoryChunk={entries:KitPart[];metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>;more:boolean;progress?:number};
 
 export class KitAssets {
-  private thumbs=new Map<string,string>();
+  private thumbs=new Map<string,KitAsset>();
   private readonly generation=randomUUID();
   private loading=new Map<string,Promise<KitGeometry>>();
   private paints=new Map<string,Promise<SurfacePaint>>();
@@ -376,18 +376,20 @@ export class KitAssets {
   }
 
   private async surface(part:KitPart):Promise<SurfacePaint> {
+    const dependencies=new Set<string>();
+    const reader=this.materials.forPreview(uri=>dependencies.add(uri),this.meshes.previewCache,this.materials.fullTextures);
     if (part.material || part.diffuse) {
       const doc=parse("[Models]\nResourcesFolder="+part.folder+"\n[Part]\nResourcesMaterialFolder="+part.materialFolder+
         "\nMaterial="+part.material+"\nMaterialTextureDiffuse="+part.diffuse);
-      const {image,missing}=await partDiffuse(field(doc.sections[1],"material"),doc,part.uri,this.catalog,this.materials,this.stock);
-      if (image) return {maps:[image],error:missing && "Missing override: "+missing};
+      const {image,missing}=await partDiffuse(field(doc.sections[1],"material"),doc,part.uri,this.catalog,reader,this.stock);
+      if (image) return {maps:[image],dependencies:[...dependencies],error:missing && "Missing override: "+missing};
     }
     const resource=this.resource(part);
     const file=part.origin==="loose" ? this.catalog.filesByUri.get(uriKey(part.uri)) : resourceFiles(this.catalog,resource)[0]?.file;
     if (file && /\.obj$/i.test(file.rel)) {
       const model=await this.meshes.model(file),object=model?.objects.find(o=>o.name===part.mesh && o.faces.length);
       if (object) {
-        const images=await this.materials.objTextures(file,model,object,this.catalog);
+        const images=await reader.objTextures(file,model,object,this.catalog);
         if (images.size) {
           const slots=[...new Set<string>(object.faces.map(f=>f.material))],groups:KitGroup[]=[];
           let start=0;
@@ -400,7 +402,7 @@ export class KitAssets {
             if (last?.slot===slot) last.count+=count;else groups.push({slot,start,count});
             start+=count;
           }
-          return {maps:slots.map(name=>images.get(name)),groups};
+          return {maps:slots.map(name=>images.get(name)),groups,dependencies:[...dependencies]};
         }
       }
     } else if (file && /\.fbx$/i.test(file.rel)) {
@@ -413,8 +415,8 @@ export class KitAssets {
         if (binding?.path) {
           const rel=normalize(path.join(path.dirname(file.rel),binding.path.replaceAll("\\","/")));
           const tex=this.catalog.ordered(this.catalog.assets.get(rel) ?? [])[0]?.file;
-          const image=tex && await this.materials.texture(tex);
-          if (image) return {maps:[image]};
+          const image=tex && await reader.texture(tex);
+          if (image) return {maps:[image],dependencies:[...dependencies]};
         }
       }
     } else {
@@ -444,7 +446,7 @@ export class KitAssets {
 
   async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean,progress?:ThumbnailProgress):Promise<KitAsset> {
     const key=JSON.stringify(["assembly",body.id,textured]);
-    if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+    if (this.thumbs.has(key)) return this.thumbs.get(key);
     const result=await this.assembly(body.id,load);
     if (!result || cancelled()) return {};
     const {scene,paint}=result;
@@ -494,7 +496,7 @@ export class KitAssets {
       const members=assemblyMembers(donor,this.catalog.kitParts);
       if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
       const key=JSON.stringify([request.kind,...members.map(m=>m.part.id)]);
-      if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+      if (this.thumbs.has(key)) return this.thumbs.get(key);
       progress?.work(0,members.length);
       const placed:KitMember[]=[];
       const bounds=new Box3(),point=new Vector3();
@@ -565,7 +567,7 @@ export class KitAssets {
     }
     const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh,part.scale]);
     const imageKey=request.kind==="texturedThumbnail" ? key+kitMaterialKey(part) : key;
-    if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return {image:this.thumbs.get(imageKey)};
+    if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return this.thumbs.get(imageKey);
     progress?.work(0,1);
     const paint=request.kind==="texturedThumbnail" && !usesAirbaseRadarAtlas(part) ? await this.paint(part) : undefined;
     if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
@@ -574,15 +576,16 @@ export class KitAssets {
     const scale=await this.displayScale(part);
     if (request.kind==="geometry") return {geometry,scale};
     progress?.render();
-    return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}]);
+    return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}],paint?.dependencies);
   }
 
-  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[]) {
+  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[],dependencies?:string[]):KitAsset {
     const png=meshLibraryThumbnail(surfaces);
     if (!png) return {error:"The mesh has no drawable faces."};
     const image="data:image/png;base64,"+PNG.sync.write(png).toString("base64");
     if (this.thumbs.size>=384) this.thumbs.delete(this.thumbs.keys().next().value);
-    this.thumbs.set(imageKey,image);
-    return {image};
+    const result={image,dependencies};
+    this.thumbs.set(imageKey,result);
+    return result;
   }
 }

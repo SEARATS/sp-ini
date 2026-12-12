@@ -215,6 +215,7 @@ class Materials {
     for (const library of model.libraries) {
       const mtl = catalog.assets.get(normalize(path.join(path.dirname(file.rel), library)))?.[0]?.file;
       if (!mtl) continue;
+      this.onRead?.(mtl.uri);
       const text = await fs.readFile(mtl.full, "utf8").catch(() => "");
       let name;
       for (const raw of text.split(/\r\n|\r|\n/)) {
