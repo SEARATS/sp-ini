@@ -106,7 +106,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
         post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
       }
-      if (message.type!=="asset" || !["appearance","geometry","subassembly","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
+      if (message.type!=="asset" || !["appearance","geometry","assemblyBounds","subassembly","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
           !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
       const task=new vscode.CancellationTokenSource();
       pending.set(message.ticket,task);

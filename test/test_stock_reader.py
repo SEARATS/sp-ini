@@ -1,7 +1,22 @@
 import unittest
+from math import cos, sin
+from reader.scan_kitbash import local_frame
 from types import SimpleNamespace
 
 from reader.stock_reader import StockArchive
+
+
+class RotationMatching(unittest.TestCase):
+    def test_local_frame_preserves_scale_and_handedness(self):
+        points = [(0,0,0),(4,0,0),(0,2,0),(0,0,1)]
+        c,s = cos(.7),sin(.7)
+        transformed = [(x*c-y*s+4,z+3,-x*s-y*c) for x,y,z in points]
+        for a,b in zip(local_frame(points),local_frame(transformed),strict=True):
+            for x,y in zip(a,b):
+                self.assertAlmostEqual(x,y)
+        self.assertNotEqual(local_frame(points),local_frame([(x,y,-z) for x,y,z in points]))
+        self.assertNotEqual(local_frame(points),local_frame([(2*x,2*y,2*z) for x,y,z in points]))
+        self.assertEqual(local_frame([(1,0,0),(2,0,0),(3,0,0)]),[])
 
 
 class ResourceLookup(unittest.TestCase):

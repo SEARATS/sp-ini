@@ -1,5 +1,5 @@
 import {meshStacks} from "./kitbash-stacks";
-import {assemblyMembers,meshAssembly,trackedAssemblies} from "./kitbash-assemblies";
+import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags} from "./kitbash-assemblies";
 import {meshPartTags,meshCategories} from "./kitbash-category";
 import {geometryTags,shapeDistance} from "./kitbash-profile";
 import {inventoryParts} from "./kitbash-inventory";
@@ -22,7 +22,7 @@ function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
 type Rules={include:string[];exclude:string[]};
-type Facet="donorTypes"|"category"|"sources"|"classes"|"nations"|"meshDetail"|"meshRole"|"systemTags"|"shapeTags";
+type Facet="assemblyType"|"memberTypes"|"donorTypes"|"category"|"sources"|"classes"|"nations"|"meshDetail"|"meshRole"|"systemTags"|"shapeTags";
 const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
 function meshRole(part:KitPart) {
   const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
@@ -37,7 +37,7 @@ function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={stackNear?:boolean;categoryDefaultsApplied?:boolean|2;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;donorTypes:Rules;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={assemblyType:Rules;memberTypes:Rules;stackNear?:boolean;categoryDefaultsApplied?:boolean|2;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;donorTypes:Rules;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,family,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {family?:string;source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
@@ -45,7 +45,7 @@ const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
 if (previous.category) for (const mode of ["include","exclude"] as const) {
   previous.category[mode]=previous.category[mode].flatMap(tag=>tag==="Buildings" ? ["Terrain buildings","Static installations"] : [tag]);
 }
-const state:State={stackNear:true,category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},donorTypes:{include:family?[family]:[],exclude:[]},reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={assemblyType:emptyRules(),memberTypes:emptyRules(),stackNear:true,category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},donorTypes:{include:family?[family]:[],exclude:[]},reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (!state.categoryDefaultsApplied) {
   if (!state.category.include.length && !state.category.exclude.length) state.category.exclude=["Countries","VFX"];
 }
@@ -202,7 +202,7 @@ function filtered() {
     if (!collection() && !matchesRule(state.meshDetail,meshDetail(p.mesh))) return false;
     if (!collection()) for (const facet of ["category","systemTags","shapeTags"] as const) {
       const rules=state[facet],tags=facet==="category" ? meshPartTags(p) : p[facet] ?? [];
-      if (rules.exclude.length && tags.some(tag=>rules.exclude.includes(tag)) || rules.include.length && !tags.some(tag=>rules.include.includes(tag))) return false;
+      if (!matchesTags(tags,rules)) return false;
     }
     if (state.tab==="parts" && !matchesRule(state.donorTypes,p.family)) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
@@ -277,36 +277,50 @@ function facetFilter(facet:Facet,label:string,values:string[]) {
   return '<section class="rule-tile" data-facet="'+facet+'"><div class="rule-heading"><strong>'+esc(label)+'</strong><button data-act="addRule" aria-expanded="false" aria-controls="picker-'+facet+'" aria-label="Add rule for '+esc(label)+'" title="Add rule" '+(locked?"disabled":"")+'>'+icon("add")+'</button></div>'+
     toggle+'<div class="rule-chips">'+(locked?'':ruleChips(facet))+'</div><div hidden id="picker-'+facet+'" class="rule-picker"><input type="search" aria-label="Search '+esc(label)+'" placeholder="Search '+esc(label.toLowerCase())+'…"><div class="nation-list">'+rows+'</div></div></section>';
 }
-let assemblyGroups:ReturnType<typeof trackedAssemblies>=[];
+const assemblyFacets=["assemblyType","memberTypes","systemTags","shapeTags","donorTypes","classes","nations"] as const;
+function indexAssemblies(parts:KitPart[]) {
+  return trackedAssemblies(parts).map(group=>({...group,tags:assemblyMetadata(group)}));
+}
+let assemblyGroups:ReturnType<typeof indexAssemblies>=[];
+// Span just enough grid rows for each tile. Opening a picker leaves the
+// adjacent columns free to take the next tiles in keyboard order.
+const tileSizes=new ResizeObserver(entries=>requestAnimationFrame(()=>{
+  for (const entry of entries) {
+    const height=entry.borderBoxSize[0].blockSize;
+    if (height) (entry.target as HTMLElement).style.gridRowEnd="span "+Math.ceil((height+12)/2);
+  }
+}));
 function library() {
   cancelDetail();detail=selected=undefined;header();
   const units=collection(),kit=state.tab==="kit";
-  if ((!units || needsMetrics()) && (inventory==="idle" || (inventory==="ready" && state.order==="size" && !inventorySized))) {inventory="loading";api.postMessage({type:"inventory",withSizes:state.order==="size"});}
-  if (state.tab==="assemblies") {
-    assemblyGroups=trackedAssemblies(entries);
-    $("workspace").innerHTML='<div class="library-title"><h2>Subassemblies</h2></div><div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search subassemblies" placeholder="Search subassemblies or members…" value="'+esc(state.query)+'"></label><label><input type="checkbox" id="stack-near" '+(state.stackNear?"checked":"")+'> Stack near duplicates</label>'+sortControls({name:"Name",duplicates:"Near duplicates"})+'</div>'+
-      facetFilter("sources","Sources",assemblyGroups.map(g=>g.source))+'<div id="results"></div>';
-    drawCards();persist();return;
-  }
-  const pool=entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
+  if ((!units || needsMetrics()) && (inventory==="idle" || (inventory==="ready" && state.tab!=="assemblies" && state.order==="size" && !inventorySized))) {inventory="loading";api.postMessage({type:"inventory",withSizes:state.tab!=="assemblies" && state.order==="size"});}
+  const sets=state.tab==="assemblies",stackable=sets || state.tab==="parts";
+  assemblyGroups=sets ? indexAssemblies(entries) : [];
+  const pool=sets ? assemblyGroups.flatMap(g=>g.members.map(m=>m.part)) :
+    entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
   const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
   $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+'</h2></div>'+
     (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
-    '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
-    (state.tab==="parts" ? '<label><input id="stack-near" type="checkbox" '+(state.stackNear?"checked":"")+'> Stack near duplicates</label>' : "")+
-    sortControls(state.tab==="parts"?{...orders,duplicates:"Near duplicates"}:orders)+
+    '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(sets?"Search subassemblies, members or tags…":units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
+    (stackable ? '<label><input id="stack-near" type="checkbox" '+(state.stackNear?"checked":"")+'> Stack near duplicates</label>' : "")+
+    sortControls(stackable?{...orders,duplicates:"Near duplicates"}:orders)+
     '</div>'+(similar?'<div class="similar-bar">Similar to '+esc(title(similar))+' '+(similar.systemTags?.length?'<label><input id="match-system" type="checkbox" '+(matchSubsystem?'checked':'')+'> Match subsystem</label>':'')+btn("endSimilar","Clear similarity","close")+'</div>':'')+'<details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
     facetFilter("sources","Sources",sources)+
-    (state.tab==="parts" ? facetFilter("donorTypes","Donor types",families)+'<fieldset class="source-rules"><legend>Model filters</legend>'+
+    (stackable ? facetFilter("donorTypes","Donor types",families) : "")+
+    (state.tab==="parts" ? '<fieldset class="source-rules"><legend>Model filters</legend>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select></fieldset>' : "")+
-    (units ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
-    (!units ? facetFilter("category","Part type",[...meshCategories]) : "")+
-    (!units ? facetFilter("shapeTags","Geometry",geometryTags) : "")+
+    (units || sets ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
+    (sets ? facetFilter("assemblyType","Assembly type",assemblyGroups.flatMap(g=>g.tags.assemblyType))+
+      facetFilter("memberTypes","Part type",assemblyGroups.flatMap(g=>g.tags.memberTypes)) :
+      !units ? facetFilter("category","Part type",[...meshCategories]) : "")+
+    (!units ? facetFilter("shapeTags","Geometry",sets?assemblyGroups.flatMap(g=>g.tags.shapeTags):geometryTags) : "")+
     (!units ? facetFilter("systemTags","Subsystem",pool.flatMap(p=>p.systemTags ?? [])) : "")+
-    (!units ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
-    (!units ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
+    (!units && !sets ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
+    (!units && !sets ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
     facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
+  tileSizes.disconnect();
+  for (const tile of $("advanced").querySelectorAll(".advanced-fields > *")) tileSizes.observe(tile);
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
   if (similar) {
     $<HTMLSelectElement>("order").disabled=true;
@@ -318,7 +332,25 @@ const pageSize=24;
 function pageControls(pages:number) {
   return '<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
 }
+// Stock assemblies carry precomputed bounds. Measure edited and modded
+// assemblies from their placed vertices only when size sorting needs them.
+const unavailableBounds=new Set<string>();
+let measureRun=0;
+async function measureAssemblies(groups:typeof assemblyGroups,run:number) {
+  for (const group of groups) {
+    const part=group.members[0].part;
+    const data=await fetchAsset(part.id,"assemblyBounds",epoch);
+    if (run!==measureRun || detail) return;
+    if (data?.dimensions) part.assemblyDimensions=data.dimensions;
+    else unavailableBounds.add(part.id);
+  }
+  if (run===measureRun) drawCards();
+}
 function drawCards() {
+  const run=++measureRun;
+  const count=$("advanced").querySelectorAll(".rule-chips button").length+Number(state.vanillaOnly)+Number(!!state.reference);
+  $("filter-count").textContent=count?"("+count+")":"";
+
   if (state.tab==="assemblies") {
     const terms=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
     const pool=assemblyGroups.filter(g=>state.vanillaOnly ? g.source==="Vanilla" : matchesRule(state.sources,g.source));
@@ -331,11 +363,17 @@ function drawCards() {
       for (const {part} of g.members) for (const name of part.localizedNames??[]) aliases.get(g.stack).add(name);
     }
     const groups=pool.filter(g=>{
+      if (!assemblyFacets.every(f=>matchesTags(g.tags[f],facetRules(f)))) return false;
       if (!terms.length) return true;
-      const text=[g.name,g.root,g.source,...(g.source==="Vanilla"?aliases.get(g.stack)??[]:[]),...g.members.flatMap(({label,part:p})=>[label,p.mesh,p.donor,p.hullName,p.section,
-        ...(p.systemLabels??[]),...(p.localizedNames??[]),...meshPartTags(p)])].join(" ").toLowerCase();
+      const text=[g.name,g.root,g.source,...assemblyFacets.flatMap(f=>g.tags[f]),...(g.source==="Vanilla"?aliases.get(g.stack)??[]:[]),...g.members.flatMap(({label,part:p})=>[label,p.mesh,p.material,p.donor,p.hullName,p.section,
+        ...(p.systemLabels??[]),...(p.localizedNames??[])])].join(" ").toLowerCase();
       return terms.every(t=>text.includes(t));
     });
+    const missing=state.order==="size" && inventory!=="loading" ? groups.filter(g=>{
+      const p=g.members[0].part;
+      return !p.assemblyDimensions && !unavailableBounds.has(p.id);
+    }) : [];
+    if (missing.length) void measureAssemblies(missing,run);
     const totals=new Map<string,number>();
     const cardKey=(g:typeof groups[number])=>state.stackNear && g.stack ? g.stack : g.members[0].part.id;
     const cards=new Map<string,typeof groups>();
@@ -346,9 +384,19 @@ function drawCards() {
       cards.get(key).push(g);
     }
     const duplicateCount=(g:typeof groups[number])=>(totals.get(g.stack)??1)-1;
+    const metric=(g:typeof groups[number])=>{
+      if (state.order==="duplicates") return duplicateCount(g);
+      if (state.order==="count") return g.members.length;
+      const dims=g.members[0].part.assemblyDimensions;
+      return dims && Math.max(...dims);
+    };
     const sorted=[...cards.values()].sort(([a],[b])=>{
-      const diff=state.order==="duplicates" ? duplicateCount(a)-duplicateCount(b) : compare(a.name,b.name);
-      return (state.descending?-diff:diff) || compare(a.root,b.root);
+      const tie=compare(a.name,b.name) || compare(a.root,b.root);
+      if (state.order==="random") return shuffleRank(a.members[0].part.id)-shuffleRank(b.members[0].part.id) || tie;
+      const x=metric(a),y=metric(b);
+      if (state.order==="size" && (x==null || y==null)) return Number(x==null)-Number(y==null) || tie;
+      const diff=state.order==="name"?compare(a.name,b.name):x-y;
+      return (state.descending?-diff:diff) || tie;
     });
     const pages=Math.max(1,Math.ceil(sorted.length/pageSize));
     state.page=Math.max(0,Math.min(state.page,pages-1));
@@ -356,8 +404,13 @@ function drawCards() {
     const visible=sorted.slice(state.page*pageSize,(state.page+1)*pageSize);
     $("results").innerHTML='<div class="result-bar"><span>'+num(sorted.length)+' / '+num(total)+' subassemblies'+
       (sorted.length<groups.length?' · '+num(groups.length)+' instances':'')+
-      (inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':'')+'</span>'+pagination+'</div>'+
-      (groups.length ? '<div class="cards">'+visible.map(instances=>{const g=instances[0];return '<article class="card"><button type="button" class="card-main" data-act="openAssembly" data-id="'+esc(g.members[0].part.id)+'"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'"></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+(state.order==="duplicates"?' &middot; '+duplicateText(duplicateCount(g)):"")+'</span></div></button>'+
+      (inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':missing.length?" · Measuring "+num(missing.length)+" assemblies…":"")+'</span>'+pagination+'</div>'+
+      (groups.length ? '<div class="cards">'+visible.map(instances=>{const g=instances[0];
+        const dims=g.members[0].part.assemblyDimensions;
+        const metric=state.order==="duplicates"?duplicateText(duplicateCount(g)):state.order==="size"?
+          (dims?dims.map(d=>num(d)).join(" × ")+" model units":missing.length?"Measuring…":"Size unavailable"):num(g.members.length)+" parts";
+        const labels=[...g.tags.memberTypes,...g.tags.systemTags].join(" · ");
+        return '<article class="card"><button type="button" class="card-main" data-act="openAssembly" data-id="'+esc(g.members[0].part.id)+'"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'"></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+'</span><span>'+metric+(labels?' · <span title="'+esc(labels)+'">'+esc(labels)+'</span>':"")+'</span></div></button>'+
         (g.members.length>4?'<details><summary>'+num(g.members.length)+' parts</summary>':'')+
         g.members.map(m=>btn("inspect",m.label,"go-to-file","secondary",'data-id="'+m.part.id+'"')).join(" ")+(g.members.length>4?'</details>':'')+
         btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+g.members[0].part.id+'"')+
@@ -371,8 +424,6 @@ function drawCards() {
     }
     persist();return;
   }
-  const count=[...(state.vanillaOnly ? ["Vanilla"] : [...state.sources.include,...state.sources.exclude]),...state.classes.include,...state.classes.exclude,...(state.tab==="parts"?[...state.donorTypes.include,...state.donorTypes.exclude]:[]),state.reference,...state.include,...state.exclude,...(!collection() ? [...state.category.include,...state.category.exclude,...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
-  $("filter-count").textContent=count?"("+count+")":"";
   const {parts,sourceTotal}=filtered();
   let filteredParts=parts;
   if (similar) {
@@ -426,7 +477,7 @@ function drawCards() {
 }
 function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
-function tab(value:Tab) {similar=undefined;state.tab=value;if ((value==="assemblies" && !["name","duplicates"].includes(state.order)) || (state.order==="duplicates" && !["parts","assemblies"].includes(value))) {state.order="name";state.descending=false;}state.query=state.reference="";state.classes=emptyRules();state.page=0;library();}
+function tab(value:Tab) {similar=undefined;state.tab=value;if ((state.order==="duplicates" && !["parts","assemblies"].includes(value))) {state.order="name";state.descending=false;}state.query=state.reference="";state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
@@ -714,7 +765,7 @@ app.addEventListener("click",async e=>{
     case "reset":case "clearAdvanced":
       state.vanillaOnly=false;
       if (a==="reset") {similar=undefined;state.query="";}
-      state.category=emptyRules();state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.donorTypes=emptyRules();state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
+      state.assemblyType=emptyRules();state.memberTypes=emptyRules();state.category=emptyRules();state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.donorTypes=emptyRules();state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
       b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();
@@ -773,7 +824,7 @@ window.addEventListener("message",e=>{
   if (m.type==="library") {
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly,wasTracked=tracked;
     sortedKey="";searchFields=new WeakMap();
-    lastAssembly=undefined;inventory="idle";inventorySized=false;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
+    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventorySized=false;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
     for (const p of entries) {if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);}
     loaded=true;
     if (byId.has(focus)) void inspect(byId.get(focus),wasAssembly,byId.get(pick),wasTracked);else library();
