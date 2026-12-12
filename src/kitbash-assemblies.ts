@@ -33,3 +33,18 @@ export function assemblyMembers(part:KitPart,parts:KitPart[]) {
     return match ? [{label:member.label,part:match}] : [];
   });
 }
+
+export function trackedAssemblies(parts:KitPart[]) {
+  const instances=new Map<string,KitPart[]>();
+  for (const part of parts) {
+    const assembly=meshAssembly(part);
+    if (!assembly) continue;
+    const key=JSON.stringify([assembly.name,part.source,resource(part)]);
+    if (!instances.has(key)) instances.set(key,[]);
+    instances.get(key).push(part);
+  }
+  return Array.from(instances.values(),peers=>{
+    const first=peers.find(p=>p.origin) ?? peers[0];
+    return {name:meshAssembly(first).name,source:first.source,root:resource(first),members:assemblyMembers(first,peers)};
+  });
+}
