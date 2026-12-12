@@ -1,3 +1,4 @@
+import {CatalogCache} from "../src/catalog-cache";
 // pnpm exec tsx scripts/bench-catalog.ts [INIs per source] [runs]
 // Timings cover the server's catalog and preview work, excluding VS Code IPC and GPU display.
 import {mkdir,mkdtemp,rm,writeFile} from "node:fs/promises";
@@ -30,11 +31,16 @@ async function scenario(modded:boolean) {
         Array.from({length:24},(_,i)=>"o Hull"+i+"\nf 1/1 2/2 3/3\n").join(""));
       for (let i=0;i<count;i++) await writeFile(join(root.dir,"vessels",i+".ini"),ini(i%24));
     }
+    let cache=new CatalogCache(dir);
     for (const phase of ["cold","warm","edit"]) {
       if (phase==="edit") await writeFile(join(roots[0].dir,"vessels","0.ini"),ini(0)+"; changed\n");
+      if (phase==="warm") cache=new CatalogCache(dir);
       const start=performance.now();
-      const catalog=await buildCatalog(roots);
+      const catalog=await buildCatalog(roots,undefined,undefined,cache);
       const catalogMs=elapsed(start);
+      const saveStart=performance.now();
+      await cache.save();
+      const saveMs=elapsed(saveStart);
       const meshes=new MeshFiles(), materials=new Materials(()=>undefined);
       const assets=new KitAssets(catalog,meshes,materials,stock);
       const page=[...new Map([...catalog.kitParts.values()].map(p=>[p.mesh,p])).values()];
@@ -51,7 +57,7 @@ async function scenario(modded:boolean) {
       const sources=await entityResourceSources(doc,uri,catalog);
       const scene=await entityAssets(doc,uri,catalog,meshes,materials,stock,{},sources,new AbortController().signal);
       if (!scene.geometry.length || !scene.textures.length) throw Error("Incomplete entity fixture");
-      console.log(JSON.stringify({modded,phase,files:(count+1)*roots.length,catalogMs,firstMs,pageMs,entityMs:elapsed(entityStart)}));
+      console.log(JSON.stringify({modded,phase,hits:cache.hits,misses:cache.misses,files:(count+1)*roots.length,catalogMs,saveMs,firstMs,pageMs,entityMs:elapsed(entityStart)}));
     }
   } finally {stock.close();await rm(dir,{recursive:true,force:true});}
 }
