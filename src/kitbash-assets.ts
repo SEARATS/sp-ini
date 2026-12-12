@@ -21,7 +21,7 @@ import {paintTexture,type Appearance} from "./entity-selection";
 import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
 import {appearanceTexture,partDiffuse} from "./part-material";
 import {diffusePreview,resize,type Materials} from "./materials";
-import {materialDoc,stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
+import {materialDoc,stockDiffuse,stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
 import {kitSections,rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 
@@ -275,8 +275,7 @@ export class KitAssets {
     const keys=(p:KitPart)=>{
       const folder=normalize(p.folder),name=p.mesh.split(/[\\/]/).at(-1).toLowerCase();
       const local=folder+":"+name.replace(/_\d+$/,"_#");
-      // A standalone prefab may also be published in a collection under its full asset name.
-      return [local,folder.split("/")[0]+":"+name];
+      return [local,"collection:"+folder.split("/")[0]+":"+name];
     };
     if (!this.stockBindings) {
       this.stockBindings=new Map();
@@ -289,17 +288,25 @@ export class KitAssets {
       }
     }
     const [local,standalone]=keys(part);
-    for (const key of part.root.toLowerCase()===part.mesh.toLowerCase() ? [local,standalone] : [local]) {
+    const root=part.root.toLowerCase();
+    const name=part.mesh.split("/").at(-1).toLowerCase();
+    for (const key of name===root || name.startsWith(root+"_") ? [local,standalone] : [local]) {
       const matches=this.stockBindings.get(key);
       if (!matches?.length) continue;
       const first=matches[0];
       if (matches.some(p=>p.material!==first.material || p.materialFolder!==first.materialFolder || p.diffuse!==first.diffuse)) continue;
       // Numbered siblings can use different atlases. Require identical UVs for that fallback.
-      if (first.mesh!==part.mesh) {
+      if (first.mesh!==part.mesh || (key===standalone && name!==root)) {
         const [a,b]=await Promise.all([this.geometry(first),this.geometry(part)]);
         if (!a?.uvs || a.uvs!==b?.uvs) continue;
       }
       return this.paint(first);
+    }
+    // Standalone stock models often ship with a matching sibling material but no renderer binding.
+    if (name===root && normalize(part.folder).split("/").filter(Boolean).at(-1)===root) {
+      const material=root+"_mat";
+      const image=await stockDiffuse(this.stock,material,path.join(part.folder,material),this.materials.fullTextures);
+      if (image) return {maps:[image]};
     }
   }
 
@@ -391,7 +398,7 @@ export class KitAssets {
           const image=await appearanceTexture(override,this.catalog,this.materials,this.stock);
           appearances.set(override,image ? {maps:[image]} : undefined);
         }
-        surface=appearances.get(override) ?? await this.paint(await this.resolvedDonor(part));
+        surface=appearances.get(override) ?? (usesAirbaseRadarAtlas(part) ? undefined : await this.paint(await this.resolvedDonor(part)));
       }
       surfaces.push({positions:floats(data.positions),world:frame.matrixWorld,uvs:surface && floats(data.uvs),paint:surface});
     };
@@ -445,7 +452,7 @@ export class KitAssets {
         if (request.kind==="subassembly") {placed.push({owner:donor.id,part,geometry,chain});continue;}
         const frame=memberFrame(new Group(),chain);
         frame.updateWorldMatrix(true,false);
-        surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:floats(geometry.uvs),paint:await this.paint(part)});
+        surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:floats(geometry.uvs),paint:usesAirbaseRadarAtlas(part)?undefined:await this.paint(part)});
       }
       if (request.kind==="assemblyIni") return {ini:kitSections(members.map(m=>m.part),true,placements)};
       return request.kind==="subassembly" ? {members:placed} : this.thumbnail(key,surfaces);
