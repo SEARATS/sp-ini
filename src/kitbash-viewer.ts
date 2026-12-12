@@ -36,12 +36,16 @@ function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={categoryDefaultsApplied?:boolean;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
 const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
 const state:State={category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+if (!state.categoryDefaultsApplied) {
+  if (!state.category.include.length && !state.category.exclude.length) state.category.exclude=["Countries","VFX"];
+  state.categoryDefaultsApplied=true;
+}
 if (String(state.tab)==="airfields") state.tab="statics";
 if (state.order==="small") state.order="size";
 if (state.order==="few") state.order="count";
