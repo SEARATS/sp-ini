@@ -39,3 +39,33 @@ SubModelsToHide=Pylon`;
     assert.deepEqual(stores.map(p=>[p.position,p.rotation]),[[[0,1,0],[0,0,5]],[[0,-1,0],[0,0,-5]]]);
   }
 });
+
+test("loadout-wide and per-system rack visibility follows the parent hierarchy",async()=>{
+  const source=`[Models]
+ResourcesMesh=Plane
+SubModel1=Rail
+SubModel2=Rack
+SubModel3=Bracket
+[Rail]
+Mesh=Rails
+[Rack]
+Mesh=Rack
+[Bracket]
+Parent=Rack
+Mesh=Bracket
+[WeaponSystems]
+Ferry_SubModelsToHide=rAcK
+[WeaponSystem1]
+Type=Hardpoint
+[WeaponSystem1Ferry]
+[WeaponSystem1Strike]
+[WeaponSystem2]
+Type=Gun
+[WeaponSystem2Strike]
+SubModelsToHide=Rail`;
+  for (const [choice,visible] of [["Strike",[false,true,true]],["Ferry",[true,false,false]]] as const) {
+    const doc=parse(source);
+    await applyAircraftLoadout(doc,choice,undefined,undefined);
+    assert.deepEqual(entityParts(doc,new Set()).slice(1).map(d=>d.part.visible),visible);
+  }
+});
