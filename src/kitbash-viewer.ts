@@ -315,19 +315,33 @@ function library() {
   drawCards();persist();
 }
 const pageSize=24;
+function pageControls(pages:number) {
+  return '<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
+}
 function drawCards() {
   if (state.tab==="assemblies") {
     const terms=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-    const groups=assemblyGroups.filter(g=>{
-      if (state.vanillaOnly ? g.source!=="Vanilla" : !matchesRule(state.sources,g.source)) return false;
-      const text=[g.name,g.root,g.source,...g.members.flatMap(m=>[m.label,m.part.mesh])].join(" ").toLowerCase();
+    const pool=assemblyGroups.filter(g=>state.vanillaOnly ? g.source==="Vanilla" : matchesRule(state.sources,g.source));
+    // Stock prefab copies may have no INI of their own. Share localized labels only
+    // within the selected stock pool, keeping donor and section searches specific.
+    const aliases=new Map<string,Set<string>>();
+    if (terms.length) for (const g of pool) {
+      if (!g.stack || g.source!=="Vanilla") continue;
+      if (!aliases.has(g.stack)) aliases.set(g.stack,new Set());
+      for (const {part} of g.members) for (const name of part.localizedNames??[]) aliases.get(g.stack).add(name);
+    }
+    const groups=pool.filter(g=>{
+      if (!terms.length) return true;
+      const text=[g.name,g.root,g.source,...(g.source==="Vanilla"?aliases.get(g.stack)??[]:[]),...g.members.flatMap(({label,part:p})=>[label,p.mesh,p.donor,p.hullName,p.section,
+        ...(p.systemLabels??[]),...(p.localizedNames??[]),...meshPartTags(p)])].join(" ").toLowerCase();
       return terms.every(t=>text.includes(t));
     });
     const totals=new Map<string,number>();
+    const cardKey=(g:typeof groups[number])=>state.stackNear && g.stack ? g.stack : g.members[0].part.id;
     const cards=new Map<string,typeof groups>();
     for (const g of groups) {
       if (g.stack) totals.set(g.stack,(totals.get(g.stack)??0)+1);
-      const key=state.stackNear && g.stack ? g.stack : g.members[0].part.id;
+      const key=cardKey(g);
       if (!cards.has(key)) cards.set(key,[]);
       cards.get(key).push(g);
     }
@@ -336,11 +350,18 @@ function drawCards() {
       const diff=state.order==="duplicates" ? duplicateCount(a)-duplicateCount(b) : compare(a.name,b.name);
       return (state.descending?-diff:diff) || compare(a.root,b.root);
     });
-    $("results").innerHTML='<div class="result-bar">'+num(groups.length)+' subassemblies'+(inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':'')+'</div>'+
-      (groups.length ? '<div class="cards">'+sorted.map(instances=>{const g=instances[0];return '<article class="card"><button type="button" class="card-main" data-act="openAssembly" data-id="'+esc(g.members[0].part.id)+'"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'"></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+(state.order==="duplicates"?' &middot; '+duplicateText(duplicateCount(g)):"")+'</span></div></button>'+
-        g.members.map(m=>btn("inspect",m.label,"go-to-file","secondary",'data-id="'+m.part.id+'"')).join(" ")+
+    const pages=Math.max(1,Math.ceil(sorted.length/pageSize));
+    state.page=Math.max(0,Math.min(state.page,pages-1));
+    const pagination=pageControls(pages),total=new Set(pool.map(cardKey)).size;
+    const visible=sorted.slice(state.page*pageSize,(state.page+1)*pageSize);
+    $("results").innerHTML='<div class="result-bar"><span>'+num(sorted.length)+' / '+num(total)+' subassemblies'+
+      (sorted.length<groups.length?' · '+num(groups.length)+' instances':'')+
+      (inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':'')+'</span>'+pagination+'</div>'+
+      (groups.length ? '<div class="cards">'+visible.map(instances=>{const g=instances[0];return '<article class="card"><button type="button" class="card-main" data-act="openAssembly" data-id="'+esc(g.members[0].part.id)+'"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'"></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+(state.order==="duplicates"?' &middot; '+duplicateText(duplicateCount(g)):"")+'</span></div></button>'+
+        (g.members.length>4?'<details><summary>'+num(g.members.length)+' parts</summary>':'')+
+        g.members.map(m=>btn("inspect",m.label,"go-to-file","secondary",'data-id="'+m.part.id+'"')).join(" ")+(g.members.length>4?'</details>':'')+
         btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+g.members[0].part.id+'"')+
-        (instances.length>1?'<details class="mesh-variants"><summary>'+num(instances.length)+' assemblies</summary>'+instances.map(i=>btn("openAssembly",i.root,"go-to-file","secondary",'data-id="'+i.members[0].part.id+'"')).join("")+'</details>':"")+'</article>';}).join("")+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
+        (instances.length>1?'<details class="mesh-variants"><summary>'+num(instances.length)+' assemblies</summary>'+instances.map(i=>btn("openAssembly",i.members[0].part.donor+" · "+i.name,"go-to-file","secondary",'data-id="'+i.members[0].part.id+'"')).join("")+'</details>':"")+'</article>';}).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
     for (const image of $("results").querySelectorAll<HTMLImageElement>("[data-assembly-preview]")) {
       void fetchAsset(image.dataset.assemblyPreview,"subassemblyThumbnail",epoch).then(data=>{
         if (!image.isConnected) return;
@@ -376,7 +397,7 @@ function drawCards() {
   state.page=Math.max(0,Math.min(state.page,pages-1));persist();
   const slice=cards.slice(state.page*pageSize,(state.page+1)*pageSize);
   const showSource=filteredParts.some(p=>p.source!==filteredParts[0]?.source);
-  const pagination='<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
+  const pagination=pageControls(pages);
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
   for (const b of $("workspace").querySelectorAll<HTMLButtonElement>('[data-act="copyKit"],[data-act="draftKit"]')) b.disabled=!saved.size || Boolean(missing);
   $("results").innerHTML='<div class="result-bar"><span>'+num(cards.length)+(state.tab==="parts"?' / '+num(sourceTotal):'')+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":"saved parts"))+
@@ -412,7 +433,7 @@ function savedButton(p:KitPart) {
 function metadata(p:KitPart) {
   const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel],["Part type",meshPartTags(p).join(" · ")],["Geometry",p.shapeTags?.join(" · ")],["Subsystem",p.systemLabels?.join(" · ")]];
   const group=meshAssembly(p);
-  const related=group ? '<div class="mesh-assembly"><strong>Assembly · '+esc(group.name)+'</strong><div>'+assemblyMembers(p,entries).map(member=>
+  const related=group ? '<div class="mesh-assembly"><strong>Assembly · '+esc(group.name)+'</strong><div>'+assemblyMembers(p,byId).map(member=>
     member.part.id===p.id ? '<span>'+esc(member.label)+'</span>' : btn("inspect",member.label,"go-to-file","secondary",'data-id="'+member.part.id+'"')
   ).join(" ")+'</div></div>' : "";
   return related+'<dl>'+rows.filter(([,v])=>v).map(([k,v])=>'<dt>'+esc(k)+'</dt><dd title="'+esc(v)+'">'+esc(v)+'</dd>').join("")+'</dl>';
@@ -453,7 +474,7 @@ function updatePart() {
   }
 }
 function drawPartList() {
-  const owners=tracked ? assemblyMembers(detail,entries).map(m=>m.part) : assembly ? donors.get(detail.uri)??[] : [detail];
+  const owners=tracked ? assemblyMembers(detail,byId).map(m=>m.part) : assembly ? donors.get(detail.uri)??[] : [detail];
   const words=searchPart.toLowerCase().trim().split(/\s+/).filter(Boolean);
   const matches=(p:KitPart)=>words.every(w=>[...meshPartTags(p),p.section,p.mesh,p.material,...(p.systemLabels??[]),...(p.shapeTags??[])].some(s=>s.toLowerCase().includes(w)));
   const rows:string[]=[];
