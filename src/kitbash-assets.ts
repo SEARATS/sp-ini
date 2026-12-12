@@ -1,7 +1,7 @@
 import baked from "./kitbash-stock-index.json";
 import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
 import {proportions,type MeshProfile} from "./kitbash-profile";
-import {orientedDimensions,isBoxMesh,simpleTags,boxTags} from "./mesh-shape";
+import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
 import {PNG} from "pngjs";
 import {parse,field} from "./ini";
@@ -114,7 +114,8 @@ export class KitAssets {
           const sample=simple?.[mesh];
           if (typeof sample==="string" && !shapeCache.has(sample)) {
             const positions=floats(sample);
-            shapeCache.set(sample,{tags:isBoxMesh(positions)?boxTags:simpleTags,dimensions:orientedDimensions(positions),geometryId:"triangles:"+createHash("sha256").update(sample).digest("hex")});
+            const dimensions=orientedDimensions(positions);
+            shapeCache.set(sample,{tags:simpleShapeTags(positions,dimensions),dimensions,geometryId:"triangles:"+createHash("sha256").update(sample).digest("hex")});
           }
           const analyzed=typeof sample==="string" ? shapeCache.get(sample) : undefined;
           const shape=shapes?.[mesh];
@@ -153,8 +154,9 @@ export class KitAssets {
           const geometry=this.meshes.previewTriangles(model,object,false);
           if (!geometry) continue;
           const positions=tags && floats(geometry.positions);
-          if (positions && isBoxMesh(positions)) tags=boxTags;
-          const dimensions=(positions && orientedDimensions(positions)) || high.map((v,i)=>v-low[i]).sort((a,b)=>b-a);
+          const oriented=positions && orientedDimensions(positions);
+          if (oriented) tags=simpleShapeTags(positions,oriented);
+          const dimensions=oriented || high.map((v,i)=>v-low[i]).sort((a,b)=>b-a);
           const geometryId="triangles:"+createHash("sha256").update(geometry.positions).digest("hex");
           add(rawMesh(scope,object.name,file),withSizes && Number.isFinite(span)?span:null,1,tags,{geometryId,dimensions,triangles});
         }
