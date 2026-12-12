@@ -49,3 +49,14 @@ Mount=Dummy`);
   assert.deepEqual(labels("Vent"),[]);assert.deepEqual(labels("Models"),[]);
   assert.ok(!labels("Pivot").includes("description"));
 });
+
+test("Phalanx is searchable through the full MK15 name in the English fallback",()=>{
+  const index=new Catalog(),localized=new Set<string>();
+  const title="20mm Mk 15 Phalanx Block 1 CIWS";
+  index.cardDictionaries.set("language_en/systemgroups",new Map([["systemnames",new Map([
+    ["mk15_blk1","MK 15 CIWS|"+title+"|Equipment description"]
+  ])]]));
+  const labels=systemSearchLabels([{names:["MK15_Blk1"],tags:["Weapon"],ammo:[]}],index,"language_de",localized);
+  assert.ok(labels.includes(title));assert.ok(localized.has(title));
+  assert.ok(labels.includes("MK 15 CIWS"));assert.ok(!labels.includes("Equipment description"));
+});

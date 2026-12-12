@@ -68,8 +68,13 @@ export function systemSearchLabels(systems:MeshSystem[],index:Catalog,localeFold
         if (type) labels.add(type);
       }
       for (const name of names) {
-        const label=dictionary?.get("systemnames")?.get(name.toLowerCase())?.split("|")[0].trim();
-        if (label) {labels.add(label);localized?.add(label);}
+        const fields=dictionary?.get("systemnames")?.get(name.toLowerCase())?.split("|");
+        if (!fields) continue;
+        // Entries have either name|description or short name|full name|description.
+        for (const field of fields.slice(0,fields.length>=3 ? 2 : 1)) {
+          const label=field.trim();
+          if (label) {labels.add(label);localized?.add(label);}
+        }
       }
       for (const id of ammo) {
         const text=index.cardDictionaries.get(folder+"/ammunition_names")?.get("ammunitionnames")?.get(id.toLowerCase());
