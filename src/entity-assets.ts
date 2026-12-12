@@ -66,7 +66,7 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash") {
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void) {
   const hover=typeof mode==="object" ? mode : undefined;
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
@@ -200,7 +200,14 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     if (missingDiffuse.has(textureKey)) part.missingDiffuse = true;
   }
   try {
-    for (const definition of definitions) await loadGeometry(definition);
+    const drawable=({mesh,part}:typeof definitions[number])=>!part.collider && !part.primitive && mesh && !/^dummy$/i.test(mesh.value);
+    const total=onGeometry ? definitions.filter(drawable).length : 0;
+    let done=0;
+    onGeometry?.(done,total);
+    for (const definition of definitions) {
+      await loadGeometry(definition);
+      if (onGeometry && drawable(definition)) onGeometry(++done,total);
+    }
     if (mode==="kitbash") {
       scene.parts=scene.parts.filter(part=>!part.collider);
       scene.warnings=[...warnings];
