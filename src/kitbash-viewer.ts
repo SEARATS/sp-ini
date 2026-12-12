@@ -66,7 +66,20 @@ const title=(p:KitPart)=>p.role==="Body" ? p.hullName || p.donor : p.mesh.split(
 const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+extra+'>'+icon(glyph)+esc(label)+'</button>';
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
 let entries:KitPart[]=[],saved=new Set<string>(),loaded=false;
-let inventorySized=false;
+
+let inventoryProgress:number|undefined;
+function ring(label:string,fraction?:number) {
+  const percent=Number.isFinite(fraction)?Math.floor(Math.max(0,Math.min(1,fraction))*100):undefined;
+  return '<span class="load-ring" role="progressbar" aria-label="'+esc(label)+'" '+
+    (percent==null?'':'aria-valuenow="'+percent+'" style="--progress:'+percent+'%"')+'></span>';
+}
+function inventoryStatus() {
+  if (inventory==="error") return " · Model inventory unavailable";
+  if (inventory!=="loading") return "";
+  if (inventoryProgress===1) return " · "+ring("Indexing remaining models")+" Indexing remaining models…";
+  const percent=inventoryProgress==null?"":' '+Math.floor(inventoryProgress*100)+'%';
+  return " · "+ring("Reading model contents",inventoryProgress)+" Reading model contents…"+percent;
+}
 let inventory:"idle"|"loading"|"ready"|"error"="idle";
 let byId=new Map<string,KitPart>(),donors=new Map<string,KitPart[]>();
 let detail:KitPart,selected:KitPart,assembly=false,searchPart="",solo=false,wire=false,textured=false;
@@ -281,7 +294,7 @@ const assemblyFacets=["assemblyType","memberTypes","systemTags","shapeTags","don
 function indexAssemblies(parts:KitPart[]) {
   return trackedAssemblies(parts).map(group=>({...group,tags:assemblyMetadata(group)}));
 }
-let assemblyGroups:ReturnType<typeof indexAssemblies>=[];
+let assemblyGroups:ReturnType<typeof indexAssemblies>=[],assemblyIndex:typeof assemblyGroups;
 // Span just enough grid rows for each tile. Opening a picker leaves the
 // adjacent columns free to take the next tiles in keyboard order.
 const tileSizes=new ResizeObserver(entries=>requestAnimationFrame(()=>{
@@ -293,9 +306,9 @@ const tileSizes=new ResizeObserver(entries=>requestAnimationFrame(()=>{
 function library() {
   cancelDetail();detail=selected=undefined;header();
   const units=collection(),kit=state.tab==="kit";
-  if ((!units || needsMetrics()) && (inventory==="idle" || (inventory==="ready" && state.tab!=="assemblies" && state.order==="size" && !inventorySized))) {inventory="loading";api.postMessage({type:"inventory",withSizes:state.tab!=="assemblies" && state.order==="size"});}
+  if ((!units || needsMetrics()) && inventory==="idle") {inventory="loading";api.postMessage({type:"inventory"});}
   const sets=state.tab==="assemblies",stackable=sets || state.tab==="parts";
-  assemblyGroups=sets ? indexAssemblies(entries) : [];
+  assemblyGroups=sets ? (assemblyIndex??=indexAssemblies(entries)) : [];
   const pool=sets ? assemblyGroups.flatMap(g=>g.members.map(m=>m.part)) :
     entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
   const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
@@ -337,12 +350,14 @@ function pageControls(pages:number) {
 const unavailableBounds=new Set<string>();
 let measureRun=0;
 async function measureAssemblies(groups:typeof assemblyGroups,run:number) {
-  for (const group of groups) {
+  for (const [i,group] of groups.entries()) {
     const part=group.members[0].part;
     const data=await fetchAsset(part.id,"assemblyBounds",epoch);
     if (run!==measureRun || detail) return;
     if (data?.dimensions) part.assemblyDimensions=data.dimensions;
     else unavailableBounds.add(part.id);
+    const status=$("measure-progress");
+    if (status) status.innerHTML=ring("Measuring assemblies",(i+1)/groups.length)+" Measuring assemblies "+(i+1)+"/"+groups.length;
   }
   if (run===measureRun) drawCards();
 }
@@ -404,7 +419,7 @@ function drawCards() {
     const visible=sorted.slice(state.page*pageSize,(state.page+1)*pageSize);
     $("results").innerHTML='<div class="result-bar"><span>'+num(sorted.length)+' / '+num(total)+' subassemblies'+
       (sorted.length<groups.length?' · '+num(groups.length)+' instances':'')+
-      (inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':missing.length?" · Measuring "+num(missing.length)+" assemblies…":"")+'</span>'+pagination+'</div>'+
+      (inventoryStatus() || (missing.length?' · <span id="measure-progress">'+ring("Measuring assemblies",0)+' Measuring '+num(missing.length)+' assemblies…</span>':""))+'</span>'+pagination+'</div>'+
       (groups.length ? '<div class="cards">'+visible.map(instances=>{const g=instances[0];
         const dims=g.members[0].part.assemblyDimensions;
         const metric=state.order==="duplicates"?duplicateText(duplicateCount(g)):state.order==="size"?
@@ -452,7 +467,7 @@ function drawCards() {
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
   for (const b of $("workspace").querySelectorAll<HTMLButtonElement>('[data-act="copyKit"],[data-act="draftKit"]')) b.disabled=!saved.size || Boolean(missing);
   $("results").innerHTML='<div class="result-bar"><span>'+num(cards.length)+(state.tab==="parts"?' / '+num(sourceTotal):'')+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":"saved parts"))+
-    ((!collection() || needsMetrics()) && inventory==="loading"?' · Reading model contents…':(!collection() || needsMetrics()) && inventory==="error"?' · Model inventory unavailable':'')+'</span>'+pagination+'</div>'+
+    (!collection() || needsMetrics()?inventoryStatus():"")+'</span>'+pagination+'</div>'+
     (missing && inventory==="ready"?'<div class="unavailable-kit">'+num(missing)+' saved references unavailable. '+btn("forgetMissing","Remove unavailable references","close")+'</div>':"")+
     (slice.length ? '<div class="cards">'+slice.map(p=>{
       const hull=p.role==="Body",has=saved.has(p.id),subCount=(donors.get(p.uri)??[]).filter(x=>x.role==="Submodel").length;
@@ -475,7 +490,7 @@ function drawCards() {
       btn("inspect",[p.donor,p.section,p.material,p.diffuse].filter(Boolean).join(" · "),"go-to-file","","data-id="+p.id)).join("")+'</details>';
   }
 }
-function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
+function loading(text:string,busy=true) {header();$("workspace").innerHTML='<div class="empty">'+(busy?ring(text):"")+'<p>'+esc(text)+'</p></div>';}
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
 function tab(value:Tab) {similar=undefined;state.tab=value;if ((state.order==="duplicates" && !["parts","assemblies"].includes(value))) {state.order="name";state.descending=false;}state.query=state.reference="";state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
@@ -547,7 +562,9 @@ function drawPartList() {
 }
 function updateMeshStats(suffix=$("stats").dataset.materialStatus ?? "") {
   const el=$("stats");el.dataset.materialStatus=suffix;
-  el.textContent=num(Math.round(stage.stats().triangles))+" triangles"+(textured?suffix:" · Textures off");
+  const count=/Loading materials (\d+)\/(\d+)/.exec(suffix);
+  const progress=textured && count?ring("Loading materials",Number(count[1])/Number(count[2]))+" ":"";
+  el.innerHTML=progress+num(Math.round(stage.stats().triangles))+" triangles"+(textured?esc(suffix):" · Textures off");
 }
 async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassembly=false) {
   cancelDetail();observer?.disconnect();observer=undefined;thumbQueue.clear();paintQueue.clear();cancelOldThumbnails(new Set());
@@ -557,7 +574,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
   const inspectorOpen=window.innerWidth>680;
   $("workspace").innerHTML='<div class="detail-title"><div class="crumb">'+btn("back",tabLabel(),"arrow-left")+'<span>/</span><span>'+esc(p.donor)+'</span></div>'+
     '<div class="detail-heading"><div><span class="section-label">'+(assembly?"MODEL ASSEMBLY":"SUBMESH")+'</span><h2>'+esc(tracked?meshAssembly(p).name:title(p))+'</h2></div><span class="source-tag">'+esc(p.source)+'</span></div></div>'+
-    '<div class="detail-grid"><section class="viewer"><div class="stage" id="stage"><div id="stage-note" role="status">Loading geometry…</div></div>'+
+    '<div class="detail-grid"><section class="viewer"><div class="stage" id="stage"><div id="stage-note" role="status">'+ring("Loading geometry")+' Loading geometry…</div></div>'+
     '<div class="view-tools"><label>View <select id="angle" aria-label="Camera view"><option>Perspective</option><option>Side</option><option>Top</option><option>Front</option></select></label>'+
     '<label id="appearance-control" hidden><span></span> <select id="appearance"></select></label>'+
     tool("fit","Fit model","screen-full")+btn("wire","Wireframe","symbol-structure","toggle",'aria-pressed="false"')+
@@ -587,7 +604,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
     }
     return;
   }
-  const note=(s:string)=>{if (rev===epoch) {$("stage-note").textContent=s;$("stage-note").hidden=!s;}};
+  const note=(s:string)=>{if (rev===epoch) {$("stage-note").innerHTML=(s.startsWith("Loading ")?ring(s)+" ":"")+esc(s);$("stage-note").hidden=!s;}};
   const stats=(suffix="")=>updateMeshStats(suffix);
   const choices=assembly && !tracked ? fetchAsset(p.id,"appearance",rev) : Promise.resolve<Reply>({});
   const paintedNodes=new Set<string>();
@@ -820,27 +837,30 @@ window.addEventListener("message",e=>{
   if (m.type==="similar") {findSimilar(byId.get(m.id));return;}
   if (m.type==="asset") {const p=pending.get(m.ticket);pending.delete(m.ticket);p?.resolve(m.data??{});return;}
   if (m.type==="notice") {notify(m.text);return;}
-  if (m.type==="libraryError") {loading(m.error);return;}
+  if (m.type==="libraryError") {loading(m.error,false);return;}
   if (m.type==="library") {
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly,wasTracked=tracked;
-    sortedKey="";searchFields=new WeakMap();
-    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventorySized=false;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
+    sortedKey="";searchFields=new WeakMap();assemblyIndex=undefined;
+    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventoryProgress=undefined;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
     for (const p of entries) {if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);}
     loaded=true;
     if (byId.has(focus)) void inspect(byId.get(focus),wasAssembly,byId.get(pick),wasTracked);else library();
   }
   if (m.type==="inventory") {
-    sortedKey="";searchFields=new WeakMap();
-    inventory="ready";inventorySized=m.withSizes;
+    sortedKey="";searchFields=new WeakMap();assemblyIndex=undefined;
+    inventoryProgress=m.progress;inventory=m.more?"loading":"ready";
     for (const [id,meter] of Object.entries(m.metrics??{})) if (byId.has(id)) Object.assign(byId.get(id),meter);
-    const existing=new Map(entries.map(p=>[p.id,p]));
+
     for (const p of inventoryParts(m.groups)) {
-      if (existing.has(p.id)) {Object.assign(existing.get(p.id),p);continue;}
+      if (byId.has(p.id)) {Object.assign(byId.get(p.id),p);continue;}
       entries.push(p);byId.set(p.id,p);if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);
     }
     if (detail) {
       if (selected && byId.get(selected.id)?.profile) selected.profile=byId.get(selected.id).profile;
       updatePart();
+    } else if (m.more) {
+      if (state.tab==="assemblies") assemblyGroups=assemblyIndex=indexAssemblies(entries);
+      if (!collection() || needsMetrics()) drawCards();
     } else if (!collection() || needsMetrics()) {
       const input=$("query") as HTMLInputElement,focus=document.activeElement===input,caret=input?.selectionStart;
       library();

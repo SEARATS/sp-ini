@@ -124,14 +124,36 @@ test("packed group picks preserve the child path and intermediate transform, exc
   assert.equal(catalog.kitParts.get(members[0].part.id),members[0].part);
 });
 
+test("inventory pages share in-flight work, retain completed results and already contain sizes",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets(),calls:string[]=[];
+  stock.directory="fixture";
+  t.mock.method(stock,"read",async(kind,name)=>{
+    assert.equal(kind,"MeshInventoryPage");
+    calls.push(name);
+    const sizes=name==="0"?Object.fromEntries(Array.from({length:4000},(_,i)=>["piece"+i,i])):{seat:3};
+    return {models:{["ships/group"+name]:{root:"frame",sizes}},next:name==="0"?192:null,total:384};
+  });
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
+  const [first,again]=await Promise.all([assets.inventoryPage(0),assets.inventoryPage(0)]);
+  assert.equal(first,again);
+  assert.equal(first.more,true);
+  assert.equal(first.progress,.5);
+  assert.equal(first.entries.length,4000);
+  assert.equal(catalog.kitParts.get(first.entries[0].id),first.entries[0]);
+  assert.deepEqual(calls,["0"]);
+  assert.equal((await assets.modelInventory(false)).entries.length,4001);
+  assert.equal((await assets.modelInventory(true)).entries.at(-1).meshSize,3);
+  assert.deepEqual(calls,["0","192"]);
+});
+
 test("library sort metrics count placed instances and named children while preserving source mesh bounds",async t=>{
   const catalog=new Catalog(),stock=new StockAssets();
   stock.directory="fixture";
   const refs=donorMeshes(file,parse(ini));
   for (const part of refs) catalog.kitParts.set(part.id,part);
-  t.mock.method(stock,"read",async()=>({
+  t.mock.method(stock,"read",async()=>({next:null,models:{
     "ships/workboat/workboat":{root:"workboat",sizes:{hull:20,wheel:2,"wheel/spoke":0.5,unused:30}}
-  }));
+  }}));
   const {entries,metrics}=await new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock).modelInventory();
   assert.deepEqual(metrics[refs[0].id],{meshSize:20,pickCount:4});
   assert.deepEqual(metrics[refs[2].id],{meshSize:2,pickCount:2});

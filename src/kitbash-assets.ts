@@ -49,12 +49,15 @@ const floats=(encoded:string)=>{
 
 const stackByFingerprint=new Map(baked.groups.flatMap((keys,i)=>keys.map(key=>[key,i] as const)));
 
+type InventoryChunk={entries:KitPart[];metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>;more:boolean;progress?:number};
+
 export class KitAssets {
   private thumbs=new Map<string,string>();
   private readonly generation=randomUUID();
   private loading=new Map<string,Promise<KitGeometry>>();
   private paints=new Map<string,Promise<SurfacePaint>>();
-  private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>}>;
+  private pages:Promise<InventoryChunk>[]=[];
+  private scan?:AsyncGenerator<InventoryChunk>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
 
   private resource(part:KitPart) {
@@ -79,15 +82,46 @@ export class KitAssets {
     return stockMeshNode(await this.stock.read("MeshHierarchy","*",scope.stem) ?? [],part.mesh)?.scale;
   }
 
-  private sizedInventory?:typeof this.inventory;
-  modelInventory(withSizes=true) {
-    if (withSizes) return this.sizedInventory??=this.scanInventory(true).catch(error=>{this.sizedInventory=undefined;throw error;});
-    if (this.sizedInventory) return this.sizedInventory;
-    return this.inventory??=this.scanInventory(false).catch(error=>{this.inventory=undefined;throw error;});
+  // One producer per catalog. Consumers can replay completed pages and a
+  // closed panel leaves the iterator parked until somebody requests more.
+  inventoryPage(index:number):Promise<InventoryChunk> {
+    if (!Number.isSafeInteger(index) || index<0 || index>this.pages.length) throw Error("Invalid inventory page");
+    if (this.pages[index]) return this.pages[index];
+    const scan=this.scan??=this.scanInventory();
+    const page=scan.next().then(result=>{
+      if (result.done) throw Error("Inventory already complete");
+      return result.value;
+    }).catch(error=>{
+      if (scan===this.scan) {this.pages=[];this.scan=undefined;}
+      throw error;
+    });
+    this.pages.push(page);
+    return page;
   }
-  private async scanInventory(withSizes:boolean) {
+  async modelInventory(_withSizes=true) {
+    const entries:KitPart[]=[];
+    for (let i=0;;i++) {
+      const page=await this.inventoryPage(i);
+      entries.push(...page.entries);
+      if (!page.more) return {entries,metrics:page.metrics};
+    }
+  }
+  private async *scanInventory():AsyncGenerator<InventoryChunk> {
     const declared=[...this.catalog.kitParts.values()].filter(p=>!p.origin);
-    const known=new Set(declared.map(resourceMeshKey)),parts:KitPart[]=[];
+    const known=new Map<string,string[]>();
+    for (const p of declared) {
+      const key=resourceMeshKey(p);
+      if (!known.has(key)) known.set(key,[]);
+      known.get(key).push(p.id);
+    }
+    let updates:InventoryChunk["metrics"]=Object.create(null);
+    let parts:KitPart[]=[],lastFlush=Date.now(),progress:number;
+    const flush=(more:boolean,metrics:InventoryChunk["metrics"]=updates):InventoryChunk=>{
+      for (const p of parts) this.catalog.kitParts.set(p.id,p);
+      const entries=parts;
+      parts=[];updates=Object.create(null);lastFlush=Date.now();
+      return {entries,metrics,more,progress};
+    };
     const measurements=new Map<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>();
     function add(part:KitPart,meshSize:number|null,pickCount:number,shapeTags?:string[],profile?:MeshProfile) {
       if (profile && profile.dimensions[0]>0 && profile.dimensions.every(Number.isFinite)) {
@@ -96,38 +130,47 @@ export class KitAssets {
       }
       if (shapeTags?.length) part.shapeTags=shapeTags;
       part.meshSize=meshSize??undefined;part.pickCount=pickCount;
-      measurements.set(resourceMeshKey(part),{meshSize:part.meshSize,pickCount,...(part.shapeTags && {shapeTags:part.shapeTags}),...(part.profile && {profile:part.profile})});
-      if (!known.has(resourceMeshKey(part)) || part.mesh.includes("/")) parts.push(part);
+      const key=resourceMeshKey(part);
+      const meter={meshSize:part.meshSize,pickCount,...(part.shapeTags && {shapeTags:part.shapeTags}),...(part.profile && {profile:part.profile})};
+      measurements.set(key,meter);
+      for (const id of known.get(key)??[]) updates[id]=meter;
+      if (!known.has(key) || part.mesh.includes("/")) parts.push(part);
     }
     if (this.stock.directory) {
-      const packed=await this.stock.read("MeshInventory",withSizes?"*":"names", "");
-      if (!packed) throw Error("The stock reader could not list packed model meshes.");
       const shapeCache=new Map<string,{tags:string[];dimensions:number[];geometryId:string}>();
-      for (const [scope,{sizes,root,simple,shapes}] of Object.entries(packed)) {
-        const names=Object.keys(sizes),children=new Map<string,number>();
-        for (const name of names) {
-          let i=name.indexOf("/");
-          while (i>=0) {
-            const parent=name.slice(0,i);
-            children.set(parent,(children.get(parent)??0)+1);
-            i=name.indexOf("/",i+1);
+      let offset:number|null=0;
+      while (offset!==null) {
+        const page=await this.stock.read("MeshInventoryPage",String(offset),"");
+        if (!page || (page.next!==null && !(page.next>offset))) throw Error("The stock reader could not list packed model meshes.");
+        offset=page.next;
+        progress=page.total ? (offset??page.total)/page.total : undefined;
+        for (const [scope,{sizes,root,simple,shapes}] of Object.entries(page.models)) {
+          const names=Object.keys(sizes),children=new Map<string,number>();
+          for (const name of names) {
+            let i=name.indexOf("/");
+            while (i>=0) {
+              const parent=name.slice(0,i);
+              children.set(parent,(children.get(parent)??0)+1);
+              i=name.indexOf("/",i+1);
+            }
+          }
+          // A referenced transform can have children even if it has no renderer itself.
+          for (const [mesh,count] of children) measurements.set(resourceMeshKey(rawMesh(scope,mesh)),{pickCount:1+count});
+          measurements.set(resourceMeshKey(rawMesh(scope,root)),{pickCount:1+names.length});
+          for (const mesh of names) {
+            const sample=simple?.[mesh];
+            if (typeof sample==="string" && !shapeCache.has(sample)) {
+              const positions=floats(sample);
+              const dimensions=orientedDimensions(positions);
+              shapeCache.set(sample,{tags:simpleShapeTags(positions,dimensions),dimensions,geometryId:"triangles:"+createHash("sha256").update(sample).digest("hex")});
+            }
+            const analyzed=typeof sample==="string" ? shapeCache.get(sample) : undefined;
+            const shape=shapes?.[mesh];
+            const profile=shape && {stackId:stackByFingerprint.get(shape[3]),triangles:shape[2],geometryId:analyzed?.geometryId ?? "stock:"+shape[0],dimensions:analyzed?.dimensions || shape[1].slice().sort((a,b)=>b-a)};
+            add(rawMesh(scope,mesh),sizes[mesh],mesh===root?names.length:1+(children.get(mesh)??0),analyzed?.tags || (sample?simpleTags:undefined),profile);
           }
         }
-        // A referenced transform can have children even if it has no renderer itself.
-        for (const [mesh,count] of children) measurements.set(resourceMeshKey(rawMesh(scope,mesh)),{pickCount:1+count});
-        measurements.set(resourceMeshKey(rawMesh(scope,root)),{pickCount:1+names.length});
-        for (const mesh of names) {
-          const sample=simple?.[mesh];
-          if (typeof sample==="string" && !shapeCache.has(sample)) {
-            const positions=floats(sample);
-            const dimensions=orientedDimensions(positions);
-            shapeCache.set(sample,{tags:simpleShapeTags(positions,dimensions),dimensions,geometryId:"triangles:"+createHash("sha256").update(sample).digest("hex")});
-          }
-          const analyzed=typeof sample==="string" ? shapeCache.get(sample) : undefined;
-          const shape=shapes?.[mesh];
-          const profile=shape && {stackId:stackByFingerprint.get(shape[3]),triangles:shape[2],geometryId:analyzed?.geometryId ?? "stock:"+shape[0],dimensions:analyzed?.dimensions || shape[1].slice().sort((a,b)=>b-a)};
-          add(rawMesh(scope,mesh),sizes[mesh],mesh===root?names.length:1+(children.get(mesh)??0),analyzed?.tags || (sample?simpleTags:undefined),profile);
-        }
+        if (parts.length>=4000 || Date.now()-lastFlush>=1500) yield flush(true);
       }
     }
     for (const file of this.catalog.filesByUri.values()) {
@@ -164,11 +207,11 @@ export class KitAssets {
           if (oriented) tags=simpleShapeTags(positions,oriented);
           const dimensions=oriented || high.map((v,i)=>v-low[i]).sort((a,b)=>b-a);
           const geometryId="triangles:"+createHash("sha256").update(geometry.positions).digest("hex");
-          add(rawMesh(scope,object.name,file),withSizes && Number.isFinite(span)?span:null,1,tags,{geometryId,dimensions,triangles});
+          add(rawMesh(scope,object.name,file),Number.isFinite(span)?span:null,1,tags,{geometryId,dimensions,triangles});
         }
       } catch { /* Other donors remain browsable if an individual asset is unreadable. */ }
+      if (parts.length && Date.now()-lastFlush>=1200) yield flush(true);
     }
-    for (const part of parts) this.catalog.kitParts.set(part.id,part);
     const metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>=Object.create(null);
     const totals=new Map<string,number>();
     for (const part of declared) {
@@ -185,7 +228,7 @@ export class KitAssets {
       const dimensions=(stockBounds as Record<string,number[]>)[key];
       if (dimensions) metrics[part.id].assemblyDimensions=dimensions;
     }
-    return {entries:parts,metrics};
+    yield flush(false,metrics);
   }
 
   async assembly(id:string,load:()=>Promise<Assembly>) {
