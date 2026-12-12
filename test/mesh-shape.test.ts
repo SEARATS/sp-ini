@@ -4,7 +4,30 @@ import {BoxGeometry} from "three";
 import {proportions,shapeDistance} from "../src/kitbash-profile";
 import {isBoxMesh,orientedDimensions} from "../src/mesh-shape";
 import {rawMesh} from "../src/kitbash-library";
+import {meshCategory} from "../src/kitbash-category";
+import {assemblyMembers,meshAssembly} from "../src/kitbash-assemblies";
 import {packInventory,inventoryParts} from "../src/kitbash-inventory";
+
+test("pier crane members stay within the selected resource and source",()=>{
+  const root="scenery/ammo_storage_temporary/ammo_storage_temporary";
+  const crane=rawMesh(root,"ammo_storage_temporary_cranes"),rail=rawMesh(root,"ammo_storage_temporary_trans");
+  const setupRail=rawMesh(root+"_pier setup",rail.mesh),cargo=rawMesh(root,"ammo_storage_temporary_cargo");
+  const parts=[setupRail,{...rail,source:"Local demo"},cargo,rail,crane];
+  assert.equal(meshAssembly(cargo),undefined);
+  assert.equal(meshAssembly(setupRail)?.name,"Pier crane");
+  for (const member of [crane,rail]) assert.deepEqual(assemblyMembers(member,parts).map(m=>m.part),[crane,rail]);
+});
+
+test("part types identify trail effects and globe land meshes",()=>{
+  for (const root of ["terrain/3d_globe","terrain/3d_globe_high poly"]) {
+    for (const name of ["Alaska-USA","Albania","Algeria"]) assert.equal(meshCategory(rawMesh(root,name)),"Countries");
+    assert.equal(meshCategory(rawMesh(root,"water")),undefined);
+  }
+  for (const suffix of ["1","2","3","4","5","6_fuel"])
+    assert.equal(meshCategory(rawMesh("aircraft/emitters/aircraft_trail_fx","aircraft_trail_fx_"+suffix)),"VFX");
+  assert.equal(meshCategory(rawMesh("ships/test","Albania")),undefined);
+  assert.equal(meshCategory(rawMesh("aircraft/test","fuel_tank")),undefined);
+});
 
 test("box tags require six closed faces and survive rotation and reversed winding",()=>{
   const mesh=new BoxGeometry(6,1,0.25).rotateZ(0.7).rotateX(-0.3).toNonIndexed();
