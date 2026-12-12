@@ -1,3 +1,4 @@
+import {decodeDDS} from "./dds";
 import * as fs from "node:fs/promises";
 import { posix as path } from "node:path";
 import { TGALoader } from "three/examples/jsm/loaders/TGALoader.js";
@@ -93,7 +94,7 @@ class Materials {
   }
 
   async texture(file, maxSize=this.fullTextures ? Infinity : 384) {
-    if (!file || !/\.(png|jpe?g|tga)$/i.test(file.rel)) return;
+    if (!file || !/\.(png|jpe?g|tga|dds)$/i.test(file.rel)) return;
     this.onRead?.(file.uri);
     const stat = await fs.stat(file.full).catch(() => null);
     if (!stat || stat.size > 96 * 1024 * 1024) return;
@@ -102,6 +103,10 @@ class Materials {
     if (old?.stamp === stamp) return old.image;
     const decode = async () => {
       const bytes = await fs.readFile(file.full);
+      if (/\.dds$/i.test(file.rel)) {
+        const pixels=decodeDDS(bytes);
+        return pixels && resize(pixels,maxSize);
+      }
       const png = /\.png$/i.test(file.rel);
       if (png && bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > 32 * 1024 * 1024) return;
       if (/\.tga$/i.test(file.rel)) {
@@ -128,7 +133,6 @@ class Materials {
   materialFile(entry, doc, uri, catalog) {
     if (!entry || !/^(resourcesmaterial|material)$/i.test(entry.name)) return;
     const ctx = referenceContext(doc, uri, catalog);
-    ctx.resources = entry.section.keys.find(k => /^resourcesmaterialfolder$/i.test(k.name))?.value || ctx.resources;
     if (/\.(ini|mat)$/i.test(entry.value)) return reference(entry,entry.value,ctx).refs[0]?.file;
     const refs = [...reference(entry,entry.value+".ini",ctx).refs, ...reference(entry,entry.value+".mat",ctx).refs, ...reference(entry,entry.value,ctx).refs];
     return catalog.ordered(refs.filter(r=>/\.(ini|mat)$/i.test(r.file.rel)))[0]?.file;
@@ -173,7 +177,7 @@ class Materials {
         const raw = textures.get(key.name.toLowerCase());
         const image = /^_(maintex|basemap|basecolormap)$/i.test(key.name) ? diffusePreview(raw,doc) : raw;
         return {slot:key.name, path:key.value, image:image ? imageUri(resize(image,144),budget) : undefined,
-          status:file || raw ? "Preview unavailable" : "File missing"};
+          status:!raw && /\.dds$/i.test(file?.rel ?? "") ? "Unreadable or unsupported DDS (expected 2D DXT1, DXT3 or DXT5)" : file || raw ? "Preview unavailable" : "File missing"};
       })};
   }
 

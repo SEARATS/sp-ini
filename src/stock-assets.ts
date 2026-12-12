@@ -3,10 +3,8 @@ import { createInterface } from "node:readline";
 import { stat } from "node:fs/promises";
 import * as path from "node:path";
 import { PNG } from "pngjs";
-import { parse, IniEntry } from "./ini";
-import { Materials, diffusePreview, imageMarkdown } from "./materials";
-import { parseObj } from "./meshes";
-import { meshHover } from "./mesh-hover";
+import { parse } from "./ini";
+import { Materials, diffusePreview } from "./materials";
 import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
@@ -101,7 +99,6 @@ export class StockAssets {
 }
 
 const decode = (image: StockImage) => PNG.sync.read(Buffer.from(image.png, "base64"));
-const field = (section, name: string) => section?.keys.find(k => k.name.toLowerCase() === name)?.value;
 export const materialDoc = (m: Pick<StockMaterial,"shader"|"floats">) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
@@ -116,39 +113,4 @@ export async function stockDiffuse(stock: StockAssets, name: string, scope: stri
 export function resolvedDiffuse(stock: StockAssets, materials: Materials, catalog, loose, name: string, scope: string) {
   return catalog.withPacked(loose,()=>materials.diffuse(loose,catalog).catch(()=>undefined),
     async()=>name && !/\.(ini|mat)$/i.test(name) ? stockDiffuse(stock,name,scope,materials.fullTextures) : undefined);
-}
-
-export async function stockHover(stock: StockAssets, materials: Materials, doc: ReturnType<typeof parse>, uri: string,
-    entry: IniEntry, catalog, images: boolean, meshScope?:string) {
-  if (!entry?.value || /\.(ini|obj|fbx|png|jpe?g)$/i.test(entry.value)) return;
-  const models = doc.sections.find(s => /^models$/i.test(s.name));
-  const folder = field(models,"resourcesfolder") || "";
-  const matKey = /^resourcesmesh$/i.test(entry.name) ? "resourcesmaterial" : "material";
-  const matEntry = meshScope ? entry.section?.keys.find(k => k.name.toLowerCase() === matKey) : entry;
-  const matName = matEntry?.value;
-  const matScope = path.posix.join(field(entry.section,"resourcesmaterialfolder") || folder, matName || "");
-  if (meshScope) {
-    const asset=await stock.read("Mesh",entry.value,meshScope);
-    if (!asset) return;
-    const model = parseObj(asset.obj), obj = model.objects[0];
-    if (!obj) return;
-    if (!images) return {contents:{kind:"plaintext" as const,value:obj.name + " · " + obj.faces.length + " faces"}};
-    const textures = new Map();
-    const loose = materials.materialFile(matEntry,doc,uri,catalog);
-    const image = await resolvedDiffuse(stock,materials,catalog,loose,matName,matScope);
-    if (image) textures.set("",image);
-    return meshHover(model,obj,textures);
-  }
-  if (/^(resourcesmaterial|material)$/i.test(entry.name)) {
-    const m = await stock.read("Material",matName,matScope);
-    if (!m) return;
-    const maps = Object.entries(m.maps).map(([name,image]) => ({key:{name,value:image.name}}));
-    if (!images) return {contents:{kind:"plaintext" as const,value:[matName,...maps.map(v=>v.key.value)].join("\n")}};
-    return materials.render(matName, materialDoc(m), maps,
-      new Map(Object.entries(m.maps).map(([k,image]) => [k.toLowerCase(),decode(image)])));
-  }
-  if (images && /^textures$/i.test(entry.section?.name)) {
-    const asset = await stock.read("Texture2D",path.posix.basename(entry.value),entry.value);
-    if (asset) return {contents:{kind:"markdown" as const,value:imageMarkdown("Texture",decode(asset))}};
-  }
 }
