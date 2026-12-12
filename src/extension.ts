@@ -95,6 +95,8 @@ async function activate(context) {
   registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
   const indexed = new vscode.EventEmitter<void>();
+  const meshIndex = new vscode.EventEmitter<string[] | undefined>();
+  context.subscriptions.push(meshIndex);
   context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event));
   const requestEntity = async (params,token,onChunk?:(chunk:EntityProgress)=>void) => {
     const progressToken = onChunk && randomUUID();
@@ -143,7 +145,7 @@ async function activate(context) {
         }
       } });
   await client.start();
-  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),indexed.event,
+  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),meshIndex.event,
     listener=>client.onNotification("seapower/thumbnailProgress",listener));
   const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
   context.subscriptions.push(gameSettings.onChange(sendGameSettings));
@@ -180,26 +182,36 @@ async function activate(context) {
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   let rebuildId=0;
-  const rebuild = async (changed?:string[]) => {
+  let activeRebuilds=0;
+  const rebuild = async (changed?:string[],paintOnly=false) => {
+    // Overlapping rebuilds may represent several different change sets.
+    const selective=paintOnly && activeRebuilds===0;
+    activeRebuilds++;
     const id=++rebuildId;
     const result = await client.sendRequest("seapower/rebuild", { options: options(),changed,
-      folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) });
-    if (id===rebuildId) indexed.fire();
+      folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) }).finally(()=>activeRebuilds--);
+    if (id===rebuildId) {
+      indexed.fire();
+      meshIndex.fire(selective ? changed.map(file=>vscode.Uri.file(file).toString()) : undefined);
+    }
     return result;
   };
   const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
   const textures = ["[pP][nN][gG]","[jJ][pP][gG]","[jJ][pP][eE][gG]","[tT][gG][aA]","[dD][dD][sS]"];
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
-  const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT]," + textures.join(",") + "}", false, true, false);
+  const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT],[mM][tT][lL]," + textures.join(",") + "}");
   let timer;
   const queued=new Set<string>();
-  const schedule = (uri:vscode.Uri) => {
+  let paintOnly=true;
+  const schedule = (uri:vscode.Uri,inPlace=false) => {
+    paintOnly &&= inPlace && /\.(png|jpe?g|tga|dds|mat|mtl)$/i.test(uri.fsPath);
     queued.add(uri.fsPath);
     clearTimeout(timer);
     timer = setTimeout(()=>{
       const changed=[...queued];
       queued.clear();
-      void rebuild(changed).catch(error=>client.error("Rebuilding content index",error));
+      const selective=paintOnly;paintOnly=true;
+      void rebuild(changed,selective).catch(error=>client.error("Rebuilding content index",error));
     }, 500);
   };
   context.subscriptions.push(
@@ -219,7 +231,7 @@ async function activate(context) {
       });
     }),
     watcher, watcher.onDidCreate(schedule), watcher.onDidChange(schedule), watcher.onDidDelete(schedule),
-    assets, assets.onDidCreate(schedule), assets.onDidDelete(schedule),
+    assets, assets.onDidCreate(schedule), assets.onDidChange(uri=>schedule(uri,true)), assets.onDidDelete(schedule),
     { dispose: () => clearTimeout(timer) },
     vscode.commands.registerCommand("seapower-ini.referencePreviews", async () => {
       if (!vscode.workspace.workspaceFolders?.length) {
