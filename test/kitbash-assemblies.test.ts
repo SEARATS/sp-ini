@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
-import {assemblyMembers,trackedAssemblies} from "../src/kitbash-assemblies";
+import {assemblyMembers,assemblyMetadata,matchesTags,trackedAssemblies} from "../src/kitbash-assemblies";
 import {donorMeshes} from "../src/kitbash-library";
 import {KitAssets} from "../src/kitbash-assets";
 import {Materials} from "../src/materials";
@@ -17,6 +17,22 @@ function hull(name:string,sections:Record<string,string>) {
   return donorMeshes({uri:"file:///"+name,rel:"vessels/"+name+".ini",source:"Vanilla"},parse(ini));
 }
 
+test("assembly filters use every member without detaching matching parts",()=>{
+  const [group]=trackedAssemblies(hull("workboat",{
+    Hangar_Door_A:"Mesh=panel\nPosition=1,0,0",Hangar_Door_B:"Mesh=panel\nPosition=3,0,0"
+  }));
+  Object.assign(group.members[0].part,{mesh:"canvas",meshSize:1,nations:["Norway"],shapeTags:["Box"]});
+  Object.assign(group.members[1].part,{mesh:"lights",meshSize:3,nations:["Norway"],systemTags:["Lighting"]});
+  const tags=assemblyMetadata(group);
+  assert.deepEqual(tags.assemblyType,["Hangar"]);
+  assert.deepEqual(tags.nations,["Norway"]);
+  assert.deepEqual(tags.shapeTags,["Box"]);
+  assert.deepEqual(tags.systemTags,["Lighting"]);
+  assert.ok(matchesTags(tags.memberTypes,{include:["Lights","Seats"],exclude:[]}));
+  assert.ok(!matchesTags(tags.memberTypes,{include:["Lights"],exclude:["Canvas"]}));
+  assert.equal(group.members.length,2);
+});
+
 test("only connected or fitted parts form hull assemblies",()=>{
   const parts=hull("workboat",{
     Rudder:"Mesh=rudder",Propeller:"Mesh=prop",Fish:"Mesh=fish",Nets:"Mesh=nets",
@@ -25,6 +41,19 @@ test("only connected or fitted parts form hull assemblies",()=>{
   const groups=trackedAssemblies(parts);
   assert.deepEqual(groups.map(g=>g.name),["Hangar"]);
   assert.deepEqual(groups[0].members.map(m=>m.part.assemblyPose[0].position),[[0,0,0],[2,0,0]]);
+});
+
+test("rigidly rotated openings stack but changing panel separation splits them",()=>{
+  const parts=["2,0,0","0,0,-2","0,0,-3"].flatMap((position,i)=>{
+    const rows=hull("bay"+i,{
+      Hangar_Door_A:"Mesh=left\nPosition=0,0,0",Hangar_Door_B:"Mesh=right\nPosition="+position
+    });
+    for (const p of rows) p.profile={geometryId:p.mesh,dimensions:[1,1,1]};
+    return rows;
+  });
+  const [a,b,c]=trackedAssemblies(parts);
+  assert.equal(a.stack,b.stack);
+  assert.notEqual(b.stack,c.stack);
 });
 
 test("reviewed fittings require an unambiguous set of sibling meshes on one hull",()=>{
@@ -87,6 +116,10 @@ test("nested assemblies preserve helper transforms, donor identity and relative 
   assert.match(ini,/NumberOfSubmodels=2/);
   assert.match(ini,/Position=0,3,2/);
   assert.doesNotMatch(ini,/RootMesh=two/);
+  const positions=Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64");
+  Object.assign(assets,{geometry:async()=>({positions,uvs:""})});
+  const measured=await assets.get({kind:"assemblyBounds",id:child.id});
+  assert.deepEqual(measured.dimensions,[1,4,2]);
   child.profile.stackId=5;
   const changed=trackedAssemblies(parts);
   assert.notEqual(changed[0].stack,changed[1].stack);

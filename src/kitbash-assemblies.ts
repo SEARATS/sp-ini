@@ -1,6 +1,29 @@
 import {assemblies as inferred} from "./kitbash-stock-index.json";
 import stockStacks from "./kitbash-assembly-stacks.json";
 import type {KitPart} from "./kitbash-library";
+import {meshPartTags} from "./kitbash-category";
+import {Euler,Matrix4,Quaternion,Vector3} from "three";
+
+// Match whole instances before stacking. A filter must never remove a member
+// from the preview or combine evidence from different donors in a stack.
+export function assemblyMetadata(group:ReturnType<typeof trackedAssemblies>[number]) {
+  const parts=group.members.map(m=>m.part);
+  const unique=(values:string[])=>[...new Set(values)];
+  return {
+    assemblyType:[group.name.replace(/\s+\d+$/,"")],
+    memberTypes:unique(parts.flatMap(p=>meshPartTags(p))),
+    systemTags:unique(parts.flatMap(p=>p.systemTags??[])),
+    shapeTags:unique(parts.flatMap(p=>p.shapeTags??[])),
+    donorTypes:unique(parts.map(p=>p.family)),
+    classes:unique(parts.map(p=>p.hullClass||"Unspecified")),
+    nations:unique(parts.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))
+  };
+}
+
+export function matchesTags(tags:readonly string[],rules:{include:string[];exclude:string[]}) {
+  return !tags.some(t=>rules.exclude.includes(t)) &&
+    (!rules.include.length || tags.some(t=>rules.include.includes(t)));
+}
 
 const byRoot=new Map<string,{name:string;stack?:string;members:{mesh:string;label:string}[]}[]>(Object.entries(inferred));
 const initialStacks=new Map<string,number>((stockStacks as string[][]).flatMap((keys,i)=>keys.map(key=>[key,i] as const)));
@@ -53,7 +76,33 @@ function componentStack(members:{part:KitPart}[]) {
   return JSON.stringify(keys.sort());
 }
 
-export function trackedAssemblies(parts:KitPart[]) {
+export function assemblyTransform({position,rotation,scale}:KitPart["assemblyPose"][number]) {
+  const [x,y,z]=rotation.map(v=>v*Math.PI/180);
+  const quaternion=new Quaternion().setFromEuler(new Euler(x,y,z,"YXZ")).toArray();
+  return {position,scale,quaternion};
+}
+
+// Compare distances in assembly space, never axis-aligned world extents.
+// A rigid rotation changes the latter without changing the fit of the parts.
+function spacing(members:{part:KitPart}[]) {
+  if (members.some(m=>!m.part.assemblyPose)) return;
+  const points:Vector3[]=[],scales:number[]=[];
+  for (const {part} of members) {
+    const world=new Matrix4();
+    for (const pose of part.assemblyPose) {
+      const {position,scale,quaternion}=assemblyTransform(pose);
+      world.multiply(new Matrix4().compose(new Vector3(...position),new Quaternion(...quaternion),new Vector3(...scale)));
+    }
+    points.push(new Vector3().setFromMatrixPosition(world));
+    scales.push(...new Vector3().setFromMatrixScale(world).toArray());
+  }
+  const distances=points.flatMap((a,i)=>points.slice(0,i).map(b=>a.distanceTo(b)));
+  return [...scales.sort((a,b)=>a-b),...distances.sort((a,b)=>a-b)];
+}
+
+// The baked resource index has one key per mesh set. Multiple placements of
+// that same set are resolved later, once the donor poses are available.
+export function assemblyGeometryGroups(parts:KitPart[]) {
   const byId=new Map(parts.map(p=>[p.id,p]));
   const declared=parts.flatMap(part=>{
     if (part.assembly?.members[0].id!==part.id) return [];
@@ -101,5 +150,22 @@ export function trackedAssemblies(parts:KitPart[]) {
   }
   // Carry the match over to identical geometry published under another naming convention.
   for (const group of all) group.stack=aliases.get(group.stack) ?? group.stack;
+  return all;
+}
+
+export function trackedAssemblies(parts:KitPart[]) {
+  const all=assemblyGeometryGroups(parts);
+  const layouts=new Map<string,number[][]>();
+  for (const group of all) {
+    if (!group.stack) continue;
+    const distances=spacing(group.members);
+    if (!distances) continue;
+    if (!layouts.has(group.stack)) layouts.set(group.stack,[]);
+    const variants=layouts.get(group.stack);
+    let index=variants.findIndex(row=>row.length===distances.length && row.every((v,i)=>
+      Math.abs(v-distances[i])<=Math.max(1e-5,.01*Math.max(v,distances[i]))));
+    if (index<0) index=variants.push(distances)-1;
+    if (index) group.stack+=":layout:"+index;
+  }
   return all;
 }

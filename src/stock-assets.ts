@@ -82,7 +82,8 @@ export class StockAssets {
         if (this.directory!==directory || this.stamp!==stamp) return Promise.resolve(undefined);
         const child=this.process || this.start(directory),id=++this.id;
         return new Promise<unknown>(resolve=>{
-          const timer=setTimeout(()=>{if (this.process===child) this.close();},90000);
+          // A full inventory reads every model before returning one response.
+          const timer=setTimeout(()=>{if (this.process===child) this.close();},kind==="MeshInventory"?300000:90000);
           this.pending.set(id,value=>{clearTimeout(timer);resolve(value);});
           child.stdin.write(JSON.stringify({id,kind,name,scope,fullTextures})+"\n");
         });
