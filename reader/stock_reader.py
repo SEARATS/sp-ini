@@ -182,13 +182,31 @@ class StockArchive:
                               if self.mesh_object(path, name) is not None)
         return sorted(owners)
 
-    def mesh_inventory(self, with_sizes):
+    def mesh_inventory(self, with_sizes, offset=None):
         """Read local bounds for all meshes and sample low-poly geometry once per asset."""
         result = {}
         sizes = {}
         samples = {}
         measurements = {}
-        for root_id, scopes in self.prefab_paths.items():
+        roots = self.prefab_paths.items()
+        if offset is not None:
+            if offset < 0 or offset > len(roots):
+                raise ValueError("Invalid inventory offset")
+            # Pages are independently readable after a restart or partial eviction.
+            if not hasattr(self, "_inventory_roots"):
+                # The game can publish several prefabs under the same scope.
+                # Keep these together in archive order so the last drawable
+                # prefab wins exactly as it does in a single whole-file scan.
+                owners = defaultdict(set)
+                for root, scopes in roots:
+                    for scope in scopes:
+                        owners[scope].add(root)
+                shared = {root for ids in owners.values() if len(ids)>1 for root in ids}
+                self._inventory_roots = sorted(roots, key=lambda item: item[0] not in shared)
+                self._shared_count = len(shared)
+            end = min(max(offset + 192, self._shared_count), len(roots))
+            roots = self._inventory_roots[offset:end]
+        for root_id, scopes in roots:
             paths = {}
             simple = {}
             shapes = {}
@@ -245,6 +263,9 @@ class StockArchive:
             if paths:
                 for scope in scopes:
                     result[scope] = {"root": self.prefabs[root_id].peek_name(), "sizes": paths, "simple": simple, "shapes": shapes}
+        if offset is not None:
+            return {"models": result, "total": len(self.prefab_paths),
+                    "next": end if end < len(self.prefab_paths) else None}
         return result
 
     def find(self, kind, name, scope):
@@ -418,6 +439,8 @@ def main():
             eof = True
         elif query["kind"] == "MeshInventory":
             scans.append((query["id"], archive.mesh_inventory(query["name"] == "*")))
+        elif query["kind"] == "MeshInventoryPage":
+            scans.append((query["id"], archive.mesh_inventory(True, int(query["name"]))))
         else:
             try:
                 reply(query["id"], value=archive.read(query))
