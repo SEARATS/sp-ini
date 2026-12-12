@@ -1,4 +1,4 @@
-import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
+import {assemblyMembers,meshAssembly,trackedAssemblies} from "./kitbash-assemblies";
 import {meshPartTags,meshCategories} from "./kitbash-category";
 import {geometryTags,shapeDistance} from "./kitbash-profile";
 import {inventoryParts} from "./kitbash-inventory";
@@ -14,9 +14,9 @@ const collections={
   hulls:{label:"Hulls",family:"Vessels"},aircraft:{label:"Aircraft",family:"Aircraft"},
   munitions:{label:"Munitions",family:"Ammunition"},ground:{label:"Ground vehicles",family:"Land units"},statics:{label:"Statics",family:"Land units"}
 };
-type Tab=keyof typeof collections|"parts"|"kit";
+type Tab=keyof typeof collections|"assemblies"|"parts"|"kit";
 const collection=()=>collections[state.tab as keyof typeof collections];
-const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":"Submeshes");
+const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":state.tab==="assemblies"?"Subassemblies":"Submeshes");
 function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
@@ -164,7 +164,7 @@ function observeThumbs() {
 }
 function header() {
   app.innerHTML='<header class="mast"><div class="brand">'+icon("library")+'<h1>Mesh browser</h1></div>'+
-    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["statics","Statics"],["parts","Submeshes"],["kit","My kit"]].map(([id,label])=>
+    '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["statics","Statics"],["parts","Submeshes"],["assemblies","Subassemblies"],["kit","My kit"]].map(([id,label])=>
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
 }
@@ -268,10 +268,17 @@ function facetFilter(facet:Facet,label:string,values:string[]) {
   return '<section class="rule-tile" data-facet="'+facet+'"><div class="rule-heading"><strong>'+esc(label)+'</strong><button data-act="addRule" aria-expanded="false" aria-controls="picker-'+facet+'" aria-label="Add rule for '+esc(label)+'" title="Add rule" '+(locked?"disabled":"")+'>'+icon("add")+'</button></div>'+
     toggle+'<div class="rule-chips">'+(locked?'':ruleChips(facet))+'</div><div hidden id="picker-'+facet+'" class="rule-picker"><input type="search" aria-label="Search '+esc(label)+'" placeholder="Search '+esc(label.toLowerCase())+'…"><div class="nation-list">'+rows+'</div></div></section>';
 }
+let assemblyGroups:ReturnType<typeof trackedAssemblies>=[];
 function library() {
   cancelDetail();detail=selected=undefined;header();
   const units=collection(),kit=state.tab==="kit";
   if ((!units || needsMetrics()) && (inventory==="idle" || (inventory==="ready" && state.order==="size" && !inventorySized))) {inventory="loading";api.postMessage({type:"inventory",withSizes:state.order==="size"});}
+  if (state.tab==="assemblies") {
+    assemblyGroups=trackedAssemblies(entries);
+    $("workspace").innerHTML='<div class="library-title"><h2>Subassemblies</h2></div><div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search subassemblies" placeholder="Search subassemblies or members…" value="'+esc(state.query)+'"></label></div>'+
+      facetFilter("sources","Sources",assemblyGroups.map(g=>g.source))+'<div id="results"></div>';
+    drawCards();persist();return;
+  }
   const pool=entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
   const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
@@ -300,6 +307,18 @@ function library() {
 }
 const pageSize=24;
 function drawCards() {
+  if (state.tab==="assemblies") {
+    const terms=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
+    const groups=assemblyGroups.filter(g=>{
+      if (state.vanillaOnly ? g.source!=="Vanilla" : !matchesRule(state.sources,g.source)) return false;
+      const text=[g.name,g.root,g.source,...g.members.flatMap(m=>[m.label,m.part.mesh])].join(" ").toLowerCase();
+      return terms.every(t=>text.includes(t));
+    });
+    $("results").innerHTML='<div class="result-bar">'+num(groups.length)+' subassemblies'+(inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':'')+'</div>'+
+      (groups.length ? '<div class="cards">'+groups.map(g=>'<article class="card"><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+'</span></div>'+
+        g.members.map(m=>btn("inspect",m.label,"go-to-file","secondary",'data-id="'+m.part.id+'"')).join(" ")+'</article>').join("")+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
+    persist();return;
+  }
   const count=[...(state.vanillaOnly ? ["Vanilla"] : [...state.sources.include,...state.sources.exclude]),...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.category.include,...state.category.exclude,...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
   const {parts,sourceTotal}=filtered();
