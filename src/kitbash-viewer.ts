@@ -179,6 +179,7 @@ function findSimilar(part:KitPart) {
 }
 let sortedKey="",sortedParts:KitPart[]=[];
 let searchFields=new WeakMap<KitPart,string>();
+let sourcePool:{sorted:KitPart[];key:string;pool:KitPart[];total:number};
 function filtered() {
   const key=JSON.stringify([state.tab,state.order,state.descending,state.seed]);
   if (key!==sortedKey) {
@@ -187,10 +188,12 @@ function filtered() {
     sortedKey=key;
   }
   const tokens=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
-  let sourceTotal=0;
-  const parts=sortedParts.filter(p=>{
-    if (state.vanillaOnly ? p.source!=="Vanilla" : !matchesRule(state.sources,p.source)) return false;
-    sourceTotal++;
+  const sourceKey=JSON.stringify([state.vanillaOnly,state.sources,state.stackNear]);
+  if (sourcePool?.sorted!==sortedParts || sourcePool.key!==sourceKey) {
+    const pool=sortedParts.filter(p=>state.vanillaOnly ? p.source==="Vanilla" : matchesRule(state.sources,p.source));
+    sourcePool={sorted:sortedParts,key:sourceKey,pool,total:state.tab==="parts"?meshStacks(pool,!!state.stackNear).length:pool.length};
+  }
+  const parts=sourcePool.pool.filter(p=>{
 
     if (!collection() && !matchesRule(state.meshRole,meshRole(p))) return false;
     if (!collection() && !matchesRule(state.meshDetail,meshDetail(p.mesh))) return false;
@@ -213,7 +216,7 @@ function filtered() {
     }
     return tokens.every(t=>fields.includes(t));
   });
-  return {parts,sourceTotal};
+  return {parts,sourceTotal:sourcePool.total};
 }
 const orders={name:"Name",size:"Size",count:"Parts",random:"Random"};
 function sortControls(options:Record<string,string>) {
@@ -373,7 +376,7 @@ function drawCards() {
   const pagination='<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
   for (const b of $("workspace").querySelectorAll<HTMLButtonElement>('[data-act="copyKit"],[data-act="draftKit"]')) b.disabled=!saved.size || Boolean(missing);
-  $("results").innerHTML='<div class="result-bar"><span>'+num(filteredParts.length)+(state.tab==="parts"?' / '+num(sourceTotal):'')+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":"saved parts"))+
+  $("results").innerHTML='<div class="result-bar"><span>'+num(cards.length)+(state.tab==="parts"?' / '+num(sourceTotal):'')+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":"saved parts"))+
     ((!collection() || needsMetrics()) && inventory==="loading"?' · Reading model contents…':(!collection() || needsMetrics()) && inventory==="error"?' · Model inventory unavailable':'')+'</span>'+pagination+'</div>'+
     (missing && inventory==="ready"?'<div class="unavailable-kit">'+num(missing)+' saved references unavailable. '+btn("forgetMissing","Remove unavailable references","close")+'</div>':"")+
     (slice.length ? '<div class="cards">'+slice.map(p=>{
