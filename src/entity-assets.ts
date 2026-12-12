@@ -2,7 +2,8 @@ import { posix as path } from "node:path";
 import { createHash } from "node:crypto";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { PNG } from "pngjs";
-import { Catalog } from "./catalog";
+import { Catalog, uriKey } from "./catalog";
+import { usesAirbaseRadarAtlas } from "./kitbash-material-key";
 import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
 import { MeshFiles } from "./meshes";
@@ -160,6 +161,12 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     part.materialName = material.value;
     const usesHullMaterial = material.value.toLowerCase() === definitions[0].material?.value.toLowerCase();
     const override = paintTexture(paint,part.id,usesHullMaterial);
+    const donor=catalog.filesByUri.get(uriKey(uri));
+    if (!override && donor && usesAirbaseRadarAtlas({source:donor.source,rel:donor.rel,mesh:mesh.value,
+        material:material.value,materialFolder:path.dirname(matScope),diffuse:field(mesh.section,"materialtexturediffuse")?.value})) {
+      warnings.add("Showing airbase_1_radar untextured because its stock ship atlas does not match the mesh UVs.");
+      return;
+    }
     const textureKey = JSON.stringify([matScope,override,field(mesh.section,"materialtexturediffuse")?.value]);
     const newTexture = !textures.has(textureKey);
     if (newTexture) {

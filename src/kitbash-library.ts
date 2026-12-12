@@ -28,9 +28,11 @@ export function donorNations(doc:ReturnType<typeof parse>) {
 export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPart[] {
   const sections=new Map(doc.sections.map(section=>[section.name.toLowerCase(),section]));
   const models=sections.get("models");
-  if (!models) return [];
+  // Cargo modules declare their own model and material paths without a [Models] section.
+  const modules=!models && /(?:^|[\\/])systems[\\/]cargo\.ini$/i.test(file.rel);
+  if (!models && !modules) return [];
   const submodels=sections.get("submodels");
-  const declared=new Set((submodels?.keys ?? models.keys.filter(k=>/^submodel(?:\d|_)/i.test(k.name))).map(k=>k.value.toLowerCase()));
+  const declared=new Set((submodels?.keys ?? models?.keys.filter(k=>/^submodel(?:\d|_)/i.test(k.name)) ?? []).map(k=>k.value.toLowerCase()));
   const donor=path.basename(file.rel.replaceAll("\\","/")).replace(/\.ini$/i,"");
   const category=file.rel.toLowerCase().replaceAll("\\","/").split("/").at(-2);
   const general=doc.sections.find(s=>/^general$/i.test(s.name));
@@ -48,10 +50,11 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
   const parts:KitPart[]=[];
   for (const section of sections.values()) {
     const body=section===models;
-    if (!body && !declared.has(section.name.toLowerCase())) continue;
+    if (!modules && !body && !declared.has(section.name.toLowerCase())) continue;
     const mesh=body ? field(models,"resourcesmesh") ?? field(models,"mesh") : field(section,"mesh");
     if (!mesh?.value || /^dummy$/i.test(mesh.value)) continue;
     const alternate=!body && field(section,"rootmesh")?.value && field(section,"resourcesmeshfolder")?.value;
+    if (modules && !alternate) continue;
     const folder=(alternate ? field(section,"resourcesmeshfolder") : field(models,"resourcesfolder"))?.value ?? "";
     const root=(alternate ? field(section,"rootmesh") : field(models,"resourcesroot") ?? field(models,"resourcesmesh"))?.value ?? "";
     if (!root) continue;
@@ -62,7 +65,7 @@ export function donorMeshes(file:CatalogFile,doc:ReturnType<typeof parse>):KitPa
     const id=createHash("sha256").update(JSON.stringify([file.uri,section.name,mesh.value])).digest("hex").slice(0,32);
     parts.push({id,nations,groundVehicle,airfield,landSubtype,mesh:mesh.value,section:section.name,donor,source:file.source,family,uri:file.uri,rel:file.rel,
       line:section.source?.line ?? section.line,sourceUri:section.source?.uri,
-      root,folder,primary:alternate ? {folder:field(models,"resourcesfolder")?.value ?? "",root:field(models,"resourcesroot")?.value ?? field(models,"resourcesmesh")?.value ?? ""} : undefined,
+      root,folder,primary:alternate && models ? {folder:field(models,"resourcesfolder")?.value ?? "",root:field(models,"resourcesroot")?.value ?? field(models,"resourcesmesh")?.value ?? ""} : undefined,
       material,materialFolder,diffuse,scale,specular:field(section,"materialtexturespecular")?.value,
       normal:field(section,"materialtexturenormal")?.value,role:body ? "Body" : "Submodel"});
   }
