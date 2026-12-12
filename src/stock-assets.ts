@@ -27,7 +27,7 @@ export function stockHierarchies(stock:StockAssets) {
     return roots.get(stem);
   };
 }
-type StockTypes = { MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+type StockTypes = { MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;
@@ -88,7 +88,7 @@ export class StockAssets {
         });
       };
       const persist=this.previewCache && ["MeshGeometry","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
-      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventory"?"stock-inventory-v5":"stock-preview-v1",stamp,key],read) : read();
+      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":"stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
     }
@@ -98,7 +98,7 @@ export class StockAssets {
 
 const decode = (image: StockImage) => PNG.sync.read(Buffer.from(image.png, "base64"));
 const field = (section, name: string) => section?.keys.find(k => k.name.toLowerCase() === name)?.value;
-const materialDoc = (m: StockMaterial) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
+export const materialDoc = (m: Pick<StockMaterial,"shader"|"floats">) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
 export async function stockDiffuse(stock: StockAssets, name: string, scope: string, fullTextures=false) {

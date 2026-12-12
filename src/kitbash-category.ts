@@ -69,7 +69,10 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   if (/\bwind *(?:shields?|screens?)\d*\b/.test(name)) tags.push("Windshields");
   if (/\b(?:tail|main)?rotor(?:s|hub|disc|blade|shaft)?\d*\b/.test(name)) tags.push("Rotors");
   if (/\bcranes?\d*\b/.test(name)) tags.push("Cranes");
-  if (/\b(?:buildings?|warehouses?|hangars?|high *rises?|houses?|barracks|terminals?|autogen \w+ (?:small|medium|large) city)(?:\d+| (?:[a-d]|\d+|lod\d*|small|medium|large))*$/.test(name)) tags.push("Buildings");
+  const buildingName=name.replace(/(?: (?:blue|red|green|grey|gray|low|old|small|large|medium|lod\d*|[a-d]|\d+[a-d]?))*$/,"");
+  const structure=/\b(?:buildings?|warehouses?|hangars?|high *rises?|houses?|housing|residential|offices?|apartments?|hospitals?|huts?|hotels?|church(?:es)?|blockhouses?|garages?|barns?|barracks|terminals?|factories|factory|shops?|schools?|substations?)\d*$/;
+  const generated=/\bautogen\b/.test(scope) && /\b(?:cit(?:y|ies)|cityblock|downtown|market|hall|farm|industrial|commercial|manufacturing|administration|colonial|village|placeholderbuilding|skyscraper|urban density|block \d+ stores|highrise \d+ stores)s?\d*$/.test(buildingName);
+  if (structure.test(buildingName) || generated) tags.push("Buildings");
   cachedTags.set(part,tags);
   return tags;
 }

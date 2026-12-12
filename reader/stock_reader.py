@@ -295,18 +295,23 @@ class StockArchive:
             if not renderer:
                 return None
             images = []
+            shaders = []
             for binding in renderer.read().m_Materials:
                 image = None
+                settings = None
                 if binding.m_PathID:
                     material = binding.read()
                     slots = dict(material.m_SavedProperties.m_TexEnvs)
-                    terrain_decal = material.m_Shader.read().m_ParsedForm.m_Name == "Nils/Terrain/Terrain Decal"
+                    shader = material.m_Shader.read().m_ParsedForm.m_Name
+                    settings = {"shader": shader, "floats": dict(material.m_SavedProperties.m_Floats)}
+                    terrain_decal = shader == "Nils/Terrain/Terrain Decal"
                     for key in (("_Texture1",) if terrain_decal else ()) + ("_BaseMap", "_BaseColorMap", "_MainTex"):
                         slot = slots.get(key)
                         if slot and slot.m_Texture.m_PathID and slot.m_Texture.type.name == "Texture2D":
                             image = self.image(slot.m_Texture.read())
                             break
                 images.append(image)
+                shaders.append(settings)
             if not any(images):
                 return None
             counts = []
@@ -315,7 +320,7 @@ class StockArchive:
                 handler = MeshHandler(source.read().m_Mesh.read())
                 handler.process()
                 counts = [len(tris) * 3 for tris in handler.get_triangles()]
-            return {"images": images, "counts": counts}
+            return {"images": images, "counts": counts, "shaders": shaders}
         if kind == "MeshOwners":
             return self.mesh_owners(name)
         if kind in ("Mesh", "MeshGeometry", "MeshExists"):
