@@ -1,3 +1,4 @@
+import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
 import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
@@ -61,7 +62,7 @@ let scanned = new Map<string, PublishDiagnosticsParams>();
 let scanRevision = 0;
 const openModels = new Map();
 const stock = new StockAssets();
-connection.onShutdown(() => stock.close());
+connection.onShutdown(async () => {stock.close();await catalogCache?.save();});
 process.on('exit', () => stock.close());
 const meshes = new MeshFiles(uri => openModels.get(uriKey(uri)));
 const materials = new Materials(uri => {
@@ -70,6 +71,7 @@ const materials = new Materials(uri => {
 let catalog = new Catalog(), options, folders;
 let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
+let catalogCache:CatalogCache;
 let building, requested = 0;
 let missing=defaultMissingEntries;
 let versionedEdits = false;
@@ -121,11 +123,12 @@ function refresh() {
       const revision = requested;
       const content = await roots(options, folders, [...documentGames]);
       const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
-      const nextIndexes=await analysisIndexes(content,options,local[0],local);
+      const nextIndexes=await analysisIndexes(content,options,local[0],local,catalogCache);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (revision !== requested) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
+      catalogCache.scheduleSave();
       indexes=nextIndexes;
       const next=catalog=indexes.full;
       invalidateNavigation();
@@ -164,6 +167,7 @@ connection.onInitialize(params => {
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
   missing=new MissingEntries(options.missingEntries);
+  catalogCache=new CatalogCache(options.previewCacheDirectory);
   meshes.previewCache = new PreviewCache(options.previewCacheDirectory,options.previewCache);
   stock.previewCache=meshes.previewCache;
   folders = params.workspaceFolders || (params.rootUri ? [{ uri: params.rootUri }] : []);

@@ -1,3 +1,4 @@
+import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -19,10 +20,10 @@ import { analysisScope, roots, type ContentRoot, type SearchOptions } from "./ro
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import type { Diagnostic } from "vscode-languageserver";
 
-export async function analysisIndexes(content:ContentRoot[],options:SearchOptions,project?:string,folders:string[]=[]) {
+export async function analysisIndexes(content:ContentRoot[],options:SearchOptions,project?:string,folders:string[]=[],cache?:CatalogCache) {
   const scope=analysisScope(options,project,content,folders);
   const filtered=scope.active ? {index:new Catalog(options.dllMods),excludes:scope.excludes} : undefined;
-  const full=await buildCatalog(content,options.dllMods,filtered);
+  const full=await buildCatalog(content,options.dllMods,filtered,cache);
   return {full,checked:filtered?.index ?? full,excludes:scope.excludes};
 }
 type Indexes=Awaited<ReturnType<typeof analysisIndexes>>;
