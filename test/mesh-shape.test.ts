@@ -24,7 +24,7 @@ test("stock component tags distinguish the part from nearby equipment and effect
     ["ara_cl_belgrano_boats_d","Boats"],["civ_fv_fishingboat_a","Boats"],
     ["civ_fv_crabboat_coll_hull1","Collider"],["Colliders/hull","Collider"],
     ["ship_funnel","Funnel"],["ship_rudder_left_d","Rudder"],["ship_prop_l01","Prop"],["plane_prop_disc_lod2","Prop"]
-  ]) assert.deepEqual(meshPartTags(rawMesh("ships/unit",mesh)),[tag]);
+  ]) assert.ok(meshPartTags(rawMesh("ships/unit",mesh)).includes(tag));
   for (const name of ["boat_hangars","gun_barrel_netting","ship_propwash","ship_funnelsmoke","civ_fv_crabboat_lights"])
     assert.equal(meshCategory(rawMesh("ships/unit",name)),undefined);
 });
@@ -33,6 +33,19 @@ test("cavitation always carries the VFX tag, including dedicated emitter resourc
   for (const part of [rawMesh("ships/crabboat","civ_fv_crabboat_cavitation"),rawMesh("emitters/cavitation","quad")])
     assert.deepEqual([...meshPartTags(part)].sort(),["Cavitation","VFX"]);
   assert.deepEqual(meshPartTags(rawMesh("ships/crabboat","prop")),["Prop"]);
+});
+
+test("environment and variant tags preserve their parent categories and mesh scope",()=>{
+  const tags=(root:string,name:string)=>meshPartTags(rawMesh(root,name));
+  for (const name of ["HighAltitudeClouds","Overcast_Bottom","Overcast_Top"]) assert.deepEqual(tags("environment/skyspheregeo",name),["Clouds","VFX"]);
+  assert.deepEqual(tags("environment/skyspheregeo","SkySpereGeo"),[]);
+  for (const name of ["plan_ssn_han_emergencyblow","es_ssk_delfin_emergency_blow"]) assert.deepEqual(tags("ships/unit",name),["Emergency blow","VFX"]);
+  assert.deepEqual(tags("ships/unit","es_ssk_delfin_bubbles"),["Bubbles","VFX"]);
+  assert.deepEqual(tags("environment/unit","LightshaftPlane"),["Lights"]);
+  assert.deepEqual(tags("terrain/unit","pine_trees"),["Trees","Vegetation"]);
+  assert.deepEqual(tags("ships/unit","civ_fv_fishingboat_b_boats_d"),["Boats","Damage model"]);
+  assert.deepEqual(tags("aircraft/unit","usn_a-4b_d1"),["Damage model"]);
+  assert.deepEqual(tags("terrain/unit","runway_decal"),["Decals"]);
 });
 
 test("Crew identifies people independently of their donor and nearby equipment",()=>{
