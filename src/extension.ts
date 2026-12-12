@@ -20,6 +20,7 @@ import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
+import {registerKitbashBrowser} from "./kitbash-editor";
 let client;
 let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
 
@@ -68,7 +69,7 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+  return { previewCache:config.get<import("./preview-cache").PreviewCacheSettings>("previewCache"), exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
     gameSettings:gameSettings?.value,imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
@@ -142,6 +143,8 @@ async function activate(context) {
         }
       } });
   await client.start();
+  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),indexed.event,
+    listener=>client.onNotification("seapower/thumbnailProgress",listener));
   const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
   context.subscriptions.push(gameSettings.onChange(sendGameSettings));
   sendGameSettings();
@@ -225,6 +228,8 @@ async function activate(context) {
     vscode.commands.registerCommand("seapower-ini.refresh", async () => { reloadModels.fire(); void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration("seapowerIni.workshopDirectories")) void protectCustomWorkshopFolders();
+      if (event.affectsConfiguration("seapowerIni.previewCache"))
+        void client.sendNotification("seapower/previewCache",options().previewCache);
       if (event.affectsConfiguration(precisionSetting))
         void client.sendNotification("seapower/exportPrecision", options().exportPrecision);
       if (event.affectsConfiguration("files.readonlyExclude")) void client.sendNotification("seapower/referenceAccess",options().referenceExceptions);

@@ -2,7 +2,7 @@ import * as vscode from "vscode";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {randomUUID} from "node:crypto";
-import {children,isModImport,orderedSources,roots,type SearchOptions} from "./roots";
+import {children,isModImport,orderedSources,roots,workshopTitle,type SearchOptions} from "./roots";
 import type {ImportUsage} from "./import-usage";
 import {referenceOrigin} from "./previews";
 import {referenceLocked,setImportAccess} from "./reference-access";
@@ -83,7 +83,7 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
       for (const folder of current) add(folder.uri.fsPath,"Misc");
       const items=await Promise.all([...names].map(async ([dir,type])=>{
         const info=await fs.readFile(path.join(dir,"_info.ini"),"utf8").catch(()=>"");
-        const name=/^\s*Name\s*=\s*([^\r\n;#]+)/im.exec(info)?.[1].trim() || path.basename(dir);
+        const name=(type==="Workshop" ? workshopTitle(info) : /^\s*Name\s*=\s*([^\r\n;#]+)/im.exec(info)?.[1].trim()) || path.basename(dir);
         const origin=referenceOrigin(dir,opts.workshopDirectories);
         return {dir,name,type,workspace:current.some(f=>same(f.uri.fsPath,dir)),primary:same(dir,home.fsPath),
           explicit:imports.projects?.some(p=>same(p,dir)),locked:origin ? referenceLocked(vscode.Uri.file(dir)) : undefined,

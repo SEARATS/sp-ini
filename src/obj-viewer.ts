@@ -1,3 +1,4 @@
+import {perspectiveFitDistance,placeOrbitCamera} from "./preview-camera";
 import type { ModelSourceChoice } from "./entity-resources";
 import { previewFbx } from "./fbx-scene";
 import { loadObjDiffuseMaps, previewObj } from "./obj-geometry";
@@ -23,7 +24,7 @@ import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lig
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; particles?:boolean; particleRenderMode?:"particles"|"widget"; hiddenEmitters?:string[]; particleTreeOpen?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; particles?:boolean; particleRenderMode?:"particles"|"widget"; hiddenEmitters?:string[]; particleTreeOpen?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; loadout?:string; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -379,11 +380,12 @@ modeSelect.onchange = () => {
   }
   changed();
 };
-let selectedEntity = saved?.entity, selectedAppearance = saved?.appearance;
+let selectedEntity = saved?.entity, selectedAppearance = saved?.appearance, selectedLoadout=saved?.loadout;
 let selectedSources:Record<string,string> = saved?.modelSources ?? {};
 let initializedEntity = saved?.entity;
 const picker = document.querySelector<HTMLElement>("#entity-pickers");
 const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appearanceSelect = picker.querySelector<HTMLSelectElement>("#appearance");
+const loadoutSelect=picker.querySelector<HTMLSelectElement>("#loadout");
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
 const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
 const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
@@ -521,11 +523,11 @@ function changed() {
   const doorPoses=Object.fromEntries([...doorStates].map(([id,s])=>[id,s.value]));
   vscode.setState({...settings, mode, doorPoses, animations:animationToggle.checked, particles:particleToggle.checked,
     particleRenderMode:particleMode.value==="debug" ? "widget" : "particles", hiddenEmitters:[...hiddenEmitters], particleTreeOpen:particleTree.open,
-    aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, modelSources:selectedSources});
+    aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, loadout:selectedLoadout, modelSources:selectedSources});
 }
 document.getElementById("export-obj").onclick = () => vscode.postMessage({type:"exportTexturedObj"});
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
-appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,modelSources:selectedSources});
+loadoutSelect.onchange = appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,loadout:loadoutSelect.value,modelSources:selectedSources});
 function showModelSources(choices: ModelSourceChoice[]) {
   selectedSources = Object.fromEntries(choices.filter(c=>c.selected).map(c=>[c.key,c.selected]));
   const sources = document.querySelector<HTMLDetailsElement>("#model-sources");
@@ -545,7 +547,7 @@ function showModelSources(choices: ModelSourceChoice[]) {
         if (select.value) selectedSources[choice.key] = select.value;
         else delete selectedSources[choice.key];
         changed();
-        vscode.postMessage({type:"selectEntity",entity:selectedEntity,appearance:selectedAppearance,modelSources:selectedSources});
+        vscode.postMessage({type:"selectEntity",entity:selectedEntity,appearance:selectedAppearance,loadout:selectedLoadout,modelSources:selectedSources});
       };
       label.append(select);
       item.append(label);
@@ -784,10 +786,8 @@ function render() {
 
 function frame(fitVisibleRoutes=false) {
   const extent = fitVisibleRoutes && active && settings.objects && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
-  const halfAngle = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
-  const distance = Math.max(extent.radius,0.001) * 1.1 / Math.sin(halfAngle);
-  controls.target.copy(extent.center);
-  camera.position.set(1, 0.65, 1).normalize().multiplyScalar(distance).add(extent.center);
+  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001));
+  placeOrbitCamera(camera,controls,extent.center,distance);
   camera.near = bounds.radius / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
   controls.maxDistance = camera.far / 2;
@@ -1106,8 +1106,8 @@ window.addEventListener("message", ({ data }) => {
   if (data.type === "entityChoices") {
     outline.querySelector("summary").textContent = "Entity hierarchy";
     document.getElementById("arc-filter").hidden = false;
-    selectedEntity = data.entity; selectedAppearance = data.appearance;
-    for (const [select,choices,value] of [[entitySelect,data.entities,selectedEntity],[appearanceSelect,data.appearances,selectedAppearance]] as const) {
+    selectedEntity = data.entity; selectedAppearance = data.appearance; selectedLoadout=data.loadout;
+    for (const [select,choices,value] of [[entitySelect,data.entities,selectedEntity],[appearanceSelect,data.appearances,selectedAppearance],[loadoutSelect,data.loadouts ?? [],selectedLoadout]] as const) {
       if (choices.length!==select.length || choices.some((c,i)=>select.options[i].value!==c.id || select.options[i].text!==c.label))
         select.replaceChildren(...choices.map(c=>new Option(c.label,c.id)));
       if (select.value!==(value || "")) select.value=value || "";
@@ -1117,6 +1117,7 @@ window.addEventListener("message", ({ data }) => {
     entitySelect.disabled = data.entities.length === 1;
     const appearanceLabel = picker.querySelector<HTMLLabelElement>("#appearance-label");
     appearanceLabel.textContent = data.appearances.some(c=>/^squadron/i.test(c.id)) ? "Squadron" : "Variant";
+    picker.querySelector<HTMLElement>("#loadout-label").hidden=loadoutSelect.hidden=!data.loadouts?.length;
     appearanceLabel.hidden = appearanceSelect.hidden = !data.appearances.length;
     return;
   }
@@ -1157,4 +1158,4 @@ window.addEventListener("message", ({ data }) => {
   lastModelSource = {data,layout};
   if (controls) void load(data, layout);
 });
-vscode.postMessage({ type: "ready",entity:selectedEntity,appearance:selectedAppearance,modelSources:selectedSources });
+vscode.postMessage({ type: "ready",entity:selectedEntity,appearance:selectedAppearance,loadout:selectedLoadout,modelSources:selectedSources });

@@ -146,6 +146,8 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
+      {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
       { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
       {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
@@ -340,6 +342,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.findSimilarMesh","when":"false"},
         { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini" },
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
@@ -413,6 +416,7 @@
         }
       ],
       "webview/context": [
+        {"command":"seapower-ini.findSimilarMesh","when":"webviewId == seapower-ini.kitbash && kitbashSimilarId","group":"navigation"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "spIniExportUri =~ /[.]blend$/i", "group": "seapower@0" },
         {"command":"seapower-ini.promoteFormHeader","when":"spIniFormHeading","group":"seapower@0"},
         { "command": "seapower-ini.exportIniData", "when": "spIniExportUri", "group": "seapower@0" },
@@ -519,6 +523,20 @@
           "default": "obj",
           "scope": "resource",
           "description": "Default format for exporting INI-referenced meshes from a Blender file."
+        },
+        "seapowerIni.previewCache.meshMiB": {
+          "type": "integer",
+          "scope": "machine",
+          "minimum": 0,
+          "default": 256,
+          "description": "Disk space in MiB for cached mesh previews. Set to 0 to disable this cache."
+        },
+        "seapowerIni.previewCache.textureMiB": {
+          "type": "integer",
+          "scope": "machine",
+          "minimum": 0,
+          "default": 256,
+          "description": "Disk space in MiB for cached texture previews. Set to 0 to disable this cache."
         },
         "seapowerIni.blenderPath": {
           "type": "string",

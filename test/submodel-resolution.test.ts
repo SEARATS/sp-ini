@@ -29,9 +29,9 @@ test("unresolved packed mesh stays invisible and its two-field fix uses the real
   const stock={read:async(kind,name,scope)=>{
     if (kind==="MeshOwners") return [correct];
     if (kind==="MeshExists") return scope===correct;
-    if (kind==="Mesh") {
+    if (kind==="MeshGeometry") {
       requests.push(scope);
-      if (scope===correct) return {obj:"o wp_ural\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3"};
+      if (scope===correct) return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
     }
   }} as StockAssets;
   assert.equal(await geometry(text,stock),undefined);
@@ -51,10 +51,28 @@ test("primary mesh takes precedence over a valid alternate",async()=>{
   const requested=[];
   const stock={read:async(kind,name,scope)=>{
     requested.push(scope);
-    return {obj:"o wp_ural\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3"};
+    return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
   }} as StockAssets;
   assert.equal(await geometry(text,stock),0);
   assert.deepEqual(requested,[native]);
+});
+
+test("INI and kitbash assemblies retain packed scale and respect local INI overrides",async()=>{
+  const source=["[Models]","ResourcesFolder=aircraft/","ResourcesRoot=test","ResourcesMesh=Body",
+    "[Submodels]","A=Canopy","B=Antenna","C=Cover",
+    "[Canopy]","Mesh=Glass","[Antenna]","Parent=Canopy","Mesh=Stem",
+    "ResourcesMeshFolder=shared/","RootMesh=extras","[Cover]","Parent=Canopy","Mesh=Glass","Scale=2,3,4"].join("\n");
+  const stock={directory:"game",read:async(kind,name,scope)=>{
+    const names=scope==="aircraft/test" ? ["Body","Glass"] : ["Stem"];
+    if (kind==="MeshHierarchy") return names.map(path=>({path,scale:path==="Glass" ? [0.125,0.125,0.125] : path==="Stem" ? [0.25,0.25,0.25] : [1,1,1]}));
+    if (kind==="MeshGeometry" && names.includes(name)) return {positions:"",uvs:""};
+  }} as StockAssets;
+  for (const mode of [undefined,"kitbash"] as const) {
+    const scene=await entityAssets(parse(source),uri,catalog,meshes,undefined,stock,{},{
+      groups:new Map(),choices:[],blender:undefined,needsBlender:false
+    },new AbortController().signal,undefined,undefined,mode);
+    assert.deepEqual(scene.parts.map(p=>p.scale),[[1,1,1],[0.125,0.125,0.125],[2,2,2],[2,3,4]]);
+  }
 });
 
 test("moving the registration fixes preview parenting and keeps INI sections and annotations intact",()=>{

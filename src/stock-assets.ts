@@ -11,10 +11,27 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
-type StockTypes = { MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+export interface StockMeshNode {
+  path:string; name:string; parent:number; drawable:boolean;
+  position:[number,number,number]; scale:[number,number,number]; quaternion:[number,number,number,number];
+}
+export function stockMeshNode(nodes:StockMeshNode[],name:string) {
+  return nodes.find(node=>node.path===name) ?? (nodes[0]?.name===name ? nodes[0] : undefined);
+}
+// Keep a hierarchy for the duration of a build, even if geometry reads evict it
+// from the stock reader's small request cache.
+export function stockHierarchies(stock:StockAssets) {
+  const roots=new Map<string,Promise<StockMeshNode[]>>();
+  return (stem:string)=>{
+    if (!roots.has(stem)) roots.set(stem,stock.read("MeshHierarchy","*",stem).then(nodes=>nodes ?? []));
+    return roots.get(stem);
+  };
+}
+type StockTypes = { MeshInventoryPage:{models:StockTypes["MeshInventory"];total:number;next:number|null}, MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;
+  previewCache?:import("./preview-cache").PreviewCache;
   private stamp = "";
   private process?: ChildProcessWithoutNullStreams;
   private id = 0;
@@ -61,15 +78,23 @@ export class StockAssets {
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
     const key = JSON.stringify([kind,name,scope,fullTextures]);
     if (!this.cache.has(key)) {
-      const child = this.process || this.start(directory);
-      const id = ++this.id;
-      const result = new Promise<unknown>(resolve => {
-        const timer = setTimeout(() => { if (this.process === child) this.close(); }, 90000);
-        this.pending.set(id, value => { clearTimeout(timer); resolve(value); });
-        child.stdin.write(JSON.stringify({id, kind, name, scope, fullTextures}) + "\n");
-      });
+      const read=()=>{
+        if (this.directory!==directory || this.stamp!==stamp) return Promise.resolve(undefined);
+        const child=this.process || this.start(directory),id=++this.id;
+        return new Promise<unknown>(resolve=>{
+          // A full inventory reads every model before returning one response.
+          const timer=setTimeout(()=>{if (this.process===child) this.close();},kind==="MeshInventory" || kind==="MeshInventoryPage"?300000:90000);
+          this.pending.set(id,value=>{clearTimeout(timer);resolve(value);});
+          child.stdin.write(JSON.stringify({id,kind,name,scope,fullTextures})+"\n");
+        });
+      };
+      const persist=this.previewCache && ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
+      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventoryPage"?"stock-inventory-page-v3":kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":kind==="MaterialDiffuse"?"stock-material-v2":"stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
+      if (kind==="MeshInventoryPage") void result.then(value=>{
+        if (!value && this.cache.get(key)===result) this.cache.delete(key);
+      });
     }
     return await this.cache.get(key) as StockTypes[K];
   }
@@ -77,12 +102,15 @@ export class StockAssets {
 
 const decode = (image: StockImage) => PNG.sync.read(Buffer.from(image.png, "base64"));
 const field = (section, name: string) => section?.keys.find(k => k.name.toLowerCase() === name)?.value;
-const materialDoc = (m: StockMaterial) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
+export const materialDoc = (m: Pick<StockMaterial,"shader"|"floats">) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
 export async function stockDiffuse(stock: StockAssets, name: string, scope: string, fullTextures=false) {
-  const m = await stock.read("Material",name,scope,fullTextures);
-  if (m?.maps._MainTex) return diffusePreview(decode(m.maps._MainTex),materialDoc(m));
+  const m = await stock.read("MaterialDiffuse",name,scope,fullTextures);
+  if (!m) return;
+  const terrainDecal=m.shader==="Nils/Terrain/Terrain Decal";
+  const diffuse=(terrainDecal && m.maps._Texture1) || m.maps._MainTex || m.maps._BaseMap || m.maps._BaseColorMap;
+  if (diffuse) return terrainDecal ? decode(diffuse) : diffusePreview(decode(diffuse),materialDoc(m));
 }
 
 export function resolvedDiffuse(stock: StockAssets, materials: Materials, catalog, loose, name: string, scope: string) {
