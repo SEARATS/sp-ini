@@ -1,6 +1,6 @@
 import type {KitPart} from "./kitbash-library";
 
-export const meshCategories=["VFX","Cavitation","Countries","Crew","Barrel","Boats","Collider","Funnel","Rudder","Prop"] as const;
+export const meshCategories=["VFX","Cavitation","Clouds","Emergency blow","Bubbles","Lights","Vegetation","Trees","Damage model","Decals","Countries","Crew","Barrel","Boats","Collider","Funnel","Rudder","Prop"] as const;
 
 // Stock part names end in a component followed by optional side, variant and LOD markers.
 const components=[
@@ -35,10 +35,21 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   if (cached) return cached;
   const primary=meshCategory(part);
   const tags:string[]=primary ? [primary] : [];
-  if (/(?:^|[\\/_. -])cavitation\d*(?=$|[\\/_. -])/i.test([part.folder,part.root,part.mesh].join("/"))) {
-    tags.push("Cavitation");
+  const words=(s:string)=>s.replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[^a-z0-9]+/g," ");
+  const scope=words([part.folder,part.root,part.mesh].join("/")),name=words(part.mesh.split(/[\\/]/).at(-1)).trim();
+  const effects:string[]=[];
+  if (/\bcavitation\d*\b/.test(scope)) effects.push("Cavitation");
+  if (/\b(?:clouds?|overcast)\d*\b/.test(scope)) effects.push("Clouds");
+  if (/\bemergency *blow\d*\b/.test(scope)) effects.push("Emergency blow");
+  if (/\bbubbles?\d*\b/.test(scope)) effects.push("Bubbles");
+  if (effects.length) {
+    tags.push(...effects);
     if (primary!=="VFX") tags.push("VFX");
   }
+  if (/\b(?:lights?|lightshaft|searchlights?|floodlights?|navlights?|headlights?)\d*\b/.test(name)) tags.push("Lights");
+  if (/\btrees?\d*\b/.test(scope)) tags.push("Trees","Vegetation");
+  if (/\b(?:damage(?:d)?(?: *models?)?\d*|wreck(?:ed)?)\b/.test(name) || /\bd\d*(?: \d+)?(?: lod *\d+)?$/.test(name) && !/^d$/.test(name)) tags.push("Damage model");
+  if (/\bdecals?\d*\b/.test(scope)) tags.push("Decals");
   cachedTags.set(part,tags);
   return tags;
 }
