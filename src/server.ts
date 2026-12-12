@@ -253,11 +253,11 @@ connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
       hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
   });
 });
-connection.onRequest("seapower/kitInventory",async ({withSizes}:{withSizes:boolean})=>{
+connection.onRequest("seapower/kitInventory",async ({page=0}:{page?:number})=>{
   await building;
   if (kitCatalog!==catalog || !kitAssets) return {groups:[],metrics:{}};
-  const {entries,metrics}=await kitAssets.modelInventory(withSizes);
-  return packInventory(entries,metrics);
+  const {entries,metrics,more,progress}=await kitAssets.inventoryPage(page);
+  return {...packInventory(entries,metrics),more,progress};
 });
 connection.onRequest("seapower/kitMembers",async ({id,hull}:{id:string;hull:boolean},token)=>{
   const part=catalog.kitParts.get(id);
