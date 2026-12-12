@@ -1,3 +1,4 @@
+import {KitTemplates} from "./kit-templates";
 import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
@@ -26,7 +27,6 @@ import { Catalog, normalize, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import {KitAssets,stockAssemblyDimensions,type KitAssetRequest} from "./kitbash-assets";
 import {packInventory} from "./kitbash-inventory";
-import {donorMeshes} from "./kitbash-library";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
 import { colliderType, type MeshTags } from "./mesh-names";
@@ -221,26 +221,23 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
   missing=new MissingEntries(settings);
   parsed.forEach((_,uri)=>publish(uri));
 });
-let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:Promise<void>;
-connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
+let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:KitTemplates;
+connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{locale:string;vanillaOnly?:boolean},token)=>{
   await building;
   const index=catalog;
   if (kitCatalog!==index) {
     kitCatalog=index;
     kitAssets=new KitAssets(index,meshes,materials,stock);
-    kitInherited=(async ()=>{
-      for (const file of index.kitTemplates) {
-        const source=await materials.readIni(file);
-        if (!source) continue;
-        const doc=await entityDocument(source.lines.join("\n"),file.uri,index,materials).catch(()=>source);
-        if (doc) for (const part of donorMeshes(file,doc)) index.kitParts.set(part.id,part);
-      }
-    })();
+    kitInherited=new KitTemplates(index,materials);
   }
-  await kitInherited;
+  const before=index.kitParts.size;
+  await kitInherited.expand(vanillaOnly,()=>token.isCancellationRequested || index!==catalog);
+  if (token.isCancellationRequested || index!==catalog) return [];
+  // Inventory pages depend on the set of declared meshes at scan start.
+  if (index.kitParts.size!==before) kitAssets=new KitAssets(index,meshes,materials,stock);
   const lang=locale?.toLowerCase().split("-")[0] || "en";
   const localeFolder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
-  return [...index.kitParts.values()].filter(part=>!part.origin).map(part=>{
+  return [...index.kitParts.values()].filter(part=>!part.origin && (!vanillaOnly || part.source==="Vanilla")).map(part=>{
     const dictionary=({"Vessels":"vessel_names","Aircraft":"aircraft_names","Ammunition":"ammunition_names","Land units":"land_units_names"})[part.family];
     if (!dictionary) return part;
     const key=part.donor.toLowerCase();
