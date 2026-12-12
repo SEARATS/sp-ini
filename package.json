@@ -159,10 +159,6 @@
         "category": "Sea Power INI"
       },
       {
-        "command": "seapower-ini.exportTexturedObj",
-        "title": "Sea Power INI: Export Textured OBJ"
-      },
-      {
         "command": "seapower-ini.exportReferencedBlendMeshes",
         "title": "Export Referenced Meshes…",
         "category": "Sea Power INI"
@@ -264,7 +260,6 @@
       ],
       "editor/context": [
         { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
-        { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini", "group": "seapower@2" },
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
@@ -343,7 +338,6 @@
       ],
       "commandPalette": [
         {"command":"seapower-ini.findSimilarMesh","when":"false"},
-        { "command": "seapower-ini.exportTexturedObj", "when": "editorLangId == seapower-ini" },
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
         {"command":"seapower-ini.promoteHeader","when":"false"},
