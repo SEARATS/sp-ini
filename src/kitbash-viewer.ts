@@ -449,6 +449,7 @@ function tagEvidence(p:KitPart) {
     ["Dimensions (model units)",dims?.map(v=>Number(v.toPrecision(4))).join(" × ")],
     ["Geometry rules",p.shapeTags?.map(t=>({
       Simple:"32 triangles or fewer",Box:"six closed rectangular faces","Rectangular prism":"verified box geometry",
+      Cube:"box with equal edges",Triangle:"one nondegenerate triangle",Rectangle:"two right triangles mirrored through the diagonal midpoint",Square:"rectangle with equal sides",
       Long:"length ≥ 3 × width",Thin:"length ≥ 8 × thickness",Wide:"width ≥ half the length of a flat mesh",Flat:"width ≥ 4 × thickness","Flat panel":"coplanar within measurement tolerance"
     })[t]).filter(Boolean).join(" · ")],
     ["Donor INI sections",p.bindingSections?.join(", ")],["Localized names",p.localizedNames?.join(", ")]

@@ -3,9 +3,12 @@ import type {KitPart} from "./kitbash-library";
 export const meshCategories=[
   "Terrain buildings","Static installations","Docks & piers","Bridges","Airfields","Air defense sites","Runways","Hangars",
   "Cranes","Containers","Fences","Storage tanks","Chassis","Trailers","Doors","Hatches","Lights","Glass",
+  "Cargo","Vehicles","Roads","Pipes","Canvas","Netting","Detail meshes","Transparent details","Dummies",
   "Vegetation","Trees","Countries","Crew","Collider","Damage model","Decals","Serial number","Hull numbers","Modex","Flags",
   "Boats","Decks","Deck elevators","Undersides","Funnel","Rudder","Prop","Masts","Antennas","Barrel",
+  "Life rafts","Tie-downs","Signal flags","Emblems","Vents","Submarine sails","Diving planes","Periscopes","Snorkels",
   "Cockpits","Canopies","Landing gear","Wheels","Windshields","Rotors","Wings","Slats","Spoilers","Arresting hooks",
+  "Seats","Fuselages","Stabilators","Fuel tanks","Exhausts","Afterburners","Parked aircraft",
   "Ailerons","Elevators","Flaps","VFX","Cavitation","Clouds","Emergency blow","Bubbles","Funnel smoke","Smoke","Fire"
 ] as const;
 type Tag=typeof meshCategories[number];
@@ -24,7 +27,7 @@ type MeshIdentity=Pick<KitPart,"root"|"folder"|"mesh"|"groundVehicle"|"landSubty
 export function meshCategory(part:MeshIdentity) {
   const root=part.root.split(/[\\/]/).at(-1).replace(/\.(?:obj|fbx)$/i,"");
   const name=part.mesh.split(/[\\/]/).at(-1);
-  if (/(?:^|[\\/_. -])(?:colliders?|collisions?|coll?|ucx)\d*(?=$|[\\/_. -])/i.test(part.mesh)) return "Collider";
+  if (/(?:^|[\\/_. -])(?:meshcoll(?:iders?)?|colliders?|collisions?|coll?|ucx)\d*(?=$|[\\/_. -])/i.test(part.mesh)) return "Collider";
   if (/^3d_globe(?:_high[ _]poly)?$/i.test(root) && name && !/^water$/i.test(name) &&
       name.toLowerCase()!==root.toLowerCase()) return "Countries";
   // Match the figure itself, including numbered crew and LOD variants.
@@ -45,6 +48,18 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   const tags:Tag[]=primary ? [primary] : [];
   const words=(s:string)=>s.replace(/([a-z])([A-Z])/g,"$1 $2").toLowerCase().replace(/[^a-z0-9]+/g," ");
   const scope=words([part.folder,part.root,part.mesh].join("/")),name=words(part.mesh.split(/[\\/]/).at(-1)).trim();
+  const aircraft=/^aircraft[\\/]/i.test(part.folder),ship=/^ships[\\/]/i.test(part.folder);
+  // Strip export suffixes only at the end. A donor's name is not a part type.
+  const leaf=name.replace(/(?: (?:lod *\d+|d\d*|\d+))+$/,"");
+  if (/\btrans(?:parent)?\d*$/.test(leaf)) tags.push("Transparent details");
+  if (/\b(?:parts|details)\d*$/.test(leaf)) tags.push("Detail meshes");
+  if (/\bdumm(?:y|ies)\d*\b/.test(name)) tags.push("Dummies");
+  if (/\b(?:canvas|awnings?)\d*\b/.test(name)) tags.push("Canvas");
+  if (/\bnetting\b/.test(name) || ship && /\b(?:fishing )?nets$/.test(leaf)) tags.push("Netting");
+  if (/\bcargo(?: \d+x\d+(?:x\d+)?)?$/.test(leaf)) tags.push("Cargo");
+  if (!aircraft && /\b(?:vehicles?|trucks?|cars?)\d*$/.test(leaf)) tags.push("Vehicles");
+  if (/\broads?\d*$/.test(leaf)) tags.push("Roads");
+  if (/\b(?:pipes?|pipelines?)\d*$/.test(leaf)) tags.push("Pipes");
   const effects:Tag[]=[];
   if (/\bcavitation\d*\b/.test(scope)) effects.push("Cavitation");
   if (/\b(?:clouds?|overcast)\d*\b/.test(scope)) effects.push("Clouds");
@@ -52,7 +67,8 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   if (/\bbubbles?\d*\b/.test(scope)) effects.push("Bubbles");
   if (/\bfunnel *smoke\d*\b/.test(scope)) effects.push("Funnel smoke");
   if (/\b(?:engine |exhaust *)?smoke(?: *emitters?)?\d*\b/.test(name) && !/\bfunnel smoke/.test(name)) effects.push("Smoke");
-  if (/\bfire *emitters?\d*\b|\bengine fire\d*\b/.test(name)) effects.push("Fire");
+  if (/\bfire *emitters?\d*\b|\bengine fire\d*\b/.test(name) || aircraft && /\bfire(?: mesh)?(?: [lr])?$/.test(leaf)) effects.push("Fire");
+  if (aircraft && /\bafter *burners?\d*\b/.test(name)) effects.push("Afterburners");
   if (effects.length) {
     tags.push(...effects);
     if (primary!=="VFX") tags.push("VFX");
@@ -65,28 +81,45 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   const hullNumber=/\bhull *numbers?\d*\b/.test(name),modex=/\bmodex\d*\b/.test(name);
   if (hullNumber) tags.push("Hull numbers");
   if (modex) tags.push("Modex");
-  if (serial || hullNumber || modex || /\bdecals?\d*\b/.test(scope)) tags.push("Decals");
-  if (/\b(?:animated)?flags?\d*\b/.test(name)) tags.push("Flags");
+  const emblem=/\b(?:emblems?|logos?|crests?|insignia)\d*$/.test(leaf);
+  if (emblem) tags.push("Emblems");
+  const aircraftNumber=aircraft && /\bnumbers?$/.test(leaf);
+  if (serial || hullNumber || modex || emblem || aircraftNumber || /\bdecals?\d*\b/.test(scope)) tags.push("Decals");
+  const signals=ship && /\bsignals$/.test(leaf);
+  if (signals) tags.push("Signal flags");
+  if (signals || /\b(?:animated)?flags?\d*\b/.test(name)) tags.push("Flags");
   if (/\bdoors?\d*\b/.test(name)) tags.push("Doors");
   if (/\bhatch(?:es)?\d*\b/.test(name)) tags.push("Hatches");
   if (/\bcontainers?\d*\b/.test(name.replace(/\bcontainer port\b/g,""))) tags.push("Containers");
   if (/\bchassis\d*\b/.test(name)) tags.push("Chassis");
   if (/\btrailers?\d*\b/.test(name)) tags.push("Trailers");
-  if (/^ships[\\/]/i.test(part.folder)) {
+  if (ship) {
+    if (/\blife *rafts?\d*\b/.test(name)) tags.push("Life rafts");
+    if (/\btie *downs?(?: lugs?)?\d*$/.test(leaf)) tags.push("Tie-downs");
+    if (/\bvents?\d*$/.test(leaf)) tags.push("Vents");
+    if (/\bsail\d*(?: surfaced| submerged)?$/.test(leaf) && /\b(?:ss[nbgk]*|submarines?)\b/.test(scope)) tags.push("Submarine sails");
+    if (/\b(?:bow|stern|sail|dive|diving) *planes?\d*\b/.test(name)) tags.push("Diving planes");
+    if (/\bperiscopes?\d*\b/.test(name)) tags.push("Periscopes");
+    if (/\bsnorkels?\d*\b/.test(name)) tags.push("Snorkels");
     if (/\b(?:flight *)?decks?\d*\b/.test(name)) tags.push("Decks");
     if (/\belevators?\d*\b/.test(name)) tags.push("Deck elevators");
     if (/\bundersides?\d*\b/.test(name)) tags.push("Undersides");
   }
-  if (/\bmasts?\d*\b/.test(name)) tags.push("Masts");
+  if (/\b(?:(?:main|fore|aft|mizzen) *)?masts?\d*\b/.test(name)) tags.push("Masts");
   if (/\b(?:antenna[es]?|aerials?)\d*\b/.test(name)) tags.push("Antennas");
   if (/\bcanop(?:y|ies)(?:glass)?\d*\b/.test(name)) tags.push("Canopies");
   if (/\b(?:canopy)?glass\d*\b/.test(name)) tags.push("Glass");
   const wheelWell=/\bwheel *wells?\d*\b/.test(name);
   const wheel=!wheelWell && /\b(?:wheels?|tires?|tyres?)\d*\b/.test(name);
   if (/\b(?:landing *gear|undercarriage)\d*\b/.test(name) ||
-      /^aircraft[\\/]/i.test(part.folder) && (wheel || wheelWell || /\b(?:nose|main|tail)?gear\d*\b/.test(name))) tags.push("Landing gear");
-  const aircraft=/^aircraft[\\/]/i.test(part.folder);
+      aircraft && (wheel || wheelWell || /\b(?:nose|main|tail)?gear\d*\b/.test(name))) tags.push("Landing gear");
+  if ((aircraft || ship) && /\bparked$/.test(leaf)) tags.push("Parked aircraft");
+  if (/\bseats?\d*\b/.test(name)) tags.push("Seats");
   if (aircraft) {
+    if (/\bfuselages?\d*$/.test(leaf)) tags.push("Fuselages");
+    if (/\bstabilators?\d*\b/.test(name)) tags.push("Stabilators");
+    if (/\bfuel *tanks?\d*\b/.test(name) && !/\bpylons?\d*$/.test(leaf)) tags.push("Fuel tanks");
+    if (/\bexhausts?\d*\b/.test(name)) tags.push("Exhausts");
     if (/\bcockpits?\d*\b/.test(name)) tags.push("Cockpits");
     if (/\bwings?\d*\b/.test(name)) tags.push("Wings");
     if (/\bslats?\d*\b/.test(name)) tags.push("Slats");
