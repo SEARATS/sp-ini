@@ -163,7 +163,7 @@ function observeThumbs() {
   }
 }
 function header() {
-  app.innerHTML='<header class="mast"><div class="brand">'+icon("library")+'<h1>Mesh browser</h1></div>'+
+  app.innerHTML='<header class="mast">'+
     '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["statics","Statics"],["parts","Submeshes"],["assemblies","Subassemblies"],["kit","My kit"]].map(([id,label])=>
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
@@ -315,8 +315,15 @@ function drawCards() {
       return terms.every(t=>text.includes(t));
     });
     $("results").innerHTML='<div class="result-bar">'+num(groups.length)+' subassemblies'+(inventory==="loading"?' · Reading model contents…':inventory==="error"?' · Model inventory unavailable':'')+'</div>'+
-      (groups.length ? '<div class="cards">'+groups.map(g=>'<article class="card"><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+'</span></div>'+
+      (groups.length ? '<div class="cards">'+groups.map(g=>'<article class="card"><div class="plate assembly-plate"><img alt="Assembled '+esc(g.name)+'" data-assembly-preview="'+esc(g.members[0].part.id)+'"></div><div class="card-text"><strong>'+esc(g.name)+'</strong><span>'+esc(g.root)+' · '+esc(g.source)+'</span></div>'+
         g.members.map(m=>btn("inspect",m.label,"go-to-file","secondary",'data-id="'+m.part.id+'"')).join(" ")+'</article>').join("")+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
+    for (const image of $("results").querySelectorAll<HTMLImageElement>("[data-assembly-preview]")) {
+      void fetchAsset(image.dataset.assemblyPreview,"subassemblyThumbnail",epoch).then(data=>{
+        if (!image.isConnected) return;
+        if (data?.image) {image.src=data.image;image.parentElement.classList.add("ready");}
+        else image.parentElement.textContent=data?.error || "Assembly preview unavailable.";
+      });
+    }
     persist();return;
   }
   const count=[...(state.vanillaOnly ? ["Vanilla"] : [...state.sources.include,...state.sources.exclude]),...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.category.include,...state.category.exclude,...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;

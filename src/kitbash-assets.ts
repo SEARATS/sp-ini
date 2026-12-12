@@ -1,3 +1,4 @@
+import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,isBoxMesh,simpleTags,boxTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
@@ -26,7 +27,7 @@ import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
 type Assembly={scene:EntityScene;paint:Appearance};
 const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
-export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
+export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
@@ -372,6 +373,25 @@ export class KitAssets {
   async get(request:KitAssetRequest):Promise<KitAsset> {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
+    if (request.kind==="subassemblyThumbnail") {
+      const members=assemblyMembers(donor,[...this.catalog.kitParts.values()]);
+      if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
+      const key=JSON.stringify(["subassembly",...members.map(m=>m.part.id)]);
+      if (this.thumbs.has(key)) return {image:this.thumbs.get(key)};
+      const nodes=await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
+      const surfaces:ThumbnailSurface[]=[];
+      for (const {part} of members) {
+        const geometry=await this.geometry(part);
+        let node=stockMeshNode(nodes,part.mesh);
+        if (!geometry || !node) return {error:"Assembly geometry or placement unavailable."};
+        const chain:StockMeshNode[]=[];
+        while (node) {chain.unshift(node);node=nodes[node.parent];}
+        const frame=memberFrame(new Group(),chain);
+        frame.updateWorldMatrix(true,false);
+        surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:floats(geometry.uvs),paint:await this.paint(part)});
+      }
+      return this.thumbnail(key,surfaces);
+    }
     const part=await this.resolvedDonor(donor);
     if (request.kind==="texture") {
       const override=request.appearanceTexture && await appearanceTexture(request.appearanceTexture,this.catalog,this.materials,this.stock);
