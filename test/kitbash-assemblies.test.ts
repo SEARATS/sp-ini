@@ -27,6 +27,47 @@ test("only connected or fitted parts form hull assemblies",()=>{
   assert.deepEqual(groups[0].members.map(m=>m.part.assemblyPose[0].position),[[0,0,0],[2,0,0]]);
 });
 
+test("reviewed fittings require an unambiguous set of sibling meshes on one hull",()=>{
+  const frame="Mesh=usn_dd_gearing_fram2_mod_canvas_support";
+  const canvas="Mesh=usn_dd_gearing_fram2_mod_canvas";
+  const parts=hull("awning",{Frame:frame+"\nPosition=2,0,1",Canvas:canvas+"\nPosition=2,1,1"});
+  const [group]=trackedAssemblies(parts);
+  assert.equal(group.name,"Canvas awning");
+  assert.deepEqual(group.members.map(m=>m.part.assemblyPose[0].position),[[0,0,0],[0,1,0]]);
+  assert.deepEqual(trackedAssemblies([...hull("one",{Frame:frame}),...hull("two",{Canvas:canvas})]),[]);
+  assert.deepEqual(trackedAssemblies(hull("ambiguous",{Frame:frame,Canvas:canvas,Spare:canvas})),[]);
+  const linked=hull("linked",{Frame:frame,Anchor:"Mesh=anchor",Canvas:canvas+"\nParent=Anchor"});
+  assert.deepEqual(trackedAssemblies(linked).map(g=>g.name),["Anchor"]);
+});
+
+test("parked aircraft keep their glazing separate from other deck and hangar meshes",()=>{
+  const parts=hull("carrier",{
+    Body:"Mesh=wp_cv_orel_ka-27",Glass:"Mesh=wp_cv_orel_ka-27_cockpit",
+    Below:"Mesh=wp_cv_orel_ka-27_hangar",BelowGlass:"Mesh=wp_cv_orel_ka-27_cockpit_hangar",
+    Canopies:"Mesh=wp_cv_orel_canopies"
+  });
+  assert.deepEqual(trackedAssemblies(parts).map(g=>g.members.map(m=>m.part.section)),[["Body","Glass"],["Below","BelowGlass"]]);
+});
+
+test("hangar openings stay independent and do not absorb the elevator",()=>{
+  const sections:Record<string,string>={Hangar:"Mesh=room",Hangar_Elevator_L:"Mesh=lift"};
+  for (const side of ["l","r"]) for (const section of ["hangar_hatch_1","hangar_hatch_2","hangar_door_1","hangar_door_2","hatch_actuator"])
+    sections[section+"_"+side]="Mesh=wp_bpk_udaloy_early_"+section+"_"+side;
+  const groups=trackedAssemblies(hull("two_bays",sections));
+  assert.equal(groups.length,2);
+  for (const [i,side] of ["l","r"].entries()) {
+    assert.equal(groups[i].members.length,5);
+    assert.ok(groups[i].members.every(m=>m.part.mesh.endsWith("_"+side)));
+  }
+});
+
+test("a fitted hangar interior includes its paired doors but excludes loose cargo",()=>{
+  const [group]=trackedAssemblies(hull("bay",{
+    Hangar_Interior:"Mesh=interior",Hangar_Door_L:"Mesh=left",Hangar_Door_R:"Mesh=right",Hangar_Cargo:"Mesh=crate"
+  }));
+  assert.deepEqual(group.members.map(m=>m.part.mesh),["interior","left","right"]);
+});
+
 test("nested assemblies preserve helper transforms, donor identity and relative INI placement",async()=>{
   const sections={Frame:"Mesh=frame\nPosition=12,0,0",Pivot:"Parent=Frame\nPosition=0,3,0",
     Door:"Mesh=door\nParent=Pivot\nPosition=0,0,2"};
