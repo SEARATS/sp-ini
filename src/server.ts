@@ -1,3 +1,4 @@
+import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
 import { partDiffuse } from "./part-material";
@@ -352,8 +353,11 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     throw Error("Missing model definition for "+choices.entities.find(e=>e.id === choices.entity)?.label);
   }
   const doc = await entityDocument(sourceText,sourceUri,catalog,reader);
+  const loadouts=aircraftLoadouts(doc);
+  const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
+  const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
   const sources = await entityResourceSources(doc,sourceUri,catalog,request.modelSources,options.blenderPath);
-  if (!request.render) return {...choices,modelSources:sources.choices};
+  if (!request.render) return {...choices,loadout,loadouts,modelSources:sources.choices};
   const abort = new AbortController();
   const listener = token.onCancellationRequested(()=>abort.abort());
   if (token.isCancellationRequested) abort.abort();
@@ -364,6 +368,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
     const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch);
+    scene.warnings.push(...loadoutWarnings);
     return send ? {...scene,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }
   finally { listener.dispose(); }
