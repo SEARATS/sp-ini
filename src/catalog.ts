@@ -1,3 +1,4 @@
+import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -215,7 +216,7 @@ class Catalog {
   }
 }
 
-async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean}) {
+async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean},cache?:CatalogCache) {
   const catalog = new Catalog(dllSettings), seen = new Set();
   const originRanks = new Map([...new Set(roots.map(r=>r.origin || r.source))].map((origin,i)=>[origin,i]));
   const resourceRoots = roots.filter(r=>r.source === "Resources");
@@ -335,13 +336,15 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       if (guid) catalog.addTextureGuid(guid,batch[i]);
     });
   }
+  await cache?.begin(new Set(files.map(file=>file.full)));
   for (let pos = 0; pos < files.length; pos += 24) {
     const batch = files.slice(pos, pos + 24);
-    const texts = await Promise.all(batch.map(file => fs.readFile(file.full, "utf8").catch(() => null)));
-    texts.forEach((text, i) => {
-      if (text === null) catalog.skipped++;
+    const docs = await Promise.all(batch.map(file => cache ? cache.read(file.full) :
+      fs.readFile(file.full,"utf8").then(parse,()=>undefined)));
+    docs.forEach((doc, i) => {
+      if (!doc) catalog.skipped++;
       else {
-        const doc = parse(text), file = batch[i];
+        const file = batch[i];
         catalog.add(file,doc);
         if (analysis && !analysis.excludes(file.full)) analysis.index.add(file,doc);
         if (!useResources) for (const entry of doc.entries) {
