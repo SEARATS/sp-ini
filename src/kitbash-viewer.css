@@ -4,7 +4,6 @@ body.vscode-light,body.vscode-high-contrast-light{color-scheme:light}body.vscode
 button,input,select{font:inherit}button,select{cursor:pointer}button{color:inherit;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:7px}button:hover{color:var(--text)}button:disabled{opacity:.4;cursor:default}button:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--focus);outline-offset:2px}input:focus-visible{outline-offset:0}
 [hidden]{display:none!important}button .codicon{font-size:16px}.codicon{vertical-align:middle}
 #app{height:100vh;display:flex;flex-direction:column}.mast{min-height:36px;border-bottom:1px solid var(--line);display:flex;align-items:center;padding:0 clamp(13px,2.6vw,38px);gap:clamp(16px,4vw,58px);background:var(--vscode-editorGroupHeader-tabsBackground,var(--panel))}
-.brand{display:flex;align-items:center;gap:10px;white-space:nowrap}.brand>.codicon{font-size:18px;color:var(--vscode-icon-foreground)}.brand h1{font-size:16px;font-weight:650;margin:0;letter-spacing:-.3px}
 .mast nav{align-self:stretch;display:flex;gap:0}.mast nav button{border-right:1px solid var(--vscode-tab-border,var(--line));border-top:1px solid transparent;border-radius:0;padding:0 13px;background:var(--vscode-tab-inactiveBackground);color:var(--vscode-tab-inactiveForeground);font-weight:400}
 .mast nav button[aria-current=page]{border-top-color:var(--vscode-tab-activeBorderTop,var(--focus));color:var(--vscode-tab-activeForeground);background:var(--vscode-tab-activeBackground,var(--bg))}nav b,.aside-heading b{font:11px/18px var(--vscode-editor-font-family,monospace);padding:0 5px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground);border-radius:4px}
 .mast>.icon-btn{margin-left:auto}.icon-btn{width:26px;height:26px;border-radius:3px}.icon-btn:hover,.text-tools button:hover,.crumb button:hover{background:var(--hover)}
@@ -114,3 +113,6 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .vanilla-switch input::before{content:"";display:block;width:10px;height:10px;border-radius:50%;background:currentColor}
 .vanilla-switch input:checked{background:#176791;color:white}
 .vanilla-switch input:checked::before{transform:translateX(10px)}
+
+.assembly-plate{height:190px}.assembly-plate img{image-rendering:auto}
+@media(max-width:900px){.mast{flex-wrap:nowrap;padding-top:0}.mast nav{order:0;flex:1}.detail-title,.inspector-toggle{top:44px}.detail-grid .inspector{top:82px}}
