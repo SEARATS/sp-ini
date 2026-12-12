@@ -1,4 +1,5 @@
-import {thumbnailAffected} from "./thumbnail-dependencies";
+import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage} from "./kitbash-results";
+import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
 import type {ThumbnailUpdate} from "./thumbnail-progress";
 import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags} from "./kitbash-assemblies";
@@ -23,21 +24,7 @@ const tabLabel=()=>collection()?.label ?? (state.tab==="kit"?"My kit":state.tab=
 function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
-type Rules={include:string[];exclude:string[]};
 type Facet="assemblyType"|"memberTypes"|"donorTypes"|"category"|"sources"|"classes"|"nations"|"meshDetail"|"meshRole"|"systemTags"|"shapeTags";
-const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
-function meshRole(part:KitPart) {
-  const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
-  if (/^_?cargo_volume(?:_|$)/i.test(name) || /^cargo_volumes(?:\.\w+)?$/i.test(part.root)) return meshRoles[2];
-  if (/(?:^|[/_. -])helper(?:$|[/_. -])/i.test(path) ||
-      (/(?:^|\/)_root\//i.test(path) && name.startsWith("_"))) return meshRoles[1];
-  return meshRoles[0];
-}
-const baseMesh="Base mesh";
-function meshDetail(name:string) {
-  const level=/(?:^|[/_. -])lod[_ -]?(\d+)(?=$|[/_. -])/i.exec(name);
-  return level ? "LOD"+Number(level[1]) : baseMesh;
-}
 const emptyRules=():Rules=>({include:[],exclude:[]});
 type State={assemblyType:Rules;memberTypes:Rules;stackNear?:boolean;categoryDefaultsApplied?:boolean|2;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;donorTypes:Rules;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
@@ -62,9 +49,7 @@ const persist=()=>api.setState(state);
 const esc=(value:unknown)=>String(value??"").replace(/[&<>"']/g,char=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[char]);
 const icon=(name:string)=>'<i aria-hidden="true" class="codicon codicon-'+name+'"></i>';
 const format=new Intl.NumberFormat(),num=(n:number)=>format.format(n);
-const compare=new Intl.Collator(undefined,{numeric:true}).compare;
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
-const title=(p:KitPart)=>p.role==="Body" ? p.hullName || p.donor : p.mesh.split("/").at(-1);
 const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+extra+'>'+icon(glyph)+esc(label)+'</button>';
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
 let entries:KitPart[]=[],saved=new Set<string>(),loaded=false;
@@ -90,11 +75,8 @@ let tracked=false;
 const nodeFor=(p:KitPart)=>tracked?p.id:assembly?p.section.toLowerCase():"mesh";
 let stage:KitStage,assemblyLoaded=false,epoch=0,ticket=0,noticeTimer:number;
 const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number;id:string}>();
-const thumbs=new Map<string,string>();
-const thumbnailFiles=new Map<string,string[]>();
-const paintedThumbs=new Map<string,boolean>();
-let painting="";
-const thumbFailures=new Set<string>(),inFlight=new Set<string>();
+const queue=new ThumbnailQueue(fetchThumbnail,thumbResult,id=>estimates.delete(id),pump);
+const {images:thumbs,painted:paintedThumbs,failures:thumbFailures}=queue;
 let observer:IntersectionObserver;
 function notify(text:string) {
   const n=$("notice");n.textContent=text;n.classList.add("show");
@@ -173,19 +155,14 @@ function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   else if (bar) {
     const previous=estimates.get(id);
     if (previous) showEstimate(bar,previous);
-    if (painting!==id) {
+    if (queue.painting!==id) {
       bar.setAttribute("aria-label","Loading textures");
       bar.removeAttribute("aria-valuetext");
     }
   }
 }
 function thumbResult(id:string,image?:string) {
-  if (image) {
-    if (!thumbs.has(id) && thumbs.size>=384) {
-      const oldest=thumbs.keys().next().value;thumbs.delete(oldest);thumbnailFiles.delete(oldest);paintedThumbs.delete(oldest);estimates.delete(oldest);
-    }
-    thumbs.set(id,image);
-  } else {thumbFailures.add(id);estimates.delete(id);}
+  if (!image || paintedThumbs.has(id)) estimates.delete(id);
   const elements=app.querySelectorAll<HTMLImageElement>('img[data-thumb="'+id+'"]');
   for (const img of elements) {
     showThumbnail(img,id,image);
@@ -196,34 +173,8 @@ let pageIds:string[]=[],nextIds:string[]=[];
 const onScreen=new Set<string>();
 function pump() {
   if (detail || document.hidden || !observer) return;
-  // Only start another tier after both passes of the earlier one finish.
-  for (const ids of [pageIds.filter(id=>onScreen.has(id)),pageIds,nextIds]) {
-    if (ids===nextIds && ((!collection() || needsMetrics()) && inventory==="loading" || $("measure-progress"))) return;
-    const limit=ids===nextIds?1:2;
-    for (const id of ids) {
-      if (inFlight.size>=limit) break;
-      if (inFlight.has(id) || thumbs.has(id) || thumbFailures.has(id)) continue;
-      inFlight.add(id);
-      void fetchThumbnail(id,false).then(data=>data && thumbResult(id,data.image)).finally(()=>{
-        inFlight.delete(id);pump();
-      });
-    }
-    if (inFlight.size || painting) return;
-    const id=ids.find(id=>thumbs.has(id) && !paintedThumbs.has(id));
-    if (!id) continue;
-    painting=id;
-    void fetchThumbnail(id,true).then(data=>{
-      if (!data) return;
-      paintedThumbs.set(id,!!data.image);
-      estimates.delete(id);
-      if (data.image) {
-        thumbResult(id,data.image);
-        if (data.dependencies?.length) thumbnailFiles.set(id,data.dependencies);
-      }
-      else for (const bar of app.querySelectorAll('img[data-thumb="'+id+'"] ~ .thumb-bar')) bar.remove();
-    }).finally(()=>{painting="";pump();});
-    return;
-  }
+  const defer=(!collection() || needsMetrics()) && inventory==="loading" || $("measure-progress");
+  queue.pump(pageIds.filter(id=>onScreen.has(id)),pageIds,defer?[]:nextIds);
 }
 document.addEventListener("visibilitychange",()=>{if (!document.hidden) pump();});
 function stopThumbnails() {
@@ -272,7 +223,7 @@ function filtered() {
   const key=JSON.stringify([state.tab,state.order,state.descending,state.seed]);
   if (key!==sortedKey) {
     sortedParts=entries.filter(p=>state.tab==="kit" ? saved.has(p.id) : collection() ? inCollection(p) : p.role==="Submodel");
-    sortedParts.sort((a,b)=>sortMetric(a,b) || (state.order==="name" && state.descending?-1:1)*compare(title(a),title(b)) || compare(a.donor,b.donor) || compare(a.section,b.section) || a.id.localeCompare(b.id));
+    sortedParts.sort((a,b)=>compareParts(a,b,state));
     sortedKey=key;
   }
   const tokens=state.query.toLowerCase().trim().split(/\s+/).filter(Boolean);
@@ -281,29 +232,7 @@ function filtered() {
     const pool=sortedParts.filter(p=>state.vanillaOnly ? p.source==="Vanilla" : matchesRule(state.sources,p.source));
     sourcePool={sorted:sortedParts,key:sourceKey,pool,total:state.tab==="parts"?meshStacks(pool,!!state.stackNear).length:pool.length};
   }
-  const parts=sourcePool.pool.filter(p=>{
-
-    if (!collection() && !matchesRule(state.meshRole,meshRole(p))) return false;
-    if (!collection() && !matchesRule(state.meshDetail,meshDetail(p.mesh))) return false;
-    if (!collection()) for (const facet of ["category","systemTags","shapeTags"] as const) {
-      const rules=state[facet],tags=facet==="category" ? meshPartTags(p) : p[facet] ?? [];
-      if (!matchesTags(tags,rules)) return false;
-    }
-    if (state.tab==="parts" && !matchesRule(state.donorTypes,p.family)) return false;
-    if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
-    if (collection() && !matchesRule(state.classes,p.hullClass || "Unspecified")) return false;
-    if (state.include.length || state.exclude.length) {
-      const nations=p.nations?.length?p.nations:["Unspecified"];
-      if (nations.some(n=>state.exclude.includes(n)) || state.include.length && !nations.some(n=>state.include.includes(n))) return false;
-    }
-    if (!tokens.length) return true;
-    let fields=searchFields.get(p);
-    if (fields===undefined) {
-      fields=[meshAssembly(p)?.name,...meshPartTags(p),p.mesh,p.donor,p.material,p.section,p.root,p.rel,p.source,p.hullName,p.hullClass,p.landSubtype,...(p.systemLabels??[]),...(p.shapeTags??[]),...(p.nations??[])].join("\0").toLowerCase();
-      searchFields.set(p,fields);
-    }
-    return tokens.every(t=>fields.includes(t));
-  });
+  const parts=filterParts(sourcePool.pool,state,!!collection(),tokens,searchFields);
   return {parts,sourceTotal:sourcePool.total};
 }
 const orders={name:"Name",size:"Size",count:"Parts",random:"Random"};
@@ -316,24 +245,7 @@ function directionButton() {
   return tool("direction",state.descending?"Descending. Switch to ascending":"Ascending. Switch to descending",
     state.descending?"arrow-down":"arrow-up");
 }
-function shuffleRank(id:string) {
-  let x=parseInt(id.slice(0,8),16)^state.seed;
-  x=Math.imul(x^(x>>>16),0x21f0aaad);
-  x=Math.imul(x^(x>>>15),0x735a2d97);
-  return (x^(x>>>15))>>>0;
-}
-function sortMetric(a:KitPart,b:KitPart) {
-  if (state.order==="random") return shuffleRank(a.id)-shuffleRank(b.id);
-  if (state.order==="name" || state.order==="duplicates") return 0;
-  const size=state.order==="size";
-  const x=size?a.meshSize:a.pickCount,y=size?b.meshSize:b.pickCount;
-  if (x==null || y==null) return Number(x==null)-Number(y==null);
-  return state.descending ? y-x : x-y;
-}
 function needsMetrics() {return ["size","count"].includes(state.order);}
-function matchesRule(rules:Rules,value:string) {
-  return !rules.exclude.includes(value) && (!rules.include.length || rules.include.includes(value));
-}
 function facetRules(facet:Facet):Rules {return facet==="nations" ? state : state[facet];}
 const modes=["include","exclude"] as const;
 function ruleName(facet:Facet,value:string) {
@@ -419,7 +331,6 @@ function library() {
   }
   drawCards();persist();
 }
-const pageSize=24;
 function pageControls(pages:number) {
   return '<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
 }
@@ -486,16 +397,15 @@ function drawCards() {
     };
     const sorted=[...cards.values()].sort(([a],[b])=>{
       const tie=compare(a.name,b.name) || compare(a.root,b.root);
-      if (state.order==="random") return shuffleRank(a.members[0].part.id)-shuffleRank(b.members[0].part.id) || tie;
+      if (state.order==="random") return shuffleRank(a.members[0].part.id,state.seed)-shuffleRank(b.members[0].part.id,state.seed) || tie;
       const x=metric(a),y=metric(b);
       if (state.order==="size" && (x==null || y==null)) return Number(x==null)-Number(y==null) || tie;
       const diff=state.order==="name"?compare(a.name,b.name):x-y;
       return (state.descending?-diff:diff) || tie;
     });
-    const pages=Math.max(1,Math.ceil(sorted.length/pageSize));
-    state.page=Math.max(0,Math.min(state.page,pages-1));
+    const {pages,page,visible,next}=cardPage(sorted,state.page);
+    state.page=page;
     const pagination=pageControls(pages),total=new Set(pool.map(cardKey)).size;
-    const visible=sorted.slice(state.page*pageSize,(state.page+1)*pageSize);
     $("results").innerHTML='<div class="result-bar"><span>'+num(sorted.length)+' / '+num(total)+' subassemblies'+
       (sorted.length<groups.length?' · '+num(groups.length)+' instances':'')+
       (inventoryStatus() || (missing.length?' · <span id="measure-progress">'+ring("Measuring assemblies",0)+' Measuring '+num(missing.length)+' assemblies…</span>':""))+'</span>'+pagination+'</div>'+
@@ -509,7 +419,7 @@ function drawCards() {
         g.members.map(m=>btn("inspect",m.label,"go-to-file","member-link",'data-id="'+m.part.id+'" title="'+esc(m.label)+'"')).join("")+(g.members.length>3?'</details>':'</div>')+
         btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+g.members[0].part.id+'"')+'</div>'+
         (instances.length>1?'<details class="mesh-variants"><summary>'+icon("chevron-right")+num(instances.length)+' assemblies</summary>'+instances.map(i=>btn("openAssembly",i.members[0].part.donor+" · "+i.name,"go-to-file","secondary",'data-id="'+i.members[0].part.id+'"')).join("")+'</details>':"")+'</article>';}).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
-    observeThumbs(sorted.slice((state.page+1)*pageSize,(state.page+2)*pageSize).map(([g])=>"assembly:"+g.members[0].part.id));
+    observeThumbs(next.map(([g])=>"assembly:"+g.members[0].part.id));
     persist();return;
   }
   const {parts,sourceTotal}=filtered();
@@ -521,20 +431,9 @@ function drawCards() {
     ranked.sort((a,b)=>a.score-b.score);
     filteredParts=ranked.map(r=>r.part);
   }
-  const stacks=state.tab==="parts" ? meshStacks(filteredParts,!!state.stackNear) : [];
-  const duplicateCounts=new Map<string,number>();
-  if (state.tab==="parts" && state.order==="duplicates") {
-    for (const members of state.stackNear?stacks:meshStacks(filteredParts,true)) {
-      const count=new Set(members.map(p=>JSON.stringify([p.source,p.folder,p.root,p.mesh]))).size-1;
-      for (const p of members) duplicateCounts.set(p.id,count);
-    }
-    stacks.sort(([a],[b])=>(duplicateCounts.get(a.id)-duplicateCounts.get(b.id))*(state.descending?-1:1));
-  }
-  const groups=new Map(stacks.map(rows=>[rows[0].id,rows]));
-  const cards=state.tab==="parts"?stacks.map(rows=>rows[0]):filteredParts;
-  const pages=Math.max(1,Math.ceil(cards.length/pageSize));
-  state.page=Math.max(0,Math.min(state.page,pages-1));persist();
-  const slice=cards.slice(state.page*pageSize,(state.page+1)*pageSize);
+  const {cards,groups,duplicateCounts}=stackCards(filteredParts,state);
+  const {pages,page,visible:slice,next}=cardPage(cards,state.page);
+  state.page=page;persist();
   const showSource=filteredParts.some(p=>p.source!==filteredParts[0]?.source);
   const pagination=pageControls(pages);
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
@@ -555,7 +454,7 @@ function drawCards() {
     '<div class="empty">'+icon(state.tab==="kit"?"archive":"search")+'<h3>'+(state.tab==="kit" && !saved.size?"Your kit is empty":entries.length?"No matching meshes":"No indexed meshes")+'</h3><p>'+
     (state.tab==="kit" && !saved.size?"Add parts from a hull or the submesh library.":entries.length?"Try a shorter search or clear the filters.":"Open a Sea Power project or configure the game directory to browse donor meshes.")+'</p>'+
     (state.query || count ? btn("reset","Clear filters","clear-all","secondary") : state.tab==="kit"?btn("parts","Browse submeshes","library","secondary"):"")+'</div>');
-  observeThumbs(cards.slice((state.page+1)*pageSize,(state.page+2)*pageSize).map(p=>p.id));
+  observeThumbs(next.map(p=>p.id));
   function variants(part:KitPart) {
     const rows=groups.get(part.id);
     if (!rows || rows.length<2 || part.pickCount!==1) return "";
@@ -862,7 +761,7 @@ app.addEventListener("click",async e=>{
       state.page=0;drawCards();break;
     }
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
-    case "reload":cancelDetail();detail=selected=undefined;stopThumbnails();thumbs.clear();thumbnailFiles.clear();thumbFailures.clear();paintedThumbs.clear();estimates.clear();refresh();break;
+    case "reload":cancelDetail();detail=selected=undefined;stopThumbnails();queue.invalidate();estimates.clear();refresh();break;
     case "reset":case "clearAdvanced":
       if (state.vanillaOnly) api.postMessage({type:"scope",vanillaOnly:false});
       state.vanillaOnly=false;
@@ -925,12 +824,7 @@ window.addEventListener("message",e=>{
   if (m.type==="notice") {notify(m.text);return;}
   if (m.type==="invalidate") {
     stopThumbnails();
-    thumbFailures.clear();estimates.clear();lastAssembly=undefined;
-    for (const id of thumbs.keys()) {
-      const files=thumbnailFiles.get(id);
-      if (!thumbnailAffected(files,m.changed)) continue;
-      thumbs.delete(id);paintedThumbs.delete(id);thumbnailFiles.delete(id);
-    }
+    queue.invalidate(m.changed);estimates.clear();lastAssembly=undefined;
     return;
   }
   if (m.type==="libraryError") {loading(m.error,false);return;}
