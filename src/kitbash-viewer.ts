@@ -1,3 +1,4 @@
+import {thumbnailAffected} from "./thumbnail-dependencies";
 import {meshStacks} from "./kitbash-stacks";
 import type {ThumbnailUpdate} from "./thumbnail-progress";
 import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags} from "./kitbash-assemblies";
@@ -90,6 +91,7 @@ const nodeFor=(p:KitPart)=>tracked?p.id:assembly?p.section.toLowerCase():"mesh";
 let stage:KitStage,assemblyLoaded=false,epoch=0,ticket=0,noticeTimer:number;
 const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number;id:string}>();
 const thumbs=new Map<string,string>();
+const thumbnailFiles=new Map<string,string[]>();
 const paintedThumbs=new Map<string,boolean>();
 let painting="";
 const thumbFailures=new Set<string>(),inFlight=new Set<string>();
@@ -180,7 +182,7 @@ function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
 function thumbResult(id:string,image?:string) {
   if (image) {
     if (!thumbs.has(id) && thumbs.size>=384) {
-      const oldest=thumbs.keys().next().value;thumbs.delete(oldest);paintedThumbs.delete(oldest);estimates.delete(oldest);
+      const oldest=thumbs.keys().next().value;thumbs.delete(oldest);thumbnailFiles.delete(oldest);paintedThumbs.delete(oldest);estimates.delete(oldest);
     }
     thumbs.set(id,image);
   } else {thumbFailures.add(id);estimates.delete(id);}
@@ -214,7 +216,10 @@ function pump() {
       if (!data) return;
       paintedThumbs.set(id,!!data.image);
       estimates.delete(id);
-      if (data.image) thumbResult(id,data.image);
+      if (data.image) {
+        thumbResult(id,data.image);
+        if (data.dependencies?.length) thumbnailFiles.set(id,data.dependencies);
+      }
       else for (const bar of app.querySelectorAll('img[data-thumb="'+id+'"] ~ .thumb-bar')) bar.remove();
     }).finally(()=>{painting="";pump();});
     return;
@@ -857,7 +862,7 @@ app.addEventListener("click",async e=>{
       state.page=0;drawCards();break;
     }
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
-    case "reload":cancelDetail();detail=selected=undefined;thumbs.clear();thumbFailures.clear();paintedThumbs.clear();estimates.clear();refresh();break;
+    case "reload":cancelDetail();detail=selected=undefined;stopThumbnails();thumbs.clear();thumbnailFiles.clear();thumbFailures.clear();paintedThumbs.clear();estimates.clear();refresh();break;
     case "reset":case "clearAdvanced":
       if (state.vanillaOnly) api.postMessage({type:"scope",vanillaOnly:false});
       state.vanillaOnly=false;
@@ -918,6 +923,16 @@ window.addEventListener("message",e=>{
   if (m.type==="thumbnailProgress") {thumbnailProgress(m.ticket,m);return;}
   if (m.type==="asset") {const p=pending.get(m.ticket);pending.delete(m.ticket);p?.resolve(m.data??{});return;}
   if (m.type==="notice") {notify(m.text);return;}
+  if (m.type==="invalidate") {
+    stopThumbnails();
+    thumbFailures.clear();estimates.clear();lastAssembly=undefined;
+    for (const id of thumbs.keys()) {
+      const files=thumbnailFiles.get(id);
+      if (!thumbnailAffected(files,m.changed)) continue;
+      thumbs.delete(id);paintedThumbs.delete(id);thumbnailFiles.delete(id);
+    }
+    return;
+  }
   if (m.type==="libraryError") {loading(m.error,false);return;}
   if (m.type==="library") {
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly,wasTracked=tracked;
