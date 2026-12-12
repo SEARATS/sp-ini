@@ -1,3 +1,4 @@
+import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
 import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
@@ -72,7 +73,8 @@ let catalog = new Catalog(), options, folders;
 let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
 let catalogCache:CatalogCache;
-let building, requested = 0;
+let building;
+const changes=new CatalogChanges();
 let missing=defaultMissingEntries;
 let versionedEdits = false;
 let canRefreshHints=false,canRefreshLenses=false;
@@ -115,17 +117,17 @@ async function publish(uri:string) {
     connection.sendDiagnostics({uri,version,diagnostics:issues});
 }
 
-function refresh() {
-  requested++;
+function refresh(paths?:string[]) {
+  changes.add(paths);
   if (!building) building = (async () => {
     let summary;
     do {
-      const revision = requested;
+      catalogCache.useChanges(changes.take());
       const content = await roots(options, folders, [...documentGames]);
       const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
       const nextIndexes=await analysisIndexes(content,options,local[0],local,catalogCache);
       const vanilla = content.find(r => r.source === "Vanilla");
-      if (revision !== requested) continue;
+      if (changes.pending) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
       catalogCache.scheduleSave();
@@ -402,7 +404,7 @@ connection.onRequest("seapower/rebuild", params => {
     }
     options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries);
   }
-  return refresh();
+  return refresh(params?.changed);
 });
 connection.onRequest("seapower/importUsage",async ({project,donors}:{project:string;donors:string[]},token)=>{
   await building;
