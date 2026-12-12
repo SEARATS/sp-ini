@@ -18,6 +18,14 @@ test("pier crane members stay within the selected resource and source",()=>{
   for (const member of [crane,rail]) assert.deepEqual(assemblyMembers(member,parts).map(m=>m.part),[crane,rail]);
 });
 
+test("Crew identifies people independently of their donor and nearby equipment",()=>{
+  for (const mesh of ["arg_pucara_crew_lod1","crew01","civ_sailor_b","fr_f1_pilot","usa_m51_turret/usa_m51_crew"])
+    assert.equal(meshCategory(rawMesh("models/unit",mesh)),"Crew");
+  assert.equal(meshCategory(rawMesh("aircraft/emitters/usn_pilot_a_eject","usn_pilot_a_seated")),"Crew");
+  assert.equal(meshCategory(rawMesh("ground objects/wp_b-13_shore_gun","wp_b-13_turret_crew_seats")),undefined);
+  assert.equal(meshCategory(rawMesh("models/crew","screw")),undefined);
+});
+
 test("part types identify trail effects and globe land meshes",()=>{
   for (const root of ["terrain/3d_globe","terrain/3d_globe_high poly"]) {
     for (const name of ["Alaska-USA","Albania","Algeria"]) assert.equal(meshCategory(rawMesh(root,name)),"Countries");
