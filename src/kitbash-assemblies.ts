@@ -1,22 +1,29 @@
 import {assemblies as inferred} from "./kitbash-stock-index.json";
+import stockStacks from "./kitbash-assembly-stacks.json";
 import type {KitPart} from "./kitbash-library";
 
 const byRoot=new Map<string,{name:string;stack?:string;members:{mesh:string;label:string}[]}[]>(Object.entries(inferred));
+const initialStacks=new Map<string,number>((stockStacks as string[][]).flatMap((keys,i)=>keys.map(key=>[key,i] as const)));
 
 function resource(part:KitPart) {
   return [part.folder,part.root].filter(Boolean).join("/").replaceAll("\\","/").replace(/\/+/g,"/").replace(/^\/|\.(?:fbx|obj)$/gi,"").toLowerCase();
 }
 
-export function meshAssembly(part:KitPart) {
+function bakedAssembly(part:KitPart) {
   const mesh=part.mesh.split(/[\\/]/).at(-1).toLowerCase();
   return byRoot.get(resource(part))?.find(group=>group.members.some(member=>member.mesh.toLowerCase()===mesh));
 }
 
-export function assemblyMembers(part:KitPart,parts:KitPart[]) {
+export function meshAssembly(part:KitPart) {
+  return part.assembly ?? bakedAssembly(part);
+}
+
+export function assemblyMembers(part:KitPart,parts:KitPart[]|Map<string,KitPart>) {
+  if (part.assembly) return declaredMembers(part,Array.isArray(parts)?new Map(parts.map(p=>[p.id,p])):parts);
   const group=meshAssembly(part);
   if (!group) return [];
   const root=resource(part);
-  const peers=parts.filter(p=>p.source===part.source && resource(p)===root);
+  const peers=(Array.isArray(parts)?parts:[...parts.values()]).filter(p=>p.source===part.source && resource(p)===root);
   return group.members.flatMap(member=>{
     const candidates=peers.filter(p=>p.mesh.split(/[\\/]/).at(-1).toLowerCase()===member.mesh.toLowerCase());
     const match=candidates.find(p=>p.id===part.id) ?? candidates.find(p=>p.uri===part.uri) ?? candidates.find(p=>p.origin);
@@ -24,20 +31,75 @@ export function assemblyMembers(part:KitPart,parts:KitPart[]) {
   });
 }
 
+function declaredMembers(part:KitPart,byId:Map<string,KitPart>) {
+  return part.assembly.members.flatMap(({id,label})=>{
+    const member=byId.get(id);
+    return member?.uri===part.uri ? [{label,part:member}] : [];
+  });
+}
+
+export function assemblyResourceKey(members:{part:KitPart}[]) {
+  return JSON.stringify(members.map(({part:p})=>[resource(p),p.mesh].join(":")).sort());
+}
+
+// Compare a multiset of component shapes, independent of donor names, pivots and pose.
+function componentStack(members:{part:KitPart}[]) {
+  if (members.every(({part})=>part.source==="Vanilla") && members.some(({part})=>!part.profile)) {
+    const baked=initialStacks.get(assemblyResourceKey(members));
+    if (baked!=null) return "baked:"+baked;
+  }
+  const keys=members.map(({part:p})=>p.profile?.stackId!=null ? "stack:"+p.profile.stackId :
+    p.profile?.geometryId ?? JSON.stringify([p.source,resource(p),p.mesh]));
+  return JSON.stringify(keys.sort());
+}
+
 export function trackedAssemblies(parts:KitPart[]) {
+  const byId=new Map(parts.map(p=>[p.id,p]));
+  const declared=parts.flatMap(part=>{
+    if (part.assembly?.members[0].id!==part.id) return [];
+    const members=declaredMembers(part,byId);
+    if (members.length!==part.assembly.members.length) return [];
+    return [{name:part.assembly.name,stack:componentStack(members),source:part.source,root:resource(part),members}];
+  });
+  const covered=new Set(declared.flatMap(g=>g.members.map(({part})=>JSON.stringify([part.source,resource(part),part.mesh]))));
   const instances=new Map<string,KitPart[]>();
   for (const part of parts) {
+    if (part.assembly) continue;
     const assembly=meshAssembly(part);
     if (!assembly) continue;
+    if (covered.has(JSON.stringify([part.source,resource(part),part.mesh]))) continue;
     const key=JSON.stringify([assembly.members[0].mesh,part.source,resource(part)]);
     if (!instances.has(key)) instances.set(key,[]);
     instances.get(key).push(part);
   }
-  return [...instances.values()].flatMap(peers=>{
+  const fallback=[...instances.values()].flatMap(peers=>{
     const first=peers.find(p=>p.origin) ?? peers[0];
     const group=meshAssembly(first);
     const members=assemblyMembers(first,peers);
     if (members.length!==group.members.length) return [];
-    return [{name:group.name,stack:first.source==="Vanilla" ? group.stack : undefined,source:first.source,root:resource(first),members}];
+    const stack=members.every(m=>m.part.profile) ? componentStack(members) :
+      first.source==="Vanilla" && "stack" in group ? group.stack : undefined;
+    return [{name:group.name,stack,source:first.source,root:resource(first),members}];
   });
+  const all=[...declared,...fallback];
+  // Near-identical exports can straddle a vertex quantization boundary. Only relax the
+  // match for the same baked family, checking every labeled member against a representative.
+  const families=new Map<string,{stack:string;dims:number[]}[]>();
+  const aliases=new Map<string,string>();
+  for (const group of all) {
+    const baked=bakedAssembly(group.members[0].part);
+    if (!baked || baked.members.length!==group.members.length) continue;
+    const profiles=baked.members.map(m=>group.members.find(({part})=>part.mesh===m.mesh)?.part.profile);
+    if (profiles.some(p=>!p?.triangles)) continue;
+    const key=JSON.stringify([baked.name,...profiles.map(p=>p.triangles)]);
+    const dims=profiles.flatMap(p=>p.dimensions);
+    if (!families.has(key)) families.set(key,[]);
+    const matches=families.get(key);
+    const same=matches.find(ref=>dims.every((d,i)=>Math.abs(d-ref.dims[i])<=.001*Math.max(d,ref.dims[i])));
+    if (same) aliases.set(group.stack,same.stack);
+    else matches.push({stack:group.stack,dims});
+  }
+  // Carry the match over to identical geometry published under another naming convention.
+  for (const group of all) group.stack=aliases.get(group.stack) ?? group.stack;
+  return all;
 }

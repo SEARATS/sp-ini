@@ -422,21 +422,32 @@ export class KitAssets {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
     if (["assemblyIni","subassemblyThumbnail","subassembly"].includes(request.kind)) {
-      const members=assemblyMembers(donor,[...this.catalog.kitParts.values()]);
+      const members=assemblyMembers(donor,this.catalog.kitParts);
       if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
       const key=JSON.stringify(["subassembly",...members.map(m=>m.part.id)]);
       if (request.kind==="subassemblyThumbnail" && this.thumbs.has(key)) return {image:this.thumbs.get(key)};
       const placed:KitMember[]=[];
-      const nodes=await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
+      const nodes=donor.assembly ? [] : await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
       const surfaces:ThumbnailSurface[]=[];
       const placements=new Map<string,string[]>();
+      const exportParts:KitPart[]=[];
       let anchor:Vector3;
-      for (const {part} of members) {
-        let node=stockMeshNode(nodes,part.mesh);
-        if (!node) return {error:"Assembly placement unavailable."};
-        const chain:StockMeshNode[]=[];
-        while (node) {chain.unshift(node);node=nodes[node.parent];}
+      for (const member of members) {
+        const part=await this.resolvedDonor(member.part);
+        const chain:KitMember["chain"]=[];
+        if (part.assemblyPose) {
+          for (const {position,scale,rotation} of part.assemblyPose) {
+            const [x,y,z]=rotation.map(v=>v*Math.PI/180);
+            const quaternion=new Quaternion().setFromEuler(new Euler(x,y,z,"YXZ")).toArray();
+            chain.push({position,scale,quaternion});
+          }
+        } else {
+          let node=stockMeshNode(nodes,part.mesh);
+          if (!node) return {error:"Assembly placement unavailable."};
+          while (node) {chain.unshift(node);node=nodes[node.parent];}
+        }
         if (request.kind==="assemblyIni") {
+          exportParts.push(part);
           const matrix=new Matrix4();
           for (const n of chain) matrix.multiply(new Matrix4().compose(new Vector3(...n.position),new Quaternion(...n.quaternion),new Vector3(...n.scale)));
           const pos=new Vector3(),q=new Quaternion(),scale=new Vector3();
@@ -454,7 +465,7 @@ export class KitAssets {
         frame.updateWorldMatrix(true,false);
         surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:floats(geometry.uvs),paint:usesAirbaseRadarAtlas(part)?undefined:await this.paint(part)});
       }
-      if (request.kind==="assemblyIni") return {ini:kitSections(members.map(m=>m.part),true,placements)};
+      if (request.kind==="assemblyIni") return {ini:kitSections(exportParts,true,placements)};
       return request.kind==="subassembly" ? {members:placed} : this.thumbnail(key,surfaces);
     }
     const part=await this.resolvedDonor(donor);
