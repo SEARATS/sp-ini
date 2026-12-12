@@ -41,11 +41,27 @@ test("environment and variant tags preserve their parent categories and mesh sco
   assert.deepEqual(tags("environment/skyspheregeo","SkySpereGeo"),[]);
   for (const name of ["plan_ssn_han_emergencyblow","es_ssk_delfin_emergency_blow"]) assert.deepEqual(tags("ships/unit",name),["Emergency blow","VFX"]);
   assert.deepEqual(tags("ships/unit","es_ssk_delfin_bubbles"),["Bubbles","VFX"]);
+  for (const name of ["civ_fv_crabboat_funnelsmoke","ship_funnelsmoke02","Funnel_Smoke"]) assert.deepEqual(tags("ships/unit",name),["Funnel smoke","VFX"]);
   assert.deepEqual(tags("environment/unit","LightshaftPlane"),["Lights"]);
   assert.deepEqual(tags("terrain/unit","pine_trees"),["Trees","Vegetation"]);
   assert.deepEqual(tags("ships/unit","civ_fv_fishingboat_b_boats_d"),["Boats","Damage model"]);
   assert.deepEqual(tags("aircraft/unit","usn_a-4b_d1"),["Damage model"]);
+  for (const name of ["nor_airfield_1_buildings","pg_filler_warehouses","autogen_SEA_highrise_4_lod_1","autogen_SEA_medium_city_4"])
+    assert.deepEqual(tags("scenery/unit",name),["Buildings"]);
+  assert.deepEqual(tags("ground objects/civ_comm_buildings","civ_comm_buildings_dishes"),[]);
+  for (const name of ["arg_dagger_serial","fr_sa350_serial_lod1","SerialNumber"]) assert.deepEqual(tags("aircraft/unit",name),["Serial number","Decals"]);
+  assert.deepEqual(tags("aircraft/unit","serial_d_1"),["Damage model","Serial number","Decals"]);
   assert.deepEqual(tags("terrain/unit","runway_decal"),["Decals"]);
+  assert.deepEqual(tags("ships/unit","mast_antenna_stbd"),["Masts","Antennas"]);
+  assert.deepEqual(tags("aircraft/unit","canopy_glass_d1"),["Damage model","Canopies"]);
+  assert.deepEqual(tags("aircraft/unit","gear_actuator_l"),["Landing gear"]);
+  assert.deepEqual(tags("ships/unit","reduction_gear"),[]);
+  assert.deepEqual(tags("aircraft/unit","arg_e111_nose_gear_wheel"),["Landing gear","Wheels"]);
+  assert.deepEqual(tags("aircraft/unit","arg_e111_wheelwells"),["Landing gear"]);
+  assert.deepEqual(tags("ground objects/unit","wheel_left"),["Wheels"]);
+  assert.deepEqual(tags("aircraft/unit","windshield_glass_d1"),["Damage model","Windshields"]);
+  for (const name of ["usn_sh-3_tailrotor_disc","usn_sh-3_rotorhub","rotor_CCW_blade_a"]) assert.deepEqual(tags("aircraft/unit",name),["Rotors"]);
+  assert.deepEqual(tags("scenery/ammo_storage_temporary","ammo_storage_temporary_cranes"),["Cranes"]);
 });
 
 test("Crew identifies people independently of their donor and nearby equipment",()=>{

@@ -21,7 +21,7 @@ function inCollection(p:KitPart) {
   return p.role==="Body" && p.family===collection()?.family && (state.tab!=="ground" || p.groundVehicle) && (state.tab!=="statics" || !p.groundVehicle);
 }
 type Rules={include:string[];exclude:string[]};
-type Facet="category"|"sources"|"classes"|"nations"|"meshDetail"|"meshRole"|"systemTags"|"shapeTags";
+type Facet="donorTypes"|"category"|"sources"|"classes"|"nations"|"meshDetail"|"meshRole"|"systemTags"|"shapeTags";
 const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
 function meshRole(part:KitPart) {
   const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
@@ -36,12 +36,12 @@ function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 const emptyRules=():Rules=>({include:[],exclude:[]});
-type State={categoryDefaultsApplied?:boolean|2;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;family:string;reference:string;page:number;seed:number;descending:boolean;order:string};
+type State={categoryDefaultsApplied?:boolean|2;category:Rules;vanillaOnly:boolean;sources:Rules;classes:Rules;meshDetail:Rules;meshRole:Rules;systemTags:Rules;shapeTags:Rules;advanced:boolean;include:string[];exclude:string[];tab:Tab;query:string;donorTypes:Rules;reference:string;page:number;seed:number;descending:boolean;order:string};
 type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[];appearance?:string;overrides?:Record<string,{texture:string;opaque:boolean}>};
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
-const {source,hullClass,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
+const {source,hullClass,family,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {family?:string;source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
 const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
-const state:State={category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},family:"",reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},donorTypes:{include:family?[family]:[],exclude:[]},reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (!state.categoryDefaultsApplied) {
   if (!state.category.include.length && !state.category.exclude.length) state.category.exclude=["Countries","VFX"];
 }
@@ -196,7 +196,7 @@ function filtered() {
       const rules=state[facet],tags=facet==="category" ? meshPartTags(p) : p[facet] ?? [];
       if (rules.exclude.length && tags.some(tag=>rules.exclude.includes(tag)) || rules.include.length && !tags.some(tag=>rules.include.includes(tag))) return false;
     }
-    if (state.tab==="parts" && state.family && state.family!==p.family) return false;
+    if (state.tab==="parts" && !matchesRule(state.donorTypes,p.family)) return false;
     if (state.tab==="parts" && state.reference && (state.reference==="model")!==Boolean(p.origin)) return false;
     if (collection() && !matchesRule(state.classes,p.hullClass || "Unspecified")) return false;
     if (state.include.length || state.exclude.length) {
@@ -234,9 +234,6 @@ function sortMetric(a:KitPart,b:KitPart) {
   return state.descending ? y-x : x-y;
 }
 function needsMetrics() {return ["size","count"].includes(state.order);}
-function options(values:string[],active:string,any:string) {
-  return '<option value="">'+esc(any)+'</option>'+values.map(v=>'<option '+(active===v?"selected":"")+' value="'+esc(v)+'">'+esc(v)+'</option>').join("");
-}
 function matchesRule(rules:Rules,value:string) {
   return !rules.exclude.includes(value) && (!rules.include.length || rules.include.includes(value));
 }
@@ -289,7 +286,7 @@ function library() {
     directionButton()+'</span>'+
     '</div>'+(similar?'<div class="similar-bar">Similar to '+esc(title(similar))+' '+(similar.systemTags?.length?'<label><input id="match-system" type="checkbox" '+(matchSubsystem?'checked':'')+'> Match subsystem</label>':'')+btn("endSimilar","Clear similarity","close")+'</div>':'')+'<details id="advanced" '+(state.advanced?"open":"")+'><summary>Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
     facetFilter("sources","Sources",sources)+
-    (state.tab==="parts" ? '<fieldset class="source-rules"><legend>Model filters</legend><select id="family" aria-label="Filter by donor type">'+options(families,state.family,"All donor types")+'</select>'+
+    (state.tab==="parts" ? facetFilter("donorTypes","Donor types",families)+'<fieldset class="source-rules"><legend>Model filters</legend>'+
     '<select id="reference" aria-label="Filter by mesh origin"><option value="">All references</option><option value="ini" '+(state.reference==="ini"?"selected":"")+'>INI sections</option><option value="model" '+(state.reference==="model"?"selected":"")+'>Model-only meshes</option></select></fieldset>' : "")+
     (units ? facetFilter("classes",state.tab==="hulls"?"Vessel classes":"Classes",pool.map(p=>p.hullClass || "Unspecified")) : "")+
     (!units ? facetFilter("category","Part type",[...meshCategories]) : "")+
@@ -326,7 +323,7 @@ function drawCards() {
     }
     persist();return;
   }
-  const count=[...(state.vanillaOnly ? ["Vanilla"] : [...state.sources.include,...state.sources.exclude]),...state.classes.include,...state.classes.exclude,state.family,state.reference,...state.include,...state.exclude,...(!collection() ? [...state.category.include,...state.category.exclude,...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
+  const count=[...(state.vanillaOnly ? ["Vanilla"] : [...state.sources.include,...state.sources.exclude]),...state.classes.include,...state.classes.exclude,...(state.tab==="parts"?[...state.donorTypes.include,...state.donorTypes.exclude]:[]),state.reference,...state.include,...state.exclude,...(!collection() ? [...state.category.include,...state.category.exclude,...state.meshDetail.include,...state.meshDetail.exclude,...state.meshRole.include,...state.meshRole.exclude,...state.systemTags.include,...state.systemTags.exclude,...state.shapeTags.include,...state.shapeTags.exclude] : [])].filter(Boolean).length;
   $("filter-count").textContent=count?"("+count+")":"";
   const {parts,sourceTotal}=filtered();
   let filteredParts=parts;
@@ -377,7 +374,7 @@ function drawCards() {
 }
 function loading(text:string) {header();$("workspace").innerHTML='<div class="empty"><i class="codicon codicon-loading spin"></i><p>'+esc(text)+'</p></div>';}
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload"});}
-function tab(value:Tab) {similar=undefined;state.tab=value;state.query=state.family=state.reference="";state.classes=emptyRules();state.page=0;library();}
+function tab(value:Tab) {similar=undefined;state.tab=value;state.query=state.reference="";state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
   return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
@@ -619,7 +616,7 @@ app.addEventListener("change",e=>{
     if (state.order==="random") state.seed=crypto.getRandomValues(new Uint32Array(1))[0];
     library();$("order").focus();return;
   }
-  if (input.id==="family" || input.id==="reference") {state[input.id]=input.value;state.page=0;drawCards();}
+  if (input.id==="reference") {state[input.id]=input.value;state.page=0;drawCards();}
 });
 app.addEventListener("click",async e=>{
   const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
@@ -652,7 +649,7 @@ app.addEventListener("click",async e=>{
     case "reset":case "clearAdvanced":
       state.vanillaOnly=false;
       if (a==="reset") {similar=undefined;state.query="";}
-      state.category=emptyRules();state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.family=state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
+      state.category=emptyRules();state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.donorTypes=emptyRules();state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
     case "direction":
       state.descending=!state.descending;state.page=0;
       b.outerHTML=directionButton();$("workspace").querySelector<HTMLButtonElement>('[data-act="direction"]').focus();

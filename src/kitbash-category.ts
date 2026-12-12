@@ -1,6 +1,6 @@
 import type {KitPart} from "./kitbash-library";
 
-export const meshCategories=["VFX","Cavitation","Clouds","Emergency blow","Bubbles","Lights","Vegetation","Trees","Damage model","Decals","Countries","Crew","Barrel","Boats","Collider","Funnel","Rudder","Prop"] as const;
+export const meshCategories=["VFX","Cavitation","Clouds","Emergency blow","Bubbles","Funnel smoke","Lights","Vegetation","Trees","Damage model","Decals","Serial number","Countries","Crew","Barrel","Boats","Collider","Funnel","Rudder","Prop","Masts","Antennas","Canopies","Landing gear","Wheels","Windshields","Rotors","Cranes","Buildings"] as const;
 
 // Stock part names end in a component followed by optional side, variant and LOD markers.
 const components=[
@@ -42,6 +42,7 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   if (/\b(?:clouds?|overcast)\d*\b/.test(scope)) effects.push("Clouds");
   if (/\bemergency *blow\d*\b/.test(scope)) effects.push("Emergency blow");
   if (/\bbubbles?\d*\b/.test(scope)) effects.push("Bubbles");
+  if (/\bfunnel *smoke\d*\b/.test(scope)) effects.push("Funnel smoke");
   if (effects.length) {
     tags.push(...effects);
     if (primary!=="VFX") tags.push("VFX");
@@ -49,7 +50,21 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   if (/\b(?:lights?|lightshaft|searchlights?|floodlights?|navlights?|headlights?)\d*\b/.test(name)) tags.push("Lights");
   if (/\btrees?\d*\b/.test(scope)) tags.push("Trees","Vegetation");
   if (/\b(?:damage(?:d)?(?: *models?)?\d*|wreck(?:ed)?)\b/.test(name) || /\bd\d*(?: \d+)?(?: lod *\d+)?$/.test(name) && !/^d$/.test(name)) tags.push("Damage model");
-  if (/\bdecals?\d*\b/.test(scope)) tags.push("Decals");
+  const serial=/\bserial(?: *numbers?)?\d*\b/.test(name);
+  if (serial) tags.push("Serial number");
+  if (serial || /\bdecals?\d*\b/.test(scope)) tags.push("Decals");
+  if (/\bmasts?\d*\b/.test(name)) tags.push("Masts");
+  if (/\b(?:antenna[es]?|aerials?)\d*\b/.test(name)) tags.push("Antennas");
+  if (/\bcanop(?:y|ies)\d*\b/.test(name)) tags.push("Canopies");
+  const wheelWell=/\bwheel *wells?\d*\b/.test(name);
+  const wheel=!wheelWell && /\b(?:wheels?|tires?|tyres?)\d*\b/.test(name);
+  if (/\b(?:landing *gear|undercarriage)\d*\b/.test(name) ||
+      /^aircraft[\\/]/i.test(part.folder) && (wheel || wheelWell || /\bgear\d*\b/.test(name))) tags.push("Landing gear");
+  if (wheel) tags.push("Wheels");
+  if (/\bwind *(?:shields?|screens?)\d*\b/.test(name)) tags.push("Windshields");
+  if (/\b(?:tail|main)?rotor(?:s|hub|disc|blade|shaft)?\d*\b/.test(name)) tags.push("Rotors");
+  if (/\bcranes?\d*\b/.test(name)) tags.push("Cranes");
+  if (/\b(?:buildings?|warehouses?|hangars?|high *rises?|houses?|barracks|terminals?|autogen \w+ (?:small|medium|large) city)(?:\d+| (?:[a-d]|\d+|lod\d*|small|medium|large))*$/.test(name)) tags.push("Buildings");
   cachedTags.set(part,tags);
   return tags;
 }
