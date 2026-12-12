@@ -42,6 +42,9 @@ type Reply=KitAsset & {scene?:EntityScene;appearances?:{id:string;label:string}[
 const api=acquireVsCodeApi(),app=document.querySelector<HTMLElement>("#app");
 const {source,hullClass,family,hideLod1,hideLod2,...previous}=api.getState() as Partial<State> & {family?:string;source?:string;hullClass?:string;hideLod1?:boolean;hideLod2?:boolean} || {};
 const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
+if (previous.category) for (const mode of ["include","exclude"] as const) {
+  previous.category[mode]=previous.category[mode].flatMap(tag=>tag==="Buildings" ? ["Terrain buildings","Static installations"] : [tag]);
+}
 const state:State={stackNear:true,category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},donorTypes:{include:family?[family]:[],exclude:[]},reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (!state.categoryDefaultsApplied) {
   if (!state.category.include.length && !state.category.exclude.length) state.category.exclude=["Countries","VFX"];
