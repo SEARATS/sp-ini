@@ -1,6 +1,8 @@
 export interface MeshProfile {
   dimensions:number[];
   geometryId:string;
+  stackId?:number;
+  triangles?:number;
 }
 export const geometryTags=["Simple","Box","Rectangular prism","Long","Thin","Wide","Flat","Flat panel"];
 export function proportions(dimensions:number[]) {

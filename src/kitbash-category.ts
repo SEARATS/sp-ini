@@ -1,6 +1,6 @@
 import type {KitPart} from "./kitbash-library";
 
-export const meshCategories=["VFX","Cavitation","Clouds","Emergency blow","Bubbles","Funnel smoke","Lights","Vegetation","Trees","Damage model","Decals","Serial number","Countries","Crew","Barrel","Boats","Collider","Funnel","Rudder","Prop","Masts","Antennas","Canopies","Landing gear","Wheels","Windshields","Rotors","Cranes","Buildings"] as const;
+export const meshCategories=["VFX","Cavitation","Clouds","Emergency blow","Bubbles","Funnel smoke","Lights","Vegetation","Trees","Damage model","Decals","Serial number","Countries","Crew","Barrel","Boats","Collider","Funnel","Rudder","Prop","Masts","Antennas","Canopies","Landing gear","Wheels","Windshields","Rotors","Cranes","Buildings","Ailerons","Elevators","Flaps"] as const;
 
 // Stock part names end in a component followed by optional side, variant and LOD markers.
 const components=[
@@ -60,6 +60,11 @@ export function meshPartTags(part:MeshIdentity):readonly string[] {
   const wheel=!wheelWell && /\b(?:wheels?|tires?|tyres?)\d*\b/.test(name);
   if (/\b(?:landing *gear|undercarriage)\d*\b/.test(name) ||
       /^aircraft[\\/]/i.test(part.folder) && (wheel || wheelWell || /\bgear\d*\b/.test(name))) tags.push("Landing gear");
+  if (/^aircraft[\\/]/i.test(part.folder)) {
+    if (/\bailerons?\d*\b/.test(name)) tags.push("Ailerons");
+    if (/\belevators?\d*\b/.test(name)) tags.push("Elevators");
+    if (/\bflaps?\d*\b/.test(name)) tags.push("Flaps");
+  }
   if (wheel) tags.push("Wheels");
   if (/\bwind *(?:shields?|screens?)\d*\b/.test(name)) tags.push("Windshields");
   if (/\b(?:tail|main)?rotor(?:s|hub|disc|blade|shaft)?\d*\b/.test(name)) tags.push("Rotors");
