@@ -64,23 +64,25 @@ test("environment and variant tags preserve their parent categories and mesh sco
   assert.deepEqual(tags("terrain/unit","pine_trees"),["Trees","Vegetation"]);
   assert.deepEqual(tags("ships/unit","civ_fv_fishingboat_b_boats_d"),["Boats","Damage model"]);
   assert.deepEqual(tags("aircraft/unit","usn_a-4b_d1"),["Damage model"]);
-  for (const name of ["nor_airfield_1_buildings","pg_filler_warehouses","autogen_SEA_highrise_4_lod_1","autogen_SEA_medium_city_4","autogen_SEA_hut_6_blue","older_residential","autogen_offices_10","hospital","housing_8","school","UK/Farmland/autogen_UK_house_4 (5)"])
-    assert.deepEqual(tags("scenery/unit",name),["Buildings"]);
+  for (const name of ["nor_airfield_1_buildings","pg_filler_warehouses","hospital","school","military_port_3_piers","module_industry_buildings_2_brown"])
+    assert.ok(tags("scenery/unit",name).includes("Static installations"));
+  for (const name of ["autogen_SEA_highrise_4_lod_1","autogen_SEA_medium_city_4","autogen_SEA_hut_6_blue","older_residential","autogen_offices_10","housing_8","UK/Farmland/autogen_UK_house_4 (5)"])
+    assert.deepEqual(tags("scenery/autogen/unit",name),["Terrain buildings"]);
   for (const mesh of ["autogen_SEA_large_2 (24)","Highest Urban Density Tile (1)/Building 1 (mesh LODs auto handled, NAME: somemesh_lod123)","old_downtown (8)","hall2","autogen_PG_blockhouse_12","market_large","highrise_24_stores"])
-    assert.ok(tags("scenery/autogen/autogen_ne_cities",mesh).includes("Buildings"));
+    assert.ok(tags("scenery/autogen/autogen_ne_cities",mesh).includes("Terrain buildings"));
   assert.deepEqual(tags("scenery/autogen/autogen_ne_cities","ne_tree_2"),["Trees","Vegetation"]);
   assert.deepEqual(tags("ground objects/civ_comm_buildings","civ_comm_buildings_dishes"),[]);
   for (const name of ["arg_dagger_serial","fr_sa350_serial_lod1","SerialNumber"]) assert.deepEqual(tags("aircraft/unit",name),["Serial number","Decals"]);
   assert.deepEqual(tags("aircraft/unit","serial_d_1"),["Damage model","Serial number","Decals"]);
-  assert.deepEqual(tags("terrain/unit","runway_decal"),["Decals"]);
+  assert.deepEqual(tags("terrain/unit","runway_decal"),["Decals","Airfields","Runways"]);
   assert.deepEqual(tags("ships/unit","mast_antenna_stbd"),["Masts","Antennas"]);
-  assert.deepEqual(tags("aircraft/unit","canopy_glass_d1"),["Damage model","Canopies"]);
+  assert.deepEqual(tags("aircraft/unit","canopy_glass_d1"),["Damage model","Canopies","Glass"]);
   assert.deepEqual(tags("aircraft/unit","gear_actuator_l"),["Landing gear"]);
   assert.deepEqual(tags("ships/unit","reduction_gear"),[]);
   assert.deepEqual(tags("aircraft/unit","arg_e111_nose_gear_wheel"),["Landing gear","Wheels"]);
   assert.deepEqual(tags("aircraft/unit","arg_e111_wheelwells"),["Landing gear"]);
   assert.deepEqual(tags("ground objects/unit","wheel_left"),["Wheels"]);
-  assert.deepEqual(tags("aircraft/unit","windshield_glass_d1"),["Damage model","Windshields"]);
+  assert.deepEqual(tags("aircraft/unit","windshield_glass_d1"),["Damage model","Glass","Windshields"]);
   for (const name of ["usn_sh-3_tailrotor_disc","usn_sh-3_rotorhub","rotor_CCW_blade_a"]) assert.deepEqual(tags("aircraft/unit",name),["Rotors"]);
   assert.deepEqual(tags("scenery/ammo_storage_temporary","ammo_storage_temporary_cranes"),["Cranes"]);
 });
@@ -102,6 +104,35 @@ test("part types identify trail effects and globe land meshes",()=>{
     assert.equal(meshCategory(rawMesh("aircraft/emitters/aircraft_trail_fx","aircraft_trail_fx_"+suffix)),"VFX");
   assert.equal(meshCategory(rawMesh("ships/test","Albania")),undefined);
   assert.equal(meshCategory(rawMesh("aircraft/test","fuel_tank")),undefined);
+});
+
+test("terrain clutter and permanent installations can be filtered independently",()=>{
+  const tags=(scope:string,name:string)=>meshPartTags(rawMesh(scope,name));
+  for (const name of ["autogen_SEA_large_2_lod_1","autogen_SEA_large_storage_1","nor_shoretown1_houses2_MeshPart0","bergen_smallhouses_4"])
+    assert.deepEqual(tags("scenery/unit",name),["Terrain buildings"]);
+  assert.deepEqual(tags("scenery/military_port_1","military_port_1_piers"),["Static installations","Docks & piers"]);
+  assert.deepEqual(tags("scenery/pier","pier_chunk_6_crew"),["Crew"]);
+  assert.deepEqual(tags("scenery/harbour","harbour_generic_4_trees"),["Trees","Vegetation"]);
+  assert.deepEqual(tags("scenery/port","container_port_small_containers"),["Containers"]);
+  assert.deepEqual(tags("ships/carrier","ship_hangar"),["Hangars"]);
+  assert.deepEqual(tags("ground objects/wp_sam_site_sa-5","wp_sa5_site_buildings"),["Static installations","Air defense sites"]);
+  const site={...rawMesh("ground objects/unit","base"),role:"Body" as const,landSubtype:"SAM"};
+  assert.deepEqual(meshPartTags(site),["Static installations","Air defense sites"]);
+  assert.deepEqual(meshPartTags({...site,groundVehicle:true}),[]);
+});
+
+test("part tags respect donor context and overlapping details",()=>{
+  const tags=(scope:string,name:string)=>meshPartTags(rawMesh(scope,name));
+  assert.deepEqual(tags("aircraft/unit","nosegear_door_l"),["Doors","Landing gear"]);
+  assert.deepEqual(tags("aircraft/unit","usn_sh-3_blade_5"),["Rotors"]);
+  assert.deepEqual(tags("ships/unit","prop_blade_5"),[]);
+  assert.deepEqual(tags("aircraft/unit","canopyglass"),["Canopies","Glass"]);
+  assert.deepEqual(tags("aircraft/unit","wing_outer_l"),["Wings"]);
+  assert.deepEqual(tags("ships/unit","elevator_1_deck"),["Decks","Deck elevators"]);
+  assert.deepEqual(tags("ships/unit","hullnumber_2"),["Hull numbers","Decals"]);
+  assert.deepEqual(tags("ships/unit","animatedflag"),["Flags"]);
+  assert.deepEqual(tags("aircraft/unit","smokeemitter"),["Smoke","VFX"]);
+  assert.deepEqual(tags("aircraft/unit","engine_fire_l"),["Fire","VFX"]);
 });
 
 test("box tags require six closed faces and survive rotation and reversed winding",()=>{
