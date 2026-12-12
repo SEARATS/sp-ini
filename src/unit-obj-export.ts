@@ -9,7 +9,7 @@ function floats(data:string) {
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
 }
 
-export async function exportUnitObj(directory:string, label:string, scene:EntityScene, signal?:AbortSignal) {
+export async function exportUnitObj(directory:string, label:string, scene:EntityScene, signal?:AbortSignal, hidden?:ReadonlySet<string>) {
   const safe = (s:string) => s.replace(/[^a-z0-9_-]+/gi,"_").slice(0,80) || "unit";
   const parts = new Map(scene.parts.map(part=>[part.id,part]));
   const transforms = new Map<string,Matrix4>();
@@ -23,7 +23,33 @@ export async function exportUnitObj(directory:string, label:string, scene:Entity
     transforms.set(id,local);
     return local;
   }
-  const visual = scene.parts.filter(p=>!p.collider && p.geometry!==undefined);
+  function visible(part:EntityScene["parts"][number]) {
+    // The viewer tracks each surface independently, including children of hidden nodes.
+    if (hidden) return !hidden.has(part.id);
+    for (let node=part; node; node=parts.get(node.parent)) {
+      if (node.visible===false) return false;
+    }
+    return true;
+  }
+  const visual = scene.parts.filter(p=>!p.collider && p.geometry!==undefined && visible(p));
+  // Keep unique base names available even when an earlier collision needs a suffix.
+  const reserved = new Set(visual.map(p=>safe(p.name).toLowerCase()));
+  const nextSuffix = new Map<string,number>();
+  function objectName(name:string) {
+    const base=safe(name), key=base.toLowerCase();
+    if (!nextSuffix.has(key)) {
+      nextSuffix.set(key,2);
+      return base;
+    }
+    let n=nextSuffix.get(key), candidate:string;
+    do {
+      const suffix="_"+n++;
+      candidate=base.slice(0,80-suffix.length)+suffix;
+    } while (reserved.has(candidate.toLowerCase()));
+    nextSuffix.set(key,n);
+    reserved.add(candidate.toLowerCase());
+    return candidate;
+  }
   if (!visual.length) throw Error("This unit has no resolved visual meshes to export.");
   const folder = await mkdtemp(join(directory,safe(label)+"-"));
   try {
@@ -59,7 +85,7 @@ export async function exportUnitObj(directory:string, label:string, scene:Entity
           await writeFile(join(folder,name+".ini"),ini.join("\n")+"\n");
           mtl.push("");
         }
-        await obj.writeFile("o "+safe(part.name)+"\nusemtl "+materials.get(key)+"\n");
+        await obj.writeFile("o "+objectName(part.name)+"\nusemtl "+materials.get(key)+"\n");
         const p = new Vector3();
         let lines:string[] = [];
         for (let i=0;i<points.length/3;i+=3) {

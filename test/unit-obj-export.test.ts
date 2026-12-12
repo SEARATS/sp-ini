@@ -65,3 +65,27 @@ test("relocatable OBJ retains the selected unit's materials and reports a missin
     ].join("\n"),join(moved,"model.obj")],{stdio:"inherit"});
   }
 });
+
+test("OBJ exports visible parts with stable unique names and only used materials",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"sp-unit-visibility-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const long="x".repeat(80);
+  const scene:import("../src/entity-model").EntityScene={
+    warnings:[], textures:[], geometry:[{positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:""}],
+    parts:["door.a","door a","door_a_2",long+"a",long+"b","hidden","child"].map((name,i)=>({
+      id:String(i),name,parent:i===6?"5":undefined,visible:i!==5,materialName:name,
+      collider:false,geometry:0,position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]
+    }))
+  };
+  const names=async(hidden?:Set<string>)=>{
+    const {folder}=await exportUnitObj(dir,"test",scene,undefined,hidden);
+    const obj=await readFile(join(folder,"model.obj"),"utf8");
+    const mtl=await readFile(join(folder,"model.mtl"),"utf8");
+    assert.equal(mtl.match(/^newmtl /gm)?.length,obj.match(/^o /gm)?.length);
+    return [...obj.matchAll(/^o (.+)$/gm)].map(m=>m[1]);
+  };
+  assert.deepEqual(await names(),["door_a","door_a_3","door_a_2",long,long.slice(2)+"_2"]);
+  assert.deepEqual(await names(new Set(["0","1","2","3","4"])),["hidden","child"]);
+  assert.deepEqual(await names(new Set(["0","1","2","3","4","5"])),["child"]);
+  await assert.rejects(names(new Set(scene.parts.map(p=>p.id))),/no resolved visual meshes/);
+});
