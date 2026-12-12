@@ -112,6 +112,7 @@ class StockArchive:
         self.names = defaultdict(list)
         self.paths = defaultdict(set)
         self.textures = {}
+        self.materials = {}
         self.prefabs = {}
         self.object_names = defaultdict(list)
         self.prefab_paths = defaultdict(list)
@@ -124,6 +125,8 @@ class StockArchive:
                 self.names[(asset.type.name, (asset.peek_name() or "").casefold())].append(asset)
                 if asset.type.name == "Texture2D":
                     self.textures[asset.path_id] = asset
+                elif asset.type.name == "Material":
+                    self.materials[asset.path_id] = asset
         managers = UnityPy.load(str(data / "globalgamemanagers"))
         for obj in managers.objects:
             if obj.type.name != "ResourceManager":
@@ -245,9 +248,16 @@ class StockArchive:
         return result
 
     def find(self, kind, name, scope):
+        ids = self.paths.get(scope.strip("/").casefold(), ())
+        # Resource filenames survive renames of the serialized Unity object.
+        # A prefab path can also list embedded assets, which aren't standalone resources.
+        if kind in ("Material", "Texture2D") and not any(i in self.prefabs for i in ids):
+            assets = self.materials if kind == "Material" else self.textures
+            scoped = [assets[i] for i in ids if i in assets]
+            if len(scoped) == 1:
+                return scoped[0].read()
         candidates = self.names.get((kind, name.casefold()), [])
         if len(candidates) != 1:
-            ids = self.paths.get(scope.strip("/").casefold(), ())
             candidates = [a for a in candidates if a.path_id in ids]
         return candidates[0].read() if len(candidates) == 1 else None
 
