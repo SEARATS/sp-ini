@@ -20,6 +20,29 @@ class RotationMatching(unittest.TestCase):
 
 
 class ResourceLookup(unittest.TestCase):
+    def test_inventory_can_resume_at_a_page_boundary(self):
+        archive = StockArchive.__new__(StockArchive)
+        archive.prefab_paths = {n:[str(n)] for n in range(193)}
+        archive.prefabs = {n:SimpleNamespace(path_id=n, read=lambda: SimpleNamespace(m_Component=[]))
+                           for n in archive.prefab_paths}
+        def read_page(offset):
+            scan = archive.mesh_inventory(True, offset)
+            with self.assertRaises(StopIteration) as done:
+                while True:
+                    next(scan)
+            return done.exception.value
+        self.assertEqual(read_page(0), {"models":{}, "next":192, "total":193})
+        self.assertEqual(read_page(192), {"models":{}, "next":None, "total":193})
+        with self.assertRaises(ValueError):
+            read_page(-1)
+        archive = StockArchive.__new__(StockArchive)
+        archive.prefab_paths = {n:[str(n)] for n in range(193)}
+        archive.prefab_paths[192] = ["0"]
+        archive.prefabs = {n:SimpleNamespace(path_id=n, read=lambda: SimpleNamespace(m_Component=[]))
+                           for n in archive.prefab_paths}
+        read_page(0)
+        self.assertEqual([root for root,_ in archive._inventory_roots[:2]], [0,192])
+
     def setUp(self):
         self.archive = StockArchive.__new__(StockArchive)
         self.archive.paths = {"models/panel": {1}}
