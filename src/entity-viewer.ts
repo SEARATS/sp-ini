@@ -10,7 +10,7 @@ function floats(encoded: string) {
   return new Float32Array(Uint8Array.from(atob(encoded), char=>char.charCodeAt(0)).buffer);
 }
 
-function transform(node:Pick<Group,"position"|"rotation">, position:Vector, rotation:Vector) {
+export function transform(node:Pick<Group,"position"|"rotation">, position:Vector, rotation:Vector) {
   const [x,y,z]=position, [rx,ry,rz]=rotation.map(MathUtils.degToRad);
   node.position.set(-x,y,z);
   node.rotation.set(rx,-ry,-rz,"YXZ");

@@ -1,3 +1,5 @@
+import {submodelEditor} from "./submodel-editor";
+import "./obj-viewer.css";
 import {perspectiveFitDistance,placeOrbitCamera} from "./preview-camera";
 import type { ModelSourceChoice } from "./entity-resources";
 import { previewFbx } from "./fbx-scene";
@@ -31,6 +33,30 @@ const status = document.querySelector("[role=status]");
 const fit = document.querySelector("button");
 const canvas = document.querySelector("canvas");
 const outline = document.querySelector<HTMLDetailsElement>("#outline");
+const search = document.querySelector<HTMLInputElement>("#tree-search");
+const priorExpansion = new Map<HTMLDetailsElement,boolean>();
+function filterHierarchy() {
+  if (!search) return;
+  const query = search.value.trim().toLowerCase();
+  const items = outline.querySelectorAll<HTMLLIElement>("li[data-search]");
+  for (const item of Array.from(items).reverse()) {
+    const branch = item.querySelector<HTMLDetailsElement>(":scope > details");
+    const childMatches = branch?.querySelector(":scope > ul > li:not(.filtered-out):not([hidden])");
+    item.classList.toggle("filtered-out", !item.dataset.search.includes(query) && !childMatches);
+    if (!branch) continue;
+    if (query && !priorExpansion.has(branch)) priorExpansion.set(branch,branch.open);
+    branch.open = (query && !!childMatches) || (priorExpansion.get(branch) ?? branch.open);
+  }
+  if (!query) priorExpansion.clear();
+}
+search?.addEventListener("input", filterHierarchy);
+search?.addEventListener("keydown", event => {
+  if (event.key === "Escape" && search.value) {
+    event.stopPropagation();
+    search.value = "";
+    filterHierarchy();
+  }
+});
 const textureSelect = document.querySelector<HTMLSelectElement>("#missing-texture");
 let missingTextureColor: MissingTextureColor = "grey";
 textureSelect.onchange = () => vscode.postMessage({type:"setMissingTextureColor", value:textureSelect.value});
@@ -39,6 +65,7 @@ const sun = previewDaylight(scene);
 const camera = new PerspectiveCamera(42, 1, 0.01, 10000);
 const bounds = new Sphere();
 let renderer, controls, model;
+let editor:ReturnType<typeof submodelEditor>;
 const objectLabels = new Map<string,HTMLElement>();
 const trafficGroup=new Group(), tokenShape=new BoxGeometry();
 const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
@@ -185,6 +212,7 @@ const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets
 function selectObject(id: string | undefined, reveal: boolean) {
   const selected = objectLabels.get(id);
   if (id && !selected) return;
+  if (editor && !editor.pick(id)) return;
   pickedObject=id;
   focusTraffic();
   showArcValues();
@@ -348,6 +376,7 @@ function animate(now:number) {
 }
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
+  if (editor?.editing) return;
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   const hasParticles=!!particles?.rows.size;
@@ -525,7 +554,6 @@ function changed() {
     particleRenderMode:particleMode.value==="debug" ? "widget" : "particles", hiddenEmitters:[...hiddenEmitters], particleTreeOpen:particleTree.open,
     aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, loadout:selectedLoadout, modelSources:selectedSources});
 }
-document.getElementById("export-obj").onclick = () => vscode.postMessage({type:"exportTexturedObj",hidden:[...hidden]});
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 loadoutSelect.onchange = appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,loadout:loadoutSelect.value,modelSources:selectedSources});
 function showModelSources(choices: ModelSourceChoice[]) {
@@ -602,6 +630,7 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     const item = document.createElement("li");
     const fullPath = path ? path + " / " + node.name : node.name;
     const label = document.createElement(node.children.length || node.tree ? "summary" : "span");
+    if (search) item.dataset.search = fullPath.toLowerCase();
     label.title = fullPath;
     if (node.entityId) {
       inspector.link(label,node.entityId);
@@ -719,6 +748,8 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     return {item, subtree};
   }
   outline.querySelector(":scope > ul").replaceChildren(...rows(nodes,"",0).map(row => row.item));
+  priorExpansion.clear();
+  if (search?.value) filterHierarchy();
   if (preserve) outline.scrollTop=scroll;
   updateDisplay();
 }
@@ -782,13 +813,28 @@ function render() {
     renderer.render(scene,camera);
   }
   camera.layers.set(previewLayer.mesh);
+  editor?.render(renderer);
 }
 
 function frame(fitVisibleRoutes=false) {
   const extent = fitVisibleRoutes && active && settings.objects && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
-  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001));
-  placeOrbitCamera(camera,controls,extent.center,distance);
-  camera.near = bounds.radius / 1000;
+  fitExtent(extent);
+}
+
+function frameSelected(node:Group) {
+  node.updateWorldMatrix(true,true);
+  const extent=entityBounds(node);
+  if (extent.isEmpty()) {
+    node.getWorldPosition(extent.center);
+    extent.radius=bounds.radius*.1;
+  }
+  fitExtent(extent,camera.position.clone().sub(controls.target));
+}
+
+function fitExtent(extent:Sphere,direction?:Vector3) {
+  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001), (window.innerWidth - panelInset()) / window.innerHeight);
+  placeOrbitCamera(camera,controls,extent.center,distance,direction);
+  camera.near = Math.min(bounds.radius,distance) / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
   controls.maxDistance = camera.far / 2;
   camera.updateProjectionMatrix();
@@ -796,11 +842,17 @@ function frame(fitVisibleRoutes=false) {
   draw();
 }
 
+// Keep the orbit target centered in the unobstructed area without resizing the canvas.
+function panelInset() {
+  if (!search || !outline.open || window.innerWidth < 620) return 0;
+  return outline.getBoundingClientRect().right + 14;
+}
+
 function resize() {
   if (!window.innerHeight || !window.innerWidth) return;
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+  const {innerWidth: width, innerHeight: height} = window;
+  camera.setViewOffset(width,height,-panelInset()/2,0,width,height);
   draw();
 }
 
@@ -904,11 +956,12 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     } else if (!same) frame();
     canvas.setAttribute("aria-label",[id,selectedAppearance].filter(Boolean).join(" · ")+" 3D preview");
     fit.hidden=false;
+    document.body.classList.remove("loading");
     status.textContent="Drag to orbit · Scroll to zoom";
     return true;
   } catch (error) {
     if (staged && staged.model!==model) dispose(staged.model);
-    if (current===revision) status.textContent=error.message;
+    if (current===revision) { document.body.classList.remove("loading"); status.textContent=error.message; }
   } finally {
     if (incoming) {
       incoming.dispose(!!staged && staged.model===model);
@@ -1027,6 +1080,17 @@ try {
       bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY, button: event.button
     }));
   });
+  editor=submodelEditor(camera,canvas,()=>{renderer.shadowMap.needsUpdate=true;draw();},
+    enabled=>{controls.enabled=enabled;},syncPlayback,id=>{
+      const part=active?.scene.parts.find(p=>p.id===id);
+      if (part?.collider) {
+        settings.colliders=true;
+        document.querySelector<HTMLInputElement>("#colliders").checked=true;
+        hidden.delete(id);
+        changed();
+      }
+      selectObject(id,false);
+    },frameSelected,message=>vscode.postMessage(message));
   controls = new OrbitControls(camera, canvas);
   controls.addEventListener("start",()=>{if (streamFramed) streamMoved=true;});
   controls.addEventListener("change", draw);
@@ -1034,6 +1098,10 @@ try {
   renderer.shadowMap.autoUpdate = false;
   resize();
   window.addEventListener("resize", resize);
+  if (search) {
+    outline.addEventListener("toggle", resize);
+    if (window.innerWidth < 620) outline.open = false;
+  }
   fit.addEventListener("click",()=>frame(true));
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
@@ -1072,14 +1140,17 @@ window.addEventListener("message", ({ data }) => {
     updateDisplay();
     return;
   }
+  if (data.type==="transformError") {editor?.failed(data.message);return;}
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
+    editor?.loading();
     streamVersion=data.version;
     clearStream();
     if (data.type==="entityLoading" && retained) vscode.postMessage({type:"entityCachedAssets",version:data.version,
       digests:[...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()]});
     if (controls) paintStream();
     revision++;
+    document.body.classList.toggle("loading", data.type === "entityLoading");
     if (data.message || !model) status.textContent = data.message || "Assembling entity…";
     return;
   }
@@ -1129,8 +1200,11 @@ window.addEventListener("message", ({ data }) => {
     warnings.querySelector("summary").textContent = "Preview notes ("+notes.length+")";
     warnings.querySelector("div").replaceChildren(...notes.map(note=>{const p=document.createElement("p");p.textContent=note;return p;}));
     const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied});
-    if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>report(!!applied));
-    else { status.textContent = "The entity preview needs WebGL 2."; report(false); }
+    if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
+      report(!!applied);
+      if (applied && data.version===streamVersion) editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
+    });
+    else { document.body.classList.remove("loading"); status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;
   }
   if (data.type === "modelInvalidated") {
