@@ -12,6 +12,28 @@ permissions:
   contents: read
 
 jobs:
+  blender:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.23.0
+      - run: pnpm install --frozen-lockfile
+      - name: Install headless Blender
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends blender
+          blender --background --version
+      - name: Check referenced meshes in Blender
+        env:
+          SP_REQUIRE_BLENDER: "1"
+        run: node --import tsx --test test/referenced-mesh-export.test.ts
+
   build:
     runs-on: windows-latest
     outputs:
@@ -40,6 +62,8 @@ jobs:
       - run: pnpm test
       - run: pnpm run test:fbx
       - run: python -m pip install UnityPy==1.25.4 pyinstaller==6.16.0
+      - name: Test stock reader
+        run: python -m unittest -v test.test_stock_reader
       - run: ./scripts/build-reader.ps1
       - run: ./dist/stock-reader/stock-reader.exe --self-test
       - run: pnpm run package
