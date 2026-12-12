@@ -6,6 +6,7 @@ import {field,type parse} from "./ini";
 import type {CatalogFile} from "./catalog";
 import {modelResourcePath} from "./model-resource-path";
 import {entityParts,type EntityPart} from "./entity-model";
+import {hullFittings} from "./kitbash-fittings";
 
 type LocalPose=Pick<EntityPart,"position"|"rotation"|"scale">;
 export interface HullAssembly {
@@ -115,7 +116,8 @@ function collectHullAssemblies(parts:KitPart[],doc:ReturnType<typeof parse>) {
     else bind(anchor.section.replaceAll("_"," "),rows.sort((a,b)=>a.chain.length-b.chain.length));
   }
   // Fitted hangar panels are authored as siblings. Proximity alone isn't a connection.
-  bind("Hangar",free.filter(({part})=>/^hangar(?:_?(?:door|ceiling|deck|trans|hatch)(?:_\w+)*)?$/i.test(part.section)),true);
+  for (const {name,members} of hullFittings(free)) bind(name,members,true);
+  bind("Hangar",free.filter(({part})=>!part.assembly && /^hangar(?:_?(?:interior|door|ceiling|deck|trans|hatch)(?:_\w+)*)?$/i.test(part.section)),true);
 }
 
 export function resourceMeshKey(part:Pick<KitPart,"folder"|"root"|"mesh">) {
