@@ -20,6 +20,7 @@ export interface KitPart {
   materialFolder:string; diffuse:string; scale:string; role:"Body"|"Submodel";
   profile?:MeshProfile;
   assembly?:HullAssembly;
+  assemblyDimensions?:number[];
   assemblyPose?:LocalPose[];
   shapeTags?:string[];
   bindingSections?:string[];localizedNames?:string[];

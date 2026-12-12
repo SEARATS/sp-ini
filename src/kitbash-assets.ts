@@ -1,5 +1,6 @@
+import stockBounds from "./kitbash-assembly-bounds.json";
 import baked from "./kitbash-stock-index.json";
-import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
+import {assemblyMembers,assemblyTransform,meshAssembly} from "./kitbash-assemblies";
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
@@ -15,7 +16,7 @@ import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
 import {partNode} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
-import {Euler,Group,Matrix4,Quaternion,Vector3} from "three";
+import {Box3,Euler,Group,Matrix4,Quaternion,Vector3} from "three";
 import {memberFrame} from "./kitbash-frame";
 import {paintTexture,type Appearance} from "./entity-selection";
 import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
@@ -28,14 +29,19 @@ import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
 type Assembly={scene:EntityScene;paint:Appearance};
 const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
-export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"assemblyIni"|"subassembly"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
+export interface KitAssetRequest {id:string;appearanceTexture?:string;opaque?:boolean;kind:"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
 export interface KitMember {
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+export interface KitAsset {dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+
+export function assemblyBoundsKey(parts:KitPart[]) {
+  const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,p.profile?.geometryId]);
+  return createHash("sha256").update(JSON.stringify(signature)).digest("hex").slice(0,24);
+}
 const floats=(encoded:string)=>{
   const bytes=Buffer.from(encoded,"base64");
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
@@ -48,7 +54,7 @@ export class KitAssets {
   private readonly generation=randomUUID();
   private loading=new Map<string,Promise<KitGeometry>>();
   private paints=new Map<string,Promise<SurfacePaint>>();
-  private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>}>;
+  private inventory?:Promise<{entries:KitPart[];metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>}>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
 
   private resource(part:KitPart) {
@@ -82,7 +88,7 @@ export class KitAssets {
   private async scanInventory(withSizes:boolean) {
     const declared=[...this.catalog.kitParts.values()].filter(p=>!p.origin);
     const known=new Set(declared.map(resourceMeshKey)),parts:KitPart[]=[];
-    const measurements=new Map<string,{meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>();
+    const measurements=new Map<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>();
     function add(part:KitPart,meshSize:number|null,pickCount:number,shapeTags?:string[],profile?:MeshProfile) {
       if (profile && profile.dimensions[0]>0 && profile.dimensions.every(Number.isFinite)) {
         part.profile=profile;
@@ -163,7 +169,7 @@ export class KitAssets {
       } catch { /* Other donors remain browsable if an individual asset is unreadable. */ }
     }
     for (const part of parts) this.catalog.kitParts.set(part.id,part);
-    const metrics:Record<string,{meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>=Object.create(null);
+    const metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>=Object.create(null);
     const totals=new Map<string,number>();
     for (const part of declared) {
       const value=measurements.get(resourceMeshKey(part)) ?? {pickCount:1};
@@ -171,6 +177,14 @@ export class KitAssets {
       totals.set(part.uri,(totals.get(part.uri)??0)+value.pickCount);
     }
     for (const part of declared) if (part.role==="Body") metrics[part.id].pickCount=totals.get(part.uri);
+    for (const part of declared) {
+      if (part.source!=="Vanilla" || part.assembly?.members[0]?.id!==part.id) continue;
+      const members=assemblyMembers(part,this.catalog.kitParts);
+      if (members.length!==part.assembly.members.length) continue;
+      const key=assemblyBoundsKey(members.map(({part:p})=>({...p,profile:metrics[p.id]?.profile})));
+      const dimensions=(stockBounds as Record<string,number[]>)[key];
+      if (dimensions) metrics[part.id].assemblyDimensions=dimensions;
+    }
     return {entries:parts,metrics};
   }
 
@@ -423,12 +437,13 @@ export class KitAssets {
   async get(request:KitAssetRequest):Promise<KitAsset> {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
-    if (["assemblyIni","subassemblyThumbnail","subassembly"].includes(request.kind)) {
+    if (["assemblyBounds","assemblyIni","subassemblyThumbnail","subassembly"].includes(request.kind)) {
       const members=assemblyMembers(donor,this.catalog.kitParts);
       if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
       const key=JSON.stringify(["subassembly",...members.map(m=>m.part.id)]);
       if (request.kind==="subassemblyThumbnail" && this.thumbs.has(key)) return {image:this.thumbs.get(key)};
       const placed:KitMember[]=[];
+      const bounds=new Box3(),point=new Vector3();
       const nodes=donor.assembly ? [] : await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
       const surfaces:ThumbnailSurface[]=[];
       const placements=new Map<string,string[]>();
@@ -438,11 +453,7 @@ export class KitAssets {
         const part=await this.resolvedDonor(member.part);
         const chain:KitMember["chain"]=[];
         if (part.assemblyPose) {
-          for (const {position,scale,rotation} of part.assemblyPose) {
-            const [x,y,z]=rotation.map(v=>v*Math.PI/180);
-            const quaternion=new Quaternion().setFromEuler(new Euler(x,y,z,"YXZ")).toArray();
-            chain.push({position,scale,quaternion});
-          }
+          chain.push(...part.assemblyPose.map(assemblyTransform));
         } else {
           let node=stockMeshNode(nodes,part.mesh);
           if (!node) return {error:"Assembly placement unavailable."};
@@ -465,7 +476,17 @@ export class KitAssets {
         if (request.kind==="subassembly") {placed.push({owner:donor.id,part,geometry,chain});continue;}
         const frame=memberFrame(new Group(),chain);
         frame.updateWorldMatrix(true,false);
+        if (request.kind==="assemblyBounds") {
+          const vertices=floats(geometry.positions);
+          for (let i=0;i<vertices.length;i+=3)
+            bounds.expandByPoint(point.fromArray(vertices,i).applyMatrix4(frame.matrixWorld));
+          continue;
+        }
         surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:floats(geometry.uvs),paint:usesAirbaseRadarAtlas(part)?undefined:await this.paint(part)});
+      }
+      if (request.kind==="assemblyBounds") {
+        const dimensions=bounds.getSize(point).toArray();
+        return !bounds.isEmpty() && dimensions.every(Number.isFinite) ? {dimensions} : {error:"Assembly bounds unavailable."};
       }
       if (request.kind==="assemblyIni") return {ini:kitSections(exportParts,true,placements)};
       return request.kind==="subassembly" ? {members:placed} : this.thumbnail(key,surfaces);

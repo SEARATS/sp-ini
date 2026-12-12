@@ -3,26 +3,65 @@ import argparse
 from collections import defaultdict
 from hashlib import sha256
 import json
+import math
 from pathlib import Path
 import struct
 
-from stock_reader import MeshHandler, StockArchive
+if __package__:
+    from .stock_reader import MeshHandler, StockArchive
+else:
+    from stock_reader import MeshHandler, StockArchive
 
 
-def triangle_signature(mesh):
+def triangle_signature(mesh, rotated=False):
     """Compare triangle multisets independent of face order, vertex indices and pivot."""
     handler = MeshHandler(mesh)
     handler.process()
     vertices = handler.m_Vertices
+    if rotated:
+        vertices = local_frame(vertices)
+        if not vertices:
+            return None
     low = [min(p[i] for p in vertices) for i in range(3)]
     span = max(max(p[i] for p in vertices) - low[i] for i in range(3))
     if not span:
         return None
     # Snap each axis to 1/128 of the longest dimension. Absolute size is checked separately.
-    points = [bytes(round(128 * (p[i] - low[i]) / span) for i in range(3)) for p in vertices]
+    if rotated:
+        points = [struct.pack("<3H", *(round(4096 * (p[i] - low[i]) / span) for i in range(3))) for p in vertices]
+    else:
+        points = [bytes(round(128 * (p[i] - low[i]) / span) for i in range(3)) for p in vertices]
     faces = sorted(b"".join(sorted((points[a], points[b], points[c])))
                    for group in handler.get_triangles() for a, b, c in group)
-    return sha256(b"".join(faces)).hexdigest() if faces else None
+    if not faces:
+        return None
+    digest = sha256(b"".join(faces)).hexdigest()
+    return (digest, span) if rotated else digest
+
+
+def local_frame(points):
+    """A right-handed frame from two well-separated directions. Never reflect the mesh."""
+    if not points:
+        return []
+    def dot(a,b):
+        return a[0]*b[0]+a[1]*b[1]+a[2]*b[2]
+    def cross(a,b):
+        return (a[1]*b[2]-a[2]*b[1],a[2]*b[0]-a[0]*b[2],a[0]*b[1]-a[1]*b[0])
+    def axis(vectors):
+        limit = max(dot(p,p) for p in vectors)*.81
+        if not limit:
+            return None
+        v = next(p for p in vectors if dot(p,p)>=limit)
+        length = math.sqrt(dot(v,v))
+        return tuple(n/length for n in v)
+    x,y,z = points[0]
+    offsets = [(a-x,b-y,c-z) for a,b,c in points]
+    u = axis(offsets)
+    w = u and axis([cross(u,p) for p in offsets])
+    if not w:
+        return []
+    v = cross(w,u)
+    return [(dot(p,u),dot(p,v),dot(p,w)) for p in offsets]
 
 
 def close_size(a, b):
@@ -133,8 +172,36 @@ def scan(directory):
                     break
             else:
                 families.append((dims, {key}))
-        groups.extend(sorted(keys) for families in matching.values() for _, keys in families if len(keys)>1)
-    groups.sort()
+        families = [sorted(keys) for rows in matching.values() for _, keys in rows if len(keys)>1]
+        # Axis-aligned bounds change when the same model is baked at a different
+        # angle. Compare one representative per original family in a local frame.
+        if len(bucket)<2:
+            continue
+        previous = {key:row for row in families for key in row}
+        rotated = defaultdict(list)
+        seen = set()
+        for pid in sorted(bucket):
+            key = bucket[pid][2]
+            family = previous.get(key,[key])
+            if family[0] in seen:
+                continue
+            seen.add(family[0])
+            result = triangle_signature(objects[pid].read(),rotated=True)
+            if not result:
+                continue
+            signature,span = result
+            for length,keys in rotated[signature]:
+                if abs(length-span)<=.001*length:
+                    if len(keys)==1:
+                        families.append(keys)
+                    if len(family)>1:
+                        families.remove(family)
+                    keys.extend(family)
+                    break
+            else:
+                rotated[signature].append((span,family))
+        groups.extend(families)
+    groups = sorted(sorted(set(keys)) for keys in groups)
     # Only pair matching siblings with a shared component stem, inside the same prefab.
     assemblies = {}
     for scope, model in sorted(inventory.items()):

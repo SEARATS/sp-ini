@@ -76,12 +76,12 @@ dl{border-top:1px solid var(--line);display:grid;grid-template-columns:auto minm
 .sort-controls{display:inline-flex;align-items:center;gap:2px;flex-shrink:0}.sort-controls .icon-btn{width:30px;height:30px}
 
 #advanced{margin-top:8px}#advanced summary{cursor:pointer;width:fit-content;color:var(--vscode-foreground);padding:3px 0}#filter-count{color:var(--muted)}
-.advanced-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));align-items:start;gap:12px;max-width:960px;padding:8px 0}
+.advanced-fields{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));align-items:start;grid-auto-rows:2px;column-gap:12px;max-width:1280px;padding:8px 0}
 .advanced-fields fieldset{margin:0;min-width:0;border:1px solid var(--line);background:var(--panel);padding:6px 10px 10px;border-radius:3px}
 .advanced-fields legend{padding:0 4px;font-weight:600}
 .source-rules select,.nation-rules input{display:block;width:100%}
 .source-rules select+select{margin-top:6px}
-.nation-list{max-height:144px;overflow:auto;margin-top:6px;scrollbar-gutter:stable}
+.nation-list{max-height:clamp(180px,42vh,480px);overflow:auto;margin-top:6px;scrollbar-gutter:stable}
 .nation-row{display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:4px;padding:3px 2px}
 .nation-row span{overflow-wrap:anywhere}
 .nation-row button{font-size:12px;line-height:20px;padding:0 6px;border:1px solid var(--line);border-radius:2px}
