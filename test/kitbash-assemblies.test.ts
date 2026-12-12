@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import {test} from "node:test";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
-import {assemblyMembers,assemblyMetadata,matchesTags,trackedAssemblies} from "../src/kitbash-assemblies";
+import {assemblyMembers,assemblyMetadata,assemblyType,matchesTags,trackedAssemblies} from "../src/kitbash-assemblies";
 import {donorMeshes} from "../src/kitbash-library";
-import {KitAssets} from "../src/kitbash-assets";
+import {KitAssets,assemblyBoundsKey} from "../src/kitbash-assets";
 import {Materials} from "../src/materials";
 import {MeshFiles} from "../src/meshes";
 import {StockAssets} from "../src/stock-assets";
@@ -17,6 +17,22 @@ function hull(name:string,sections:Record<string,string>) {
   return donorMeshes({uri:"file:///"+name,rel:"vessels/"+name+".ini",source:"Vanilla"},parse(ini));
 }
 
+test("assembly categories collapse individual names and the early size key preserves placement",()=>{
+  assert.equal(assemblyType("Port hangar 1"),assemblyType("Starboard hangar 2"));
+  assert.equal(assemblyType("Pier crane"),assemblyType("Boat davit"));
+  assert.notEqual(assemblyType("Deck elevator"),assemblyType("Hangar"));
+  const [group]=trackedAssemblies(hull("bay",{
+    Hangar_Door_A:"Mesh=left\nPosition=0,0,0",Hangar_Door_B:"Mesh=right\nPosition=2,0,0"
+  }));
+  const parts=group.members.map(m=>m.part);
+  const early=assemblyBoundsKey(parts,false);
+  for (const part of parts) part.profile={geometryId:part.id,dimensions:[1,1,1]};
+  assert.equal(assemblyBoundsKey(parts,false),early);
+  assert.notEqual(assemblyBoundsKey(parts),early);
+  parts[1].assemblyPose[0].position[0]+=1;
+  assert.notEqual(assemblyBoundsKey(parts,false),early);
+});
+
 test("assembly filters use every member without detaching matching parts",()=>{
   const [group]=trackedAssemblies(hull("workboat",{
     Hangar_Door_A:"Mesh=panel\nPosition=1,0,0",Hangar_Door_B:"Mesh=panel\nPosition=3,0,0"
@@ -24,7 +40,7 @@ test("assembly filters use every member without detaching matching parts",()=>{
   Object.assign(group.members[0].part,{mesh:"canvas",meshSize:1,nations:["Norway"],shapeTags:["Box"]});
   Object.assign(group.members[1].part,{mesh:"lights",meshSize:3,nations:["Norway"],systemTags:["Lighting"]});
   const tags=assemblyMetadata(group);
-  assert.deepEqual(tags.assemblyType,["Hangar"]);
+  assert.deepEqual(tags.assemblyType,["Hangars"]);
   assert.deepEqual(tags.nations,["Norway"]);
   assert.deepEqual(tags.shapeTags,["Box"]);
   assert.deepEqual(tags.systemTags,["Lighting"]);

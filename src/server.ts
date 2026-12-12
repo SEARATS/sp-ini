@@ -22,7 +22,7 @@ import { StockAssets, resolvedDiffuse, stockHover } from "./stock-assets";
 import { containingGame, roots } from "./roots";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
-import {KitAssets,type KitAssetRequest} from "./kitbash-assets";
+import {KitAssets,stockAssemblyDimensions,type KitAssetRequest} from "./kitbash-assets";
 import {packInventory} from "./kitbash-inventory";
 import {donorMeshes} from "./kitbash-library";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
@@ -246,6 +246,10 @@ connection.onRequest("seapower/kitLibrary",async ({locale}:{locale:string})=>{
     const nations=[...codes].map(code=>index.cardDictionaries.get(localeFolder+"/nations")?.get("nations")?.get(code.toLowerCase()) ||
       index.cardDictionaries.get("language_en/nations")?.get("nations")?.get(code.toLowerCase()) || code);
     const {systems,...entry}=part;
+    if (part.source==="Vanilla" && part.assembly?.members[0]?.id===part.id) {
+      const members=part.assembly.members.map(m=>index.kitParts.get(m.id));
+      if (members.every(Boolean)) entry.assemblyDimensions=stockAssemblyDimensions(members,false);
+    }
     const systemTags=systems && [...new Set(systems.flatMap(s=>s.tags))];
     const localized=new Set<string>();
     const systemLabels=systems && systemSearchLabels(systems,index,localeFolder,localized);

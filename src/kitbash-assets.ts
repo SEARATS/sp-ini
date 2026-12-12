@@ -39,9 +39,15 @@ export interface KitMember {
 }
 export interface KitAsset {dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 
-export function assemblyBoundsKey(parts:KitPart[]) {
-  const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,p.profile?.geometryId]);
+export function assemblyBoundsKey(parts:KitPart[],geometry=true) {
+  const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,geometry?p.profile?.geometryId:undefined]);
   return createHash("sha256").update(JSON.stringify(signature)).digest("hex").slice(0,24);
+}
+// The pose key is available with the INI. Validate against the model digest
+// once the packed inventory arrives so changed assets get remeasured.
+export function stockAssemblyDimensions(parts:KitPart[],verify:boolean) {
+  const row=(stockBounds as unknown as Record<string,[string,number[]]>)[assemblyBoundsKey(parts,false)];
+  return row && (!verify || row[0]===assemblyBoundsKey(parts)) ? row[1] : undefined;
 }
 const floats=(encoded:string)=>{
   const bytes=Buffer.from(encoded,"base64");
@@ -225,9 +231,8 @@ export class KitAssets {
       if (part.source!=="Vanilla" || part.assembly?.members[0]?.id!==part.id) continue;
       const members=assemblyMembers(part,this.catalog.kitParts);
       if (members.length!==part.assembly.members.length) continue;
-      const key=assemblyBoundsKey(members.map(({part:p})=>({...p,profile:metrics[p.id]?.profile})));
-      const dimensions=(stockBounds as Record<string,number[]>)[key];
-      if (dimensions) metrics[part.id].assemblyDimensions=dimensions;
+      const parts=members.map(({part:p})=>({...p,profile:metrics[p.id]?.profile}));
+      metrics[part.id].assemblyDimensions=stockAssemblyDimensions(parts,true)??null;
     }
     yield flush(false,metrics);
   }
