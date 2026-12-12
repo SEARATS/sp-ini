@@ -173,7 +173,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       const file = materials.materialFile(material,doc,uri,catalog);
       let image;
       if (override) {
-        image = await appearanceTexture(override,catalog,materials,stock);
+        image = await materials.tintAppearance(await appearanceTexture(override,catalog,materials,stock),file,catalog);
         if (!image) warnings.add("Missing appearance texture "+override);
       }
       if (!image) {
