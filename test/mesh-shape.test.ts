@@ -64,8 +64,11 @@ test("environment and variant tags preserve their parent categories and mesh sco
   assert.deepEqual(tags("terrain/unit","pine_trees"),["Trees","Vegetation"]);
   assert.deepEqual(tags("ships/unit","civ_fv_fishingboat_b_boats_d"),["Boats","Damage model"]);
   assert.deepEqual(tags("aircraft/unit","usn_a-4b_d1"),["Damage model"]);
-  for (const name of ["nor_airfield_1_buildings","pg_filler_warehouses","autogen_SEA_highrise_4_lod_1","autogen_SEA_medium_city_4"])
+  for (const name of ["nor_airfield_1_buildings","pg_filler_warehouses","autogen_SEA_highrise_4_lod_1","autogen_SEA_medium_city_4","autogen_SEA_hut_6_blue","older_residential","autogen_offices_10","hospital","housing_8","school","UK/Farmland/autogen_UK_house_4 (5)"])
     assert.deepEqual(tags("scenery/unit",name),["Buildings"]);
+  for (const mesh of ["old_downtown (8)","hall2","autogen_PG_blockhouse_12","market_large","highrise_24_stores"])
+    assert.ok(tags("scenery/autogen/autogen_ne_cities",mesh).includes("Buildings"));
+  assert.deepEqual(tags("scenery/autogen/autogen_ne_cities","ne_tree_2"),["Trees","Vegetation"]);
   assert.deepEqual(tags("ground objects/civ_comm_buildings","civ_comm_buildings_dishes"),[]);
   for (const name of ["arg_dagger_serial","fr_sa350_serial_lod1","SerialNumber"]) assert.deepEqual(tags("aircraft/unit",name),["Serial number","Decals"]);
   assert.deepEqual(tags("aircraft/unit","serial_d_1"),["Damage model","Serial number","Decals"]);

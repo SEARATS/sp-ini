@@ -244,6 +244,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="entity-pickers" hidden>
       <button id="export-obj" type="button">Export textured OBJ…</button><span></span>
       <label for="entity">Entity</label><select id="entity"></select>
+      <label for="loadout" id="loadout-label" hidden>Loadout</label><select id="loadout" hidden></select>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
       <details id="model-sources" hidden><summary>Model sources</summary><ul></ul></details></div>
@@ -346,7 +347,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
   const entity = vscode.window.registerCustomEditorProvider(entityType, {
     resolveCustomTextEditor(document,panel) {
       panel.webview.options = {enableScripts:true,localResourceRoots:[dist]};
-      let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string;
+      let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string;
       let modelSources:Record<string,string> = {};
       let serial=0, sources = new Map<string,IniSource>();
       let knownAssets:string[] = [];
@@ -388,16 +389,16 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const token = source.token;
         const version=++serial;
         knownAssets=[];
-        const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,modelSources};
+        const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,loadout,modelSources};
         try {
           await panel.webview.postMessage({type:"entityLoading",version});
           const choices = await entityRequest(request,token);
           if (token.isCancellationRequested) return;
-          entity = choices.entity; appearance = choices.appearance;
+          entity = choices.entity; appearance = choices.appearance; loadout=choices.loadout;
           modelSources = Object.fromEntries((choices.modelSources ?? []).filter(c=>c.selected).map(c=>[c.key,c.selected]));
           await panel.webview.postMessage({type:"entityChoices",...choices});
           let posted = Promise.resolve();
-          const scene: EntityScene = await entityRequest({...request,entity,appearance,modelSources,render:true,knownAssets},token,chunk=>{
+          const scene: EntityScene = await entityRequest({...request,entity,appearance,loadout,modelSources,render:true,knownAssets},token,chunk=>{
             if (chunk.kind==="watch") { if (!token.isCancellationRequested) watchDependency(chunk.uri); return; }
             posted = posted.then(async()=>{
               if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
@@ -431,7 +432,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           return;
         }
         if (message.type === "exportTexturedObj") {
-          void exportObj(document,{entity,appearance,modelSources});
+          void exportObj(document,{entity,appearance,loadout,modelSources});
           return;
         }
         if (message.type === "openEntityPart") {
@@ -439,7 +440,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           return;
         }
         if (message.type !== "ready" && message.type !== "selectEntity") return;
-        entity = message.entity; appearance = message.appearance; modelSources = message.modelSources ?? {};
+        entity = message.entity; appearance = message.appearance; loadout=message.loadout; modelSources = message.modelSources ?? {};
         void update();
       });
       const edits = vscode.workspace.onDidChangeTextDocument(event=>{

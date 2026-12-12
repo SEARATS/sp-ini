@@ -20,8 +20,8 @@ import {memberFrame} from "./kitbash-frame";
 import {paintTexture,type Appearance} from "./entity-selection";
 import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
 import {appearanceTexture,partDiffuse} from "./part-material";
-import {resize,type Materials} from "./materials";
-import {stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
+import {diffusePreview,resize,type Materials} from "./materials";
+import {materialDoc,stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
 import {kitSections,rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 
@@ -316,7 +316,11 @@ export class KitAssets {
       if (surface?.images.some(Boolean)) {
         let start=0;
         const groups=surface.counts.map((count,slot)=>{const group={start,count,slot};start+=count;return group;});
-        return {maps:surface.images.map(image=>image && PNG.sync.read(Buffer.from(image.png,"base64"))),groups};
+        return {maps:surface.images.map((image,i)=>{
+          if (!image) return null;
+          const pixels=PNG.sync.read(Buffer.from(image.png,"base64")), settings=surface.shaders?.[i];
+          return settings?.shader==="Nils/Terrain/Terrain Decal" ? pixels : diffusePreview(pixels,settings && materialDoc(settings));
+        }),groups};
       }
     }
     const donor=this.lodDonor(part);
