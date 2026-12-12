@@ -29,16 +29,17 @@ async function scan() {
     const hulls=parts.filter(p=>p.family==="Vessels" && p.role==="Body");
     const groups=assemblyGeometryGroups(parts);
     const stacks=new Map<string,Set<string>>();
-    const bounds=new Map<string,number[]>();
+    const bounds=new Map<string,[string,number[]]>();
     for (const {members,stack} of groups) {
       if (members.some(({part})=>!part.profile)) throw Error("Missing geometry for "+members[0].part.mesh);
       if (!stacks.has(stack)) stacks.set(stack,new Set());
       stacks.get(stack).add(assemblyResourceKey(members));
-      const key=assemblyBoundsKey(members.map(m=>m.part));
+      const parts=members.map(m=>m.part);
+      const key=assemblyBoundsKey(parts,false);
       if (!bounds.has(key)) {
         const {dimensions,error}=await assets.get({kind:"assemblyBounds",id:members[0].part.id});
         if (!dimensions) console.warn(members[0].part.mesh+": "+error);
-        else bounds.set(key,dimensions.map(d=>Number(d.toPrecision(8))));
+        else bounds.set(key,[assemblyBoundsKey(parts),dimensions.map(d=>Number(d.toPrecision(8)))]);
       }
     }
     const rows=[...stacks.values()].filter(keys=>keys.size>1).map(keys=>[...keys].sort()).sort((a,b)=>a[0].localeCompare(b[0],"en"));
