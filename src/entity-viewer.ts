@@ -362,7 +362,13 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
 
 // Most INI edits only move parts, toggle visibility or change source lines. Keep their GPU assets.
 export function patchEntity(view:ReturnType<typeof assembledEntity>, before:EntityScene, after:EntityScene, loader?:TextureLoader) {
-  const partShape = ({source,position,rotation,visible,texture,missingDiffuse,...rest}:EntityPart)=>loader ? rest : {...rest,texture,missingDiffuse};
+  // Leaf scales are local to the group. Parent scales can also affect widget
+  // sizes and sphere tessellation, which require rebuilding the affected scene.
+  const dependencies=new Set([...before.parts.map(p=>p.parent),...(before.objects ?? []).map(o=>o.anchor)]);
+  const partShape = ({source,position,rotation,visible,texture,missingDiffuse,scale,...rest}:EntityPart)=>{
+    const fixed=rest.primitive==="sphere" || dependencies.has(rest.id) ? scale : undefined;
+    return loader ? {...rest,fixed} : {...rest,fixed,texture,missingDiffuse};
+  };
   const objectShape = ({source,position,heading,placement,firingArcs,elevationArc,viewArcs,route,...rest}:EntityObject)=>({...rest,detail:source?.detail,placed:!!position,directed:heading!==undefined,kind:route?.kind,single:route?.points.length===1});
   if (before.geometry.length!==after.geometry.length || (!loader && before.textures.length!==after.textures.length) ||
     JSON.stringify(before.elevators?.map(e=>e.part))!==JSON.stringify(after.elevators?.map(e=>e.part)) ||
@@ -392,7 +398,11 @@ export function patchEntity(view:ReturnType<typeof assembledEntity>, before:Enti
   }
   for (const spin of before.spins ?? [])
     if ("aircraftProp" in spin && view.nodes.has(spin.part)) view.nodes.get(spin.part).visible=true;
-  for (const part of after.parts) transform(view.nodes.get(part.id),part.position,part.rotation);
+  for (const part of after.parts) {
+    const node=view.nodes.get(part.id);
+    transform(node,part.position,part.rotation);
+    node.scale.fromArray(part.scale);
+  }
   for (const [i,obj] of (after.objects || []).entries()) {
     const widget = view.widgets.get(obj.id);
     if (!widget || !obj.position) continue;

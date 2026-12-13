@@ -75,7 +75,23 @@ function options() {
     workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
 
+declare const __SP_INI_REVISION__: string;
+
 async function activate(context) {
+  if (context.extensionMode===vscode.ExtensionMode.Development) {
+    const revision=typeof __SP_INI_REVISION__==="string" ? __SP_INI_REVISION__ : "revision unavailable";
+    const build="SP.ini "+context.extension.packageJSON.version+" · "+revision;
+    const item=vscode.window.createStatusBarItem("seapower-ini.build",vscode.StatusBarAlignment.Left,1);
+    item.name="SP.ini development build";
+    item.text="$(tools) "+build;
+    item.tooltip="Copy development build information";
+    item.command="seapower-ini.copyDevelopmentBuild";
+    context.subscriptions.push(item,vscode.commands.registerCommand(item.command,async()=>{
+      await vscode.env.clipboard.writeText(build);
+      void vscode.window.setStatusBarMessage("Copied SP.ini build information",2000);
+    }));
+    item.show();
+  }
   if (context.extensionMode === vscode.ExtensionMode.Development && process.env.SEAPOWER_DEV_RELOAD === "1") {
     const stamp = context.asAbsolutePath("dist/.dev-build");
     // A missing stamp also triggers watchFile when the development host starts.
