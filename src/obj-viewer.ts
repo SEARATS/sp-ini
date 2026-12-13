@@ -1,3 +1,6 @@
+import {previewClips,snapshotPose} from "./preview-clips";
+import {hullLift} from "./hull-lift";
+import {PlaneGeometry,DoubleSide} from "three";
 import {updatedParts} from "./preview-transforms";
 import {submodelEditor} from "./submodel-editor";
 import "./obj-viewer.css";
@@ -211,6 +214,7 @@ function highlight(ids:string[]) {
 const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],id=>vscode.postMessage({type:"openEntityPart",id}),id=>selectObject(id,true),highlight,
   id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height));
 function selectObject(id: string | undefined, reveal: boolean) {
+  if (presenting) return;
   const selected = objectLabels.get(id);
   if (id && !selected) return;
   if (editor && !editor.pick(id)) return;
@@ -375,9 +379,70 @@ function animate(now:number) {
   render();
   animationFrame = requestAnimationFrame(animate);
 }
+const chooser=document.querySelector<HTMLSelectElement>("#clip");
+const timeline=document.getElementById("timeline");
+const slider=document.querySelector<HTMLInputElement>("#scrub");
+const play=document.getElementById("clip-play");
+let clips:ReturnType<typeof previewClips>=[];
+let restorePose:()=>void, tick=0;
+function pauseClip() {
+  cancelAnimationFrame(tick);
+  tick=0;
+  if (play) play.textContent="Play";
+}
+function releaseClip() {
+  pauseClip();
+  restorePose?.();
+  restorePose=undefined;
+  if (timeline) timeline.hidden=true;
+  if (chooser) chooser.value="";
+  elevatorPanel.inert=false;
+}
+function sampleClip(t:number) {
+  const clip=clips[Number(chooser.value)];
+  slider.value=String(Math.min(clip.duration,t));
+  clip.sample(+slider.value);
+  document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+clip.duration.toFixed(2)+" s";
+  renderer.shadowMap.needsUpdate=true;
+  syncArcs();
+  draw();
+}
+if (chooser) {
+  chooser.onchange=()=>{
+    const value=chooser.value;
+    releaseClip();
+    chooser.value=value;
+    if (!value) {syncPlayback(); draw();return;}
+    cancelAnimationFrame(animationFrame);
+    const clip=clips[Number(value)];
+    restorePose=snapshotPose(active.view.nodes,clip.ids);
+    slider.max=String(clip.duration);
+    timeline.hidden=false;
+    elevatorPanel.inert=true;
+    sampleClip(0);
+  };
+  slider.oninput=()=>{pauseClip();sampleClip(+slider.value);};
+  play.onclick=()=>{
+    if (tick) {pauseClip();return;}
+    const start=performance.now()-(+slider.value>=+slider.max ? 0 : +slider.value*1000);
+    play.textContent="Pause";
+    const step=(now:number)=>{
+      sampleClip(Math.max(0,(now-start)/1000));
+      if (+slider.value>=+slider.max) pauseClip();
+      else tick=requestAnimationFrame(step);
+    };
+    tick=requestAnimationFrame(step);
+  };
+  document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();draw();};
+  document.getElementById("edit-part").addEventListener("click",releaseClip,true);
+}
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
-  if (editor?.editing) return;
+  if (chooser) {
+    chooser.disabled=!!editor?.editing || !clips.length;
+    if (chooser.options[0]) chooser.options[0].text=editor?.editing ? "Exit editing to scrub" : clips.length ? "Choose animation…" : "No supported clips";
+  }
+  if (editor?.editing || restorePose) return;
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   const hasParticles=!!particles?.rows.size;
@@ -538,11 +603,58 @@ function inCategory(part: PreviewPart) {
   if (part.widget) return settings.objects || (settings.arcs && arcGuides.has(part.id));
   return part.collider ? settings.colliders : settings.meshes;
 }
+const contrastMaterial=new MeshBasicMaterial({color:0xff48ad,side:DoubleSide});
+let presenting=false;
+const contrast=document.querySelector<HTMLInputElement>("#contrast");
+const present=document.querySelector<HTMLButtonElement>("#present");
+const water=document.querySelector<HTMLInputElement>("#water");
+const sea=document.querySelector<HTMLInputElement>("#sea-state");
+const knots=document.querySelector<HTMLInputElement>("#knots");
+const plane=new Mesh(new PlaneGeometry(1,1),new MeshBasicMaterial({color:0x369fcb,opacity:.32,transparent:true,depthWrite:false,side:DoubleSide}));
+plane.rotation.x=-Math.PI/2;
+plane.visible=false;
+if (water) {
+  scene.add(plane);
+  water.onchange=()=>{document.getElementById("water-inputs").hidden=!water.checked;draw();};
+  knots.oninput=sea.oninput=()=>draw();
+  contrast.onchange=()=>draw();
+  present.onclick=()=>{
+    if (!active) return;
+    presenting=true;
+    present.blur();
+    editor?.suspend(true);
+    document.body.classList.add("presenting");
+    resize();
+    updateDisplay();
+  };
+  window.addEventListener("keydown",event=>{
+    if (!presenting) return;
+    event.stopImmediatePropagation();
+    if (event.key==="Escape") {
+      presenting=false;
+      editor?.suspend(false);
+      document.body.classList.remove("presenting");
+      resize();
+      updateDisplay();
+    }
+  },true);
+}
+function waterline() {
+  const hull=active?.scene.hull;
+  plane.visible=!!hull && water.checked && !presenting && model.visible;
+  if (!plane.visible) return;
+  const amount=hullLift(hull,Math.max(0,+knots.value),Math.min(9,Math.max(0,Math.round(+sea.value))));
+  plane.scale.setScalar(bounds.radius*2.4);
+  plane.position.set(bounds.center.x,model.position.y-amount,bounds.center.z);
+  const label=document.getElementById("lift"),text="Estimated lift "+amount.toFixed(4)+" model units";
+  if (label.textContent!==text) label.textContent=text;
+}
 function updateDisplay() {
   for (const kind of ["taxiPaths","airPaths"]) document.querySelector<HTMLInputElement>("#"+kind).disabled=!settings.objects;
   updateRows.forEach(update => update());
   if (model) {
-    applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
+    if (presenting) applyDisplay(model,categories,hidden,{...settings,meshes:true,meshColored:false,meshWireframe:false,elevatorStyle:"shaded",colliders:false,objects:false,deckZones:false});
+    else applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
     if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
     draw();
   }
@@ -763,14 +875,21 @@ function draw() {
 }
 function render() {
   if (particles) {
-    particles.group.visible=!!model?.visible && particleToggle.checked;
+    particles.group.visible=!presenting && !!model?.visible && particleToggle.checked;
     if (model) particles.group.position.copy(model.position);
     particles.height.value=canvas.height;
   }
   arcValues.hidden=!arcValues.childElementCount || !settings.arcs || hidden.has(pickedObject);
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
-  renderDaylight(renderer,scene,camera);
+  waterline();
+  const selected=!presenting && contrast?.checked && active?.view.nodes.get(pickedObject);
+  const surface=selected && selected.children.find(n=>n instanceof Mesh && n.userData.partId===pickedObject && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
+  const original=surface?.material;
+  if (surface) surface.material=contrastMaterial;
+  try {renderDaylight(renderer,scene,camera);}
+  finally {if (surface) surface.material=original;}
+  if (presenting) return;
   if (active && settings.deckZones) {
     camera.layers.set(previewLayer.zone);
     renderer.render(scene,camera);
@@ -847,7 +966,7 @@ function fitExtent(extent:Sphere,direction?:Vector3) {
 
 // Keep the orbit target centered in the unobstructed area without resizing the canvas.
 function panelInset() {
-  if (!search || !outline.open || window.innerWidth < 620) return 0;
+  if (presenting || !search || !outline.open || window.innerWidth < 620) return 0;
   return outline.getBoundingClientRect().right + 14;
 }
 
@@ -925,6 +1044,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
     if (key!==layoutKey) {
       layoutKey=key;
@@ -934,6 +1054,8 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     if (incoming) retained={cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
     showElevators(next,same);
+    clips=previewClips(next.elevators ?? [],view.nodes);
+    chooser.replaceChildren(new Option("Choose animation…",""),...clips.map((c,i)=>new Option(c.label,String(i))));
     document.getElementById("deckZones-filter").hidden = !next.objects?.some(obj=>obj.zone);
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
@@ -1152,6 +1274,7 @@ window.addEventListener("message", ({ data }) => {
     const resync=()=>vscode.postMessage({type:"transformResync",version:data.version});
     if (!active || stream || data.previous!==streamVersion) {resync();return;}
     streamVersion=data.version;
+    releaseClip();
     editor?.loading();
     const next={...active.scene,parts:updatedParts(active.scene.parts,data.changes)};
     void loadEntity(active.id,next,data.documentUri).then(applied=>{
@@ -1164,6 +1287,8 @@ window.addEventListener("message", ({ data }) => {
   if (data.type==="transformError") {editor?.failed(data.message);return;}
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
+    if (data.version<streamVersion) return;
+    releaseClip();
     editor?.loading();
     streamVersion=data.version;
     clearStream();
