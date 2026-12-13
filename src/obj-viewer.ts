@@ -1,6 +1,7 @@
+import {updatedParts} from "./preview-transforms";
 import {submodelEditor} from "./submodel-editor";
 import "./obj-viewer.css";
-import {perspectiveFitDistance,placeOrbitCamera} from "./preview-camera";
+import {perspectiveFitDistance,placeOrbitCamera,saveOrbit} from "./preview-camera";
 import type { ModelSourceChoice } from "./entity-resources";
 import { previewFbx } from "./fbx-scene";
 import { loadObjDiffuseMaps, previewObj } from "./obj-geometry";
@@ -872,7 +873,10 @@ let retained:Pick<EntityStream,"cachedGeometry"|"cachedTextures">;
 function paintStream() {
   if (!paintFrame) paintFrame=requestAnimationFrame(()=>{ paintFrame=0; if (controls) render(); });
 }
+let restoreOrbit:(()=>void)|undefined;
 function clearStream() {
+  restoreOrbit?.();
+  restoreOrbit=undefined;
   stream?.dispose();
   stream=undefined;
   if (model) model.visible=true;
@@ -925,7 +929,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
       network=next.flightDeck && new FlightNetwork(next.flightDeck,next.objects ?? [],next);
       showAircraftTypes();
     }
-    retained=incoming && {cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
+    if (incoming) retained={cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
     showElevators(next,same);
     document.getElementById("deckZones-filter").hidden = !next.objects?.some(obj=>obj.zone);
@@ -964,6 +968,8 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     if (current===revision) { document.body.classList.remove("loading"); status.textContent=error.message; }
   } finally {
     if (incoming) {
+      if (!staged || staged.model!==model) restoreOrbit?.();
+      restoreOrbit=undefined;
       incoming.dispose(!!staged && staged.model===model);
       stream=undefined;
       if (model) model.visible=true;
@@ -1140,6 +1146,19 @@ window.addEventListener("message", ({ data }) => {
     updateDisplay();
     return;
   }
+  if (data.type==="entityTransforms") {
+    const resync=()=>vscode.postMessage({type:"transformResync",version:data.version});
+    if (!active || stream || data.previous!==streamVersion) {resync();return;}
+    streamVersion=data.version;
+    editor?.loading();
+    const next={...active.scene,parts:updatedParts(active.scene.parts,data.changes)};
+    void loadEntity(active.id,next,data.documentUri).then(applied=>{
+      if (!applied) resync();
+      else if (streamVersion===data.version)
+        editor?.ready(data.version,data.editable,next.parts,active.view.nodes,pickedObject);
+    });
+    return;
+  }
   if (data.type==="transformError") {editor?.failed(data.message);return;}
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
@@ -1151,21 +1170,26 @@ window.addEventListener("message", ({ data }) => {
     if (controls) paintStream();
     revision++;
     document.body.classList.toggle("loading", data.type === "entityLoading");
-    if (data.message || !model) status.textContent = data.message || "Assembling entity…";
+    status.textContent = data.message || (model ? "Refreshing entity…" : "Reading entity catalogue…");
     return;
   }
   if (data.type==="entityChunk") {
     if (data.version!==streamVersion || !controls) return;
     const chunk=data.chunk;
     if (chunk.kind==="parts") {
+      status.textContent="Loading geometry…";
       const manager=new LoadingManager();
       const batch=stream=new EntityStream(chunk.parts,active?.id!==data.entity,manager);
       manager.onProgress=()=>{if (stream===batch && streamFramed) paintStream();};
     } else if (stream) {
+      if (chunk.kind==="texture" && status.textContent!=="Applying textures…") status.textContent="Applying textures…";
       const visible=stream.append(chunk,settings,hidden,retained);
       if (visible && !streamFramed) {
         streamFramed=true;
-        if (model) model.visible=false;
+        if (model) {
+          restoreOrbit=saveOrbit(camera,controls,bounds);
+          model.visible=false;
+        }
         scene.add(stream.group);
         bounds.copy(entityBounds(stream.group));
         bounds.radius ||= 1;
@@ -1175,6 +1199,8 @@ window.addEventListener("message", ({ data }) => {
     return;
   }
   if (data.type === "entityChoices") {
+    if (data.version!==streamVersion) return;
+    status.textContent="Resolving model sources…";
     outline.querySelector("summary").textContent = "Entity hierarchy";
     document.getElementById("arc-filter").hidden = false;
     selectedEntity = data.entity; selectedAppearance = data.appearance; selectedLoadout=data.loadout;

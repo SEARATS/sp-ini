@@ -1,3 +1,4 @@
+import {transformLines} from "./preview-transforms";
 import {editableSections,transformEdits} from "./submodel-edits";
 import {watchModelFile} from "./watch-model-file";
 import {revealSourceDefinition} from "./source-navigation";
@@ -11,7 +12,7 @@ import { flatten, sceneHierarchy, type ModelNode } from "./hierarchy";
 import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
-import { previewSourceRange,type IniSource } from "./ini";
+import { parse,previewSourceRange,type IniSource } from "./ini";
 import type { EntityScene } from "./entity-model";
 import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
@@ -358,7 +359,9 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       let serial=0, sources = new Map<string,IniSource>();
       let knownAssets:string[] = [];
       const watched=new Map<string,()=>void>();
-      function schedule() { cancel(); timer=setTimeout(update,180); }
+      let quickEdit:ReturnType<typeof transformLines>;
+      let renderedVersion=-1;
+      function schedule() { quickEdit=undefined; cancel(); timer=setTimeout(update,180); }
       function syncWatches(uris:string[]) {
         const keep=new Set(uris);
         for (const [uri,stop] of watched) if (!keep.has(uri)) { stop(); watched.delete(uri); }
@@ -390,6 +393,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         await vscode.window.showTextDocument(doc,{selection,viewColumn:column,preview:true});
       }
       async function update() {
+        quickEdit=undefined;
         cancel();
         const source = pending = new vscode.CancellationTokenSource();
         const token = source.token;
@@ -403,7 +407,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           if (token.isCancellationRequested) return;
           entity = choices.entity; appearance = choices.appearance; loadout=choices.loadout;
           modelSources = Object.fromEntries((choices.modelSources ?? []).filter(c=>c.selected).map(c=>[c.key,c.selected]));
-          await panel.webview.postMessage({type:"entityChoices",...choices});
+          await panel.webview.postMessage({type:"entityChoices",...choices,version});
           let posted = Promise.resolve();
           const scene: EntityScene = await entityRequest({...request,entity,appearance,loadout,modelSources,render:true,knownAssets},token,chunk=>{
             if (chunk.kind==="watch") { if (!token.isCancellationRequested) watchDependency(chunk.uri); return; }
@@ -417,7 +421,9 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           syncWatches(scene.dependencies ?? []);
           for (const part of [...scene.parts,...(scene.objects || []),...(scene.particles || [])]) if (part.source) next.set(part.id,part.source);
           stagedSources.set(version,next);
-          editable=referenceLocked(document.uri) ? new Map() : editableSections(request.text,request.uri,scene.parts);
+          const parsed=referenceLocked(document.uri) ? undefined : parse(request.text);
+          editable=parsed ? editableSections(parsed,request.uri,scene.parts) : new Map();
+          if (parsed && editable.size && !loadout) quickEdit=transformLines(parsed,scene,editable);
           editVersion=documentVersion;
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
@@ -456,11 +462,15 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
             const edit=new vscode.WorkspaceEdit();
             for (const change of changes) edit.replace(document.uri,
               new vscode.Range(change.line,change.start,change.line,change.start+change.length),change.text);
-            editable.clear();
+            editVersion=-1;
             void vscode.workspace.applyEdit(edit).then(ok=>{
               if (!ok) { fail("VS Code could not apply the edit."); void update(); }
             },error=>{fail(error.message);void update();});
           } catch(error) {fail(error.message);}
+          return;
+        }
+        if (message.type==="transformResync") {
+          if (message.version===serial) void update();
           return;
         }
         if (message.type==="entityCachedAssets") {
@@ -469,7 +479,8 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         }
         if (message.type === "entityRendered") {
           const next=stagedSources.get(message.version);
-          if (message.applied && next) {
+          if (message.applied && next && message.version===serial) {
+            renderedVersion=serial;
             sources=next;
             const key=document.uri.toString(),id=flightTarget.get(key);
             renderedPanels.set(key,panel);
@@ -488,7 +499,21 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       });
       const edits = vscode.workspace.onDidChangeTextDocument(event=>{
         if (event.document !== document || !event.contentChanges.length) return;
-        cancel(); timer = setTimeout(update,350);
+        cancel();
+        if (quickEdit && renderedVersion===serial && !referenceLocked(document.uri)) {
+          const changes=quickEdit(document.getText());
+          if (changes) {
+            const previous=serial,version=++serial;
+            editVersion=document.version;
+            renderedVersion=version;
+            void panel.webview.postMessage({type:"entityTransforms",previous,version,changes,
+              documentUri:document.uri.toString(),editable:[...editable.keys()]}).then(delivered=>{
+              if (!delivered && serial===version) void update();
+            });
+            return;
+          }
+        }
+        timer=setTimeout(update,350);
       });
       const indexed = onIndexChanged(()=>void update());
       panel.onDidDispose(()=>{
