@@ -385,7 +385,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       abort.signal.throwIfAborted();
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
-    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch);
+    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods);
     scene.warnings.push(...loadoutWarnings);
     return send ? {...scene,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }
