@@ -261,6 +261,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
       <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div></details>
+      ${entityView ? '<label><input id="check-lods" type="checkbox">Check LODs on refresh</label>' : ""}
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details>
       ${entityView ? '<label class="tree-search"><i class="codicon codicon-search" aria-hidden="true"></i><input id="tree-search" type="search" placeholder="Filter hierarchy…" aria-label="Filter hierarchy"></label>' : ""}
       <ul></ul>
@@ -357,6 +358,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       let historyBusy=false;
       let editVersion=-1, editable=new Map<string,IniSource>();
       let serial=0, sources = new Map<string,IniSource>();
+      let checkLods=false;
       let knownAssets:string[] = [];
       const watched=new Map<string,()=>void>();
       let quickEdit:ReturnType<typeof transformLines>;
@@ -409,7 +411,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           modelSources = Object.fromEntries((choices.modelSources ?? []).filter(c=>c.selected).map(c=>[c.key,c.selected]));
           await panel.webview.postMessage({type:"entityChoices",...choices,version});
           let posted = Promise.resolve();
-          const scene: EntityScene = await entityRequest({...request,entity,appearance,loadout,modelSources,render:true,knownAssets},token,chunk=>{
+          const scene: EntityScene = await entityRequest({...request,entity,appearance,loadout,modelSources,render:true,knownAssets,checkLods},token,chunk=>{
             if (chunk.kind==="watch") { if (!token.isCancellationRequested) watchDependency(chunk.uri); return; }
             posted = posted.then(async()=>{
               if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
@@ -420,10 +422,11 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           const next=new Map<string,IniSource>();
           syncWatches(scene.dependencies ?? []);
           for (const part of [...scene.parts,...(scene.objects || []),...(scene.particles || [])]) if (part.source) next.set(part.id,part.source);
+          scene.notes?.forEach((note,i)=>note.links.forEach((link,j)=>next.set("note:"+i+":"+j,link.source)));
           stagedSources.set(version,next);
           const parsed=referenceLocked(document.uri) ? undefined : parse(request.text);
           editable=parsed ? editableSections(parsed,request.uri,scene.parts) : new Map();
-          if (parsed && editable.size && !loadout) quickEdit=transformLines(parsed,scene,editable);
+          if (parsed && editable.size && !loadout && !checkLods) quickEdit=transformLines(parsed,scene,editable);
           editVersion=documentVersion;
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
@@ -469,6 +472,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           } catch(error) {fail(error.message);}
           return;
         }
+        if (message.type==="checkLods") { checkLods=message.checked===true; void update(); return; }
         if (message.type==="transformResync") {
           if (message.version===serial) void update();
           return;
