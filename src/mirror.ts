@@ -19,6 +19,7 @@ export function mirrorEdits(text:string,source:IniSource,part:EntityPart,axis:nu
   const section=doc.sections.find(s=>s.line===source.line && s.name===source.header);
   const list=doc.sections.find(s=>/^submodels$/i.test(s.name)) ?? doc.sections.find(s=>/^models$/i.test(s.name));
   const refs=list?.keys.filter(k=>k.value.toLowerCase()===part.id);
+  if (part.inheritedKeys) throw Error("Mirroring requires a complete local section.");
   if (!section || part.collider || part.id==="models" || !part.meshName || !list || refs?.length!==1 ||
       list.keys.some(k=>k.repeated) || section.keys.some(k=>k.repeated))
     throw Error("Choose a directly declared local submodel.");
@@ -30,7 +31,7 @@ export function mirrorEdits(text:string,source:IniSource,part:EntityPart,axis:nu
   const pose=mirrorPose(part,axis);
   const lines=["["+name+"]",...section.keys.filter(k=>!/^(position|rotation|scale)$/i.test(k.name)).map(k=>doc.lines[k.line]),
     "Position="+pose.position.join(","),"Rotation="+pose.rotation.join(","),"Scale="+pose.scale.join(",")];
-  const last=Math.max(section.line,...section.keys.map(k=>k.line));
+  const last=section.keys.at(-1)?.line ?? section.line;
   const insert=(line:number,value:string)=>({line,start:doc.lines[line].length,length:0,text:eol+value});
   const duplicate=insert(last,eol+lines.join(eol));
   if (/^models$/i.test(list.name)) {
