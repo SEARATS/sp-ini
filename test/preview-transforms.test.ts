@@ -50,6 +50,11 @@ test("invalid or structural edits fall back atomically without advancing the bas
   }
   assert.deepEqual(track(valid),[{id:"cab",field:"position",value:[4,5,6]}]);
 });
+test("tracked door poses resolve through the animation loader",()=>{
+  const scene=fixture();
+  scene.elevators=[{name:"Lift",raise:[],lower:[],doors:{id:"Gate",open:[{part:"window",steps:[]}],close:[]}}];
+  assert.equal(tracker(initial,scene)(initial.replace("0,0,0","0,12,0")),undefined);
+});
 test("duplicate keys, nonlocal parts and resolved overrides cannot take the shortcut",()=>{
   const duplicate=initial.replace("Position=1,2,3","Position=1,2,3\nPosition=0,0,0");
   assert.equal(tracker(duplicate)(duplicate.replace("1,2,3","4,5,6")),undefined);
