@@ -262,6 +262,24 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
       <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div></details>
       ${entityView ? '<label><input id="check-lods" type="checkbox">Check LODs on refresh</label>' : ""}
+      ${entityView ? `<details id="inspection"><summary>Inspect model</summary>
+        <label><input id="contrast" type="checkbox">Highlight selected surface</label>
+        <div id="water-controls" hidden><label><input id="water" type="checkbox">Estimated waterline</label>
+          <div id="water-inputs" hidden>
+            <label>Speed (kn) <input type="number" min="0" value="0" id="knots"></label>
+            <label>Sea state <input type="number" min="0" max="9" value="0" id="sea-state"></label>
+            <output id="lift"></output>
+          </div>
+        </div>
+        <div id="clips">
+          <select id="clip" aria-label="Animation clip"></select>
+          <div id="timeline" hidden>
+            <input type="range" id="scrub" aria-label="Clip position" min="0" step="any" value="0">
+            <button id="clip-play">Play</button> <button id="clip-reset">Reset</button> <output id="clip-time"></output>
+          </div>
+        </div>
+        <button id="present">Presentation mode · Esc to exit</button>
+      </details>` : ""}
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details>
       ${entityView ? '<label class="tree-search"><i class="codicon codicon-search" aria-hidden="true"></i><input id="tree-search" type="search" placeholder="Filter hierarchy…" aria-label="Filter hierarchy"></label>' : ""}
       <ul></ul>

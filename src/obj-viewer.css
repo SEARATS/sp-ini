@@ -8,6 +8,13 @@ body.entity {
   font: var(--vscode-font-weight,400) var(--vscode-font-size,13px)/1.45 var(--vscode-font-family);
   padding: 0;
 }
+.entity.presenting > :not(canvas,script,style,link) { display:none !important; }
+.entity :is(#clip,#scrub) { width:100%; min-width:0; }
+.entity #inspection { margin:6px 0; }
+.entity #inspection > :not(summary), .entity #water-inputs label { display:block; margin-top:6px; }
+.entity #water-inputs input { width:5em; float:right; }
+.entity #water-inputs label { min-height:24px; }
+.entity #inspection output { color:var(--vscode-descriptionForeground); }
 .entity [hidden], .entity #outline li.filtered-out { display: none !important; }
 .entity :is(#outline,aside,#part-tip) {
   box-sizing: border-box;
