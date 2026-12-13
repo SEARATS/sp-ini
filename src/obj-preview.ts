@@ -425,20 +425,27 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const token = source.token;
         const version=++serial, documentVersion=document.version;
         editable.clear();
+        const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,loadout,modelSources,
+          render:true,streamChoices:true,knownAssets,checkLods};
+        // Only an acknowledged render can supply assets for the next request.
         knownAssets=[];
-        const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,loadout,modelSources};
         try {
           await panel.webview.postMessage({type:"entityLoading",version});
-          const choices = await entityRequest(request,token);
           if (token.isCancellationRequested) return;
-          entity = choices.entity; appearance = choices.appearance; loadout=choices.loadout;
-          modelSources = Object.fromEntries((choices.modelSources ?? []).filter(c=>c.selected).map(c=>[c.key,c.selected]));
-          await panel.webview.postMessage({type:"entityChoices",...choices,version});
           let posted = Promise.resolve();
-          const scene: EntityScene = await entityRequest({...request,entity,appearance,loadout,modelSources,render:true,knownAssets,checkLods},token,chunk=>{
-            if (chunk.kind==="watch") { if (!token.isCancellationRequested) watchDependency(chunk.uri); return; }
+          const scene: EntityScene = await entityRequest(request,token,(chunk:import("./entity-model").EntityProgress)=>{
+            if (token.isCancellationRequested) return;
+            if (chunk.kind==="watch") { watchDependency(chunk.uri); return; }
             posted = posted.then(async()=>{
-              if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
+              if (token.isCancellationRequested) return;
+              if (chunk.kind==="choices") {
+                const {choices}=chunk;
+                entity=choices.entity; appearance=choices.appearance; loadout=choices.loadout;
+                modelSources=Object.fromEntries(choices.modelSources.filter(c=>c.selected).map(c=>[c.key,c.selected]));
+                await panel.webview.postMessage({type:"entityChoices",...choices,version});
+              } else if (chunk.kind==="resolving") {
+                await panel.webview.postMessage({type:"entityResolving",version});
+              } else await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
             });
           });
           await posted;
@@ -504,14 +511,11 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           if (message.version===serial) void update();
           return;
         }
-        if (message.type==="entityCachedAssets") {
-          if (message.version===serial) knownAssets=message.digests;
-          return;
-        }
         if (message.type === "entityRendered") {
           const next=stagedSources.get(message.version);
           if (message.applied && next && message.version===serial) {
             renderedVersion=serial;
+            knownAssets=message.digests ?? [];
             sources=next;
             const key=document.uri.toString(),id=flightTarget.get(key);
             renderedPanels.set(key,panel);
@@ -525,6 +529,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           return;
         }
         if (message.type !== "ready" && message.type !== "selectEntity") return;
+        if (message.type==="ready") knownAssets=[];
         entity = message.entity; appearance = message.appearance; loadout=message.loadout; modelSources = message.modelSources ?? {};
         void update();
       });

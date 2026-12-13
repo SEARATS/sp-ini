@@ -1292,8 +1292,6 @@ window.addEventListener("message", ({ data }) => {
     editor?.loading();
     streamVersion=data.version;
     clearStream();
-    if (data.type==="entityLoading" && retained) vscode.postMessage({type:"entityCachedAssets",version:data.version,
-      digests:[...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()]});
     if (controls) paintStream();
     revision++;
     document.body.classList.toggle("loading", data.type === "entityLoading");
@@ -1325,9 +1323,12 @@ window.addEventListener("message", ({ data }) => {
     }
     return;
   }
+  if (data.type==="entityResolving") {
+    if (data.version===streamVersion) status.textContent="Resolving model sources…";
+    return;
+  }
   if (data.type === "entityChoices") {
     if (data.version!==streamVersion) return;
-    status.textContent="Resolving model sources…";
     outline.querySelector("summary").textContent = "Entity hierarchy";
     document.getElementById("arc-filter").hidden = false;
     selectedEntity = data.entity; selectedAppearance = data.appearance; selectedLoadout=data.loadout;
@@ -1365,7 +1366,8 @@ window.addEventListener("message", ({ data }) => {
     warnings.hidden = !rows.length;
     warnings.querySelector("summary").textContent = "Preview notes ("+rows.length+")";
     warnings.querySelector("div").replaceChildren(...rows);
-    const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied});
+    const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied,
+      digests:applied && retained ? [...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()] : []});
     if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
       report(!!applied);
       if (applied && data.version===streamVersion) editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
