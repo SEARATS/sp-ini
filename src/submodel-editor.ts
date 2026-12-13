@@ -107,9 +107,9 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   function refresh() {
     const dirty=Object.keys(patch()).length>0;
     const valid=inputs.every(input=>input.validity.valid);
-    mirror.disabled=!current || current.collider || !current.meshName || dirty || !valid || waiting;
+    mirror.disabled=!current || !!current.inheritedKeys || current.collider || !current.meshName || dirty || !valid || waiting;
     if (mirror.disabled) clearMirror();
-    mirror.title=mirror.disabled ? "Apply or reset edits and select a mesh first" : "Reflect across the parent origin";
+    mirror.title=current?.inheritedKeys ? "Mirroring requires a complete local section" : mirror.disabled ? "Apply or reset edits and select a mesh first" : "Reflect across the parent origin";
     apply.disabled=!dirty || !valid || waiting;
     reset.disabled=(!dirty && valid) || waiting;
     target.disabled=dirty || waiting || !valid;
