@@ -1,5 +1,6 @@
 import {transform} from "./entity-viewer";
-import {MathUtils,Scene,type Group,type PerspectiveCamera,type WebGLRenderer} from "three";
+import {mirrorPose} from "./mirror";
+import {Mesh,MathUtils,Scene,type Group,type PerspectiveCamera,type WebGLRenderer} from "three";
 import {TransformControls,type TransformControlsMode} from "three/examples/jsm/controls/TransformControls.js";
 import type {EntityPart} from "./entity-model";
 import type {TransformPatch} from "./submodel-edits";
@@ -54,6 +55,38 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   const note=document.getElementById("edit-note");
   const apply=document.querySelector<HTMLButtonElement>("#apply-part");
   const reset=document.querySelector<HTMLButtonElement>("#reset-part");
+  const mirror=document.querySelector<HTMLSelectElement>("#mirror-axis");
+  const copy=document.querySelector<HTMLButtonElement>("#mirror-copy");
+  let ghost:Mesh;
+  function clearMirror() {
+    ghost?.removeFromParent();
+    ghost=undefined;
+    mirror.value="";
+    copy.disabled=true;
+  }
+  mirror.onchange=()=>{
+    ghost?.removeFromParent();
+    ghost=undefined;
+    const node=nodes.get(current?.id);
+    const mesh=node?.children.find(c=>c instanceof Mesh && c.userData.partId===current.id) as Mesh;
+    if (mesh && mirror.value && !mirror.disabled) {
+      ghost=mesh.clone(false);
+      ghost.raycast=()=>{};
+      const reflected=mirrorPose(current,Number(mirror.value));
+      transform(ghost,reflected.position,reflected.rotation);
+      ghost.scale.fromArray(reflected.scale);
+      node.parent.add(ghost);
+    }
+    copy.disabled=!ghost;
+    render();
+  };
+  copy.onclick=()=>{
+    if (!ghost || waiting || copy.disabled) return;
+    const mirrorAxis=Number(mirror.value);
+    waiting=true;
+    refresh();
+    send({type:"editTransform",version,id:current.id,mirrorAxis});
+  };
   const tools=Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-tool]"));
   const overlay=new Scene();
   const gizmo=new TransformControls(camera,canvas);
@@ -74,6 +107,9 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   function refresh() {
     const dirty=Object.keys(patch()).length>0;
     const valid=inputs.every(input=>input.validity.valid);
+    mirror.disabled=!current || current.collider || !current.meshName || dirty || !valid || waiting;
+    if (mirror.disabled) clearMirror();
+    mirror.title=mirror.disabled ? "Apply or reset edits and select a mesh first" : "Reflect across the parent origin";
     apply.disabled=!dirty || !valid || waiting;
     reset.disabled=(!dirty && valid) || waiting;
     target.disabled=dirty || waiting || !valid;
@@ -107,6 +143,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     refresh();
   }
   function detach() {
+    clearMirror();
     if (gizmo.dragging) {gizmo.reset();gizmo.dragging=false;}
     gizmo.detach();
     gizmo.enabled=false;
@@ -245,7 +282,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   canvas.addEventListener("pointercancel",()=>{if (gizmo.dragging) {gizmo.reset();gizmo.dragging=false;}});
   return {
     get editing(){return enabled;},
-    suspend(on:boolean) {gizmo.enabled=!on && enabled && !!current && !navigating;},
+    suspend(on:boolean) {if (ghost) ghost.visible=!on;gizmo.enabled=!on && enabled && !!current && !navigating;},
     render(renderer:WebGLRenderer) {
       if (!enabled || !current) return;
       renderer.clearDepth();
