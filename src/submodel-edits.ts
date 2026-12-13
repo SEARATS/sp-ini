@@ -5,9 +5,13 @@ const fields=["Position","Rotation","Scale"] as const;
 type Field=typeof fields[number];
 export type TransformPatch=Partial<Record<Field,number[]>>;
 
-export function editableSections(text:string,uri:string,parts:EntityPart[]) {
-  const doc=parse(text);
-  const sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+export function editableSections(input:string | ReturnType<typeof parse>,uri:string,parts:EntityPart[]) {
+  const doc=typeof input==="string" ? parse(input) : input;
+  const sections=new Map<string,typeof doc.sections[number]>();
+  for (const section of doc.sections) {
+    const id=section.name.toLowerCase();
+    sections.set(id,sections.has(id) ? undefined : section);
+  }
   const models=sections.get("models"), sub=sections.get("submodels");
   const declared=new Set((sub?.keys ?? models?.keys.filter(k=>/^submodel(?:\d|_)/i.test(k.name)) ?? [])
     .filter(k=>!k.repeated).map(k=>k.value.toLowerCase()));
@@ -23,7 +27,6 @@ export function editableSections(text:string,uri:string,parts:EntityPart[]) {
     if (part.collider ? !part.primitive || !boxes.has(id) : !declared.has(id)) continue;
     const section=sections.get(id);
     if (!section || section.line!==source.line || section.keys.some(k=>k.repeated)) continue;
-    if (doc.sections.some(s=>s!==section && s.name.toLowerCase()===id)) continue;
     result.set(id,source);
   }
   return result;

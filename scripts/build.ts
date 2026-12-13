@@ -1,4 +1,5 @@
 import { build } from "esbuild";
+import { execFileSync } from "node:child_process";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { watch } from "node:fs";
@@ -7,12 +8,24 @@ import { generateIcon } from "./icon";
 const root = path.resolve(__dirname, "..");
 process.chdir(root);
 
+function developmentRevision() {
+  const git=(...args:string[])=>execFileSync("git",args,{cwd:root,encoding:"utf8",stdio:["ignore","pipe","ignore"]}).trim();
+  try {
+    const revision=git("rev-parse","--short","HEAD");
+    const branch=git("branch","--show-current") || "detached";
+    const dirty=git("status","--porcelain","--untracked-files=normal") ? " (modified)" : "";
+    return branch+" @ "+revision+dirty;
+  } catch { return "revision unavailable"; }
+}
+
 async function compile() {
+  const version=developmentRevision();
   await Promise.all([
     generateIcon(),
     buildFbx(),
     build({ entryPoints: ["src/extension.ts", "src/server.ts", "src/pspad.ts", "src/generate.ts", "src/lint.ts"], outdir: "dist",
-      bundle: true, platform: "node", target: "node18", external: ["vscode"] }),
+      bundle: true, platform: "node", target: "node18", external: ["vscode"],
+      define:{__SP_INI_REVISION__:JSON.stringify(version)} }),
     build({ entryPoints: ["test/fbx-reload-smoke.ts", "test/preview-smoke.ts", "test/stock-smoke.ts", "test/vscode-smoke.ts", "scripts/gallery/capture.ts"],
       outdir: "dist/dev", entryNames: "[name]", bundle: true, platform: "node", target: "node18", external: ["vscode"] }),
     build({ entryPoints: ["src/obj-viewer.ts","src/kitbash-viewer.ts","src/unit-card-viewer.ts","src/export-viewer.ts","src/ini-form-viewer.ts","src/imports-viewer.ts","src/analysis-settings-viewer.ts"], outdir: "dist", bundle: true, minify: true, target: "chrome114" })
