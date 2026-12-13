@@ -416,6 +416,8 @@ let initializedEntity = saved?.entity;
 const picker = document.querySelector<HTMLElement>("#entity-pickers");
 const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appearanceSelect = picker.querySelector<HTMLSelectElement>("#appearance");
 const loadoutSelect=picker.querySelector<HTMLSelectElement>("#loadout");
+const lodCheck=document.querySelector<HTMLInputElement>("#check-lods");
+if (lodCheck) lodCheck.onchange=()=>vscode.postMessage({type:"checkLods",checked:lodCheck.checked});
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
 const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
 const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
@@ -1222,9 +1224,22 @@ window.addEventListener("message", ({ data }) => {
     if (data.version!==undefined && streamVersion!==undefined && data.version!==streamVersion) return;
     if (stream) Object.assign(data.scene,{geometry:stream.geometry,textures:stream.textures});
     const notes: string[] = data.scene.warnings;
-    warnings.hidden = !notes.length;
-    warnings.querySelector("summary").textContent = "Preview notes ("+notes.length+")";
-    warnings.querySelector("div").replaceChildren(...notes.map(note=>{const p=document.createElement("p");p.textContent=note;return p;}));
+    const rows=notes.map(note=>{const p=document.createElement("p");p.textContent=note;return p;});
+    (data.scene as EntityScene).notes?.forEach(({message,links},i)=>{
+      const row=document.createElement("p");
+      row.textContent=message;
+      links.forEach(({source,name},j)=>{
+        const button=document.createElement("button");
+        button.textContent=name+(source.uri===data.documentUri ? " · local" : " · inherited");
+        button.title="["+source.header+"] "+(source.property?.name ?? "");
+        button.onclick=()=>vscode.postMessage({type:"openEntityPart",id:"note:"+i+":"+j});
+        row.append(" ",button);
+      });
+      rows.push(row);
+    });
+    warnings.hidden = !rows.length;
+    warnings.querySelector("summary").textContent = "Preview notes ("+rows.length+")";
+    warnings.querySelector("div").replaceChildren(...rows);
     const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied});
     if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
       report(!!applied);
