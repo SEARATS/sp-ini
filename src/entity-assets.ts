@@ -66,6 +66,7 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
+import {hullPhysics} from "./hull-lift";
 import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
 
 export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false) {
@@ -73,6 +74,8 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
+  const physics=doc.sections.find(s=>/^physics$/i.test(s.name));
+  if (!mode && (/\/vessels\//i.test(uri) || field(physics,"liftfactor"))) scene.hull=hullPhysics(physics);
   const hoverSection=hover?.id, flightHover=flightSection.test(hoverSection ?? "");
   const parts=definitions.map(d=>d.part);
   const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();

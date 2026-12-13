@@ -245,6 +245,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   canvas.addEventListener("pointercancel",()=>{if (gizmo.dragging) {gizmo.reset();gizmo.dragging=false;}});
   return {
     get editing(){return enabled;},
+    suspend(on:boolean) {gizmo.enabled=!on && enabled && !!current && !navigating;},
     render(renderer:WebGLRenderer) {
       if (!enabled || !current) return;
       renderer.clearDepth();
