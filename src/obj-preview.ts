@@ -1,4 +1,5 @@
-import {transformLines} from "./preview-transforms";
+import {mirrorEdits} from "./mirror";
+import {transformLines,updatedParts} from "./preview-transforms";
 import {editableSections,transformEdits} from "./submodel-edits";
 import {watchModelFile} from "./watch-model-file";
 import {revealSourceDefinition} from "./source-navigation";
@@ -234,6 +235,10 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
             <button data-tool="scale" aria-pressed="false" aria-keyshortcuts="R">Scale <kbd>R</kbd></button>
           </div>
           <div id="edit-values"></div>
+          <div id="mirror-controls"><select id="mirror-axis" aria-label="Mirror across parent-local plane">
+            <option value="">Mirror preview…</option><option value="0">X · YZ plane</option>
+            <option value="1">Y · XZ plane</option><option value="2">Z · XY plane</option>
+          </select><button id="mirror-copy" disabled>Create copy</button></div>
           <div id="edit-note" aria-live="polite"></div>
           <div id="edit-actions">
             <button id="undo-part" title="Undo (Ctrl+Z)" aria-label="Undo"><i class="codicon codicon-discard"></i></button>
@@ -374,6 +379,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string;
       let modelSources:Record<string,string> = {};
       let historyBusy=false;
+      let resolvedParts:EntityScene["parts"]=[];
       let editVersion=-1, editable=new Map<string,IniSource>();
       let serial=0, sources = new Map<string,IniSource>();
       let checkLods=false;
@@ -445,6 +451,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           const parsed=referenceLocked(document.uri) ? undefined : parse(request.text);
           editable=parsed ? editableSections(parsed,request.uri,scene.parts) : new Map();
           if (parsed && editable.size && !loadout && !checkLods) quickEdit=transformLines(parsed,scene,editable);
+          resolvedParts=scene.parts;
           editVersion=documentVersion;
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
@@ -478,7 +485,9 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
             return;
           }
           try {
-            const changes=transformEdits(document.getText(),source,message.patch,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n");
+            const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+            const changes=message.mirrorAxis===undefined ? transformEdits(document.getText(),source,message.patch,eol) :
+              mirrorEdits(document.getText(),source,resolvedParts.find(p=>p.id===message.id),message.mirrorAxis,eol,resolvedParts.map(p=>p.id));
             if (!changes.length) { void update(); return; }
             const edit=new vscode.WorkspaceEdit();
             for (const change of changes) edit.replace(document.uri,
@@ -526,6 +535,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           const changes=quickEdit(document.getText());
           if (changes) {
             const previous=serial,version=++serial;
+            resolvedParts=updatedParts(resolvedParts,changes);
             editVersion=document.version;
             renderedVersion=version;
             void panel.webview.postMessage({type:"entityTransforms",previous,version,changes,

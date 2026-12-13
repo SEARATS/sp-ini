@@ -10,6 +10,8 @@ body.entity {
 }
 .entity.presenting > :not(canvas,script,style,link) { display:none !important; }
 .entity :is(#clip,#scrub) { width:100%; min-width:0; }
+.entity #mirror-controls { display:flex; gap:5px; margin:6px 0; }
+.entity #mirror-axis { flex:1; min-width:0; }
 .entity #inspection { margin:6px 0; }
 .entity #inspection > :not(summary), .entity #water-inputs label { display:block; margin-top:6px; }
 .entity #water-inputs input { width:5em; float:right; }
