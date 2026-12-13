@@ -50,6 +50,7 @@ export interface EntityPart {
   hullCollider?: boolean;
 }
 export interface EntityScene {
+  hull?:ReturnType<typeof import("./hull-lift").hullPhysics>;
   notes?:import("./preview-notes").PreviewNote[];
   particles?:import("./entity-particles").EntityEmitter[];
   flightDeck?:FlightDeckLayout;
