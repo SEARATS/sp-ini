@@ -35,8 +35,14 @@ async function findObjOwners(catalog:Catalog,meshes:MeshFiles,wanted:Set<string>
 export async function meshDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,meshes:MeshFiles,stock?:StockAssets, skip:ReadonlySet<IniSection>=new Set()) {
   const issues:Diagnostic[]=[], models=doc.sections.find(s=>/^models$/i.test(s.name));
   if (!models || doc.modifiers.some(m=>/^(copy|alias|extend|prepend)$/.test(m.name))) return issues;
+  const shadowed:Diagnostic[]=[];
   const {registered}=submodelOrder(doc);
   const cache=new Map<string,Promise<Set<string> | undefined>>();
+  function objectNames(file:CatalogFile) {
+    if (!cache.has(file.uri)) cache.set(file.uri,/\.obj$/i.test(file.full) ? meshes.objNames(file) :
+      meshes.model(file).then(model=>model && new Set<string>(model.objects.map(o=>o.name))));
+    return cache.get(file.uri);
+  }
   for (const section of doc.sections) {
     if (skip.has(section)) continue;
     const root=section===models;
@@ -53,9 +59,19 @@ export async function meshDiagnostics(doc:ReturnType<typeof parse>,catalog:Catal
       const resolved=r.ext===".obj" && catalog.assets.has(r.key) ? files.slice(0,1) : files;
       for (const {file} of resolved) {
         if (/\.blend$/i.test(file.full)) { missing=false; break; }
-        if (!cache.has(file.uri)) cache.set(file.uri,/\.obj$/i.test(file.full) ? meshes.objNames(file) :
-          meshes.model(file).then(model=>model && new Set<string>(model.objects.map(o=>o.name))));
-        const names=await cache.get(file.uri);
+        const names=await objectNames(file);
+        // Only warn about known collisions in two distinct loose files.
+        const donor=roots[1];
+        if (names?.has(key.value) && r===roots[0] && r.ext===".obj" && donor?.ext===".obj" &&
+            donor.key!==r.key && !ignoredRules(doc.lines[key.line]).includes("shadowed-obj-mesh")) {
+          const alternate=resourceFiles(catalog,donor)[0]?.file;
+          if (alternate && alternate.uri!==file.uri && (await objectNames(alternate))?.has(key.value)) {
+            shadowed.push({code:"shadowed-obj-mesh",severity:2,source:"Sea Power INI",
+              range:{start:{line:key.line,character:key.valueStart},end:{line:key.line,character:key.valueStart+key.value.length}},
+              message:"Mesh '"+key.value+"' exists in both "+file.rel+" and "+alternate.rel+
+                ". Sea Power uses the primary model first. Give the donor object a unique name to use it here."});
+          }
+        }
         if (!names || names.has(key.value)) { missing=false; break; }
       }
       if (!missing) break;
@@ -83,5 +99,5 @@ export async function meshDiagnostics(doc:ReturnType<typeof parse>,catalog:Catal
       if (owners.length) issue.message+=" Found in "+owners.join(", ")+".";
     }
   }
-  return issues;
+  return issues.concat(shadowed);
 }
