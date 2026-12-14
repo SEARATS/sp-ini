@@ -1,4 +1,4 @@
-import {gameUnit,openInGame} from "./open-in-game";
+import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {readCompanionStatus} from "./companion-status";
 import { precisionSetting } from "./export-precision";
 import { registerMaterialPreview } from "./material-editor";
@@ -103,7 +103,8 @@ function registerGamePreview(context:vscode.ExtensionContext) {
     const unit=uri?.scheme==="file" && gameUnit(uri.fsPath);
     if (!unit) return vscode.window.showWarningMessage("Select a unit INI in vessels, aircraft or land_units.");
     if (busy) return vscode.window.showInformationMessage("A Sea Power preview is already loading.");
-    const cli=vscode.workspace.getConfiguration("seapowerIni").get<string>("gameCliPath");
+    const cli=gameCliPath(vscode.workspace.getConfiguration("seapowerIni").get<string>("gameCliPath"),
+      context.extensionMode===vscode.ExtensionMode.Development ? context.extensionPath : undefined);
     if (!cli) {
       const choice=await vscode.window.showInformationMessage("Open in Game requires Sea Power CLI and a running Game Bridge.","Configure CLI");
       if (choice) await vscode.commands.executeCommand("workbench.action.openSettings","seapowerIni.gameCliPath");
