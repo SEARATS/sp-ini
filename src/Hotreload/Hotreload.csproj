@@ -5,7 +5,7 @@
   </PropertyGroup>
   <Import Project="../../external/crimean-tom/src/Directory.Build.props" />
   <PropertyGroup>
-    <Version>0.2.2</Version>
+    <Version>0.2.3</Version>
     <PluginDeployDirectory>$(SeaPowerDir)\Sea Power_Data\StreamingAssets\Hotreload</PluginDeployDirectory>
   </PropertyGroup>
   <ItemGroup>

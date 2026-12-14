@@ -3,9 +3,11 @@ using UnityEngine;
 
 namespace Hotreload;
 
-[ACPlugin("crimean-tom.hotreload", "Hotreload", "0.2.2")]
+[ACPlugin("crimean-tom.hotreload", "Hotreload", Plugin.Version)]
 public sealed class Plugin : IAnchorChainMod
 {
+    internal const string Version = "0.2.3";
+
     public void TriggerEntryPoint()
     {
         var host = new GameObject("Hotreload");
