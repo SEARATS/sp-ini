@@ -65,6 +65,19 @@ async function children(dir) {
   }
 }
 
+export function workshopTitle(info:string) {
+  let section="", fallback="";
+  for (const raw of info.split(/\r\n|\n|\r/)) {
+    const line=raw.trim(), header=/^\[([^\]]+)\]/.exec(line);
+    if (header) { section=header[1].trim().toLowerCase(); continue; }
+    const title=/^name\s*=\s*(.+)$/i.exec(line)?.[1].trim();
+    if (!title) continue;
+    if (section==="language_en") return title;
+    if (!section || section.startsWith("language_")) fallback ||= title;
+  }
+  return fallback;
+}
+
 export function containingGame(uri: string): string | undefined {
   if (!uri.startsWith("file:")) return;
   let dir = fileURLToPath(uri);
@@ -152,7 +165,12 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   await addUserMods();
   if (search.workshop !== false) {
     for (const lib of libraries) workshops.add(path.join(lib, "steamapps/workshop/content/1286220"));
-    for (const dir of workshops) await addChildren(dir, "Workshop","workshop", name => /^\d+$/.test(name));
+    for (const dir of workshops) {
+      const items=(await children(dir)).filter(item=>item.isDirectory() && /^\d+$/.test(item.name));
+      const titles=await Promise.all(items.map(item=>fs.readFile(path.join(dir,item.name,"_info.ini"),"utf8").then(workshopTitle,()=>"")));
+      items.forEach((item,i)=>add(path.join(dir,item.name),
+        titles[i] ? `Workshop ${titles[i]} (${item.name})` : `Workshop ${item.name}`,"workshop"));
+    }
   }
   vanilla.forEach(dir => add(dir, "Vanilla","game"));
   return sorted();
