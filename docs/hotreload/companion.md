@@ -28,3 +28,7 @@ A local watcher check observed mod INI, OBJ, MTL and PNG files, a rename and a v
 ## Connection status
 
 Hotreload 0.2.3 writes a local heartbeat every five seconds under %LOCALAPPDATA%/SeaPowerHotreload. The Windows extension shows the version and last reload result. A gap longer than 20 seconds shows as stale, including during long game loads. Older builds can still reload files without reporting status.
+
+## Open in Game
+
+Set seapowerIni.gameCliPath to the absolute path of seapower-cli.exe from [Sea Power CLI](https://github.com/SEARATS/sp-cli). Run the game with its Game Bridge enabled. From the idle menu or encyclopedia, right-click a unit INI in VS Code Explorer and choose Open in Game. The game resolves the unit by name in its active load order. Unsaved changes and files outside enabled content are not transferred. This command works independently of the Hotreload watcher.

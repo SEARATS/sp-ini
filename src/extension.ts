@@ -1,3 +1,4 @@
+import {gameUnit,openInGame} from "./open-in-game";
 import {readCompanionStatus} from "./companion-status";
 import { precisionSetting } from "./export-precision";
 import { registerMaterialPreview } from "./material-editor";
@@ -95,7 +96,32 @@ function watchCompanion(context:vscode.ExtensionContext) {
   void refresh();
 }
 
+function registerGamePreview(context:vscode.ExtensionContext) {
+  let busy=false;
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.openInGame",async(resource?:vscode.Uri)=>{
+    const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
+    const unit=uri?.scheme==="file" && gameUnit(uri.fsPath);
+    if (!unit) return vscode.window.showWarningMessage("Select a unit INI in vessels, aircraft or land_units.");
+    if (busy) return vscode.window.showInformationMessage("A Sea Power preview is already loading.");
+    const cli=vscode.workspace.getConfiguration("seapowerIni").get<string>("gameCliPath");
+    if (!cli) {
+      const choice=await vscode.window.showInformationMessage("Open in Game requires Sea Power CLI and a running Game Bridge.","Configure CLI");
+      if (choice) await vscode.commands.executeCommand("workbench.action.openSettings","seapowerIni.gameCliPath");
+      return;
+    }
+    busy=true;
+    try {
+      await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Opening "+unit+" in Sea Power…"},
+        async()=>openInGame(cli,unit));
+      vscode.window.setStatusBarMessage("Opened "+unit+" in Sea Power",5000);
+    } catch(error) {
+      void vscode.window.showErrorMessage("Sea Power preview failed. "+(error instanceof Error ? error.message : String(error)));
+    } finally { busy=false; }
+  }));
+}
+
 async function activate(context) {
+  if (process.platform==="win32" && !vscode.env.remoteName) registerGamePreview(context);
   if (process.platform==="win32") watchCompanion(context);
   if (context.extensionMode===vscode.ExtensionMode.Development) {
     const revision=typeof __SP_INI_REVISION__==="string" ? __SP_INI_REVISION__ : "revision unavailable";
