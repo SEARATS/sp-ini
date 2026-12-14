@@ -118,3 +118,14 @@ test("the add picker suggests missing keys for the section and file family, case
   assert.deepEqual(formSuggestions(catalog,uri,doc,0),[{name:"ASW_Capability",example:"8"}]);
   assert.ok(!formSuggestions(catalog,uri,doc).some(s=>s.name==="AI"));
 });
+
+test("form renames reject conflicts but permit case changes and existing duplicates",()=>{
+  const doc="[General]\nTitle=1\nOther=2\n[Details]\nName=Test";
+  const property=(name:string)=>edit(doc,{kind:"editProperty",line:2,name,value:"2"});
+  assert.throws(()=>property("TITLE"),/already exists/);
+  assert.throws(()=>edit(doc,{kind:"renameSection",line:3,name:"general"}),/already exists/);
+  assert.equal(property("Name"),doc.replace("Other","Name"));
+  assert.equal(property("OTHER"),doc.replace("Other","OTHER"));
+  assert.equal(edit(doc,{kind:"renameSection",line:3,name:"details"}),doc.replace("Details","details"));
+  assert.equal(edit("[A]\nx=1\nx=2",{kind:"editProperty",line:2,name:"x",value:"3"}),"[A]\nx=1\nx=3");
+});
