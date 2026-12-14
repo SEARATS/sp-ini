@@ -2,18 +2,21 @@ import { posix as path } from "node:path";
 import { createHash } from "node:crypto";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { PNG } from "pngjs";
-import { Catalog, normalize } from "./catalog";
+import { Catalog, uriKey } from "./catalog";
+import { usesAirbaseRadarAtlas } from "./kitbash-material-key";
 import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
-import { MeshFiles, parseObj, triangles } from "./meshes";
+import { MeshFiles } from "./meshes";
 import { referenceContext } from "./references";
-import { StockAssets, resolvedDiffuse } from "./stock-assets";
+import { appearanceTexture, partDiffuse } from "./part-material";
+import { StockAssets, stockHierarchies, stockMeshNode } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
 import { entityResourceSources } from "./entity-resources";
 import { type parse } from "./ini";
 import { readEntityDefinition, paintTexture, type Appearance } from "./entity-selection";
 import { entitySpins } from "./entity-spins";
+import { resolveSensorArcs } from "./sensor-arcs";
 import { entityParticles } from "./entity-particles";
 import { elevatorTravel } from "./elevator-travel";
 import { airGroupPerformance } from "./flight-speeds";
@@ -63,17 +66,47 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette") {
-  const hover=mode==="silhouette" ? undefined : mode;
+import {hullPhysics} from "./hull-lift";
+import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
+
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false) {
+  const hover=typeof mode==="object" ? mode : undefined;
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
+  const physics=doc.sections.find(s=>/^physics$/i.test(s.name));
+  if (!mode && (/\/vessels\//i.test(uri) || field(physics,"liftfactor"))) scene.hull=hullPhysics(physics);
   const hoverSection=hover?.id, flightHover=flightSection.test(hoverSection ?? "");
   const parts=definitions.map(d=>d.part);
+  const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
+  if (stock?.directory) {
+    const hierarchy=stockHierarchies(stock);
+    const worldScales=new Map<string,typeof parts[number]["scale"]>();
+    for (const {part,mesh} of definitions) {
+      signal.throwIfAborted();
+      const parent=worldScales.get(part.parent) ?? [1,1,1];
+      if (mesh && !part.collider && !field(mesh.section,"scale") && !/^dummy$/i.test(mesh.value)) {
+        const roots=modelResources(mesh.section,models);
+        for (const root of roots) {
+          if (resources.groups.has(root.key)) {
+            // The loose source owns its transforms. Only continue if this name is missing there.
+            if (root===roots.at(-1) || await readPart(root,mesh.value)) break;
+            continue;
+          }
+          const node=stockMeshNode(await hierarchy(root.stem),mesh.value);
+          if (!node) continue;
+          // Instantiated parts retain their scale when Unity parents them. An authored
+          // INI Scale instead sets localScale after parenting.
+          part.scale=node.scale.map((v,i)=>parent[i] ? v/parent[i] : v) as typeof part.scale;
+          break;
+        }
+      }
+      worldScales.set(part.id,part.scale.map((v,i)=>v*parent[i]) as typeof part.scale);
+    }
+  }
   if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
   const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
-  const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
   async function chooseModel(key:string) {
     const choice = resources.choices.find(c=>c.key===key);
     const files = resources.groups.get(key);
@@ -91,21 +124,18 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       const source=chosenModels.get(root.key);
       return source?.lookup(name,source.obj && root.mirrorObjX);
     }
-    const packed=await stock?.read("Mesh",name,root.stem);
-    if (!packed) return;
-    const digest=createHash("sha256").update(packed.obj).digest("hex");
-    return meshes.previewCache.get(["packed",digest],async()=>{
-      const model=parseObj(packed.obj), object=model.objects.find(o=>o.faces.length);
-      if (object) return triangles(model,object);
-    });
+    return stock?.read("MeshGeometry",name,root.stem);
   }
   const missingDiffuse = new Set<string>();
+  const textureNotes=new Map<string,string[]>();
+  const lodChecks:(()=>Promise<void>)[]=[];
   await emit?.({kind:"parts",parts:definitions.map(({part})=>({...part}))});
   let textureWork=Promise.resolve(), stopped=false, textureFailure:Error;
   async function loadGeometry(definition:typeof definitions[number]) {
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
     scene.parts.push(part);
+    if (mode==="kitbash" && part.collider) return;
     if (mode==="silhouette" && !silhouettePart(part)) return;
     if (hoverSection==="colliders" && !part.collider) return;
     if (hoverSection && part.id!=="models" && !hover.roles.has(part.id) &&
@@ -115,7 +145,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const key=JSON.stringify([roots,mesh.value]);
     const newGeometry=!geometry.has(key);
     if (newGeometry) {
-      let data:ReturnType<typeof triangles>;
+      let data:EntityScene["geometry"][number];
       for (const root of roots) {
         data=await readPart(root,mesh.value);
         if (data || (roots.length>1 && !resources.groups.has(root.key) && await stock?.read("MeshExists",mesh.value,root.stem))) break;
@@ -124,8 +154,27 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       geometry.set(key,data ? scene.geometry.push(data)-1 : undefined);
     }
     part.geometry = geometry.get(key);
+    if (checkLods && !part.collider && part.geometry!==undefined) {
+      const requested=levels(field(models,"lodlevels")?.value,part.name);
+      if (requested.length) lodChecks.push(async()=>{
+        const world=worldMatrix(part,scene.parts);
+        const base=extent(scene.geometry[part.geometry].positions,world);
+        for (const level of requested) {
+          const name=mesh.value+"_lod"+level;
+          let data:EntityScene["geometry"][number];
+          for (const root of roots) {
+            signal.throwIfAborted();
+            data=await readPart(root,name);
+            if (data) break;
+          }
+          if (!data) note(scene,"Missing declared LOD mesh "+name,part,mesh.source);
+          else if (sizeMismatch(base,extent(data.positions,world)))
+            note(scene,"Check scale of "+name+" against "+mesh.value+" (large change in bounds)",part,mesh.source);
+        }
+      });
+    }
     if (part.geometry!==undefined) await emit?.({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined});
-    if (mode!=="silhouette" && !hoverSection && part.geometry !== undefined && material) {
+    if (mode!=="silhouette" && mode!=="kitbash" && !hoverSection && part.geometry !== undefined && material) {
       // One background texture job at a time leaves the mesh lane free and bounds decoded image memory.
       textureWork=textureWork.then(async()=>{
         await yieldToIO();
@@ -135,26 +184,37 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   }
   async function loadTexture({part,mesh,material}:typeof definitions[number]) {
     const matScope = path.join(field(mesh.section,"resourcesmaterialfolder")?.value || ctx.resources || "",material.value);
+    part.materialName = material.value;
     const usesHullMaterial = material.value.toLowerCase() === definitions[0].material?.value.toLowerCase();
     const override = paintTexture(paint,part.id,usesHullMaterial);
-    const textureKey = JSON.stringify([matScope,override]);
+    const donor=catalog.filesByUri.get(uriKey(uri));
+    if (!override && donor && usesAirbaseRadarAtlas({source:donor.source,rel:donor.rel,mesh:mesh.value,
+        material:material.value,materialFolder:path.dirname(matScope),diffuse:field(mesh.section,"materialtexturediffuse")?.value})) {
+      warnings.add("Showing airbase_1_radar untextured because its stock ship atlas does not match the mesh UVs.");
+      return;
+    }
+    const textureKey = JSON.stringify([matScope,override,field(mesh.section,"materialtexturediffuse")?.value]);
     const newTexture = !textures.has(textureKey);
     if (newTexture) {
+      const messages:string[]=[];
+      textureNotes.set(textureKey,messages);
       const file = materials.materialFile(material,doc,uri,catalog);
       let image;
       if (override) {
-        const paths = /\.(png|jpe?g)$/i.test(override) ? [override] : [override+".png",override+".jpg",override+".jpeg"];
-        const loose = catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
-        image = await catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
-          const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g)$/i,""));
-          if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
-        });
-        if (!image) warnings.add("Missing appearance texture "+override);
+        image = await materials.tintAppearance(await appearanceTexture(override,catalog,materials,stock),file,catalog);
+        if (!image) messages.push("Missing appearance texture "+override+" for "+matScope);
       }
-      image ??= await resolvedDiffuse(stock,materials,catalog,file,material.value,matScope);
       if (!image) {
-        warnings.add("No diffuse texture for "+material.value);
-        if (override || (file && (await materials.materialData(file,catalog)).maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value))) {
+        const effective = await partDiffuse(material,doc,uri,catalog,materials,stock);
+        image = effective.image;
+        if (effective.missing) messages.push("Missing diffuse texture "+effective.missing+" for "+matScope);
+      }
+      if (!image) {
+        const missingMaterial=!file && (/\.(ini|mat)$/i.test(material.value) ||
+          (stock?.directory && !(await stock.read("MaterialDiffuse",material.value,matScope))));
+        if (missingMaterial) messages.push("Missing material "+matScope);
+        if (missingMaterial || override || (file && (await materials.materialData(file,catalog)).maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value))) {
+          if (!messages.length) messages.push("No diffuse texture for "+matScope);
           missingDiffuse.add(textureKey);
         }
       }
@@ -162,16 +222,30 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       if (image) {
         const opaque = !!override && usesHullMaterial;
         const digest = createHash("sha256").update(image.data).digest("hex");
-        texture = await meshes.previewCache.get(["texture",image.width,image.height,opaque,digest],async()=>previewTexture(image,opaque));
+        texture = await meshes.previewCache.textures.get(["texture",image.width,image.height,opaque,digest],async()=>previewTexture(image,opaque));
       }
       textures.set(textureKey,texture ? scene.textures.push(texture)-1 : undefined);
     }
+    for (const message of textureNotes.get(textureKey) ?? [])
+      note(scene,message,part,(message.startsWith("Missing diffuse") && field(mesh.section,"materialtexturediffuse")?.source) || material.source || part.source);
     part.texture = textures.get(textureKey);
     if (!stopped && !signal.aborted && part.texture!==undefined) await emit?.({kind:"texture",part:part.id,index:part.texture,data:newTexture ? scene.textures[part.texture] : undefined});
     if (missingDiffuse.has(textureKey)) part.missingDiffuse = true;
   }
   try {
-    for (const definition of definitions) await loadGeometry(definition);
+    const drawable=({mesh,part}:typeof definitions[number])=>!part.collider && !part.primitive && mesh && !/^dummy$/i.test(mesh.value);
+    const total=onGeometry ? definitions.filter(drawable).length : 0;
+    let done=0;
+    onGeometry?.(done,total);
+    for (const definition of definitions) {
+      await loadGeometry(definition);
+      if (onGeometry && drawable(definition)) onGeometry(++done,total);
+    }
+    if (mode==="kitbash") {
+      scene.parts=scene.parts.filter(part=>!part.collider);
+      scene.warnings=[...warnings];
+      return scene;
+    }
     if (mode==="silhouette") return scene;
     if (hoverSection) {
       if (hoverSection==="particles") {
@@ -181,18 +255,21 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       }
       const objects=entityObjects(doc,scene.parts,scene.elevators);
       scene.objects=flightHover || hoverSection==="colliders" ? objects : objects.filter(o=>hover.roles.has(o.id));
+      await resolveSensorArcs(scene.objects,doc,catalog,materials);
       if (flightHover) scene.flightDeck=flightDeckLayout(doc,scene);
       scene.warnings=[...warnings];
       return scene;
     }
     scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings);
     scene.objects = entityObjects(doc,scene.parts,scene.elevators);
+    await resolveSensorArcs(scene.objects,doc,catalog,materials);
     scene.flightDeck = flightDeckLayout(doc,scene);
     if (scene.flightDeck) scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
     scene.spins = await entitySpins(doc,scene.parts,catalog,materials);
     scene.particles = await entityParticles(doc,stock,warnings);
     await textureWork;
     if (textureFailure) throw textureFailure;
+    for (const check of lodChecks) await check();
     signal.throwIfAborted();
     scene.warnings = [...warnings];
     return scene;

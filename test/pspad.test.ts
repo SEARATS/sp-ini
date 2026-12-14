@@ -1,0 +1,31 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {spawnSync} from "node:child_process";
+import {mkdtemp,rm,writeFile} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {analyze,analysisIndexes,checkIni} from "../src/analysis";
+import {parse} from "../src/ini";
+import {defaultMissingEntries} from "../src/missing-entries";
+import {MeshFiles} from "../src/meshes";
+
+test("PSPad reports the same loose-model error and one-based location as batch and editor checks",async t=>{
+  const dir=await mkdtemp(join(tmpdir(),"sp-pspad-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  const file=join(dir,"demo.ini"),text="[Models]\nResourcesRoot=demo\nResourcesMesh=Hull\n";
+  await writeFile(file,text);
+  await writeFile(join(dir,"demo.obj"),"o Hull\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
+  const index=await analysisIndexes([{dir,source:"Workspace"}],{},dir);
+  const expected=await checkIni(parse(text),pathToFileURL(file).href,index,defaultMissingEntries,new MeshFiles());
+  let batch=[];
+  await analyze([dir],{},(_,issues)=>batch=issues,()=>false,index);
+  assert.deepEqual(batch,expected);
+  const error=expected.find(issue=>issue.code==="loose-obj-extension");
+  assert.equal(error.severity,1);
+  const result=spawnSync(process.execPath,["--import","tsx","src/pspad.ts",file],{encoding:"utf8",env:{...process.env,SEA_POWER_DIR:dir,STEAM_DIR:dir,"ProgramFiles(x86)":dir,USERPROFILE:dir,HOME:dir,APPDATA:dir,LOCALAPPDATA:dir}});
+  assert.equal(result.status,1,result.stderr);
+  const location=error.range.start;
+  const row=file+"|"+(location.line+1)+"|"+(location.character+1)+"| Error: "+error.message;
+  assert.equal(result.stdout.split(/\r?\n/).filter(line=>line===row).length,1,result.stdout);
+});

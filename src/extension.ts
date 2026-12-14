@@ -1,3 +1,4 @@
+import { precisionSetting } from "./export-precision";
 import { registerMaterialPreview } from "./material-editor";
 import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
@@ -12,12 +13,16 @@ import { protectCustomWorkshopFolders } from "./reference-access";
 import type {MissingSettings} from "./missing-entries";
 import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
+import { registerMaterialAlignment } from "./material-alignment-ui";
+import {gameSettingsController} from "./game-settings-ui";
 import { registerIniForm } from "./ini-form-editor";
 import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
+import {registerKitbashBrowser} from "./kitbash-editor";
 let client;
+let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
 
 function registerModIniLanguage() {
   const checked = new WeakSet();
@@ -64,13 +69,29 @@ function registerObjFolding() {
 
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
-  return { dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
-    imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
+  return { previewCache:config.get<import("./preview-cache").PreviewCacheSettings>("previewCache"), exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
+    gameSettings:gameSettings?.value,imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
 
+declare const __SP_INI_REVISION__: string;
+
 async function activate(context) {
+  if (context.extensionMode===vscode.ExtensionMode.Development) {
+    const revision=typeof __SP_INI_REVISION__==="string" ? __SP_INI_REVISION__ : "revision unavailable";
+    const build="SP.ini "+context.extension.packageJSON.version+" · "+revision;
+    const item=vscode.window.createStatusBarItem("seapower-ini.build",vscode.StatusBarAlignment.Left,1);
+    item.name="SP.ini development build";
+    item.text="$(tools) "+build;
+    item.tooltip="Copy development build information";
+    item.command="seapower-ini.copyDevelopmentBuild";
+    context.subscriptions.push(item,vscode.commands.registerCommand(item.command,async()=>{
+      await vscode.env.clipboard.writeText(build);
+      void vscode.window.setStatusBarMessage("Copied SP.ini build information",2000);
+    }));
+    item.show();
+  }
   if (context.extensionMode === vscode.ExtensionMode.Development && process.env.SEAPOWER_DEV_RELOAD === "1") {
     const stamp = context.asAbsolutePath("dist/.dev-build");
     // A missing stamp also triggers watchFile when the development host starts.
@@ -82,9 +103,16 @@ async function activate(context) {
     watchFile(stamp, { interval: 350 }, onBuild);
     context.subscriptions.push({ dispose: () => unwatchFile(stamp, onBuild) });
   }
-  registerHierarchy(context);
+  const reloadModels = new vscode.EventEmitter<void>();
+  gameSettings=await gameSettingsController();
+  context.subscriptions.push(gameSettings);
+  context.subscriptions.push(registerMaterialAlignment());
+  context.subscriptions.push(reloadModels);
+  registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
   const indexed = new vscode.EventEmitter<void>();
+  const meshIndex = new vscode.EventEmitter<string[] | undefined>();
+  context.subscriptions.push(meshIndex);
   context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event));
   const requestEntity = async (params,token,onChunk?:(chunk:EntityProgress)=>void) => {
     const progressToken = onChunk && randomUUID();
@@ -92,7 +120,7 @@ async function activate(context) {
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event),
+  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event),
     registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
@@ -133,6 +161,11 @@ async function activate(context) {
         }
       } });
   await client.start();
+  registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),meshIndex.event,
+    listener=>client.onNotification("seapower/thumbnailProgress",listener));
+  const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
+  context.subscriptions.push(gameSettings.onChange(sendGameSettings));
+  sendGameSettings();
   await protectCustomWorkshopFolders();
   registerAnalysisPages(context,indexed.event,()=>client.sendRequest("seapower/detectedDllMods"));
   registerAdjustImports(context,options,indexed.event,
@@ -164,20 +197,38 @@ async function activate(context) {
     }));
   context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
-  const rebuild = async () => {
-    const result = await client.sendRequest("seapower/rebuild", { options: options(),
-      folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) });
-    indexed.fire();
+  let rebuildId=0;
+  let activeRebuilds=0;
+  const rebuild = async (changed?:string[],paintOnly=false) => {
+    // Overlapping rebuilds may represent several different change sets.
+    const selective=paintOnly && activeRebuilds===0;
+    activeRebuilds++;
+    const id=++rebuildId;
+    const result = await client.sendRequest("seapower/rebuild", { options: options(),changed,
+      folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) }).finally(()=>activeRebuilds--);
+    if (id===rebuildId) {
+      indexed.fire();
+      meshIndex.fire(selective ? changed.map(file=>vscode.Uri.file(file).toString()) : undefined);
+    }
     return result;
   };
   const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
   const textures = ["[pP][nN][gG]","[jJ][pP][gG]","[jJ][pP][eE][gG]","[tT][gG][aA]","[dD][dD][sS]"];
   const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
-  const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT]," + textures.join(",") + "}", false, true, false);
+  const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT],[mM][tT][lL]," + textures.join(",") + "}");
   let timer;
-  const schedule = () => {
+  const queued=new Set<string>();
+  let paintOnly=true;
+  const schedule = (uri:vscode.Uri,inPlace=false) => {
+    paintOnly &&= inPlace && /\.(png|jpe?g|tga|dds|mat|mtl)$/i.test(uri.fsPath);
+    queued.add(uri.fsPath);
     clearTimeout(timer);
-    timer = setTimeout(update, 500);
+    timer = setTimeout(()=>{
+      const changed=[...queued];
+      queued.clear();
+      const selective=paintOnly;paintOnly=true;
+      void rebuild(changed,selective).catch(error=>client.error("Rebuilding content index",error));
+    }, 500);
   };
   context.subscriptions.push(
     vscode.commands.registerCommand("seapower-ini.analyze", async () => {
@@ -196,7 +247,7 @@ async function activate(context) {
       });
     }),
     watcher, watcher.onDidCreate(schedule), watcher.onDidChange(schedule), watcher.onDidDelete(schedule),
-    assets, assets.onDidCreate(schedule), assets.onDidDelete(schedule),
+    assets, assets.onDidCreate(schedule), assets.onDidChange(uri=>schedule(uri,true)), assets.onDidDelete(schedule),
     { dispose: () => clearTimeout(timer) },
     vscode.commands.registerCommand("seapower-ini.referencePreviews", async () => {
       if (!vscode.workspace.workspaceFolders?.length) {
@@ -210,9 +261,13 @@ async function activate(context) {
         await config.update(setting, true, vscode.ConfigurationTarget.Workspace);
       }
     }),
-    vscode.commands.registerCommand("seapower-ini.refresh", async () => { void vscode.window.showInformationMessage(await rebuild()); }),
+    vscode.commands.registerCommand("seapower-ini.refresh", async () => { reloadModels.fire(); void vscode.window.showInformationMessage(await rebuild()); }),
     vscode.workspace.onDidChangeConfiguration(event => {
       if (event.affectsConfiguration("seapowerIni.workshopDirectories")) void protectCustomWorkshopFolders();
+      if (event.affectsConfiguration("seapowerIni.previewCache"))
+        void client.sendNotification("seapower/previewCache",options().previewCache);
+      if (event.affectsConfiguration(precisionSetting))
+        void client.sendNotification("seapower/exportPrecision", options().exportPrecision);
       if (event.affectsConfiguration("files.readonlyExclude")) void client.sendNotification("seapower/referenceAccess",options().referenceExceptions);
       if (event.affectsConfiguration("seapowerIni.missingEntries"))
         void client.sendNotification("seapower/missingEntries",options().missingEntries);

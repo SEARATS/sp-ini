@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+## 0.18.0 - 2026-12-13
+
+### Build and edit in 3D
+
+- Open **Sea Power INI: Open Kitbash Mesh Browser** to browse textured donors, switch variants, and find reusable parts. Filter by source, nation, donor type or part tags. Stack similar meshes and expand a subassembly to inspect its parts or copy the complete INI.
+- Move, rotate, scale and mirror submodels directly in the entity preview. Edit primitive colliders, preview material tints and undo changes in the INI editor. Packed game assets stay in the game. Kitbashes use INI references.
+- Compare aircraft loadouts, scrub animations, check the estimated waterline and hide the controls for a presentation.
+- Follow texture warnings to the relevant INI entries, check donor LOD bounds and preview TGA and legacy DDS materials.
+- See runway exits in the preview and catch invalid airfield taxi paths in the editor.
+
+### Faster previews and diagnostics
+
+- Reuse parsed INIs across restarts, refresh stale thumbnails after edits and preload the next browser page. The entity viewer requests preview choices and assets together.
+- PSPad now uses the shared INI diagnostics.
+
+### Sensor previews
+
+- The INI editor warns when a Search radar has authored viewing arcs. The warning highlights the sector in the sensor definition or unit override.
+
+- Set the global and per-side reaction times for radar previews in VS Code Settings. Enable **Sync Settings With Game** to follow Sea Power's saved values.
+
+- The entity preview's **System arcs** toggle shows sensor viewing angles in teal alongside weapon arcs. Select a sensor to inspect its horizontal and vertical limits.
+- Hover `ViewArcs` in an INI to see bearing, elevation and isometric diagrams. For rotating search radar, the isometric sector sweeps at the configured RPM and direction.
+
+### Model import and INI generation
+
+- Export submodels with stock-style section names by default. Each model's sidecar can disable smart renaming or track names by object path. Empty keys default to comments and can also be omitted or written directly.
+- Regenerate a model's INI in place. One pair of versioned comments identifies the generated region and preserves hand-written sections outside it.
+- VS Code warns when a matching MTL and Sea Power material INI disagree on diffuse texture or base color. Right-click to align them. The recommended fix uses the INI value when present.
+- Open FBX previews, hierarchy trees and export panels reload after external saves and Reload Folder. Incomplete saves keep the last usable preview visible and disable stale exports.
+- Mesh sidecars can assign a material, material folder and per-part texture overrides for model previews and INI export.
+- Exported submodels retain their local rotation when a helper is skipped.
+- Generated INI transforms default to four decimal places. Set `seapowerIni.export.decimalPlaces` from 0 to 7 to change the export precision and editor hints.
+- Preserve handwritten rows during regeneration and reject stale export plans after edits.
+
 ## 0.16.0 - 2026-12-03
 
 - The Problems panel reports a mesh missing from its configured prefabs and offers to point the INI at a prefab that contains it. If a submodel's parent is registered later, the preview places the child at the model root and offers to move the parent earlier.
