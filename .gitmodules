@@ -4,3 +4,6 @@
 [submodule "external/sp-controls"]
 	path = external/sp-controls
 	url = https://github.com/SEARATS/sp-controls.git
+[submodule "external/sp-cli"]
+	path = external/sp-cli
+	url = https://github.com/SEARATS/sp-cli.git
