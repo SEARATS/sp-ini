@@ -110,6 +110,8 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
       const prefix=lines[end].length ? eol+eol : end>0 && lines[end-1].trim() ? eol : "";
       return [replace(end,lines[end].length,lines[end].length,prefix+heading+eol)];
     }
+    if (section && section.name.toLowerCase()!==name.toLowerCase() && sections.some(s=>s.name.toLowerCase()===name.toLowerCase()))
+      throw Error("This section already exists.");
     if (section) return [replace(section.line,section.start,section.start+section.name.length,name)];
   } else if (action.kind==="addProperty" || action.kind==="editProperty") {
     if (typeof action.value!=="string" || /[\r\n]/.test(action.value)) throw Error("Use a single-line value.");
@@ -118,6 +120,8 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
     if (!name || !parsed || parsed.name!==name) throw Error("Enter a valid property name.");
     if (parsed.value!==value) throw Error("A comment marker would truncate this value.");
     if (action.kind==="editProperty" && key) {
+      if (key.name.toLowerCase()!==name.toLowerCase() && entries.some(k=>k.section===key.section && k.name.toLowerCase()===name.toLowerCase()))
+        throw Error("This property already exists in the section.");
       const edits=[];
       if (key.name!==name) edits.push(replace(key.line,key.start,key.start+key.name.length,name));
       if (key.value!==value) edits.push(replace(key.line,key.valueStart,key.valueStart+key.value.length,value));
