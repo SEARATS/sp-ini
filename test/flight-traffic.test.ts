@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { entityObjects, entityParts, expandEntityIni, type EntityScene, type Vector } from "../src/entity-model";
+import { visibleRoutePoints, entityObjects, entityParts, expandEntityIni, type EntityScene, type Vector } from "../src/entity-model";
 import { LoadingManager, Vector3 } from "three";
 import { assembledEntity, poseDoors, poseElevator } from "../src/entity-viewer";
 import { elevatorTravel } from "../src/elevator-travel";
@@ -353,4 +353,12 @@ test("selecting a station follows all valid branches to the hangar, and an eleva
       assert.ok(connected.includes(row),selection+" to "+row);
     assert.ok(!connected.includes(selection));
   }
+});
+
+test("the airfield overlay follows the recovery exit before the first taxi waypoint",()=>{
+  const text="[FlightDeck]\nNumberOfRecoveryPoints=1\nNumberOfTaxiPoints=1\nNumberOfTaxiPaths=1\n[RecoveryPoint1]\nPosition=0,0,-10\nExitPosition=0,0,4\n[TaxiPoint1]\nPosition=1,0,6\n[TaxiPath1]\nFrom=RecoveryPoint1\nTo=TaxiPoint1\nWaypoints=1,0,4";
+  const route=(input:string)=>entityObjects(parse(input),[]).find(o=>o.name==="TaxiPath1")?.route;
+  assert.deepEqual(visibleRoutePoints(route(text)),[[0,0,-10],[0,0,4],[1,0,4],[1,0,6]]);
+  assert.deepEqual(visibleRoutePoints(route(text.replace("ExitPosition=0,0,4","ExitPosition=0,0,0"))),[[0,0,-10],[1,0,4],[1,0,6]]);
+  assert.equal(route(text.replace("NumberOfTaxiPoints=1","NumberOfTaxiPoints=0")),undefined);
 });

@@ -1,3 +1,5 @@
+import {watchModelFile} from "./watch-model-file";
+import { precisionSetting } from "./export-precision";
 import * as vscode from "vscode";
 import {requireWritableImport} from "./reference-access";
 import { basename, dirname, resolve } from "node:path";
@@ -9,11 +11,12 @@ import { modelTags } from "./model-tags";
 import { parse } from "./ini";
 import { meshFlagMatcher, meshFlagSetting } from "./mesh-flags";
 import { watchMeshTags } from "./mesh-tags-ui";
-import { readMeshOverrides } from "./mesh-sidecar";
+import { assignMeshMaterials, readMeshOverrides } from "./mesh-sidecar";
 import { orderedSiblings, orderHierarchy } from "./mesh-order";
 import { openExportPanel } from "./export-panel";
 
-export function registerHierarchy(context: vscode.ExtensionContext) {
+export function registerHierarchy(context: vscode.ExtensionContext, reloadModels: vscode.Event<void>) {
+  const precision = () => vscode.workspace.getConfiguration().get<number>(precisionSetting);
   const changed = new vscode.EventEmitter<void>();
   let file: vscode.Uri, loading: Promise<ModelNode[]> = Promise.resolve([]);
   let watcher: vscode.Disposable;
@@ -33,15 +36,22 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     file = uri;
     activeRoots = [];
     watcher?.dispose();
-    watcher = watchMeshTags(uri, () => { matchFlags = readFlags(); changed.fire(); });
-    matchFlags = readFlags();
-    loading = readFile(uri.fsPath).then(bytes => {
-      const roots = sceneHierarchy(readFbx(bytes,"counts"));
-      if (file === uri) { activeRoots = roots; matchFlags = readFlags(); }
-      return roots;
-    });
-    loading.catch(() => {});
-    changed.fire();
+    let version = 0;
+    function read() {
+      const current = ++version;
+      loading = readFile(uri.fsPath).then(bytes => {
+        const roots = sceneHierarchy(readFbx(bytes,"counts"));
+        if (file === uri && current === version) {
+          activeRoots = roots;
+          matchFlags = readFlags();
+        }
+        return activeRoots;
+      }).catch(() => activeRoots);
+      void loading.then(() => changed.fire());
+    }
+    watcher = vscode.Disposable.from(watchMeshTags(uri, () => { matchFlags = readFlags(); changed.fire(); }),
+      watchModelFile(uri,reloadModels,()=>{ version++; },read));
+    read();
   };
   function active() {
     const input = vscode.window.tabGroups.activeTabGroup.activeTab?.input;
@@ -91,7 +101,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
       || await pickFile("Choose model","fbx");
     if (!model) return;
     const saved = readMeshOverrides(model.fsPath);
-    const roots = orderHierarchy(hierarchy(await readFile(model.fsPath),saved.tags),saved.order);
+    const roots = orderHierarchy(assignMeshMaterials(hierarchy(await readFile(model.fsPath),saved.tags),saved.materials,saved.sectionNames),saved.order);
     const nodes = flatten(roots);
     if (node || previewNodeId !== undefined) {
       node = nodes.find(n => previewNodeId !== undefined ? n.id === previewNodeId : n.path === node.path);
@@ -110,7 +120,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
         canPickMany: true, matchOnDescription: true, matchOnDetail: true });
       if (!selected?.length) return;
       const paths = new Set(selected.map(item => item.node.path));
-      await vscode.env.clipboard.writeText(colliderSnippet(basename(model.fsPath), roots, paths));
+      await vscode.env.clipboard.writeText(colliderSnippet(basename(model.fsPath), roots, paths, precision(),saved));
       void vscode.window.showInformationMessage("Copied " + paths.size + (paths.size === 1 ? " collider." : " colliders."));
       return;
     }
@@ -124,7 +134,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     ))?.node;
     if (!root) return;
     if (from==="copy") {
-      await vscode.env.clipboard.writeText(snippet(basename(model.fsPath),root));
+      await vscode.env.clipboard.writeText(snippet(basename(model.fsPath),root,{},undefined,precision(),saved));
       void vscode.window.showInformationMessage("Copied the INI hierarchy for " + root.name + ".");
       return;
     }
@@ -135,7 +145,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     if (!clipboard && !target) return;
     const doc = target && (existing || await vscode.workspace.openTextDocument(target));
     const children = flatten(root.children), roles: Record<string,Role> = {};
-    const title = root.path+" → "+(clipboard ? "Clipboard" : basename(target.fsPath));
+    const title = root.path+" â†’ "+(clipboard ? "Clipboard" : basename(target.fsPath));
     while (true) {
       const items = children.map(n=>({label:n.name,description:roles[n.path] || defaultRole(n),detail:n.path,node:n}));
       const choice = await vscode.window.showQuickPick([{label:clipboard ? "$(preview) Preview INI" : "$(diff) Preview Changes",description:"",detail:target?.fsPath || "Clipboard",node:undefined},...items],
@@ -148,7 +158,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
       }
       const before = doc?.getText() || "", version = doc?.version;
       let after: string;
-      try { after = clipboard ? snippet(basename(model.fsPath),root,roles) : generate(before,basename(model.fsPath),root,roles); }
+      try { after = clipboard ? snippet(basename(model.fsPath),root,roles,undefined,precision(),saved) : generate(before,basename(model.fsPath),root,roles,undefined,precision(),saved); }
       catch (e) { await vscode.window.showWarningMessage(String(e)); continue; }
       if (after===before) { await vscode.window.showInformationMessage("The target INI is up to date."); return; }
       const uri = vscode.Uri.from({scheme:"sp-ini-patch",path:clipboard ? "/Generated.ini" : "/"+basename(target.path)+".diff",query:randomUUID()});
@@ -188,7 +198,7 @@ export function registerHierarchy(context: vscode.ExtensionContext) {
     const uri = target && "fsPath" in target ? target : target && "children" in target ? file :
       target && "spIniExportUri" in target && target.spIniExportUri ? vscode.Uri.parse(target.spIniExportUri) : activeUri;
     const model = uri && /\.(obj|fbx|blend)$/i.test(uri.path) ? uri : (await vscode.window.showOpenDialog({filters:{Models:["obj","fbx","blend"]}}))?.[0];
-    if (model) await openExportPanel(context, model).catch(error => vscode.window.showErrorMessage(error.message));
+    if (model) await openExportPanel(context, model, reloadModels).catch(error => vscode.window.showErrorMessage(error.message));
   });
   context.subscriptions.push(exportData,copy("copyHierarchy","copy"),copy("copyColliders","colliders"),changed,tree,preview,command("generate","palette"),command("generateFromModel","model"),
     {dispose:() => watcher?.dispose()},

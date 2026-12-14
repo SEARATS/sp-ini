@@ -12,6 +12,17 @@ import { MeshFiles } from "../src/meshes";
 import { reference, referenceContext } from "../src/references";
 import {documentLinks} from "../src/features";
 
+test("Workshop source labels use the mod title and preserve distinct item IDs",async t=>{
+  const dir=await fs.mkdtemp(path.join(os.tmpdir(),"sp-workshop-names-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  for (const id of ["10","11","12"]) await fs.mkdir(path.join(dir,id));
+  await fs.writeFile(path.join(dir,"10","_info.ini"),"\uFEFF[Language_de]\nName=Deutscher Titel\n[Language_en]\nName=Fleet #1");
+  await fs.writeFile(path.join(dir,"11","_info.ini"),"[Workshop]\nName=Wrong section\n[Language_fr]\nName=Fleet #1");
+  const found=await roots({workshopDirectories:[dir],search:{game:false,installedMods:false,userMods:false}});
+  assert.deepEqual(found.filter(root=>path.dirname(root.dir)===dir).map(root=>root.source).sort(),
+    ["Workshop 12","Workshop Fleet #1 (10)","Workshop Fleet #1 (11)"]);
+});
+
 test("section headers accept vanilla's unmarked trailing notes",()=>{
   const doc=parse("[MK-23_TAS] NOTE: stock definition\nKind=Radar\n[Other] # note about [MK-23_TAS]\n[Unclosed");
   assert.deepEqual(doc.sections.map(s=>[s.name,s.comment,s.keys.length]),[
