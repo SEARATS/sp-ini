@@ -1,3 +1,4 @@
+import {readCompanionStatus} from "./companion-status";
 import { precisionSetting } from "./export-precision";
 import { registerMaterialPreview } from "./material-editor";
 import { registerBlendExport } from "./blend-export-ui";
@@ -77,7 +78,25 @@ function options() {
 
 declare const __SP_INI_REVISION__: string;
 
+function watchCompanion(context:vscode.ExtensionContext) {
+  const item=vscode.window.createStatusBarItem("seapower-ini.hotreload",vscode.StatusBarAlignment.Left,0);
+  item.name="Sea Power Hotreload";
+  let disposed=false;
+  const refresh=async()=>{
+    const state=await readCompanionStatus();
+    if (disposed) return;
+    item.text="$(sync) Hotreload "+state;
+    item.tooltip=state==="stale" ? "No recent heartbeat from Sea Power." : "Hotreload companion status. See Player.log for details.";
+    if (state==="offline" && vscode.window.activeTextEditor?.document.languageId!=="seapower-ini") item.hide();
+    else item.show();
+  };
+  const timer=setInterval(refresh,5000);
+  context.subscriptions.push(item,{dispose(){disposed=true;clearInterval(timer);}});
+  void refresh();
+}
+
 async function activate(context) {
+  if (process.platform==="win32") watchCompanion(context);
   if (context.extensionMode===vscode.ExtensionMode.Development) {
     const revision=typeof __SP_INI_REVISION__==="string" ? __SP_INI_REVISION__ : "revision unavailable";
     const build="SP.ini "+context.extension.packageJSON.version+" · "+revision;

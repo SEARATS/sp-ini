@@ -1,6 +1,8 @@
 # Hotreload changelog
 
-## Unreleased (0.2.2)
+## Unreleased (0.2.3)
+
+- Publish connection and reload status for SP.ini through a local heartbeat. No network connection or additional plugin is required.
 
 - Hotreload now builds from SP.ini. Deployment requires an explicit DeployToGame=true. The plugin ID, Workshop item and reload behavior are unchanged.
 
