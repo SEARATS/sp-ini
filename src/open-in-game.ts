@@ -1,5 +1,13 @@
 import {execFile} from "node:child_process";
-import {isAbsolute} from "node:path";
+import {existsSync} from "node:fs";
+import {isAbsolute,join} from "node:path";
+
+// Only the development extension can opt into its own pinned CLI build.
+export function gameCliPath(configured:string | undefined, developmentRoot?:string, exists=existsSync) {
+  if (configured || !developmentRoot) return configured;
+  const exe=join(developmentRoot,"external","sp-cli","artifacts","seapower-cli","seapower-cli.exe");
+  return exists(exe) ? exe : undefined;
+}
 
 export function gameUnit(path:string) {
   const match=/(?:^|[\\/])(?:vessels|aircraft|land_units)[\\/]([^\\/]+)\.ini$/i.exec(path);
