@@ -72,7 +72,7 @@ test("missing loose mesh offers each loadable donor in the checked roots and fix
   await put(0,"ships/Hull.obj",triangle("Hull"));
   await put(0,"ships/Older.obj",triangle("Door"));
   await put(0,"ships/Empty.obj","o Door\ng different\n"+triangle("door"));
-  await put(1,"donors/Kit.obj",triangle("Door").replace("o Door","g Door"));
+  await put(1,"donors/Kit.obj",triangle("Door").replace("o Door","g Door").replace("v 0 0 0","v 3 0 0"));
   await put(1,"ships/Hull.obj",triangle("Door"));
   await put(2,"other/Excluded.obj",triangle("Door"));
   const checked=new Catalog(), models=new MeshFiles();
@@ -94,7 +94,15 @@ test("missing loose mesh offers each loadable donor in the checked roots and fix
     assert.equal(fixed,source.replace("Mesh=Door","ResourcesMeshFolder="+owner.slice(0,slash)+"\r\nRootMesh="+owner.slice(slash)+"\r\nMesh=Door"));
     assert.deepEqual(await diagnose(fixed),[]);
   }
+  const duplicate=source.replace("Hull.obj","Older.obj").replace("ResourcesMesh=Hull","ResourcesMesh=Dummy")
+    .replace("Mesh=Door ; hinge","Mesh=Door ; hinge\nResourcesMeshFolder=donors/\nRootMesh=Kit.obj");
+  const collision=await diagnose(duplicate);
+  assert.deepEqual(collision.map(d=>d.code),["shadowed-obj-mesh"]);
+  assert.match(collision[0].message,/Older.obj.*Kit.obj/);
+  assert.deepEqual(await diagnose(duplicate.replace("; hinge","; sp-ini-ignore shadowed-obj-mesh")),[]);
+  assert.deepEqual(await diagnose(duplicate.replace("donors/","ships/").replace("Kit.obj","Older.obj")),[]);
   await put(0,"ships/Older.obj",triangle("Renamed"));
+  assert.deepEqual(await diagnose(duplicate),[]);
   assert.deepEqual((await diagnose(source))[0].data.owners,["donors/Kit.obj"]);
 });
 
