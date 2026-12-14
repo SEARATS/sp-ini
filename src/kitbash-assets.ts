@@ -370,17 +370,29 @@ export class KitAssets {
     // Standalone stock models often ship with a matching sibling material but no renderer binding.
     if (name===root && normalize(part.folder).split("/").filter(Boolean).at(-1)===root) {
       const material=root+"_mat";
-      const image=await stockDiffuse(this.stock,material,path.join(part.folder,material),this.materials.fullTextures);
+      const image=await stockDiffuse(this.stock,material,path.join(part.folder,material));
       if (image) return {maps:[image]};
     }
   }
 
+  private partDocument(part:KitPart) {
+    return parse("[Models]\nResourcesFolder="+part.folder+"\n[Part]\nResourcesMaterialFolder="+part.materialFolder+
+        "\nMaterial="+part.material+"\nMaterialTextureDiffuse="+part.diffuse);
+  }
+
+  private async appearance(part:KitPart, override:string) {
+    const image=await appearanceTexture(override,this.catalog,this.materials,this.stock);
+    if (!image || !part.material) return image;
+    const doc=this.partDocument(part);
+    const file=this.materials.materialFile(field(doc.sections[1],"material"),doc,part.uri,this.catalog);
+    return this.materials.tintAppearance(image,file,this.catalog);
+  }
+
   private async surface(part:KitPart):Promise<SurfacePaint> {
     const dependencies=new Set<string>();
-    const reader=this.materials.forPreview(uri=>dependencies.add(uri),this.meshes.previewCache,this.materials.fullTextures);
+    const reader=this.materials.forPreview(uri=>dependencies.add(uri),this.meshes.previewCache);
     if (part.material || part.diffuse) {
-      const doc=parse("[Models]\nResourcesFolder="+part.folder+"\n[Part]\nResourcesMaterialFolder="+part.materialFolder+
-        "\nMaterial="+part.material+"\nMaterialTextureDiffuse="+part.diffuse);
+      const doc=this.partDocument(part);
       const {image,missing}=await partDiffuse(field(doc.sections[1],"material"),doc,part.uri,this.catalog,reader,this.stock);
       if (image) return {maps:[image],dependencies:[...dependencies],error:missing && "Missing override: "+missing};
     }
@@ -465,11 +477,12 @@ export class KitAssets {
       let surface:SurfacePaint;
       if (textured && part) {
         const override=part.origin ? undefined : paintTexture(paint,part.section.toLowerCase(),!!body.material && part.material.toLowerCase()===body.material.toLowerCase());
-        if (override && !appearances.has(override)) {
-          const image=await appearanceTexture(override,this.catalog,this.materials,this.stock);
-          appearances.set(override,image ? {maps:[image]} : undefined);
+        const key=override && JSON.stringify([override,kitMaterialKey(part)]);
+        if (key && !appearances.has(key)) {
+          const image=await this.appearance(part,override);
+          appearances.set(key,image ? {maps:[image]} : undefined);
         }
-        surface=appearances.get(override) ?? (usesAirbaseRadarAtlas(part) ? undefined : await this.paint(await this.resolvedDonor(part)));
+        surface=appearances.get(key) ?? (usesAirbaseRadarAtlas(part) ? undefined : await this.paint(await this.resolvedDonor(part)));
       }
       surfaces.push({positions:floats(data.positions),world:frame.matrixWorld,uvs:surface && floats(data.uvs),paint:surface});
       if (textured) progress?.work(surfaces.length,total);
@@ -553,7 +566,7 @@ export class KitAssets {
     }
     const part=await this.resolvedDonor(donor);
     if (request.kind==="texture") {
-      const override=request.appearanceTexture && await appearanceTexture(request.appearanceTexture,this.catalog,this.materials,this.stock);
+      const override=request.appearanceTexture && await this.appearance(part,request.appearanceTexture);
       const {maps,groups,error}:SurfacePaint=override ? {maps:[override]} : await this.paint(part);
       const alpha=maps.map(image=>{
         if (override && request.opaque) return "opaque";

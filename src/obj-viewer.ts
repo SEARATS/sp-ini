@@ -1,4 +1,10 @@
-import {perspectiveFitDistance,placeOrbitCamera} from "./preview-camera";
+import {previewClips,snapshotPose} from "./preview-clips";
+import {hullLift} from "./hull-lift";
+import {PlaneGeometry,DoubleSide} from "three";
+import {updatedParts} from "./preview-transforms";
+import {submodelEditor} from "./submodel-editor";
+import "./obj-viewer.css";
+import {perspectiveFitDistance,placeOrbitCamera,saveOrbit} from "./preview-camera";
 import type { ModelSourceChoice } from "./entity-resources";
 import { previewFbx } from "./fbx-scene";
 import { loadObjDiffuseMaps, previewObj } from "./obj-geometry";
@@ -31,6 +37,30 @@ const status = document.querySelector("[role=status]");
 const fit = document.querySelector("button");
 const canvas = document.querySelector("canvas");
 const outline = document.querySelector<HTMLDetailsElement>("#outline");
+const search = document.querySelector<HTMLInputElement>("#tree-search");
+const priorExpansion = new Map<HTMLDetailsElement,boolean>();
+function filterHierarchy() {
+  if (!search) return;
+  const query = search.value.trim().toLowerCase();
+  const items = outline.querySelectorAll<HTMLLIElement>("li[data-search]");
+  for (const item of Array.from(items).reverse()) {
+    const branch = item.querySelector<HTMLDetailsElement>(":scope > details");
+    const childMatches = branch?.querySelector(":scope > ul > li:not(.filtered-out):not([hidden])");
+    item.classList.toggle("filtered-out", !item.dataset.search.includes(query) && !childMatches);
+    if (!branch) continue;
+    if (query && !priorExpansion.has(branch)) priorExpansion.set(branch,branch.open);
+    branch.open = (query && !!childMatches) || (priorExpansion.get(branch) ?? branch.open);
+  }
+  if (!query) priorExpansion.clear();
+}
+search?.addEventListener("input", filterHierarchy);
+search?.addEventListener("keydown", event => {
+  if (event.key === "Escape" && search.value) {
+    event.stopPropagation();
+    search.value = "";
+    filterHierarchy();
+  }
+});
 const textureSelect = document.querySelector<HTMLSelectElement>("#missing-texture");
 let missingTextureColor: MissingTextureColor = "grey";
 textureSelect.onchange = () => vscode.postMessage({type:"setMissingTextureColor", value:textureSelect.value});
@@ -39,6 +69,7 @@ const sun = previewDaylight(scene);
 const camera = new PerspectiveCamera(42, 1, 0.01, 10000);
 const bounds = new Sphere();
 let renderer, controls, model;
+let editor:ReturnType<typeof submodelEditor>;
 const objectLabels = new Map<string,HTMLElement>();
 const trafficGroup=new Group(), tokenShape=new BoxGeometry();
 const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
@@ -183,8 +214,10 @@ function highlight(ids:string[]) {
 const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],id=>vscode.postMessage({type:"openEntityPart",id}),id=>selectObject(id,true),highlight,
   id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height));
 function selectObject(id: string | undefined, reveal: boolean) {
+  if (presenting) return;
   const selected = objectLabels.get(id);
   if (id && !selected) return;
+  if (editor && !editor.pick(id)) return;
   pickedObject=id;
   focusTraffic();
   showArcValues();
@@ -346,8 +379,70 @@ function animate(now:number) {
   render();
   animationFrame = requestAnimationFrame(animate);
 }
+const chooser=document.querySelector<HTMLSelectElement>("#clip");
+const timeline=document.getElementById("timeline");
+const slider=document.querySelector<HTMLInputElement>("#scrub");
+const play=document.getElementById("clip-play");
+let clips:ReturnType<typeof previewClips>=[];
+let restorePose:()=>void, tick=0;
+function pauseClip() {
+  cancelAnimationFrame(tick);
+  tick=0;
+  if (play) play.textContent="Play";
+}
+function releaseClip() {
+  pauseClip();
+  restorePose?.();
+  restorePose=undefined;
+  if (timeline) timeline.hidden=true;
+  if (chooser) chooser.value="";
+  elevatorPanel.inert=false;
+}
+function sampleClip(t:number) {
+  const clip=clips[Number(chooser.value)];
+  slider.value=String(Math.min(clip.duration,t));
+  clip.sample(+slider.value);
+  document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+clip.duration.toFixed(2)+" s";
+  renderer.shadowMap.needsUpdate=true;
+  syncArcs();
+  draw();
+}
+if (chooser) {
+  chooser.onchange=()=>{
+    const value=chooser.value;
+    releaseClip();
+    chooser.value=value;
+    if (!value) {syncPlayback(); draw();return;}
+    cancelAnimationFrame(animationFrame);
+    const clip=clips[Number(value)];
+    restorePose=snapshotPose(active.view.nodes,clip.ids);
+    slider.max=String(clip.duration);
+    timeline.hidden=false;
+    elevatorPanel.inert=true;
+    sampleClip(0);
+  };
+  slider.oninput=()=>{pauseClip();sampleClip(+slider.value);};
+  play.onclick=()=>{
+    if (tick) {pauseClip();return;}
+    const start=performance.now()-(+slider.value>=+slider.max ? 0 : +slider.value*1000);
+    play.textContent="Pause";
+    const step=(now:number)=>{
+      sampleClip(Math.max(0,(now-start)/1000));
+      if (+slider.value>=+slider.max) pauseClip();
+      else tick=requestAnimationFrame(step);
+    };
+    tick=requestAnimationFrame(step);
+  };
+  document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();draw();};
+  document.getElementById("edit-part").addEventListener("click",releaseClip,true);
+}
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
+  if (chooser) {
+    chooser.disabled=!!editor?.editing || !clips.length;
+    if (chooser.options[0]) chooser.options[0].text=editor?.editing ? "Exit editing to scrub" : clips.length ? "Choose animation…" : "No supported clips";
+  }
+  if (editor?.editing || restorePose) return;
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   const hasParticles=!!particles?.rows.size;
@@ -386,6 +481,8 @@ let initializedEntity = saved?.entity;
 const picker = document.querySelector<HTMLElement>("#entity-pickers");
 const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appearanceSelect = picker.querySelector<HTMLSelectElement>("#appearance");
 const loadoutSelect=picker.querySelector<HTMLSelectElement>("#loadout");
+const lodCheck=document.querySelector<HTMLInputElement>("#check-lods");
+if (lodCheck) lodCheck.onchange=()=>vscode.postMessage({type:"checkLods",checked:lodCheck.checked});
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
 const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
 const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
@@ -506,11 +603,58 @@ function inCategory(part: PreviewPart) {
   if (part.widget) return settings.objects || (settings.arcs && arcGuides.has(part.id));
   return part.collider ? settings.colliders : settings.meshes;
 }
+const contrastMaterial=new MeshBasicMaterial({color:0xff48ad,side:DoubleSide});
+let presenting=false;
+const contrast=document.querySelector<HTMLInputElement>("#contrast");
+const present=document.querySelector<HTMLButtonElement>("#present");
+const water=document.querySelector<HTMLInputElement>("#water");
+const sea=document.querySelector<HTMLInputElement>("#sea-state");
+const knots=document.querySelector<HTMLInputElement>("#knots");
+const plane=new Mesh(new PlaneGeometry(1,1),new MeshBasicMaterial({color:0x369fcb,opacity:.32,transparent:true,depthWrite:false,side:DoubleSide}));
+plane.rotation.x=-Math.PI/2;
+plane.visible=false;
+if (water) {
+  scene.add(plane);
+  water.onchange=()=>{document.getElementById("water-inputs").hidden=!water.checked;draw();};
+  knots.oninput=sea.oninput=()=>draw();
+  contrast.onchange=()=>draw();
+  present.onclick=()=>{
+    if (!active) return;
+    presenting=true;
+    present.blur();
+    editor?.suspend(true);
+    document.body.classList.add("presenting");
+    resize();
+    updateDisplay();
+  };
+  window.addEventListener("keydown",event=>{
+    if (!presenting) return;
+    event.stopImmediatePropagation();
+    if (event.key==="Escape") {
+      presenting=false;
+      editor?.suspend(false);
+      document.body.classList.remove("presenting");
+      resize();
+      updateDisplay();
+    }
+  },true);
+}
+function waterline() {
+  const hull=active?.scene.hull;
+  plane.visible=!!hull && water.checked && !presenting && model.visible;
+  if (!plane.visible) return;
+  const amount=hullLift(hull,Math.max(0,+knots.value),Math.min(9,Math.max(0,Math.round(+sea.value))));
+  plane.scale.setScalar(bounds.radius*2.4);
+  plane.position.set(bounds.center.x,model.position.y-amount,bounds.center.z);
+  const label=document.getElementById("lift"),text="Estimated lift "+amount.toFixed(4)+" model units";
+  if (label.textContent!==text) label.textContent=text;
+}
 function updateDisplay() {
   for (const kind of ["taxiPaths","airPaths"]) document.querySelector<HTMLInputElement>("#"+kind).disabled=!settings.objects;
   updateRows.forEach(update => update());
   if (model) {
-    applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
+    if (presenting) applyDisplay(model,categories,hidden,{...settings,meshes:true,meshColored:false,meshWireframe:false,elevatorStyle:"shaded",colliders:false,objects:false,deckZones:false});
+    else applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
     if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
     draw();
   }
@@ -525,7 +669,6 @@ function changed() {
     particleRenderMode:particleMode.value==="debug" ? "widget" : "particles", hiddenEmitters:[...hiddenEmitters], particleTreeOpen:particleTree.open,
     aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, loadout:selectedLoadout, modelSources:selectedSources});
 }
-document.getElementById("export-obj").onclick = () => vscode.postMessage({type:"exportTexturedObj",hidden:[...hidden]});
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
 loadoutSelect.onchange = appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,loadout:loadoutSelect.value,modelSources:selectedSources});
 function showModelSources(choices: ModelSourceChoice[]) {
@@ -602,6 +745,7 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     const item = document.createElement("li");
     const fullPath = path ? path + " / " + node.name : node.name;
     const label = document.createElement(node.children.length || node.tree ? "summary" : "span");
+    if (search) item.dataset.search = fullPath.toLowerCase();
     label.title = fullPath;
     if (node.entityId) {
       inspector.link(label,node.entityId);
@@ -719,6 +863,8 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     return {item, subtree};
   }
   outline.querySelector(":scope > ul").replaceChildren(...rows(nodes,"",0).map(row => row.item));
+  priorExpansion.clear();
+  if (search?.value) filterHierarchy();
   if (preserve) outline.scrollTop=scroll;
   updateDisplay();
 }
@@ -729,14 +875,21 @@ function draw() {
 }
 function render() {
   if (particles) {
-    particles.group.visible=!!model?.visible && particleToggle.checked;
+    particles.group.visible=!presenting && !!model?.visible && particleToggle.checked;
     if (model) particles.group.position.copy(model.position);
     particles.height.value=canvas.height;
   }
   arcValues.hidden=!arcValues.childElementCount || !settings.arcs || hidden.has(pickedObject);
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
-  renderDaylight(renderer,scene,camera);
+  waterline();
+  const selected=!presenting && contrast?.checked && active?.view.nodes.get(pickedObject);
+  const surface=selected && selected.children.find(n=>n instanceof Mesh && n.userData.partId===pickedObject && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
+  const original=surface?.material;
+  if (surface) surface.material=contrastMaterial;
+  try {renderDaylight(renderer,scene,camera);}
+  finally {if (surface) surface.material=original;}
+  if (presenting) return;
   if (active && settings.deckZones) {
     camera.layers.set(previewLayer.zone);
     renderer.render(scene,camera);
@@ -782,13 +935,28 @@ function render() {
     renderer.render(scene,camera);
   }
   camera.layers.set(previewLayer.mesh);
+  editor?.render(renderer);
 }
 
 function frame(fitVisibleRoutes=false) {
   const extent = fitVisibleRoutes && active && settings.objects && settings.airPaths ? entityBounds(active.view.model,true) : bounds;
-  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001));
-  placeOrbitCamera(camera,controls,extent.center,distance);
-  camera.near = bounds.radius / 1000;
+  fitExtent(extent);
+}
+
+function frameSelected(node:Group) {
+  node.updateWorldMatrix(true,true);
+  const extent=entityBounds(node);
+  if (extent.isEmpty()) {
+    node.getWorldPosition(extent.center);
+    extent.radius=bounds.radius*.1;
+  }
+  fitExtent(extent,camera.position.clone().sub(controls.target));
+}
+
+function fitExtent(extent:Sphere,direction?:Vector3) {
+  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001), (window.innerWidth - panelInset()) / window.innerHeight);
+  placeOrbitCamera(camera,controls,extent.center,distance,direction);
+  camera.near = Math.min(bounds.radius,distance) / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
   controls.maxDistance = camera.far / 2;
   camera.updateProjectionMatrix();
@@ -796,11 +964,17 @@ function frame(fitVisibleRoutes=false) {
   draw();
 }
 
+// Keep the orbit target centered in the unobstructed area without resizing the canvas.
+function panelInset() {
+  if (presenting || !search || !outline.open || window.innerWidth < 620) return 0;
+  return outline.getBoundingClientRect().right + 14;
+}
+
 function resize() {
   if (!window.innerHeight || !window.innerWidth) return;
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  camera.aspect = window.innerWidth / window.innerHeight;
-  camera.updateProjectionMatrix();
+  const {innerWidth: width, innerHeight: height} = window;
+  camera.setViewOffset(width,height,-panelInset()/2,0,width,height);
   draw();
 }
 
@@ -820,7 +994,10 @@ let retained:Pick<EntityStream,"cachedGeometry"|"cachedTextures">;
 function paintStream() {
   if (!paintFrame) paintFrame=requestAnimationFrame(()=>{ paintFrame=0; if (controls) render(); });
 }
+let restoreOrbit:(()=>void)|undefined;
 function clearStream() {
+  restoreOrbit?.();
+  restoreOrbit=undefined;
   stream?.dispose();
   stream=undefined;
   if (model) model.visible=true;
@@ -867,15 +1044,18 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
     if (key!==layoutKey) {
       layoutKey=key;
       network=next.flightDeck && new FlightNetwork(next.flightDeck,next.objects ?? [],next);
       showAircraftTypes();
     }
-    retained=incoming && {cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
+    if (incoming) retained={cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
     showElevators(next,same);
+    clips=previewClips(next.elevators ?? [],view.nodes);
+    chooser.replaceChildren(new Option("Choose animation…",""),...clips.map((c,i)=>new Option(c.label,String(i))));
     document.getElementById("deckZones-filter").hidden = !next.objects?.some(obj=>obj.zone);
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
@@ -904,13 +1084,16 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     } else if (!same) frame();
     canvas.setAttribute("aria-label",[id,selectedAppearance].filter(Boolean).join(" · ")+" 3D preview");
     fit.hidden=false;
+    document.body.classList.remove("loading");
     status.textContent="Drag to orbit · Scroll to zoom";
     return true;
   } catch (error) {
     if (staged && staged.model!==model) dispose(staged.model);
-    if (current===revision) status.textContent=error.message;
+    if (current===revision) { document.body.classList.remove("loading"); status.textContent=error.message; }
   } finally {
     if (incoming) {
+      if (!staged || staged.model!==model) restoreOrbit?.();
+      restoreOrbit=undefined;
       incoming.dispose(!!staged && staged.model===model);
       stream=undefined;
       if (model) model.visible=true;
@@ -1027,6 +1210,17 @@ try {
       bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY, button: event.button
     }));
   });
+  editor=submodelEditor(camera,canvas,()=>{renderer.shadowMap.needsUpdate=true;draw();},
+    enabled=>{controls.enabled=enabled;},syncPlayback,id=>{
+      const part=active?.scene.parts.find(p=>p.id===id);
+      if (part?.collider) {
+        settings.colliders=true;
+        document.querySelector<HTMLInputElement>("#colliders").checked=true;
+        hidden.delete(id);
+        changed();
+      }
+      selectObject(id,false);
+    },frameSelected,message=>vscode.postMessage(message));
   controls = new OrbitControls(camera, canvas);
   controls.addEventListener("start",()=>{if (streamFramed) streamMoved=true;});
   controls.addEventListener("change", draw);
@@ -1034,6 +1228,10 @@ try {
   renderer.shadowMap.autoUpdate = false;
   resize();
   window.addEventListener("resize", resize);
+  if (search) {
+    outline.addEventListener("toggle", resize);
+    if (window.innerWidth < 620) outline.open = false;
+  }
   fit.addEventListener("click",()=>frame(true));
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
@@ -1072,29 +1270,51 @@ window.addEventListener("message", ({ data }) => {
     updateDisplay();
     return;
   }
+  if (data.type==="entityTransforms") {
+    const resync=()=>vscode.postMessage({type:"transformResync",version:data.version});
+    if (!active || stream || data.previous!==streamVersion) {resync();return;}
+    streamVersion=data.version;
+    releaseClip();
+    editor?.loading();
+    const next={...active.scene,parts:updatedParts(active.scene.parts,data.changes)};
+    void loadEntity(active.id,next,data.documentUri).then(applied=>{
+      if (!applied) resync();
+      else if (streamVersion===data.version)
+        editor?.ready(data.version,data.editable,next.parts,active.view.nodes,pickedObject);
+    });
+    return;
+  }
+  if (data.type==="transformError") {editor?.failed(data.message);return;}
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
+    if (data.version<streamVersion) return;
+    releaseClip();
+    editor?.loading();
     streamVersion=data.version;
     clearStream();
-    if (data.type==="entityLoading" && retained) vscode.postMessage({type:"entityCachedAssets",version:data.version,
-      digests:[...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()]});
     if (controls) paintStream();
     revision++;
-    if (data.message || !model) status.textContent = data.message || "Assembling entity…";
+    document.body.classList.toggle("loading", data.type === "entityLoading");
+    status.textContent = data.message || (model ? "Refreshing entity…" : "Reading entity catalogue…");
     return;
   }
   if (data.type==="entityChunk") {
     if (data.version!==streamVersion || !controls) return;
     const chunk=data.chunk;
     if (chunk.kind==="parts") {
+      status.textContent="Loading geometry…";
       const manager=new LoadingManager();
       const batch=stream=new EntityStream(chunk.parts,active?.id!==data.entity,manager);
       manager.onProgress=()=>{if (stream===batch && streamFramed) paintStream();};
     } else if (stream) {
+      if (chunk.kind==="texture" && status.textContent!=="Applying textures…") status.textContent="Applying textures…";
       const visible=stream.append(chunk,settings,hidden,retained);
       if (visible && !streamFramed) {
         streamFramed=true;
-        if (model) model.visible=false;
+        if (model) {
+          restoreOrbit=saveOrbit(camera,controls,bounds);
+          model.visible=false;
+        }
         scene.add(stream.group);
         bounds.copy(entityBounds(stream.group));
         bounds.radius ||= 1;
@@ -1103,7 +1323,12 @@ window.addEventListener("message", ({ data }) => {
     }
     return;
   }
+  if (data.type==="entityResolving") {
+    if (data.version===streamVersion) status.textContent="Resolving model sources…";
+    return;
+  }
   if (data.type === "entityChoices") {
+    if (data.version!==streamVersion) return;
     outline.querySelector("summary").textContent = "Entity hierarchy";
     document.getElementById("arc-filter").hidden = false;
     selectedEntity = data.entity; selectedAppearance = data.appearance; selectedLoadout=data.loadout;
@@ -1125,12 +1350,29 @@ window.addEventListener("message", ({ data }) => {
     if (data.version!==undefined && streamVersion!==undefined && data.version!==streamVersion) return;
     if (stream) Object.assign(data.scene,{geometry:stream.geometry,textures:stream.textures});
     const notes: string[] = data.scene.warnings;
-    warnings.hidden = !notes.length;
-    warnings.querySelector("summary").textContent = "Preview notes ("+notes.length+")";
-    warnings.querySelector("div").replaceChildren(...notes.map(note=>{const p=document.createElement("p");p.textContent=note;return p;}));
-    const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied});
-    if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>report(!!applied));
-    else { status.textContent = "The entity preview needs WebGL 2."; report(false); }
+    const rows=notes.map(note=>{const p=document.createElement("p");p.textContent=note;return p;});
+    (data.scene as EntityScene).notes?.forEach(({message,links},i)=>{
+      const row=document.createElement("p");
+      row.textContent=message;
+      links.forEach(({source,name},j)=>{
+        const button=document.createElement("button");
+        button.textContent=name+(source.uri===data.documentUri ? " · local" : " · inherited");
+        button.title="["+source.header+"] "+(source.property?.name ?? "");
+        button.onclick=()=>vscode.postMessage({type:"openEntityPart",id:"note:"+i+":"+j});
+        row.append(" ",button);
+      });
+      rows.push(row);
+    });
+    warnings.hidden = !rows.length;
+    warnings.querySelector("summary").textContent = "Preview notes ("+rows.length+")";
+    warnings.querySelector("div").replaceChildren(...rows);
+    const report=(applied:boolean)=>vscode.postMessage({type:"entityRendered",version:data.version,applied,
+      digests:applied && retained ? [...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()] : []});
+    if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
+      report(!!applied);
+      if (applied && data.version===streamVersion) editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
+    });
+    else { document.body.classList.remove("loading"); status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;
   }
   if (data.type === "modelInvalidated") {
