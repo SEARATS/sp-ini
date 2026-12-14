@@ -82,7 +82,10 @@ MonoBehaviour: {}
     assert.ok(model.maps[0].image);
     if (ref === "paint_ini.ini") continue;
     assert.equal(file.full,full);
-    assert.deepEqual([...((await reader.diffuse(file,catalog)).data)], [200,150,150,255]);
+    // The material tints its own preview while the shared source texture stays unchanged.
+    assert.deepEqual([...(await reader.diffuse(file,catalog)).data], [200,0,0,255]);
+    const sourceMap = (await reader.materialData(file,catalog)).maps[0];
+    assert.deepEqual([...(await reader.texture(sourceMap.file)).data], [200,150,150,255]);
     assert.deepEqual(model.maps.map(m=>m.slot),["_BaseMap","_Detail"]);
     assert.equal(model.maps[1].status,"File missing");
     assert.match((await reader.hover(file,catalog)).contents.value,/!\[Lit material\]/);

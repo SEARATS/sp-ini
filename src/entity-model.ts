@@ -48,12 +48,15 @@ export interface EntityPart {
   position: Vector; rotation: Vector; scale: Vector;
   source?: IniSource; meshName?: string; materialName?: string;
   missingDiffuse?: boolean;
+  inheritedKeys?:boolean;
   castShadows?:boolean;
   meshRole?: PreviewColor;
   referencedBy?: string[];
   hullCollider?: boolean;
 }
 export interface EntityScene {
+  hull?:ReturnType<typeof import("./hull-lift").hullPhysics>;
+  notes?:import("./preview-notes").PreviewNote[];
   particles?:import("./entity-particles").EntityEmitter[];
   flightDeck?:FlightDeckLayout;
   parts: EntityPart[];
@@ -69,7 +72,8 @@ export type EntityChunk =
   | {kind:"parts"; parts:EntityPart[]}
   | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
-export type EntityProgress = EntityChunk | {kind:"watch";uri:string};
+export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving"} |
+  {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;modelSources:import("./entity-resources").ModelSourceChoice[]}};
 export {field};
 export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
 
@@ -299,6 +303,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
       position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: vector("scale",[1,1,1]),
       visible: !/^false$/i.test(field(section,"isvisible")?.value || "")
     };
+    if (section.source && section.keys.some(k=>k.source && k.source.uri!==section.source.uri)) part.inheritedKeys=true;
     if (/^false$/i.test(field(section,"castshadows")?.value || "")) part.castShadows = false;
     if (collider) part.hullCollider = [section.name,mesh?.value].some(name => name &&
       (hullColliders.has(name.toLowerCase()) || /(?:^|[^a-z]|collider|coll|col)hull(?:$|[^a-z]|col)/i.test(name)));
