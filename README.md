@@ -99,18 +99,18 @@ The examples use the stock Spruance VLS destroyer. Select a screenshot to view i
 | Box collider shape and dimensions<br>[![Box collider shape and dimensions][box-collider]][box-collider] | Spruance VLS in the 3D preview<br>[![Spruance VLS in the 3D preview][obj-preview]][obj-preview] |
 | Collapsed OBJ objects<br>[![Collapsed OBJ objects][obj-folding]][obj-folding] | Spruance VLS in the FBX viewer<br>[![Spruance VLS in the FBX viewer][fbx-preview]][fbx-preview] |
 
-[adjust-imports]: https://raw.githubusercontent.com/SEARATS/binaries/6176774db1213ce4ffa26a0e64ad4d8e5d6bb7a6/sp-ini/39-adjust-imports.png
+[adjust-imports]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/39-adjust-imports.png
 [ini-outline]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/36-ini-outline.png
 [system-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/37-system-hover.png
 [angle-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/38-angle-hover.png
 [flight-deck]: https://raw.githubusercontent.com/SEARATS/binaries/349aec5e47a83c44863a1bee5e444f796ec8c4f5/sp-ini/34-flight-deck.gif
 [elevator-recovery]: https://raw.githubusercontent.com/SEARATS/binaries/91b6768cbe1de969a988d234e3e7db8a4ba8627e/sp-ini/35-elevator-recovery.gif
 [radar-animation]: https://raw.githubusercontent.com/SEARATS/binaries/d8a8609151211bd93fe7750bcc68adbda2f5b8fb/sp-ini/33-radar-animation.gif
-[mesh-links]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/01-mesh-links.png
-[mesh-hover]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/02-mesh-hover.png
-[material-hover]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/03-material-hover.png
-[mesh-collider]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/04-mesh-collider.png
-[box-collider]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/05-box-collider.png
+[mesh-links]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/01-mesh-links.png
+[mesh-hover]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/02-mesh-hover.png
+[material-hover]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/03-material-hover.png
+[mesh-collider]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/04-mesh-collider.png
+[box-collider]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/05-box-collider.png
 [model-part-links]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/06-model-part-links.png
 [obj-source-hover]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/07-obj-source-hover.png
 [obj-folding]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/08-obj-folding.png

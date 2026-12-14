@@ -109,7 +109,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     return openHint+" · Shift+click: collider";
   }
   function arcText(obj:EntityObject) {
-    return [obj.firingArcs && "FiringArcs="+obj.firingArcs,obj.elevationArc && "ElevationArc="+obj.elevationArc].filter(Boolean);
+    return [obj.viewArcs && "ViewArcs="+obj.viewArcs,obj.firingArcs && "FiringArcs="+obj.firingArcs,obj.elevationArc && "ElevationArc="+obj.elevationArc].filter(Boolean);
   }
 
   function description(part: Inspectable) {

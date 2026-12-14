@@ -1,3 +1,4 @@
+import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
@@ -8,6 +9,7 @@ import { scalarType } from "./values";
 import {DllMods,type DllSettings} from "./dll-mods";
 import { MaterialFolders } from "./material-folders";
 import { modelResourcePath } from "./model-resource-path";
+import {donorNations,donorMeshes,type KitPart} from "./kitbash-library";
 
 const unitFolders = { aircraft: ["aircraft", "helicopter"], vessels: ["vessel", "submarine"], land_units: ["landunit"], biologic: ["biologic"] };
 const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
@@ -98,6 +100,9 @@ class Catalog {
     return (local.length ? local : files).reduce((best,f) => !best || this.rank(f.source) < this.rank(best.source) ? f : best, undefined);
   }
   modelParts = new Map();
+  kitParts = new Map<string,KitPart>();
+  kitTemplates:CatalogFile[]=[];
+  kitNations=new Map<string,string[]>();
   colliderSections = new Map();
   symbolFiles = new Map<string,{file:CatalogFile;headers:{name:string;line:number;start:number}[];words:Set<string>;
     bases:{path:string;line:number;start:number}[]}>();
@@ -126,6 +131,12 @@ class Catalog {
   }
 
   add(file, doc, shadowedDictionary=false) {
+    const template=doc.modifiers.some(m=>/^(copy|alias|extend|prepend|repeat)$/.test(m.name));
+    if (template && (doc.sections.some(s=>/^models$/i.test(s.name)) ||
+      /(?:^|\/)(vessels|aircraft|land_units|biologic|ammunition)\/(?![^/]*_(variants|squadrons)\.ini$)[^/]+\.ini$/i.test(file.rel))) {
+      this.kitTemplates.push(file);
+    } else for (const part of donorMeshes(file,doc)) this.kitParts.set(part.id,part);
+    if (/_(variants|squadrons)\.ini$/i.test(file.rel)) this.kitNations.set(uriKey(file.uri),donorNations(doc));
     const group = family(file.rel, doc);
     if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
     const words = new Set<string>();
@@ -140,7 +151,7 @@ class Catalog {
       tokens(m.args,m.argsStart).map(t=>({path:normalize(t.name),line:m.line,start:t.start})));
     this.symbolFiles.set(uriKey(file.uri),{file,headers:doc.sections.map(({name,line,start})=>({name,line,start})),words,bases});
     const ref = (name, line, start = 0) => ({ name, line, start, file });
-    for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint)\d+$/i.test(s.name)) {
+    for (const s of doc.sections) if (/^(?:Elevator|LaunchPoint|RecoveryPoint|TaxiPoint)\d+$/i.test(s.name)) {
       getOrCreate(this.deckSections,normalize(file.rel),()=>[]).push(ref(s.name,s.line,s.start));
     }
     const colliderNames=new Set(doc.entries.filter(isColliderDeclaration).map(e=>e.value.toLowerCase()));
@@ -228,7 +239,7 @@ class Catalog {
   }
 }
 
-async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean}) {
+async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean},cache?:CatalogCache) {
   const catalog = new Catalog(dllSettings), seen = new Set();
   const originRanks = new Map([...new Set(roots.map(r=>r.origin || r.source))].map((origin,i)=>[origin,i]));
   const resourceRoots = roots.filter(r=>r.source === "Resources");
@@ -356,23 +367,23 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       if (guid) catalog.addTextureGuid(guid,batch[i]);
     });
   }
+  await cache?.begin(new Set(files.map(file=>file.full)));
   for (let pos = 0; pos < files.length; pos += 24) {
     const batch = files.slice(pos, pos + 24);
-    const texts = await Promise.all(batch.map(file => fs.readFile(file.full, "utf8").catch(() => null)));
-    texts.forEach((text, i) => {
-      if (text === null) catalog.skipped++;
+    const docs = await Promise.all(batch.map(file => /\.json$/i.test(file.rel) ?
+      fs.readFile(file.full,"utf8").then(vesselJsonSections).catch(()=>undefined) : cache ? cache.read(file.full) :
+      fs.readFile(file.full,"utf8").then(parse,()=>undefined)));
+    docs.forEach((doc, i) => {
+      if (!doc) catalog.skipped++;
       else {
         const file = batch[i];
         const checked=analysis && !analysis.excludes(file.full) ? analysis.index : undefined;
-        if (/\.json$/i.test(file.rel)) {
-          try {
-            const key=vesselDictionary.exec(normalize(file.rel))[1], sections=vesselJsonSections(text);
-            catalog.addDictionary(key,sections);
-            checked?.addDictionary(key,sections);
-          } catch { catalog.skipped++; }
+        if (Array.isArray(doc)) {
+          const key=vesselDictionary.exec(normalize(file.rel))[1];
+          catalog.addDictionary(key,doc);
+          checked?.addDictionary(key,doc);
           return;
         }
-        const doc = parse(text);
         const shadowed=jsonDictionaries.has(normalize(file.full).replace(/\.ini$/,".json"));
         catalog.add(file,doc,shadowed);
         checked?.add(file,doc,shadowed);
