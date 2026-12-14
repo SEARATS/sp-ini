@@ -19,17 +19,20 @@ import { readExportGeometry } from "./export-rig";
 export async function openExportPanel(context: vscode.ExtensionContext, uri: vscode.Uri, reloadModels: vscode.Event<void>) {
   if (uri.scheme !== "file" || !/\.(fbx|obj|blend)$/i.test(uri.path)) throw Error("Choose an OBJ, FBX or Blender file.");
   const name = basename(uri.fsPath);
+  async function readSource(signal:AbortSignal) {
+    const dirty = vscode.workspace.textDocuments.find(doc => doc.isDirty && doc.uri.toString() === uri.toString());
+    const bytes = /\.blend$/i.test(name)
+      ? await readBlendPreview(uri.fsPath, vscode.workspace.getConfiguration("seapowerIni", uri).get("blenderPath"), signal)
+      : dirty ? Buffer.from(dirty.getText()) : Buffer.from(await vscode.workspace.fs.readFile(uri));
+    if (signal.aborted) return;
+    const roots = /\.obj$/i.test(name) ? objExportHierarchy(bytes.toString("utf8"), new Map()) : sceneHierarchy(readFbx(bytes,"counts"));
+    return {roots, bytes};
+  }
   let source = await vscode.window.withProgress({location:vscode.ProgressLocation.Notification, title:"Reading " + name, cancellable:true}, async (_, token) => {
     const controller = new AbortController();
     const cancellation = token.onCancellationRequested(() => controller.abort());
     try {
-      const dirty = vscode.workspace.textDocuments.find(doc => doc.isDirty && doc.uri.toString() === uri.toString());
-      const bytes = /\.blend$/i.test(name)
-        ? await readBlendPreview(uri.fsPath, vscode.workspace.getConfiguration("seapowerIni", uri).get("blenderPath"), controller.signal)
-        : dirty ? Buffer.from(dirty.getText()) : Buffer.from(await vscode.workspace.fs.readFile(uri));
-      if (token.isCancellationRequested) return;
-      const roots = /\.obj$/i.test(name) ? objExportHierarchy(bytes.toString("utf8"), new Map()) : sceneHierarchy(readFbx(bytes,"counts"));
-      return {roots, bytes};
+      return await readSource(controller.signal);
     } catch (error) { if (!token.isCancellationRequested) throw error; }
     finally { cancellation.dispose(); }
   });
@@ -62,11 +65,12 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   let enabled = new Set<ExportCategory>(exportCategories);
   const roles = new Map<string, ExportChoice>();
   let distances: number[] = [];
-  let sourceError = "", revision = 0;
+  let sourceError = "", sidecarError = "", needsModelRefresh = false;
+  let pending:AbortController;
   function refresh() {
     generation++;
     plan = undefined;
-    if (sourceError) { void web.postMessage({type:"stale", smartRenames, trackRenames, emptyKeys, generation, error:sourceError}); return; }
+    if (sourceError || sidecarError) { void web.postMessage({type:"stale", smartRenames, trackRenames, emptyKeys, generation, error:sourceError || sidecarError}); return; }
     const before = target?.getText();
     targetVersion = target?.version;
     let preview = "", error = "";
@@ -89,39 +93,43 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
     try {
       rows = readRows();
       byPath = new Map(rows.map(row => [row.path,row]));
-      void web.postMessage({type:"tags",rows});
-      refresh();
-    } catch (error) { void vscode.window.showErrorMessage(error.message); }
-  }
-  const watcher = watchMeshTags(uri, updateTags);
-  const modelWatcher = /\.fbx$/i.test(name) && watchModelFile(uri,reloadModels,() => {
-    revision++;
-    sourceError = "Source changed. The displayed preview is stale while the FBX reloads.";
-    refresh();
-  }, async () => {
-    const current = revision;
-    try {
-      const bytes = Buffer.from(await vscode.workspace.fs.readFile(uri));
-      if (current !== revision) return;
-      const next = sceneHierarchy(readFbx(bytes,"counts"));
-      source = {bytes,roots:next};
-      geometry = undefined;
-      rows = readRows();
-      byPath = new Map(rows.map(row => [row.path,row]));
-      for (const path of roles.keys()) if (!byPath.has(path)) roles.delete(path);
-      sourceError = "";
-      void web.postMessage({type:"reloaded",rows,categories:exportCategories});
+      sidecarError = "";
+      if (needsModelRefresh) {
+        for (const path of roles.keys()) if (!byPath.has(path)) roles.delete(path);
+        void web.postMessage({type:"reloaded",rows,categories:exportCategories});
+        needsModelRefresh = false;
+      } else void web.postMessage({type:"tags",rows});
     } catch (error) {
-      if (current !== revision) return;
-      sourceError = "Preview is stale. Could not reload " + name + ": " + error.message;
+      sidecarError = "Preview is stale. Could not read mesh settings: " + error.message;
     }
     refresh();
+  }
+  const watcher = watchMeshTags(uri, updateTags);
+  const modelWatcher = watchModelFile(uri,reloadModels,() => {
+    pending?.abort();
+    sourceError = "Source changed. The displayed preview is stale while " + name + " reloads.";
+    refresh();
+  }, async () => {
+    const controller = pending = new AbortController();
+    try {
+      const next = await readSource(controller.signal);
+      if (!next || controller.signal.aborted) return;
+      source = next;
+      geometry = undefined;
+      needsModelRefresh = true;
+      sourceError = "";
+      updateTags();
+    } catch (error) {
+      if (controller.signal.aborted) return;
+      sourceError = "Preview is stale. Could not reload " + name + ": " + error.message;
+      refresh();
+    }
   });
   const settings = vscode.workspace.onDidChangeConfiguration(e => {
     if (e.affectsConfiguration(meshFlagSetting,uri)) updateTags();
     else if (e.affectsConfiguration(precisionSetting)) refresh();
   });
-  panel.onDidDispose(() => { revision++; if (modelWatcher) modelWatcher.dispose(); edits.dispose(); watcher.dispose(); settings.dispose(); });
+  panel.onDidDispose(() => { pending?.abort(); modelWatcher.dispose(); edits.dispose(); watcher.dispose(); settings.dispose(); });
   web.onDidReceiveMessage(async message => {
     try {
       if (message.type === "ready") {
