@@ -12,6 +12,36 @@ const flags = manifest.contributes.configuration.properties[meshFlagSetting].def
 const node = (name: string, mesh: string, x: number, children: ModelNode[] = []): ModelNode =>
   ({id:name, name, mesh, path:"", position:[x,0,0], children});
 
+test("stock-style section IDs retain exact FBX mesh references and parent links", () => {
+  for (const [unit,parent,child,section,subsection] of [
+    ["usn_f-14a","left_wing","left_flaps","Left_Wing","Left_Flap"],
+    ["usaf_f-5e","nose_gear","aileron_l","Nose_Gear","Left_Aileron"]
+  ]) {
+    const part = unit+"_"+parent, nested = unit+"_"+child;
+    const roots = assignPaths([node(part,"Geometry",0,[node(nested,"Geometry.001",0)])]);
+    const plan = planExport(unit+".fbx",roots,all,new Map(),"[General]\n");
+    for (const text of [plan.text,plan.after]) {
+      assert.ok(text.includes("SubModel1="+section+"\nSubModel2="+subsection));
+      assert.ok(text.includes("["+section+"]\nMesh="+part+"\nParent=VisibleParent"));
+      assert.ok(text.includes("["+subsection+"]\nMesh="+nested+"\nParent="+section));
+    }
+    assert.equal(planExport(unit+".fbx",roots,all,new Map(),plan.after).after,plan.after);
+  }
+});
+
+test("derived names respect authored sections, other objects and legacy target IDs", () => {
+  const roots = assignPaths([node("unit_flap_l","unit_flap_l",0,[node("Attached","Attached",0)]),
+    node("Left_Flap","Left_Flap",0)]);
+  const run = (target:string) => planExport("unit.obj",roots,all,new Map(),target).after;
+  const result = run("[Left_Flap_2]\nCustom=1");
+  assert.ok(result.includes("[Left_Flap_3]\nMesh=unit_flap_l"));
+  assert.ok(result.includes("[Attached]\nMesh=Attached\nParent=Left_Flap_3"));
+  assert.equal(run(result),result);
+  const legacy = result.replaceAll("Left_Flap_3","unit_flap_l") + "\n[Animations]\nObject=unit_flap_l";
+  assert.equal(run(legacy).match(/\[unit_flap_l\]/g)?.length,1);
+  assert.ok(run(legacy).includes("Parent=unit_flap_l"));
+});
+
 test("the plan includes all roots and reclassification happens before category filtering", () => {
   const roots = assignPaths([node("Frame","",1,[node("Hull","hull_mesh",2), node("Keel_col","keel",3)]), node("Deck","deck",4)]);
   assert.deepEqual(exportRows(roots).map(r => r.category), ["Helper","Mesh","Collider","Mesh"]);

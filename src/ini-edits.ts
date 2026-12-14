@@ -27,7 +27,7 @@ function sectionEdit(lines, line) {
   while (end < lines.length && !header(lines[end])) end++;
   const edits = [];
   for (let i = first; i < end; i++) {
-    if (!lines[i].trim()) continue;
+    if (!lines[i].trim() || /^\s*#!(?:repeat|end)\b/.test(lines[i])) continue;
     const prefix = i === first ? disabledHeader : "; ";
     if (!disabled || lines[i].startsWith(prefix)) edits.push({ line: i, start: 0, length: disabled ? prefix.length : 0, text: disabled ? "" : prefix });
   }

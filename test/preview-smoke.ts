@@ -14,6 +14,9 @@ async function waitFor(check) {
 export const run = async () => {
   const root = vscode.workspace.workspaceFolders[0].uri;
   assert.ok(root.path.endsWith("/preview-fixture"));
+  // Limit Steam discovery in this disposable host and its language server to the fixture.
+  process.env.STEAM_DIR = path.resolve(process.env.SEA_POWER_DIR, "../../..");
+  process.env["ProgramFiles(x86)"] = process.env.STEAM_DIR;
   const sonar = vscode.Uri.joinPath(root, "nested-mod/sonar.ini");
   await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(sonar));
   await waitFor(() => vscode.window.activeTextEditor?.document.languageId === "seapower-ini");
