@@ -1,3 +1,4 @@
+import { parseMaterialColor } from "./material-color";
 import { PNG } from "pngjs";
 
 function setting(props, name, fallback) {
@@ -7,8 +8,8 @@ function setting(props, name, fallback) {
 }
 
 function color(props, name, fallback) {
-  const hex = props.get(name)?.match(/(?:\{\*\}|#)([\da-f]{6})([\da-f]{2})?$/i);
-  return hex ? hex[1].match(/../g).map(s => parseInt(s, 16) / 255) : fallback;
+  const value = parseMaterialColor(props.get(name));
+  return value ? [value.red, value.green, value.blue] : fallback;
 }
 
 function sample(map, u, v) {

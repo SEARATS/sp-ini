@@ -50,6 +50,7 @@ test("checks the English fallback for the exact vessel ID and its active variant
   assert.match(warnings(projectOnly,"test_85")[0].message,/Missing Type for/);
   const missingVariant=warnings(catalog,"test_85_variants",variants);
   assert.equal(missingVariant.length,1);
+  assert.equal(warnings(catalog,"test_85_variants",variants.replace("Variant1","variant1")).length,1);
   assert.equal(missingVariant[0].range.start.line,3);
   assert.match(missingVariant[0].message,/Missing Variant1/);
 

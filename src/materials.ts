@@ -1,3 +1,5 @@
+import { baseTint } from "./material-color";
+import {decodeDDS} from "./dds";
 import * as fs from "node:fs/promises";
 import { posix as path } from "node:path";
 import { TGALoader } from "three/examples/jsm/loaders/TGALoader.js";
@@ -49,7 +51,10 @@ function resize(source, limit) {
   return image;
 }
 
-function diffusePreview(image, doc) {
+// A color-only material samples white. A broken texture reference must still report a missing map.
+function diffusePreview(image, doc, allowSolid = false) {
+  const tint = baseTint(doc);
+  if (!image && tint && allowSolid) image = { width: 1, height: 1, data: Buffer.alloc(4, 255) };
   if (!image) return;
   const setting = (section, key) => doc?.sections.find(s => s.name.toLowerCase() === section)?.keys
     .find(k => k.name.toLowerCase() === key)?.value;
@@ -57,11 +62,21 @@ function diffusePreview(image, doc) {
   const mode = Number(setting("properties", "_mode")?.split(",").at(-1));
   const standard = /^standard(?:$| )/i.test(shader);
   const cutout = /cutout/i.test(shader) || (standard && mode === 1);
-  if (!cutout && (/transparent|alpha blended|additive/i.test(shader) || (standard && [2, 3].includes(mode)))) return image;
+  const blend = !cutout && (/transparent|alpha blended|additive/i.test(shader) || (standard && [2, 3].includes(mode)));
+  if (blend && !tint) return image;
   const threshold = Number(setting("properties", "_cutoff")?.split(",").at(-1) ?? 0.5);
   const cutoff = (Number.isFinite(threshold) ? Math.min(1, Math.max(0, threshold)) : 0.5) * 255;
+  // Never tint cached source pixels in place. Several parts can share one texture.
   const data = Buffer.from(image.data);
-  for (let i = 3; i < data.length; i += 4) data[i] = cutout && data[i] < cutoff ? 0 : 255;
+  for (let i = 0; i < data.length; i += 4) {
+    if (tint) {
+      data[i] = Math.round(data[i] * tint.red);
+      data[i+1] = Math.round(data[i+1] * tint.green);
+      data[i+2] = Math.round(data[i+2] * tint.blue);
+    }
+    const alpha = data[i+3] * (tint?.alpha ?? 1);
+    data[i+3] = blend ? Math.round(alpha) : cutout && alpha < cutoff ? 0 : 255;
+  }
   return { width: image.width, height: image.height, data };
 }
 
@@ -93,7 +108,7 @@ class Materials {
   }
 
   async texture(file, maxSize=384) {
-    if (!file || !/\.(png|jpe?g|tga)$/i.test(file.rel)) return;
+    if (!file || !/\.(png|jpe?g|tga|dds)$/i.test(file.rel)) return;
     this.onRead?.(file.uri);
     const stat = await fs.stat(file.full).catch(() => null);
     if (!stat || stat.size > 96 * 1024 * 1024) return;
@@ -102,6 +117,10 @@ class Materials {
     if (old?.stamp === stamp) return old.image;
     const decode = async () => {
       const bytes = await fs.readFile(file.full);
+      if (/\.dds$/i.test(file.rel)) {
+        const pixels=decodeDDS(bytes);
+        return pixels && resize(pixels,maxSize);
+      }
       const png = /\.png$/i.test(file.rel);
       if (png && bytes.readUInt32BE(16) * bytes.readUInt32BE(20) > 32 * 1024 * 1024) return;
       if (/\.tga$/i.test(file.rel)) {
@@ -119,7 +138,7 @@ class Materials {
       const image=await decode();
       if (image) return {width:image.width,height:image.height,data:image.data};
     };
-    const image=await (this.derived ? this.derived.get(["pixels",key,stamp],pixels) : pixels()).catch(()=>undefined);
+    const image=await (this.derived ? this.derived.textures.get(["pixels",key,stamp],pixels) : pixels()).catch(()=>undefined);
     if (this.cache.size >= 24) this.cache.delete(this.cache.keys().next().value);
     this.cache.set(key, {stamp,image});
     return image;
@@ -128,7 +147,6 @@ class Materials {
   materialFile(entry, doc, uri, catalog) {
     if (!entry || !/^(resourcesmaterial|material)$/i.test(entry.name)) return;
     const ctx = referenceContext(doc, uri, catalog);
-    ctx.resources = entry.section.keys.find(k => /^resourcesmaterialfolder$/i.test(k.name))?.value || ctx.resources;
     if (/\.(ini|mat)$/i.test(entry.value)) return reference(entry,entry.value,ctx).refs[0]?.file;
     const refs = [...reference(entry,entry.value+".ini",ctx).refs, ...reference(entry,entry.value+".mat",ctx).refs, ...reference(entry,entry.value,ctx).refs];
     return catalog.ordered(refs.filter(r=>/\.(ini|mat)$/i.test(r.file.rel)))[0]?.file;
@@ -173,7 +191,7 @@ class Materials {
         const raw = textures.get(key.name.toLowerCase());
         const image = /^_(maintex|basemap|basecolormap)$/i.test(key.name) ? diffusePreview(raw,doc) : raw;
         return {slot:key.name, path:key.value, image:image ? imageUri(resize(image,144),budget) : undefined,
-          status:file || raw ? "Preview unavailable" : "File missing"};
+          status:!raw && /\.dds$/i.test(file?.rel ?? "") ? "Unreadable or unsupported DDS (expected 2D DXT1, DXT3 or DXT5)" : file || raw ? "Preview unavailable" : "File missing"};
       })};
   }
 
@@ -202,10 +220,17 @@ class Materials {
     return {contents:{kind:"markdown" as const,value:parts.join("\n\n")}};
   }
 
+  async tintAppearance(image, file, catalog) {
+    if (!image || !file) return image;
+    const {doc} = await this.materialData(file,catalog);
+    return baseTint(doc) ? diffusePreview(image,doc) : image;
+  }
+
   async diffuse(file, catalog) {
     const {doc,maps} = await this.materialData(file,catalog);
     const main = ["_basemap","_basecolormap","_maintex"].map(name => maps.find(m => m.key.name.toLowerCase() === name && m.file)).find(Boolean);
-    return diffusePreview(await this.texture(main?.file), doc);
+    const declared = maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value);
+    return diffusePreview(await this.texture(main?.file), doc, !declared);
   }
 
   async objTextures(file, model, object, catalog) {
@@ -215,6 +240,7 @@ class Materials {
     for (const library of model.libraries) {
       const mtl = catalog.assets.get(normalize(path.join(path.dirname(file.rel), library)))?.[0]?.file;
       if (!mtl) continue;
+      this.onRead?.(mtl.uri);
       const text = await fs.readFile(mtl.full, "utf8").catch(() => "");
       let name;
       for (const raw of text.split(/\r\n|\r|\n/)) {
