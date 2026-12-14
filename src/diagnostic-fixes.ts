@@ -37,13 +37,14 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
       const root=section===models, eol=document.getText().includes("\r\n") ? "\r\n" : "\n";
       for (const owner of data.owners ?? []) {
         const dir=path.dirname(owner), edits:TextEdit[]=[], insert:string[]=[];
-        if (!root && dir===".") continue;
-        for (const [name,value] of [[root ? "ResourcesFolder" : "ResourcesMeshFolder",dir==="." ? "" : dir+"/"],
+        for (const [name,value] of [[root ? "ResourcesFolder" : "ResourcesMeshFolder",root && dir==="." ? "" : dir+"/"],
           [root ? "ResourcesRoot" : "RootMesh",path.basename(owner)]]) {
           const current=field(section,name.toLowerCase());
           if (!current) insert.push(name+"="+value);
-          else if (current.value!==value) edits.push(TextEdit.replace(
-            Range.create(current.line,current.valueStart,current.line,current.valueStart+current.value.length),value));
+          else {
+            const old=name==="ResourcesRoot" || name==="RootMesh" ? modelResourcePath(current.value).file : current.value;
+            if (old!==value) edits.push(TextEdit.replace(Range.create(current.line,current.valueStart,current.line,current.valueStart+old.length),value));
+          }
         }
         if (insert.length) edits.push(TextEdit.insert({line:key.line,character:0},insert.join(eol)+eol));
         if (edits.length) offer("Use mesh from "+owner,edits,data.owners.length===1);
