@@ -1,3 +1,6 @@
 [submodule "external/crimean-tom"]
 	path = external/crimean-tom
 	url = https://github.com/agm-114/crimean-tom.git
+[submodule "external/sp-controls"]
+	path = external/sp-controls
+	url = https://github.com/SEARATS/sp-controls.git
