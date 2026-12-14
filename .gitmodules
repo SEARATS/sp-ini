@@ -1,0 +1,3 @@
+[submodule "external/crimean-tom"]
+	path = external/crimean-tom
+	url = https://github.com/agm-114/crimean-tom.git
