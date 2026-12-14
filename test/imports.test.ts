@@ -138,3 +138,23 @@ test("only project indexes the primary folder and restores other sources when tu
     }
   }
 });
+
+test("batch analysis shares a resolver only within one run",async t=>{
+  const dir=await fs.mkdtemp(path.join(tmpdir(),"sp-batch-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  await fs.writeFile(path.join(dir,"base.ini"),"[General]\nName=Shared");
+  for (const name of ["a","b"]) await fs.writeFile(path.join(dir,name+".ini"),"#!copy base.ini\n[Example]\nViewArcs=0,90");
+  const index=await analysisIndexes([{dir,source:"Workspace"}],{},dir);
+  const readers=new Set<Materials>();
+  const read=Materials.prototype.readIni;
+  t.mock.method(Materials.prototype,"readIni",function(file){
+    readers.add(this);
+    return read.call(this,file);
+  });
+  const run=()=>analyze([dir],{},()=>{},()=>false,index);
+  await run();
+  assert.equal(readers.size,1);
+  await fs.writeFile(path.join(dir,"base.ini"),"[General]\nName=Changed");
+  await run();
+  assert.equal(readers.size,2);
+});

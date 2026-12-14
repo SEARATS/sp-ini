@@ -1,3 +1,4 @@
+import { parseMaterialColor } from "./material-color";
 import { Range, TextEdit } from "vscode-languageserver/node";
 import type { Color, ColorInformation, Position, SelectionRange, SignatureHelp } from "vscode-languageserver";
 import { type parse, sectionGroup } from "./ini";
@@ -93,13 +94,6 @@ export function selectionRanges(doc: Doc, positions: Position[]): SelectionRange
   });
 }
 
-const namedColors: Record<string, string> = {
-  red: "ff0000", cyan: "00ffff", blue: "0000ff", darkblue: "0000a0", lightblue: "add8e6",
-  purple: "800080", yellow: "ffff00", lime: "00ff00", fuchsia: "ff00ff", white: "ffffff", silver: "c0c0c0", grey: "808080",
-  black: "000000", orange: "ffa500", brown: "a52a2a", maroon: "800000", green: "008000", olive: "808000", navy: "000080",
-  teal: "008080", aqua: "00ffff", magenta: "ff00ff"
-};
-
 export function materialColors(doc: Doc): ColorInformation[] {
   const result: ColorInformation[] = [];
   for (const entry of doc.entries) {
@@ -107,12 +101,10 @@ export function materialColors(doc: Doc): ColorInformation[] {
     const match = /^Color\s*,\s*(\{\*\}[\da-f]+|[a-z]+)(?=\s*(?:$|,))/i.exec(entry.value);
     if (!match) continue;
     const raw = match[1];
-    let hex = raw.startsWith("{*}") ? raw.slice(3) : namedColors[raw.toLowerCase()];
-    if (!hex || ![3, 4, 6, 8].includes(hex.length)) continue;
-    if (hex.length <= 4) hex = [...hex].map(c => c + c).join("");
-    const [red, green, blue, alpha = 1] = hex.match(/../g).map(s => parseInt(s, 16) / 255);
+    const color = parseMaterialColor(raw);
+    if (!color) continue;
     const end = entry.valueStart + match[0].length;
-    result.push({ range: span(entry.line, end - raw.length, end), color: { red, green, blue, alpha } });
+    result.push({ range: span(entry.line, end - raw.length, end), color });
   }
   return result;
 }
