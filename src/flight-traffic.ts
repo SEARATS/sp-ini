@@ -1,4 +1,4 @@
-import { doorDuration, type DoorMotion, field, point, type EntityScene, type EntityObject, type EntityPart, type Vector } from "./entity-model";
+import { recoveryExit, doorDuration, type DoorMotion, field, point, type EntityScene, type EntityObject, type EntityPart, type Vector } from "./entity-model";
 import type { IniSection, parse } from "./ini";
 import { elevatorRidePath, elevatorRider, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
 
@@ -268,7 +268,7 @@ export class FlightNetwork {
             clearLeg=legs.length-1;
             const last=taxi.at(-1)?.route;
             let board=last?.taxiEnd ?? 0,range=last?.ride;
-            if (taxi.length && station.exit?.some(Boolean) && distance(station.position,station.exit)>0.14880937) {
+            if (taxi.length && recoveryExit(station.position,station.exit)) {
               const first=legs[taxiStart];
               legs[taxiStart]=[first[0],station.exit,...first.slice(1)];
               if (taxi.length===1) {

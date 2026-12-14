@@ -16,6 +16,7 @@ import {unitCard} from "../src/unit-card";
 import {CardReferences} from "../src/card-references";
 import {StockAssets} from "../src/stock-assets";
 import {placeSystemArcs,systemArcs} from "../src/system-arcs";
+import {resolveSensorArcs} from "../src/sensor-arcs";
 import { entityModes, excludedOverlays } from "../src/entity-mode";
 
 test("a distant dummy mount does not change the hull framing or overlay scale",()=>{
@@ -340,6 +341,22 @@ test("elevator rides follow the platform parent and reject unregistered animatio
   assert.ok(new Vector3(...lift.raisedRide).distanceTo(new Vector3(-2,0,0))<1e-10);
   assert.deepEqual(lift.lower,[]);
   assert.deepEqual([...warnings],["[Elevator1] MoveDownAnimation=Lower is not a registered animation."]);
+});
+
+test("sensor view arcs inherit each axis, honor scalar widths and follow the appropriate frame",async()=>{
+  const catalog=new Catalog(), definition=parse("[Array]\nViewArcs=-60,60|-10,20");
+  catalog.add({source:"Workspace",rel:"systems/sensors.ini",uri:"file:///systems/sensors.ini"},definition);
+  const doc=parse("[Models]\nMesh=hull\n[SensorSystem1]\nType=Radar\nSystemName=Array\nMount=Dummy\nMountRotation=0,90,0\nViewArcs=150,-150|0,0\n[SensorSystem2]\nType=Visual\nViewArcs=80\n[SensorSystem3]\nType=Radar\nViewArcs=bad");
+  const objects=entityObjects(doc,entityParts(doc,new Set()).map(p=>p.part));
+  await resolveSensorArcs(objects,doc,catalog,new Materials(()=>definition));
+  assert.deepEqual(objects.map(o=>o.viewArcs),["150,-150|-10,20","-40,40|-40,40",undefined]);
+  const guides=systemArcs(objects[0]);
+  assert.deepEqual(guides.map(g=>[g.frame,g.color]),[["mount",0x36cbd4],["mount",0x96eff3]]);
+  assert.deepEqual(systemArcs(objects[1]).map(g=>g.frame),["unit","unit"]);
+  assert.deepEqual(systemArcs(objects[2]),[]);
+  const view=assembledEntity({parts:entityParts(doc,new Set()).map(p=>p.part),objects,geometry:[],textures:[],warnings:[]},new LoadingManager());
+  placeSystemArcs(guides,view.model,view.widgets.get(objects[0].id));
+  assert.ok(new Vector3(0,0,1).applyQuaternion(guides[0].line.quaternion).distanceTo(new Vector3(-1,0,0))<1e-6);
 });
 
 test("system arc guides preserve separate firing sectors, wrap past 180 and show elevation",()=>{

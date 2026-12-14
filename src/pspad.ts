@@ -2,9 +2,11 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { roots } from "./roots";
-import { buildCatalog } from "./catalog";
+import {analysisIndexes,checkIni} from "./analysis";
+import {defaultMissingEntries} from "./missing-entries";
+import {StockAssets} from "./stock-assets";
 import { parse } from "./ini";
-import { diagnostics, exact, inspect } from "./features";
+import { exact, inspect } from "./features";
 import { tokens, isMesh, meshColliderSections } from "./references";
 import { MeshFiles } from "./meshes";
 
@@ -23,20 +25,26 @@ async function main(args) {
   const file = path.resolve(input), uri = pathToFileURL(file).href;
   const doc = parse(await fs.readFile(file, "utf8"));
   const dir = workspace ? path.resolve(workspace) : await modDirectory(file);
-  const catalog = await buildCatalog(await roots({}, [{ uri: pathToFileURL(dir).href }]));
+  const content=await roots({}, [{ uri: pathToFileURL(dir).href }]);
+  const index=await analysisIndexes(content,{},dir,[dir]);
+  const catalog=index.full, meshes=new MeshFiles();
   const line = Number(lineText) - 1;
   const entry = doc.entries.find(k => k.line === line);
   const directive = doc.modifiers.find(m => m.line === line);
   const items = entry ? tokens(entry.value, entry.valueStart) : directive ? tokens(directive.args, directive.argsStart) : [];
   const emit = (name, row, col, message) => console.log(name + "|" + (row + 1) + "|" + (col + 1) + "| " + message);
   for (const token of items) {
-    const refs = entry && isMesh(entry, meshColliderSections(doc)) ? await new MeshFiles().resolve(doc, uri, entry, catalog) :
+    const refs = entry && isMesh(entry, meshColliderSections(doc)) ? await meshes.resolve(doc, uri, entry, catalog) :
       exact(inspect(doc, uri, { line, character: token.start }, catalog));
     for (const ref of refs) {
       if (ref.file) emit(fileURLToPath(ref.file.uri), ref.line, ref.start, "Definition of " + token.name);
     }
   }
-  const issues = diagnostics(doc, catalog, uri);
+  // PSPad reads saved files and uses the default editor settings.
+  const stock=new StockAssets();
+  const vanilla=content.find(root=>root.source==="Vanilla");
+  if (vanilla) stock.directory=path.resolve(vanilla.dir,"../..");
+  const issues=await checkIni(doc,uri,index,defaultMissingEntries,meshes,stock).finally(()=>stock.close());
   const labels = ["", "Error", "Warning", "Information", "Hint"];
   for (const issue of issues) emit(file, issue.range.start.line, issue.range.start.character, labels[issue.severity] + ": " + issue.message);
   console.log(issues.length + " diagnostics.");
