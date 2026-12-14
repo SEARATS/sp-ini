@@ -11,7 +11,7 @@ const formats = [".fbx",".obj",".blend"];
 interface SourceFile {uri:string; rel:string; full:string; source:string}
 export interface ModelSourceChoice {key:string; files:{id:string;label:string}[]; selected:string}
 
-async function siblingModels(anchor: CatalogFile) {
+export async function siblingModels(anchor: CatalogFile) {
   const dir = dirname(anchor.full), stem = path.parse(basename(anchor.full)).name.toLowerCase();
   const entries = await fs.readdir(dir,{withFileTypes:true}).catch(()=>[]);
   return formats.flatMap(ext => entries.filter(e=>e.isFile() && e.name.toLowerCase()===stem+ext).map(e=>{

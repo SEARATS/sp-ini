@@ -110,7 +110,11 @@ class MeshFiles {
     const version=document ? String(document.version) : [stat.mtimeMs,stat.ctimeMs,stat.size].join(":");
     const cached=this.objHeaders.get(file);
     if (cached?.version===version && cached.document===document) return cached.names;
-    const names=readObjNames(file.full,document?.getText()).catch(()=>undefined);
+    const names=readObjNames(file.full,document?.getText()).catch(()=>{
+      // A transient read error should not suppress diagnostics until the next file change.
+      if (this.objHeaders.get(file)?.names===names) this.objHeaders.delete(file);
+      return undefined;
+    });
     this.objHeaders.set(file,{version,document,names});
     return names;
   }
@@ -132,7 +136,7 @@ class MeshFiles {
     let loading:Promise<ReturnType<typeof parseObj>>;
     const model = () => loading ??= this.model(file,blend);
     const names = async () => (await model())?.objects.filter(o=>o.faces.length).map(o=>o.name);
-    const drawable = key ? await this.previewCache.get(["objects",...key],names) : await names();
+    const drawable = key ? await this.previewCache.meshes.get(["objects",...key],names) : await names();
     if (!drawable?.length) return;
     const objects = new Set(drawable);
     return async (name:string, mirror:boolean) => {
@@ -141,7 +145,7 @@ class MeshFiles {
         const source = await model(), object = source?.objects.find(o=>o.name===name && o.faces.length);
         if (object) return this.previewTriangles(source,object,mirror);
       };
-      return key ? this.previewCache.get(["triangles",...key,name,mirror],build) : build();
+      return key ? this.previewCache.meshes.get(["triangles",...key,name,mirror],build) : build();
     };
   }
 
