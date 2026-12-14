@@ -1,9 +1,20 @@
 import { constants, copyFileSync, readFileSync, writeFileSync, renameSync, rmSync } from "node:fs";
 import { randomUUID } from "node:crypto";
 import { basename } from "node:path";
-import { isSeq, parseDocument } from "yaml";
+import { isMap, isSeq, parseDocument } from "yaml";
 import type { MeshTags } from "./mesh-names";
+import type {ModelNode} from "./hierarchy";
 import { primitiveTags, specialRoles } from "./export-roles";
+
+const materialKeys = ["Material","ResourcesMaterialFolder","MaterialTextureDiffuse","MaterialTextureSpecular","MaterialTextureNormal"] as const;
+export type EmptyKeyMode = "disabled" | "comment" | "direct";
+export interface ExportPreferences { smartRenames?:boolean; emptyKeys?:EmptyKeyMode }
+export type MeshMaterial = Partial<Record<typeof materialKeys[number],string>>;
+
+export function assignMeshMaterials(nodes:ModelNode[], materials:Map<string,MeshMaterial>, names?:ReadonlyMap<string,string>): ModelNode[] {
+  return nodes.map(node=>({...node, sectionName:names?.get(node.path), material:materials.get(node.mesh) ?? materials.get(node.name),
+    children:assignMeshMaterials(node.children,materials,names)}));
+}
 
 export const meshSidecar = (model: string) => model.replace(/\.(?:obj|fbx|blend)$/i, ".meshes.yaml");
 
@@ -15,16 +26,25 @@ function read(file: string): string | undefined {
 function decode(source: string, file: string) {
   const doc = parseDocument(source);
   const tags: MeshTags = new Map();
+  const materials = new Map<string,MeshMaterial>();
   try {
     if (doc.errors.length) throw doc.errors[0];
     const root = doc.toJS({mapAsMap:true, maxAliasCount:0});
-    if (root == null) return {doc, tags};
+    if (root == null) return {doc, tags, materials};
     if (!(root instanceof Map)) throw Error("Expected a YAML mapping.");
     const meshes = root.get("meshes");
-    if (meshes === undefined) return {doc, tags};
+    if (meshes === undefined) return {doc, tags, materials};
     if (!(meshes instanceof Map)) throw Error("meshes must be a mapping of names to overrides.");
     for (const [name, entry] of meshes) {
       if (typeof name !== "string" || !(entry instanceof Map)) throw Error("Each mesh needs a name and a mapping.");
+      const material: MeshMaterial = {};
+      for (const key of materialKeys) {
+        if (!entry.has(key)) continue;
+        const value = entry.get(key);
+        if (typeof value !== "string" || /[\r\n;#]|\/\//.test(value)) throw Error(name + "." + key + " must be an INI reference.");
+        material[key] = value.trim();
+      }
+      if (Object.keys(material).length) materials.set(name,material);
       const flags = new Map<string, boolean>();
       const type = entry.get("type");
       if (type !== undefined) {
@@ -39,7 +59,7 @@ function decode(source: string, file: string) {
       }
       tags.set(name, flags);
     }
-    return {doc, tags};
+    return {doc, tags, materials};
   } catch (error) { throw Error(basename(file) + ": " + error.message); }
 }
 
@@ -50,9 +70,64 @@ export function readMeshTags(model: string): MeshTags {
 export function readMeshOverrides(model: string) {
   const file = meshSidecar(model);
   const source = file === model ? undefined : read(file);
-  if (!source) return {tags:new Map() as MeshTags,order:[] as string[]};
-  const {doc,tags} = decode(source,file);
-  return {tags,order:meshOrder(doc)};
+  const sectionNames = new Map<string,string>();
+  if (!source) return {tags:new Map() as MeshTags,order:[] as string[],materials:new Map<string,MeshMaterial>(),smartRenames:true,emptyKeys:"comment" as EmptyKeyMode,trackRenames:false,sectionNames};
+  const {doc,tags,materials} = decode(source,file);
+  const smartRenames = doc.get("smartRenames");
+  if (smartRenames !== undefined && typeof smartRenames !== "boolean") throw Error(basename(file)+": smartRenames must be true or false.");
+  const mode = doc.get("emptyKeys") ?? "comment";
+  if (mode !== "disabled" && mode !== "comment" && mode !== "direct") throw Error(basename(file)+": emptyKeys must be disabled, comment or direct.");
+  const track = doc.get("trackRenames");
+  if (track !== undefined && typeof track !== "boolean") throw Error(basename(file)+": trackRenames must be true or false.");
+  const names = doc.get("sectionNames",true);
+  if (names !== undefined) {
+    if (!isMap(names)) throw Error(basename(file)+": sectionNames must map object paths to section IDs.");
+    for (const [path,id] of names.toJS(doc,{mapAsMap:true}) as Map<unknown,unknown>) {
+      if (typeof path !== "string" || !path.startsWith("/") || typeof id !== "string" || !id.trim() || id !== id.trim() || /[\r\n\[\];#=]|\/\//.test(id))
+        throw Error(basename(file)+": invalid path or section ID in sectionNames.");
+      sectionNames.set(path,id);
+    }
+  }
+  return {tags,materials,order:meshOrder(doc),emptyKeys:mode as EmptyKeyMode,smartRenames:smartRenames !== false,trackRenames:track === true,sectionNames};
+}
+
+export function writeExportPreference(model:string, key:"smartRenames", value:boolean):void;
+export function writeExportPreference(model:string, key:"emptyKeys", value:EmptyKeyMode):void;
+export function writeExportPreference(model:string, key:"emptyKeys"|"smartRenames", value:EmptyKeyMode|boolean) {
+  const file = meshSidecar(model);
+  if (file === model) throw Error("Choose an OBJ, FBX or Blend model.");
+  const before = read(file);
+  const {doc} = decode(before ?? "",file);
+  if (value === (key === "smartRenames" ? true : "comment")) {
+    if (!doc.has(key)) return;
+    doc.delete(key);
+  } else {
+    if (doc.get(key) === value) return;
+    doc.setIn([key],value);
+  }
+  save(file,before,doc);
+}
+
+/** Merge newly observed IDs with the latest sidecar, retaining user edits and temporarily absent parts. */
+export function trackSectionNames(model:string, names:ReadonlyMap<string,string>, enabled?:boolean) {
+  const file = meshSidecar(model);
+  if (file === model) throw Error("Choose an OBJ, FBX or Blend model.");
+  const before = read(file);
+  const {doc} = decode(before ?? "",file);
+  let changed = false;
+  if (enabled !== undefined && enabled !== (doc.get("trackRenames") === true)) {
+    if (enabled) doc.setIn(["trackRenames"],true);
+    else doc.delete("trackRenames");
+    changed = true;
+  }
+  if (doc.get("trackRenames") === true && doc.get("smartRenames") !== false) {
+    for (const [path,id] of names) {
+      if (doc.hasIn(["sectionNames",path])) continue;
+      doc.setIn(["sectionNames",path],id);
+      changed = true;
+    }
+  }
+  if (changed) save(file,before,doc);
 }
 
 function meshOrder(doc: ReturnType<typeof parseDocument>): string[] {

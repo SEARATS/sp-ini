@@ -30,7 +30,7 @@ export function vesselLocalization(doc:ReturnType<typeof parse>, catalog:Catalog
   } else if (names) {
     const count=Number(field(general,"numberofvariants")?.value ?? 0);
     for (const section of doc.sections) {
-      const variant=/^Variant([1-9]\d*)$/.exec(section.name);
+      const variant=/^Variant([1-9]\d*)$/i.exec(section.name);
       if (variant && Number(variant[1])<=count && !label(section.name))
         warn(section,"Missing "+section.name+" for "+dictionary+".");
     }
