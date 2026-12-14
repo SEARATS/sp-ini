@@ -4,23 +4,27 @@ import {field} from "./entity-model";
 import type {IniSection} from "./ini";
 import {markdown,sectionHeading} from "./ini-hover";
 import {imageMarkdown} from "./materials";
-import {weaponArcColors} from "./preview-colors";
-import {angles,bearingRanges} from "./system-arcs";
+import {sensorArcColors,weaponArcColors} from "./preview-colors";
+import {sensorAxes} from "./sensor-arcs";
+import {timingSweep} from "./sensor-timing-cycle";
+import {manualDefaults,scanScale} from "./game-settings";
+import {angles,bearingRanges,sensorRanges} from "./system-arcs";
 
-export const arcField=/^(?:firingarcs|elevationarc|restangles)$/i;
+export const arcField=/^(?:firingarcs|elevationarc|restangles|viewarcs)$/i;
+type ArcColors={bearing:number;elevation:number};
 type Range=[number,number];
 const degrees=180/Math.PI;
 const signed=(n:number)=>((n+180)%360+360)%360-180;
 
-function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
-  const size=124,r=50,mid=(size-1)/2,image=new PNG({width:size,height:size});
-  const tint=vertical ? weaponArcColors.elevation : weaponArcColors.bearing;
+function diagramFrame(vertical:boolean,ranges:Range[],rest:number | undefined,colors:ArcColors,size=124,phase=0) {
+  const r=size*50/124,mid=(size-1)/2,image=new PNG({width:size,height:size});
+  const tint=vertical ? colors.elevation : colors.bearing;
   const spans=(angle:number)=>ranges.some(([start,end])=>[angle,angle+360,angle-360].some(a=>a>=start && a<=end));
   const edges=ranges.flatMap(([start,end])=>end-start>=360 ? [] : [start,end]);
   for (let y=0;y<size;y++) for (let x=0;x<size;x++) {
     const dx=x-mid,dy=y-mid,d=Math.hypot(dx,dy);
     if (d>r+3) continue;
-    const angle=Math.atan2(vertical ? -dy : dx,vertical ? dx : -dy)*degrees;
+    const angle=signed(Math.atan2(vertical ? -dy : dx,vertical ? dx : -dy)*degrees-phase);
     const ray=(at:number,width:number)=>Math.abs(signed(angle-at))<=90 && Math.abs(Math.sin((angle-at)/degrees))*d<=width;
     let color=0;
     if (d<=r && spans(angle)) color=tint*256+0x4c;
@@ -30,12 +34,16 @@ function diagram(vertical:boolean,ranges:Range[],rest:number | undefined) {
     if (d<=2) color=0xe8edf1ff;
     image.data.writeUInt32BE(color,4*(y*size+x));
   }
-  return imageMarkdown(vertical ? "Elevation viewed from the side" : "Bearing viewed from above",image,8000,true);
+  return image;
 }
 
-function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | undefined) {
-  const size=154,mid=(size-1)/2,r=65,image=new PNG({width:size,height:size});
-  const bearingColor=weaponArcColors.bearing*256+255,elevationColor=weaponArcColors.elevation*256+255;
+function diagram(vertical:boolean,ranges:Range[],rest:number | undefined,colors:ArcColors=weaponArcColors) {
+  return imageMarkdown(vertical ? "Elevation viewed from the side" : "Bearing viewed from above",diagramFrame(vertical,ranges,rest,colors),8000,true);
+}
+
+function isometricFrame(bearings:Range[],elevation:Range | undefined,rest:Range | undefined,colors:ArcColors,phase=0,size=154) {
+  const mid=(size-1)/2,r=size*65/154,image=new PNG({width:size,height:size});
+  const bearingColor=colors.bearing*256+255,elevationColor=colors.elevation*256+255;
   const origin=new Vector3(),eye=new Vector3(1,.88,1).normalize();
   const right=new Vector3(eye.z,0,-eye.x).normalize(),down=new Vector3().crossVectors(right,eye);
   function direction(bearing:number,pitch:number) {
@@ -52,10 +60,10 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
       for (const side of [1,-1]) {
         point.copy(right).multiplyScalar(u).addScaledVector(down,v).addScaledVector(eye,side*Math.sqrt(d));
         const pitch=Math.asin(Math.max(-1,Math.min(1,point.y)))*degrees;
-        const heading=Math.atan2(-point.x,point.z)*degrees;
+        const heading=signed(Math.atan2(-point.x,point.z)*degrees-phase);
         if (pitch<elevation[0] || pitch>elevation[1] || !bearings.some(([a,b])=>
           (heading>=a && heading<=b) || (heading+360>=a && heading+360<=b))) continue;
-        image.data.writeUInt32BE(weaponArcColors.bearing*256+(side>0 ? 0x69 : 0x38),4*(y*size+x));
+        image.data.writeUInt32BE(colors.bearing*256+(side>0 ? 0x69 : 0x38),4*(y*size+x));
         break;
       }
     }
@@ -79,21 +87,56 @@ function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | und
   curve(-180,180,a=>direction(a,0),0x96a3ad99);
   line(origin,new Vector3(0,1,0),0x96a3ad99);
   line(origin,direction(0,0),0xe3e8edff);
-  for (const [start,end] of bearings) {
+  for (const range of bearings) {
+    const [start,end]=range.map(angle=>angle+phase);
     for (const pitch of new Set(elevation ?? [0])) curve(start,end,a=>direction(a,pitch),bearingColor);
     if (end-start<360) for (const heading of [start,end]) {
       line(origin,direction(heading,elevation?.[0] ?? 0),bearingColor);
       if (elevation) curve(...elevation,v=>direction(heading,v),elevationColor);
     }
   }
-  if (elevation) curve(...elevation,v=>direction(rest?.[0] ?? 0,v),elevationColor);
+  if (elevation) curve(...elevation,v=>direction(phase+(rest?.[0] ?? 0),v),elevationColor);
   if (rest) {
     const tip=direction(...rest),base=tip.clone().multiplyScalar(.84);
     line(origin,tip,0x45cafaff);
     line(base.clone().addScaledVector(right,-.045),tip,0x45cafaff);
     line(base.addScaledVector(right,.045),tip,0x45cafaff);
   }
-  return imageMarkdown("Combined bearing, elevation and rest position",image,8000,true);
+  return image;
+}
+
+function isometric(bearings:Range[],elevation:Range | undefined,rest:Range | undefined,colors:ArcColors=weaponArcColors) {
+  return imageMarkdown("Combined bearing, elevation and rest position",isometricFrame(bearings,elevation,rest,colors),8000,true);
+}
+
+export function sensorArcHover(section:IniSection,images:boolean,rpm=0,settings=manualDefaults) {
+  const [h,v]=sensorAxes(field(section,"viewarcs")?.value);
+  const horizontal=h && angles(h), vertical=v && angles(v);
+  const lines=[sectionHeading(section)];
+  const label=(axis:Range | undefined)=>axis ? axis.join("° to ")+"°" : "unspecified";
+  const scale=scanScale(settings), period=60/Math.abs(rpm)*scale;
+  if (images && (horizontal || vertical)) {
+    const {bearings,elevation}=sensorRanges(h,v);
+    const scanColors={bearing:0xffdf70,elevation:0xfff3bd};
+    const speed=settings.previewPlaybackSpeed;
+    const playback=Number.isFinite(speed) && speed>0 ? speed : 1;
+    const sweep=(alt:string,render:(phase:number,colors:ArcColors)=>PNG)=>
+      "!["+alt+"]("+timingSweep(rpm,playback,(phase,gold)=>render(phase,gold ? scanColors : sensorArcColors))+")";
+    const top=rpm ? sweep("Rotating top view",(phase,colors)=>diagramFrame(false,bearings,undefined,colors,108,phase)) :
+      diagram(false,bearings,undefined,sensorArcColors);
+    const iso=rpm ? sweep("Rotating sensor sweep",(phase,colors)=>isometricFrame(bearings,elevation,undefined,colors,phase,108)) :
+      isometric(bearings,elevation,undefined,sensorArcColors);
+    lines.push("| Top view · forward ↑ | Elevation · level → | Isometric |\n| --- | --- | --- |\n| "+
+      top+" | "+diagram(true,elevation ? [elevation] : [],undefined,sensorArcColors)+" | "+
+      iso+" |");
+    if (rpm) lines.push("Sweep examples cycle through global / side multipliers. Gold marks a scan check.");
+  }
+  if (rpm) lines.push(scale<=0.001 ? "Scan timer off for the "+settings.previewSide+" side." :
+    "Configured contact check interval: "+Number(period.toFixed(3))+
+    " s ("+settings.previewSide+", "+scale+"× timing). The mission determines the first check.");
+  lines.push("Horizontal view "+label(horizontal)+"  \nVertical view "+label(vertical));
+  if (rpm) lines.push("Sweep: "+Math.abs(rpm)+" RPM "+(rpm>0 ? "clockwise" : "counterclockwise")+" viewed from above.");
+  return markdown(lines.join("\n\n"));
 }
 
 export function arcHover(section:IniSection,images:boolean) {

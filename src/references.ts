@@ -5,6 +5,11 @@ import { normalize, submodelNames, uriKey, type IndexedRef } from "./catalog";
 const explicitFile = /\.(?:ini|png|jpe?g|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|json|txt)$/i;
 const unitDirs = { aircraft: "aircraft", helicopter: "aircraft", vessel: "vessels", submarine: "vessels", landunit: "land_units", biologic: "biologic" };
 
+export function materialFolder(section,models) {
+  return field(section,"resourcesmaterialfolder")?.value ?? field(models,"resourcesmaterialfolder")?.value
+    ?? field(models,"resourcesfolder")?.value ?? "";
+}
+
 function referenceContext(doc, uri, catalog) {
   const current = catalog.filesByUri.get(uriKey(uri));
   const folder = normalize(path.dirname(current?.rel || "."));
@@ -42,9 +47,10 @@ function referenceContext(doc, uri, catalog) {
   const launches=[...locals.keys()].filter(name=>/^launchpoint[1-9]\d*$/.test(name))
     .map(name=>Number(name.slice(11))).filter(i=>i<=Number(launchCount?.value)).sort((a,b)=>a-b);
   const rootMesh = doc.sections.find(s => /^models$/i.test(s.name))?.keys.find(k => /^resourcesmesh$/i.test(k.name));
-  const deckTemplate=doc.sections.some(s=>/^(?:LaunchPoint|RecoveryPoint|Elevator).*\{/.test(s.name));
+  const deckTemplate=doc.sections.some(s=>/^(?:LaunchPoint|RecoveryPoint|Elevator|TaxiPoint).*\{/i.test(s.name));
   const defaultAppearance=doc.sections.find(s=>/^default$/i.test(s.name));
-  return { catalog, folder, resources, defaultAppearance, locals, meshColliders, parts: submodelNames(doc), rootMesh, uri, inheritedParts, inheritedDeck, colliderNames, inheritedColliders,
+  return { catalog, folder, materialRoot:materialFolder(undefined,doc.sections.find(s=>/^models$/i.test(s.name))), resources, defaultAppearance, locals, meshColliders, parts: submodelNames(doc), rootMesh, uri, inheritedParts, inheritedDeck, colliderNames, inheritedColliders,
+    flightDeck:doc.sections.find(s=>/^flightdeck$/i.test(s.name)),
     launches:launchCount && !bases.length && !deckTemplate ? launches : undefined, deckTemplate, inherited: !!bases.length };
 }
 
@@ -78,6 +84,15 @@ function domainFor(section, key) {
 
 function reference(entry, token, ctx) {
   const key = entry.name, value = normalize(token);
+  if (/^taxipath\d+$/i.test(entry.section?.name) && /^(from|to)$/i.test(key)) {
+    const target=/^(elevator|launchpoint|recoverypoint|taxipoint)([1-9]\d*)$/i.exec(value);
+    const refs=target ? ctx.locals.get(value) ?? ctx.inheritedDeck.filter(r=>r.name.toLowerCase()===value) : [];
+    const count=target && field(ctx.flightDeck,"numberof"+target[1]+"s");
+    const inactive=refs.length && count && /^\d+$/.test(count.value) && Number(target[2])>Number(count.value);
+    return {refs,missing:!ctx.inherited && !ctx.deckTemplate && !/[{}]/.test(token) &&
+      "Taxi path "+key+" needs a numbered Elevator, LaunchPoint, RecoveryPoint or TaxiPoint section. Cannot resolve ["+token+"].",
+      inactive:inactive && !ctx.inherited && !ctx.deckTemplate && "["+token+"] is outside "+count.name+"="+count.value+"."};
+  }
   const deckSection=/^(elevator|launchpoint|recoverypoint)\d+$/i.test(entry.section?.name);
   const points=deckSection && /^(?:associated|blocks)(elevators|launchpoints|recoverypoints)$/i.exec(key);
   if (points || (deckSection && /^takeoffrequiresfreelaunchpoints$/i.test(key))) {
@@ -114,7 +129,7 @@ function reference(entry, token, ctx) {
   const slot=/^(hullnumber|serialnumber|emblem|livery|flag)texture$/i.exec(key)?.[1].toLowerCase();
   const texture = !!slot || /^textures$/i.test(entry.section?.name || "");
   const folderKey = slot ? "resources"+slot+"folder" : material ? "resourcesmaterialfolder" : modelRoot ? "resourcesmeshfolder" : "";
-  const folder = field(entry.section,folderKey)?.value ?? (slot ? field(ctx.defaultAppearance,folderKey)?.value : ctx.resources);
+  const folder = field(entry.section,folderKey)?.value ?? (slot ? field(ctx.defaultAppearance,folderKey)?.value : material ? ctx.materialRoot ?? ctx.resources : ctx.resources);
   if (explicitFile.test(value)) {
     const candidates = slot && folder ? [] : [path.join(ctx.folder, value), path.normalize(value)];
     if (folder) candidates.unshift(path.join(normalize(folder), value));

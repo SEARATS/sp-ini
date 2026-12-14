@@ -31,24 +31,32 @@ export interface EntityObject {
   zone?: {type:DeckZoneType; points:Vector[]};
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
   anchor?: string; position?: Vector; heading?:number; placement: string;
-  firingArcs?: string; elevationArc?: string;
-  route?: {kind:"taxiPaths" | "airPaths"; points:Vector[]; taxiEnd?:number; queueClearance?:number; elevator?:string; operation?:"launch"|"recovery"; taxiSpeed?:"forward"|"backward"|"slow"; from?:string; to?:string; types?:string[]; arrivals?:string[]; ride?:{start:number; end:number}};
+  firingArcs?: string; elevationArc?: string; viewArcs?: string;
+  unitRelativeView?: boolean; mountRotation?: Vector;
+  route?: {kind:"taxiPaths" | "airPaths"; points:Vector[]; runwayExit?:Vector; taxiEnd?:number; queueClearance?:number; elevator?:string; operation?:"launch"|"recovery"; taxiSpeed?:"forward"|"backward"|"slow"; from?:string; to?:string; types?:string[]; arrivals?:string[]; ride?:{start:number; end:number}};
+}
+export function recoveryExit(start:Vector,exit?:Vector) {
+  if (exit?.some(Boolean) && Math.hypot(start[0]-exit[0],start[1]-exit[1],start[2]-exit[2])>0.14880937) return exit;
 }
 export function visibleRoutePoints(route:EntityObject["route"]) {
-  return route?.taxiEnd===undefined ? route?.points : route.points.slice(0,route.taxiEnd+1);
+  const points=route?.taxiEnd===undefined ? route?.points : route.points.slice(0,route.taxiEnd+1);
+  return route?.runwayExit ? [points[0],route.runwayExit,...points.slice(1)] : points;
 }
 export interface EntityPart {
   id: string; name: string; parent?: string; geometry?: number; texture?: number;
   collider: boolean; primitive?: "box" | "sphere"; visible: boolean;
   position: Vector; rotation: Vector; scale: Vector;
-  source?: IniSource; meshName?: string;
+  source?: IniSource; meshName?: string; materialName?: string;
   missingDiffuse?: boolean;
+  inheritedKeys?:boolean;
   castShadows?:boolean;
   meshRole?: PreviewColor;
   referencedBy?: string[];
   hullCollider?: boolean;
 }
 export interface EntityScene {
+  hull?:ReturnType<typeof import("./hull-lift").hullPhysics>;
+  notes?:import("./preview-notes").PreviewNote[];
   particles?:import("./entity-particles").EntityEmitter[];
   flightDeck?:FlightDeckLayout;
   parts: EntityPart[];
@@ -64,7 +72,8 @@ export type EntityChunk =
   | {kind:"parts"; parts:EntityPart[]}
   | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
-export type EntityProgress = EntityChunk | {kind:"watch";uri:string};
+export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving"} |
+  {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;modelSources:import("./entity-resources").ModelSourceChoice[]}};
 export {field};
 export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
 
@@ -132,6 +141,10 @@ function taxiRoute(section:IniSection, sections:Map<string,IniSection>, lifts:Re
     const name = field(section,key)?.value.toLowerCase();
     const target = sections.get(name);
     if (!target) return;
+    const endpoint=/^(elevator|launchpoint|recoverypoint|taxipoint)([1-9]\d*)$/.exec(name);
+    if (!endpoint) return;
+    const count=field(sections.get("flightdeck"),"numberof"+endpoint[1]+"s")?.value;
+    if (count!==undefined && /^\d+$/.test(count) && Number(endpoint[2])>Number(count)) return;
     if (/^elevator\d+$/i.test(name)) {
       const recovery = key==="to" && field(target,"recoveryposition");
       const raised=lifts.get(name)?.raisedRide;
@@ -290,6 +303,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
       position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: vector("scale",[1,1,1]),
       visible: !/^false$/i.test(field(section,"isvisible")?.value || "")
     };
+    if (section.source && section.keys.some(k=>k.source && k.source.uri!==section.source.uri)) part.inheritedKeys=true;
     if (/^false$/i.test(field(section,"castshadows")?.value || "")) part.castShadows = false;
     if (collider) part.hullCollider = [section.name,mesh?.value].some(name => name &&
       (hullColliders.has(name.toLowerCase()) || /(?:^|[^a-z]|collider|coll|col)hull(?:$|[^a-z]|col)/i.test(name)));
@@ -419,7 +433,9 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
     if (taxi) {
       const from = field(section,"from")?.value, to = field(section,"to")?.value;
       const points = Number(taxi[1])<=taxiPaths && taxiRoute(section,sections,lifts);
-      if (points) obj.route = {kind:"taxiPaths",points,
+      const origin=sections.get(from?.toLowerCase());
+      const exit=origin && /^recoverypoint\d+$/i.test(origin.name) && point(field(origin,"exitposition")?.value);
+      if (points) obj.route = {kind:"taxiPaths",points,runwayExit:recoveryExit(points[0],exit || undefined),
         queueClearance:/^true$/i.test(field(section,"allowqueue")?.value) ? Number(field(section,"queueclearance")?.value) || 0 : undefined,
         taxiSpeed:/^true$/i.test(field(section,"isbackwards")?.value) ? "backward" :
         /^true$/i.test(field(section,"isslow")?.value) ? "slow" : "forward",from:from.toLowerCase(),to:to.toLowerCase()};
@@ -475,12 +491,14 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
       field(section,"position") || field(section,"spawnposition"));
     const collider = !namedMount && !offset && field(section,"collider")?.value;
     const anchor = namedMount ? mount : collider || field(section,"mountparent")?.value || "models";
-    if (!namedMount && !collider && !offset) continue;
+    const dummySensor=group==="Sensors" && !namedMount;
+    if (!namedMount && !collider && !offset && !dummySensor) continue;
     obj.anchor = anchors.get(anchor.toLowerCase());
     if (!obj.anchor) { obj.placement = "Unresolved anchor: "+anchor; continue; }
     obj.position = offset ? point(offset.value) : [0,0,0];
     if (!obj.position) { obj.placement = "Invalid "+offset.name; continue; }
-    obj.placement = namedMount ? "Mount="+mount : collider ? "Collider="+collider : offset.name+"="+offset.value;
+    if (dummySensor) obj.mountRotation=point(field(section,"mountrotation")?.value);
+    obj.placement = namedMount ? "Mount="+mount : collider ? "Collider="+collider : offset ? offset.name+"="+offset.value : "Mount=Dummy";
   }
   objects.push(...liftSegments.values(),...airborneRoutes(sections,root?.id));
   return objects;
