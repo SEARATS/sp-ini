@@ -14,19 +14,25 @@ public sealed class EncyclopediaReload : MonoBehaviour
     private float reloadAfter;
     private float retryUntil;
 
+    private readonly CompanionStatus status = new();
+
+    private void OnApplicationQuit() => status.Publish("closed");
+
     private void Update()
     {
         if (!Singleton<GameMain>.InstanceExists() || !Singleton<GameMain>.Instance._initialized
             || Singleton<GameMain>.Instance._closing || !Singleton<FileManager>.InstanceExists())
         {
-            OnDisable();
+            ResetWatcher();
             return;
         }
 
+        status.Publish();
         var activeMission = Singleton<SceneCreator>.InstanceExists() ? Singleton<SceneCreator>.Instance.MissionIni : null;
         if (mission != activeMission)
         {
             OnDisable();
+            status.Publish("idle");
             mission = activeMission;
             if (!Globals._inMuseum && mission != null)
                 previewUnit = mission.readValue("Hotreload", "PreviewUnit", "", performLogging: false).Trim();
@@ -39,6 +45,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
             var roots = files.Directories.Where(dir => dir.IsSettingsMod && dir.IsChecked && !dir.IsSteam)
                 .Select(dir => dir.DirectoryInfo.FullName).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
             watcher = new LocalModWatcher(roots, Path.Combine(Application.streamingAssetsPath, "original"));
+            status.Publish("watching");
             Debug.Log($"[Hotreload] Watching {roots.Length} local mod folders and original INIs for {(Globals._inMuseum ? "Encyclopedia" : previewUnit)}.");
         }
         while (watcher.Errors.TryDequeue(out var error)) Debug.LogWarning($"[Hotreload] Watcher: {error}");
@@ -59,12 +66,13 @@ public sealed class EncyclopediaReload : MonoBehaviour
         if (pending.Keys.Any(IsBeingWritten))
         {
             if (now < retryUntil) { reloadAfter = now + DebounceSeconds; return; }
+            status.Publish("failed");
             Debug.LogWarning("[Hotreload] File still locked. Save again to retry.");
             pending.Clear();
             return;
         }
         try { Reload(files, render, unit); }
-        catch (Exception ex) { Debug.LogWarning($"[Hotreload] Reload failed: {ex}"); }
+        catch (Exception ex) { status.Publish("failed"); Debug.LogWarning($"[Hotreload] Reload failed: {ex}"); }
         finally { pending.Clear(); }
     }
 
@@ -81,6 +89,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
         string name = unit.getObjectIniName();
         if (!files.FileExists($"{unit._obp._objectIniFolder}/{name}.ini"))
         {
+            status.Publish("failed");
             Debug.LogWarning($"[Hotreload] Missing INI for {name}.");
             return;
         }
@@ -103,10 +112,12 @@ public sealed class EncyclopediaReload : MonoBehaviour
         var replacement = render.SelectedObject;
         if (replacement == null || replacement == unit || replacement.getObjectIniName() != name)
         {
+            status.Publish("failed");
             Debug.LogWarning($"[Hotreload] Could not rebuild {name}. Check the edited assets.");
             return;
         }
 
+        status.Publish("reloaded");
         Debug.Log($"[Hotreload] Reloaded {name} ({replacement._obp._loadoutVariant}) after {changed.Count} file change(s).");
         if (replacement is Aircraft or Helicopter)
             foreach (var station in replacement._obp._weaponSystems.OfType<WeaponSystemHardpoint>())
@@ -126,6 +137,12 @@ public sealed class EncyclopediaReload : MonoBehaviour
     }
 
     private void OnDisable()
+    {
+        ResetWatcher();
+        status.Publish("closed");
+    }
+
+    private void ResetWatcher()
     {
         watcher?.Dispose();
         watcher = null;

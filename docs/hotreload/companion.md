@@ -24,3 +24,7 @@ For a disposable preview scenario, set PreviewUnit under [Hotreload] to the unit
 The Release build was tested with .NET SDK 11.0.101. A simulated game directory stayed untouched on a default build. Explicit deployment copied Hotreload.dll, _info.ini and CHANGELOG.md. The watcher and unit reload code are unchanged. No in-game test was run for this move.
 
 A local watcher check observed mod INI, OBJ, MTL and PNG files, a rename and a vanilla INI. It ignored a DLL and a vanilla OBJ. The extension build and type check passed, and the VSIX file list excluded companion and submodule files.
+
+## Connection status
+
+Hotreload 0.2.3 writes a local heartbeat every five seconds under %LOCALAPPDATA%/SeaPowerHotreload. The Windows extension shows the version and last reload result. A gap longer than 20 seconds shows as stale, including during long game loads. Older builds can still reload files without reporting status.
