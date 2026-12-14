@@ -62,7 +62,7 @@ test("invalid enum Quick Fix prefers a close match and preserves surrounding tex
   }
   assert.deepEqual(rankedValueFixes("boolean","Flase")[0],{label:"False",preferred:true});
   assert.deepEqual(rankedValueFixes("stabilizationMode","flight_ops")[0],{label:"FlightOps",preferred:true});
-  for (const uncertain of ["mine","","unrelated"]) assert.ok(rankedValueFixes("armor",uncertain).every(f=>!f.preferred));
+  for (const uncertain of ["mine","","unrelated","- _","x".repeat(100000)]) assert.ok(rankedValueFixes("armor",uncertain).every(f=>!f.preferred));
   assert.deepEqual(rankedValueFixes("number","Medium"),[]);
 });
 
