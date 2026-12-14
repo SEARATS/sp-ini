@@ -64,7 +64,7 @@ export class StockAssets {
     return child;
   }
 
-  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string, fullTextures=false): Promise<StockTypes[K] | undefined> {
+  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
     const directory = this.directory;
     if (!directory || !name || /[\r\n]/.test(name)) return;
     const stamps = await Promise.all(["resources.assets", "resources.assets.resS", "globalgamemanagers"].map(async file => {
@@ -74,7 +74,7 @@ export class StockAssets {
     if (!stamps[0] || this.directory !== directory) return;
     const stamp = [directory,...stamps].join("|");
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
-    const key = JSON.stringify([kind,name,scope,fullTextures]);
+    const key = JSON.stringify([kind,name,scope]);
     if (!this.cache.has(key)) {
       const read=()=>{
         if (this.directory!==directory || this.stamp!==stamp) return Promise.resolve(undefined);
@@ -83,7 +83,7 @@ export class StockAssets {
           // A full inventory reads every model before returning one response.
           const timer=setTimeout(()=>{if (this.process===child) this.close();},kind==="MeshInventory" || kind==="MeshInventoryPage"?300000:90000);
           this.pending.set(id,value=>{clearTimeout(timer);resolve(value);});
-          child.stdin.write(JSON.stringify({id,kind,name,scope,fullTextures})+"\n");
+          child.stdin.write(JSON.stringify({id,kind,name,scope})+"\n");
         });
       };
       const persist=this.previewCache && ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
@@ -102,8 +102,8 @@ const decode = (image: StockImage) => PNG.sync.read(Buffer.from(image.png, "base
 export const materialDoc = (m: Pick<StockMaterial,"shader"|"floats">) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
-export async function stockDiffuse(stock: StockAssets, name: string, scope: string, fullTextures=false) {
-  const m = await stock.read("MaterialDiffuse",name,scope,fullTextures);
+export async function stockDiffuse(stock: StockAssets, name: string, scope: string) {
+  const m = await stock.read("MaterialDiffuse",name,scope);
   if (!m) return;
   const terrainDecal=m.shader==="Nils/Terrain/Terrain Decal";
   const diffuse=(terrainDecal && m.maps._Texture1) || m.maps._MainTex || m.maps._BaseMap || m.maps._BaseColorMap;
@@ -112,5 +112,5 @@ export async function stockDiffuse(stock: StockAssets, name: string, scope: stri
 
 export function resolvedDiffuse(stock: StockAssets, materials: Materials, catalog, loose, name: string, scope: string) {
   return catalog.withPacked(loose,()=>materials.diffuse(loose,catalog).catch(()=>undefined),
-    async()=>name && !/\.(ini|mat)$/i.test(name) ? stockDiffuse(stock,name,scope,materials.fullTextures) : undefined);
+    async()=>name && !/\.(ini|mat)$/i.test(name) ? stockDiffuse(stock,name,scope) : undefined);
 }

@@ -1,13 +1,4 @@
-:root{color-scheme:light dark;--bg:var(--vscode-editor-background);--panel:var(--vscode-sideBar-background,var(--bg));--plate:color-mix(in srgb,var(--bg) 90%,var(--text));--line:var(--vscode-contrastBorder,var(--vscode-panel-border,var(--vscode-widget-border,color-mix(in srgb,var(--text) 18%,transparent))));--text:var(--vscode-foreground);--muted:var(--vscode-descriptionForeground);--accent:var(--vscode-textLink-foreground);--focus:var(--vscode-focusBorder);--hover:var(--vscode-toolbar-hoverBackground);--active:var(--vscode-toolbar-activeBackground,var(--hover));
-  --input-border:var(--vscode-input-border,var(--vscode-contrastBorder,transparent));
-  --selected:var(--vscode-inputOption-activeBackground,var(--active));
-  --selected-text:var(--vscode-inputOption-activeForeground,var(--text));
-  --selected-line:var(--vscode-inputOption-activeBorder,var(--focus));
-  --include:var(--vscode-charts-blue,#3794ff);
-  --exclude:var(--vscode-charts-red,#f14c4c);
-  --chip-text:var(--vscode-editor-background);
-  --control-radius:var(--vscode-cornerRadius-small,3px);
-}
+@import "./viewer-theme.css";
 *{box-sizing:border-box}body{margin:0;padding:0;background:var(--bg);color:var(--text);font:var(--vscode-font-weight,400) var(--vscode-font-size,13px)/1.45 var(--vscode-font-family,"Segoe UI",sans-serif)}
 body.vscode-light,body.vscode-high-contrast-light{color-scheme:light}body.vscode-dark,body.vscode-high-contrast{color-scheme:dark}
 button,input,select{font:inherit}button,select{cursor:pointer}button{color:inherit;border:0;background:none;display:inline-flex;align-items:center;justify-content:center;gap:7px}button:hover{color:var(--text)}button:disabled{color:var(--vscode-disabledForeground,var(--muted));cursor:default}
