@@ -2,7 +2,7 @@
   "name": "seapower-ini",
   "displayName": "Sea Power INI",
   "description": "Autocomplete, error checking and Go to Definition for Sea Power INI files.",
-  "version": "0.16.0",
+  "version": "0.18.0",
   "icon": "dist/icon.png",
   "publisher": "searats",
   "private": true,
@@ -22,6 +22,7 @@
     "onWebviewPanel:seapower-ini.codeMods",
     "onWebviewPanel:seapower-ini.missingRules",
     "onLanguage:wavefront-obj",
+    "workspaceContains:**/*.[mM][tT][lL]",
     "workspaceContains:**/_info.ini",
     "workspaceContains:**/*.[mM][aA][tT]"
   ],
@@ -38,6 +39,11 @@
         ],
         "firstLine": "^\\s*#!(?:extend|prepend|alias|copy)\\b",
         "configuration": "./language.json"
+      },
+      {
+        "id": "wavefront-mtl",
+        "aliases": ["Wavefront Material Library"],
+        "extensions": [".mtl"]
       },
       {
         "id": "wavefront-obj",
@@ -140,6 +146,9 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
+      {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
+      { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
       {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
@@ -250,6 +259,7 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
         {
           "command": "seapower-ini.suppress",
           "when": "editorLangId == seapower-ini && !editorReadonly",
@@ -327,6 +337,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.findSimilarMesh","when":"false"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
         {"command":"seapower-ini.promoteHeader","when":"false"},
@@ -399,6 +410,7 @@
         }
       ],
       "webview/context": [
+        {"command":"seapower-ini.findSimilarMesh","when":"webviewId == seapower-ini.kitbash && kitbashSimilarId","group":"navigation"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "spIniExportUri =~ /[.]blend$/i", "group": "seapower@0" },
         {"command":"seapower-ini.promoteFormHeader","when":"spIniFormHeading","group":"seapower@0"},
         { "command": "seapower-ini.exportIniData", "when": "spIniExportUri", "group": "seapower@0" },
@@ -415,6 +427,47 @@
     "configuration": {
       "title": "Sea Power INI",
       "properties": {
+        "seapowerIni.syncSettingsWithGame": {
+          "type": "boolean",
+          "default": false,
+          "description": "Read supported settings from Sea Power as its files change. Currently syncs global and per-side reaction times. Uses manual settings when their source file is unavailable."
+        },
+        "seapowerIni.gameUserSettingsFile": {
+          "type": "string",
+          "default": "",
+          "description": "Optional path to Sea Power's usersettings.ini. Leave empty to use the Windows player profile."
+        },
+        "seapowerIni.gameSettings.previewPlaybackSpeed": {
+          "type": "number",
+          "enum": [0.25, 0.5, 1, 2, 4],
+          "default": 1,
+          "description": "Playback speed for the rotating sensor hover animation. 1 plays at game speed."
+        },
+        "seapowerIni.gameSettings.previewSide": {
+          "type": "string",
+          "enum": ["player", "hostile"],
+          "default": "player",
+          "description": "Side that owns the radar in the INI hover example. Applies in both manual and sync modes."
+        },
+        "seapowerIni.gameSettings.reactionTimeScale": {
+          "type": "number",
+          "minimum": 0,
+          "maximum": 2,
+          "default": 1,
+          "description": "Global reaction delay multiplier. Fast is 0.5, Realistic is 1, Deliberate is 1.5 and Sluggish is 2. Zero disables the scan timer."
+        },
+        "seapowerIni.gameSettings.playerReactionTime": {
+          "type": "string",
+          "enum": ["Off", "QuarterTime", "HalfTime", "Full"],
+          "default": "Full",
+          "description": "Reaction time for the player side in manual previews."
+        },
+        "seapowerIni.gameSettings.hostileReactionTime": {
+          "type": "string",
+          "enum": ["Off", "QuarterTime", "HalfTime", "Full"],
+          "default": "Full",
+          "description": "Reaction time for the hostile side in manual previews."
+        },
         "seapowerIni.missingTextureColor": {
           "type": "string",
           "enum": ["black", "magenta", "grey"],
@@ -464,6 +517,20 @@
           "default": "obj",
           "scope": "resource",
           "description": "Default format for exporting INI-referenced meshes from a Blender file."
+        },
+        "seapowerIni.previewCache.meshMiB": {
+          "type": "integer",
+          "scope": "machine",
+          "minimum": 0,
+          "default": 256,
+          "description": "Disk space in MiB for cached mesh previews. Set to 0 to disable this cache."
+        },
+        "seapowerIni.previewCache.textureMiB": {
+          "type": "integer",
+          "scope": "machine",
+          "minimum": 0,
+          "default": 256,
+          "description": "Disk space in MiB for cached texture previews. Set to 0 to disable this cache."
         },
         "seapowerIni.blenderPath": {
           "type": "string",
@@ -1692,6 +1759,13 @@
             "Sounds/SoundMode": "warning",
             "WeaponSystems/NumberOfWeaponSystems": "warning"
           }
+        },
+        "seapowerIni.export.decimalPlaces": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 7,
+          "default": 4,
+          "description": "Maximum fractional digits for generated INI transforms. Editor hints highlight numeric values exceeding this precision."
         },
         "seapowerIni.unitHints.enabled": {
           "type": "boolean",
