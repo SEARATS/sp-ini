@@ -33,17 +33,18 @@ const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActiv
 function typoDistance(input:string, label:string) {
   const limit=Math.ceil(label.length/3);
   if (!input || Math.abs(input.length-label.length)>limit) return Infinity;
-  const rows=[Array.from({length:label.length+1},(_,j)=>j)];
+  let prev=Array.from({length:label.length+1},(_,j)=>j), before=prev;
   for (let i=1; i<=input.length; i++) {
-    const row=[i], prev=rows[i-1];
+    const row=[i];
     for (let j=1; j<=label.length; j++) {
       row[j]=Math.min(prev[j]+1,row[j-1]+1,prev[j-1]+Number(input[i-1]!==label[j-1]));
       if (i>1 && j>1 && input[i-1]===label[j-2] && input[i-2]===label[j-1])
-        row[j]=Math.min(row[j],rows[i-2][j-2]+1);
+        row[j]=Math.min(row[j],before[j-2]+1);
     }
-    rows.push(row);
+    before=prev;
+    prev=row;
   }
-  const distance=rows[input.length][label.length];
+  const distance=prev[label.length];
   return distance<=limit ? distance : Infinity;
 }
 
