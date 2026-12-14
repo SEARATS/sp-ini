@@ -8,6 +8,12 @@ Install the VSIX using **Extensions: Install from VSIX...**. To select the langu
 
 The extension finds the game through Steam. For a custom installation, set `seapowerIni.gameDirectory` to the folder containing `Sea Power_Data`. Add other mod folders to `seapowerIni.localModDirectories` and other Workshop `content/1286220` folders to `seapowerIni.workshopDirectories`. After updating external content, run **Sea Power INI: Rebuild Content Index**.
 
+### Game settings in previews
+
+Search VS Code Settings for `@ext:searats.seapower-ini game`. **Sync Settings With Game** reads the installed game's `original/config.ini` (Observe and global reaction time) and the player's `usersettings.ini` (player and hostile reaction time). Saved changes refresh the preview settings. The extension only reads these files. Set **Game Directory** or **Game User Settings File** if your installation or player profile is elsewhere.
+
+With sync off, set the same values manually. **Preview Side** selects the radar owner's side in either mode. The radar hover reports that side's interval. Gold marks sample checks when the rotation and interval fit a short animation loop at a readable flash rate.
+
 ## Analyze saved INIs
 
 Run **Sea Power INI: Analyze INI Files…** from the Command Palette. Choose **Vanilla game** to check the installed `original` directory in isolation, or **Entire workspace** to check your project's saved INIs using your configured reference sources. Select a finding in **Problems** to jump to its line. Each scan replaces the previous scan's results. Open editors continue to check unsaved text.
@@ -168,6 +174,44 @@ meshes:
   BowVolume:
     type: collider
 ```
+
+### Submodel section names
+
+Each export has one BEGIN and one END comment around the entire generated region. Both carry the format version and a stable ID for the model filename and export root. Keep the pair when pasting or saving the INI so the next export can replace that region in place. In an existing target, shared INI sections such as `[Colliders]` appear once, with generated rows first and existing rows retained after a blank line. Put new hand-written sections outside the region. Regenerating an older export consolidates its markers into one pair.
+
+**Smart renames** is on by default in the export panel. Turn it off beside **Planned INI** to keep object names for this model. The panel saves `smartRenames: false` at the top level of the model's `.meshes.yaml` sidecar. Turning it back on removes the override. The CLI and hierarchy copy commands use the same preference.
+
+**Empty keys** controls generated placeholders. **Comment** (default) writes `;Material=`, **Disabled** omits the line, and **Direct** writes `Material=`. The sidecar stores a non-default choice in `emptyKeys`. Assigned values and hand-written target sections keep their normal output.
+
+Enable **Track renames** to record the export panel's renamed sections in the sidecar. Each key is a full object path, so identically named objects under different parents can have distinct IDs. Edit a value to choose the section ID used in subsequent exports. Turning tracking off stops recording new names and retains the map. Turning smart renames off bypasses the map until you enable it again.
+
+```yaml
+trackRenames: true
+sectionNames:
+  /Wing/usaf_f-5e_aileron_l: Left_Aileron
+```
+
+When generating INI from a model, the exporter separates submodel section names from mesh lookups. For example, `usaf_f-5e_aileron_l` in `usaf_f-5e.fbx` becomes `[Left_Aileron]` with `Mesh=usaf_f-5e_aileron_l`. Children use `Parent=Left_Aileron`. The exporter removes a matching model filename prefix, expands trailing `_l` and `_r`, and uses singular names for sided flaps and slats. Previously generated object-name IDs are retained when updating a target INI so existing references continue to resolve.
+
+### Exporting a textured unit
+
+Use **Export textured OBJ** in the entity preview to write the selected appearance. Blender reads `model.obj` and `model.mtl`. Each OBJ material name also has a matching Sea Power `.ini` file. The INIs use the game's default Marmoset shader and the resolved base-color image. Copy the contents of the export folder to your mod root so the `textures/...` references resolve, and reference the matching `.ini` filename in the unit's material field.
+
+### Mesh materials
+
+For an exported OBJ, each `newmtl` name in the MTL pairs with the sibling `.ini` of the same name. Opening either file checks the diffuse texture (`map_Kd` and `[Textures] _MainTex`) and explicit diffuse tint (`Kd` and `[Properties] _Color`). Right-click a warning and choose **Fix Material Mismatch…**, or use Quick Fix, then choose which file supplies the value. The recommended fix copies the Sea Power INI value into the MTL. If the INI has no diffuse texture, the picker recommends filling it from the MTL. Within a mod, INI texture paths start at the mod root and MTL paths start beside the library.
+
+In the model’s `.meshes.yaml`, set `Material` on an entry under `meshes`. The optional fields use Sea Power’s INI names. For example:
+
+```yaml
+meshes:
+  Door:
+    Material: ship_paint
+    ResourcesMaterialFolder: ships/materials/
+    MaterialTextureDiffuse: door_paint
+```
+
+The model preview displays the resolved base color. INI export writes the assignment on the visual part. `MaterialTextureSpecular` and `MaterialTextureNormal` can also be supplied for the game.
 
 ## Release
 

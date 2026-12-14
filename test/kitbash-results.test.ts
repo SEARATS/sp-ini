@@ -1,0 +1,40 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {cardPage,compareParts,filterParts,stackCards} from "../src/kitbash-results";
+import {ThumbnailQueue} from "../src/thumbnail-queue";
+import type {KitPart} from "../src/kitbash-library";
+
+test("filters, metric sorting and stacks determine both pages consistently",()=>{
+  const parts=[1,2,3,4].map(i=>({id:String(i),mesh:"door"+i,root:"house",section:"Door",pickCount:1,meshSize:i,
+    nations:[i===4?"B":"A"],profile:{geometryId:String(i),stackId:i<3?1:i,dimensions:[1,1,1]}} as KitPart));
+  const any={include:[],exclude:[]};
+  const state={...any,exclude:["B"],tab:"parts",reference:"",donorTypes:any,classes:any,meshDetail:any,meshRole:any,
+    category:any,systemTags:any,shapeTags:any,descending:true,order:"size",seed:1,stackNear:true};
+  const filtered=filterParts(parts,state,false,["door"],new WeakMap());
+  filtered.sort((a,b)=>compareParts(a,b,state));
+  assert.deepEqual(filtered.map(p=>p.id),["3","2","1"]);
+  const {cards}=stackCards(filtered,state);
+  assert.deepEqual(cardPage(cards,0,1),{page:0,pages:2,visible:[parts[2]],next:[parts[1]]});
+  assert.equal(cardPage(cards,10,1).page,1);
+  assert.equal(cardPage([],5).page,0);
+});
+
+test("late thumbnail jobs cannot overwrite a replacement or unblock preloading early",async()=>{
+  const jobs=[];
+  const queue=new ThumbnailQueue((id,paint)=>new Promise(resolve=>jobs.push({id,paint,resolve})),()=>{},()=>{},pump);
+  function pump() {queue.pump(["a"],["a"],["b"]);}
+  async function complete(index:number,image:string) {
+    jobs[index].resolve({image});
+    await new Promise(resolve=>setImmediate(resolve));
+  }
+  pump();
+  queue.invalidate();
+  pump();
+  await complete(0,"stale");
+  assert.equal(queue.images.size,0);
+  await complete(1,"fresh");
+  assert.deepEqual(jobs.map(j=>[j.id,j.paint]),[["a",false],["a",false],["a",true]]);
+  await complete(2,"painted");
+  assert.equal(queue.images.get("a"),"painted");
+  assert.equal(jobs[3].id,"b");
+});
