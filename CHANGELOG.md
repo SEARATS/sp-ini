@@ -2,7 +2,11 @@
 
 ## Unreleased
 
+## 0.18.1 - 2026-12-13
+
 - Warn about missing English vessel labels and active variant names in INI and JSON dictionaries.
+- When a mesh is missing, Quick Fixes suggest other OBJ files containing that mesh and update the affected model reference.
+- Quick Fixes rank valid INI values by spelling similarity. A clear match is preferred, while ties leave the choice to you.
 
 ## 0.18.0 - 2026-12-13
 
