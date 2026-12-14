@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Warn about missing English vessel labels and active variant names in INI and JSON dictionaries.
+
 ## 0.18.0 - 2026-12-13
 
 ### Build and edit in 3D
