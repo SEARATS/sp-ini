@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open a local vessel, aircraft or land unit INI in the running Sea Power encyclopedia with Open in Game.
+
 - Show the Hotreload companion version, connection state and reload outcome in the Windows status bar.
 
 - Warn when a primary OBJ shadows a same-named mesh in an explicit donor OBJ.
