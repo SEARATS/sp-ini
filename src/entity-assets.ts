@@ -66,11 +66,16 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
   return profiles;
 }
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void) {
+import {hullPhysics} from "./hull-lift";
+import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
+
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false) {
   const hover=typeof mode==="object" ? mode : undefined;
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
+  const physics=doc.sections.find(s=>/^physics$/i.test(s.name));
+  if (!mode && (/\/vessels\//i.test(uri) || field(physics,"liftfactor"))) scene.hull=hullPhysics(physics);
   const hoverSection=hover?.id, flightHover=flightSection.test(hoverSection ?? "");
   const parts=definitions.map(d=>d.part);
   const chosenModels = new Map<string,Awaited<ReturnType<typeof chooseModel>>>();
@@ -122,6 +127,8 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     return stock?.read("MeshGeometry",name,root.stem);
   }
   const missingDiffuse = new Set<string>();
+  const textureNotes=new Map<string,string[]>();
+  const lodChecks:(()=>Promise<void>)[]=[];
   await emit?.({kind:"parts",parts:definitions.map(({part})=>({...part}))});
   let textureWork=Promise.resolve(), stopped=false, textureFailure:Error;
   async function loadGeometry(definition:typeof definitions[number]) {
@@ -147,6 +154,25 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       geometry.set(key,data ? scene.geometry.push(data)-1 : undefined);
     }
     part.geometry = geometry.get(key);
+    if (checkLods && !part.collider && part.geometry!==undefined) {
+      const requested=levels(field(models,"lodlevels")?.value,part.name);
+      if (requested.length) lodChecks.push(async()=>{
+        const world=worldMatrix(part,scene.parts);
+        const base=extent(scene.geometry[part.geometry].positions,world);
+        for (const level of requested) {
+          const name=mesh.value+"_lod"+level;
+          let data:EntityScene["geometry"][number];
+          for (const root of roots) {
+            signal.throwIfAborted();
+            data=await readPart(root,name);
+            if (data) break;
+          }
+          if (!data) note(scene,"Missing declared LOD mesh "+name,part,mesh.source);
+          else if (sizeMismatch(base,extent(data.positions,world)))
+            note(scene,"Check scale of "+name+" against "+mesh.value+" (large change in bounds)",part,mesh.source);
+        }
+      });
+    }
     if (part.geometry!==undefined) await emit?.({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined});
     if (mode!=="silhouette" && mode!=="kitbash" && !hoverSection && part.geometry !== undefined && material) {
       // One background texture job at a time leaves the mesh lane free and bounds decoded image memory.
@@ -170,20 +196,25 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const textureKey = JSON.stringify([matScope,override,field(mesh.section,"materialtexturediffuse")?.value]);
     const newTexture = !textures.has(textureKey);
     if (newTexture) {
+      const messages:string[]=[];
+      textureNotes.set(textureKey,messages);
       const file = materials.materialFile(material,doc,uri,catalog);
       let image;
       if (override) {
-        image = await appearanceTexture(override,catalog,materials,stock);
-        if (!image) warnings.add("Missing appearance texture "+override);
+        image = await materials.tintAppearance(await appearanceTexture(override,catalog,materials,stock),file,catalog);
+        if (!image) messages.push("Missing appearance texture "+override+" for "+matScope);
       }
       if (!image) {
         const effective = await partDiffuse(material,doc,uri,catalog,materials,stock);
         image = effective.image;
-        if (effective.missing) warnings.add("Missing diffuse texture "+effective.missing+" for "+material.value);
+        if (effective.missing) messages.push("Missing diffuse texture "+effective.missing+" for "+matScope);
       }
       if (!image) {
-        warnings.add("No diffuse texture for "+material.value);
-        if (override || (file && (await materials.materialData(file,catalog)).maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value))) {
+        const missingMaterial=!file && (/\.(ini|mat)$/i.test(material.value) ||
+          (stock?.directory && !(await stock.read("MaterialDiffuse",material.value,matScope))));
+        if (missingMaterial) messages.push("Missing material "+matScope);
+        if (missingMaterial || override || (file && (await materials.materialData(file,catalog)).maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value))) {
+          if (!messages.length) messages.push("No diffuse texture for "+matScope);
           missingDiffuse.add(textureKey);
         }
       }
@@ -195,6 +226,8 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       }
       textures.set(textureKey,texture ? scene.textures.push(texture)-1 : undefined);
     }
+    for (const message of textureNotes.get(textureKey) ?? [])
+      note(scene,message,part,(message.startsWith("Missing diffuse") && field(mesh.section,"materialtexturediffuse")?.source) || material.source || part.source);
     part.texture = textures.get(textureKey);
     if (!stopped && !signal.aborted && part.texture!==undefined) await emit?.({kind:"texture",part:part.id,index:part.texture,data:newTexture ? scene.textures[part.texture] : undefined});
     if (missingDiffuse.has(textureKey)) part.missingDiffuse = true;
@@ -236,6 +269,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     scene.particles = await entityParticles(doc,stock,warnings);
     await textureWork;
     if (textureFailure) throw textureFailure;
+    for (const check of lodChecks) await check();
     signal.throwIfAborted();
     scene.warnings = [...warnings];
     return scene;

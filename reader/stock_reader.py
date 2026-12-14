@@ -382,19 +382,19 @@ class StockArchive:
         if item is None:
             return None
         if kind == "Texture2D":
-            return self.image(item, None if query.get("fullTextures") else 384)
+            return self.image(item, 384)
         shader = item.m_Shader.read().m_ParsedForm.m_Name
         color_slots = {"_MainTex", "_BaseMap", "_BaseColorMap"}
         if shader == "Nils/Terrain/Terrain Decal":
             color_slots.add("_Texture1")
         maps = {}
         for slot, value in item.m_SavedProperties.m_TexEnvs:
-            if (kind == "MaterialDiffuse" or query.get("fullTextures")) and slot not in color_slots:
+            if kind == "MaterialDiffuse" and slot not in color_slots:
                 continue
             if value.m_Texture.m_PathID and len(maps) < 16:
                 texture = value.m_Texture.read()
                 if value.m_Texture.type.name == "Texture2D":
-                    maps[slot] = self.image(texture, None if query.get("fullTextures") else 1024 if slot in color_slots else 384)
+                    maps[slot] = self.image(texture, 1024 if slot in color_slots else 384)
         return {"shader": shader,
                 "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
 

@@ -8,11 +8,43 @@ import { PNG } from "pngjs";
 import { buildCatalog } from "../src/catalog";
 import { entityAssets, reusePreviewAsset } from "../src/entity-assets";
 import { entityResourceSources } from "../src/entity-resources";
-import type { EntityChunk } from "../src/entity-model";
+import { expandEntityIni, type EntityChunk } from "../src/entity-model";
 import { parse } from "../src/ini";
 import { Materials } from "../src/materials";
+import { StockAssets } from "../src/stock-assets";
 import { MeshFiles } from "../src/meshes";
 import { PreviewCache } from "../src/preview-cache";
+
+test("preview checks separate shared material overrides and only inspect LODs on demand",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-notes-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"test.ini")).href;
+  const text=["[Models]","ResourcesRoot=body.obj","ResourcesMesh=Body","LODLevels=1",
+    "ResourcesMaterial=solid.ini","[Submodels]","A=Left","B=Right",
+    "[Left]","Mesh=Window","Material=glass.ini","MaterialTextureDiffuse=missing.png",
+    "[Right]","Mesh=Window","Material=glass.ini","MaterialTextureDiffuse=clear.png"].join("\n");
+  const doc=expandEntityIni(text,uri);
+  await writeFile(join(root,"body.obj"),"o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no Body_lod1\nf 3 2 1\no Window\nf 1 2 3");
+  await writeFile(join(root,"solid.ini"),"[Shader]\nPath=Unlit/Color");
+  await writeFile(join(root,"glass.ini"),"[Properties]\n_Color=Color,{*}FFFFFF");
+  const image=new PNG({width:1,height:1});
+  image.data.fill(255);
+  await writeFile(join(root,"clear.png"),PNG.sync.write(image));
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const render=(check:boolean)=>entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),
+    new StockAssets(),{},sources,new AbortController().signal,undefined,undefined,undefined,undefined,check);
+  const scene=await render(false);
+  assert.equal(scene.notes.length,1);
+  assert.match(scene.notes[0].message,/missing.png.*glass.ini/);
+  assert.deepEqual(scene.notes[0].links.map(l=>l.source.property.name),["MaterialTextureDiffuse"]);
+  assert.equal(scene.notes[0].links[0].name,"Left");
+  const checked=await render(true);
+  const lod=checked.notes.filter(n=>n.message.includes("LOD"));
+  assert.equal(lod.length,1);
+  assert.match(lod[0].message,/Window_lod1/);
+  assert.deepEqual(lod[0].links.map(l=>l.name),["Left","Right"]);
+});
 
 test("a slow texture lets later meshes through; reloads reuse unchanged assets", {timeout:8000}, async t=>{
   const root=await mkdtemp(join(tmpdir(),"sp-preview-"));
@@ -60,4 +92,22 @@ test("a slow texture lets later meshes through; reloads reuse unchanged assets",
   assert.deepEqual(changed.chunks.filter(c=>c.kind!=="parts" && c.data).map(c=>c.kind),["texture"]);
   await writeFile(obj,model.replace("v 1","v 2"));
   assert.equal((await render()).parses,1);
+});
+
+test("entity materials apply solid colors and tint diffuse overrides independently",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-color-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"unit.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=ship.obj\nResourcesMesh=Hull\nResourcesMaterial=hull.ini\n[Submodels]\nSubModel1=Cabin\n[Cabin]\nMesh=Cabin\nMaterial=paint.ini\nMaterialTextureDiffuse=panel.png");
+  await writeFile(join(root,"ship.obj"),"o Hull\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no Cabin\nf 3 2 1");
+  await writeFile(join(root,"hull.ini"),"[Properties]\n_Color=Color,{*}708090");
+  await writeFile(join(root,"paint.ini"),"[Properties]\n_Color=Color,{*}80FF00");
+  const bitmap=new PNG({width:1,height:1});
+  bitmap.data.set([200,100,50,255]);
+  await writeFile(join(root,"panel.png"),PNG.sync.write(bitmap));
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const scene=await entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),undefined,{},sources,new AbortController().signal);
+  const colors=scene.parts.map(part=>[...PNG.sync.read(Buffer.from(scene.textures[part.texture].png,"base64")).data]);
+  assert.deepEqual(colors,[[112,128,144,255],[100,100,0,255]]);
 });
