@@ -125,7 +125,8 @@ test("only project indexes the primary folder and restores other sources when tu
     searchPaths:{dataSubdirectory:shared},workshopDirectories:[path.dirname(workshop)],search:{userMods:false}};
   for (const onlyProject of [false,true,false]) {
     opts.imports.onlyProject=onlyProject;
-    const content=await roots(opts,uris);
+    // Index fixture sources only, even when the machine also has Steam Workshop mods.
+    const content=(await roots(opts,uris)).filter(root=>root.dir.startsWith(temp+path.sep));
     const index=await analysisIndexes(content,opts,project,folders);
     const files=[...index.full.filesByUri.values()].map(f=>f.full);
     for (const dir of dirs) assert.equal(files.includes(path.join(dir,"example.ini")),!onlyProject || dir===project || dir===resource,dir);
@@ -136,4 +137,24 @@ test("only project indexes the primary folder and restores other sources when tu
       assert.deepEqual(reported.sort(),[project,resource].map(d=>path.join(d,"example.ini")).sort());
     }
   }
+});
+
+test("batch analysis shares a resolver only within one run",async t=>{
+  const dir=await fs.mkdtemp(path.join(tmpdir(),"sp-batch-"));
+  t.after(()=>fs.rm(dir,{recursive:true,force:true}));
+  await fs.writeFile(path.join(dir,"base.ini"),"[General]\nName=Shared");
+  for (const name of ["a","b"]) await fs.writeFile(path.join(dir,name+".ini"),"#!copy base.ini\n[Example]\nViewArcs=0,90");
+  const index=await analysisIndexes([{dir,source:"Workspace"}],{},dir);
+  const readers=new Set<Materials>();
+  const read=Materials.prototype.readIni;
+  t.mock.method(Materials.prototype,"readIni",function(file){
+    readers.add(this);
+    return read.call(this,file);
+  });
+  const run=()=>analyze([dir],{},()=>{},()=>false,index);
+  await run();
+  assert.equal(readers.size,1);
+  await fs.writeFile(path.join(dir,"base.ini"),"[General]\nName=Changed");
+  await run();
+  assert.equal(readers.size,2);
 });

@@ -1,3 +1,4 @@
+import {perspectiveFitDistance,placeOrbitCamera} from "./preview-camera";
 import { previewDaylight, renderDaylight } from "./preview-lighting";
 import { Box3, BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial,
   LineSegments, LoadingManager, Mesh, PerspectiveCamera, Points, PointsMaterial, Scene, Sphere, Vector3, WebGLRenderer } from "three";
@@ -33,10 +34,8 @@ export function createRigViewer(canvas: HTMLCanvasElement, assets: RigAssets) {
   }
   function fit() {
     if (bounds.isEmpty()) return;
-    const angle = Math.atan(Math.tan(camera.fov * Math.PI / 360) * Math.min(1, camera.aspect));
-    const distance = Math.max(bounds.radius, 0.01) * 1.1 / Math.sin(angle);
-    controls.target.copy(bounds.center);
-    camera.position.set(1,0.65,1).normalize().multiplyScalar(distance).add(bounds.center);
+    const distance=perspectiveFitDistance(camera,Math.max(bounds.radius,0.01));
+    placeOrbitCamera(camera,controls,bounds.center,distance);
     camera.near = distance / 10000; camera.far = distance * 1000;
     camera.updateProjectionMatrix();
     controls.update();
