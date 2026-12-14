@@ -227,7 +227,8 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     }
     if (!ctx) continue;
     for (const token of tokens(key.value, key.valueStart)) {
-      const { refs, missing } = reference(key, token.name, ctx);
+      const { refs, missing, inactive } = reference(key, token.name, ctx);
+      if (inactive) report("inactive-taxi-endpoint",DiagnosticSeverity.Warning,inactive,token.start,token.end);
       if (missing && !refs.length) report("missing-reference", DiagnosticSeverity.Information, missing, token.start, token.end);
       else if (all && !refs.length && !(kind && /^type$/i.test(key.name)) && reference(key,token.name,all).refs.length)
         report("missing-reference",DiagnosticSeverity.Information,"'"+token.name+"' was found only in imports excluded from static analysis.",token.start,token.end);
