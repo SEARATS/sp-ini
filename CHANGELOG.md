@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Warn when a primary OBJ shadows a same-named mesh in an explicit donor OBJ.
+
 ## 0.18.1 - 2026-12-13
 
 - Warn about missing English vessel labels and active variant names in INI and JSON dictionaries.
