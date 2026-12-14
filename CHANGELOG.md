@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Show the Hotreload companion version, connection state and reload outcome in the Windows status bar.
+
 - Warn when a primary OBJ shadows a same-named mesh in an explicit donor OBJ.
 
 ## 0.18.1 - 2026-12-13
