@@ -1,4 +1,6 @@
 import {moveMainMesh} from "./main-mesh";
+import {meshReuse,reuseCode} from "./mesh-reuse";
+import {reuseActions,reuseDiagnostics,reuseKind} from "./mesh-reuse-actions";
 import {KitTemplates} from "./kit-templates";
 import {kitMatches} from "./kit-search";
 import {assemblyIndex} from "./kit-assembly-search";
@@ -107,18 +109,38 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
 connection.onNotification("seapower/previewCache", settings => meshes.previewCache.setBudgets(settings));
 connection.onNotification("seapower/gameSettings",settings=>{options.gameSettings=settings;});
 
+const reusePending=new Map<string,NodeJS.Timeout>();
+function cancelReuse(uri:string) {
+  clearTimeout(reusePending.get(uri));
+  reusePending.delete(uri);
+}
 async function publish(uri:string) {
+  cancelReuse(uri);
   const document=documents.get(uri);
   if (!document) return;
   const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
-  if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
+  const excluded=uri.startsWith("file:") && index.excludes(fileURLToPath(uri));
+  if (!excluded) {
     if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials);
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
-  if (precision===options?.exportPrecision && index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
-    connection.sendDiagnostics({uri,version,diagnostics:issues});
+  const current=()=>precision===options?.exportPrecision && index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri);
+  if (!current()) return;
+  connection.sendDiagnostics({uri,version,diagnostics:issues});
+  if (excluded || !doc?.sections.some(s=>/^models$/i.test(s.name))) return;
+  // Do not block typing, basic diagnostics, or the first preview on geometry.
+  const timer=setTimeout(async ()=>{
+    try {
+      if (!current()) return;
+      const extra=reuseDiagnostics(uri,doc,await meshReuse(doc,index.checked,meshes,stock));
+      if (extra.length && current() && reusePending.get(uri)===timer)
+        connection.sendDiagnostics({uri,version,diagnostics:[...issues,...extra]});
+    } catch (error) { connection.console.warn("Mesh reuse analysis skipped. "+String(error)); }
+    finally { if (reusePending.get(uri)===timer) reusePending.delete(uri); }
+  },450);
+  reusePending.set(uri,timer);
 }
 
 function refresh(paths?:string[]) {
@@ -205,13 +227,21 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
   options.unitHints = enabled;
   if (canRefreshHints) await connection.languages.inlayHint.refresh();
 });
-connection.onCodeAction(({ textDocument, context, range }) => {
+connection.onCodeAction(async ({ textDocument, context, range }) => {
   if (textDocument.uri.startsWith("file:") && isReferenceLocked(fileURLToPath(textDocument.uri),options.workshopDirectories,options.referenceExceptions)) return [];
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
   if (!document || !doc) return [];
   const rewrite=!context.only || context.only.some(k=>k==="refactor" || k==="refactor.rewrite");
   const move=rewrite && moveMainMesh(document,doc,range.start.line,versionedEdits);
-  if (context.only && !context.only.includes("quickfix")) return move ? [move] : [];
+  const reuseOnly=context.only?.includes(reuseKind);
+  if (context.only && !context.only.includes("quickfix") && !reuseOnly) return move ? [move] : [];
+  const lines=new Set(context.diagnostics.filter(d=>d.code===reuseCode).map(d=>d.range.start.line));
+  if (reuseOnly) lines.add(range.start.line);
+  const version=document.version, index=indexes;
+  const reuse=lines.size && !(textDocument.uri.startsWith("file:") && index.excludes(fileURLToPath(textDocument.uri))) ?
+    reuseActions(document,doc,await meshReuse(doc,index.checked,meshes,stock),lines,versionedEdits) : [];
+  if (index!==indexes || version!==document.version || doc!==parsed.get(textDocument.uri)) return [];
+  if (reuseOnly) return reuse;
   const start=document.offsetAt(range.start),end=document.offsetAt(range.end);
   const actions=context.diagnostics.filter(d=>{
     if (d.code!=="missing-reference") return true;
@@ -219,7 +249,7 @@ connection.onCodeAction(({ textDocument, context, range }) => {
     return start===end ? from<=start && start<=to : from<end && start<to;
   }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
   if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
-  return actions;
+  return [...reuse,...actions];
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -424,6 +454,12 @@ connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => 
   const file = catalog.filesByUri.get(uriKey(uri)) ?? {uri,full,rel:path.basename(full)};
   return materials.preview(file,catalog,true,true);
 });
+connection.onRequest("seapower/meshReuse", async ({uri,version},token) => {
+  const doc=parsed.get(uri),index=indexes;
+  if (!doc || documents.get(uri)?.version!==version || (uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) return;
+  const {summary}=await meshReuse(doc,index.checked,meshes,stock);
+  if (!token.isCancellationRequested && doc===parsed.get(uri) && index===indexes) return summary;
+});
 connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, token) => {
   await discoverDocumentGame(request.uri);
   await building;
@@ -529,6 +565,13 @@ documents.onDidOpen(({document}) => {
   void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
 documents.onDidSave(({document}) => scanned.delete(uriKey(document.uri)));
+function refreshObjUsers(key:string) {
+  for (const [uri,doc] of parsed) {
+    const models=doc.sections.find(s=>/^models$/i.test(s.name));
+    if (models && doc.sections.some(s=>modelResources(s,models).some(r=>r.ext===".obj" &&
+      resourceFiles(indexes.checked,r).some(ref=>uriKey(ref.file.uri)===key)))) void publish(uri);
+  }
+}
 documents.onDidChangeContent(({ document }) => {
   if (/\.mat$/i.test(document.uri)) {
     void publish(document.uri);
@@ -536,6 +579,7 @@ documents.onDidChangeContent(({ document }) => {
   }
   if (document.languageId === "wavefront-obj") {
     openModels.set(uriKey(document.uri), document);
+    refreshObjUsers(uriKey(document.uri));
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
@@ -543,9 +587,11 @@ documents.onDidChangeContent(({ document }) => {
   publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
+  cancelReuse(document.uri);
   if (document.languageId === "wavefront-obj") {
     const key = uriKey(document.uri);
     if (openModels.get(key) === document) openModels.delete(key);
+    refreshObjUsers(key);
     return;
   }
   parsed.delete(document.uri);
