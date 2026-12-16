@@ -336,14 +336,23 @@ export const run = async () => {
       if (!fit.querySelector("#fit-target option")) return "waiting for fitted colliders";
       const filter=fit.querySelector<HTMLInputElement>("#fit-hide-matches");
       const target=fit.querySelector<HTMLSelectElement>("#fit-target");
-      if (!filter.checked || !target.querySelector('option[value="@qualifying"]')) return "missing default filter or qualifying option";
+      if (!filter.checked || target.value!=="@qualifying") return "expected all qualifying meshes by default";
+      const filtered=target.options.length;
+      const label=filter.closest("label").textContent;
+      if (fit.querySelector("#fit-note").textContent) return "unexpected batch note";
+      const count=fit.querySelectorAll("#fit-proposals button").length;
+      if (count && count!==fit.querySelector("textarea").value.split("\n\n").length) return "incomplete batch draft";
       filter.click();
+      if (target.value!=="@qualifying") return "filter changed the default selection";
+      if (!label.endsWith("(1%) ("+(target.options.length-filtered)+")") || filter.closest("label").textContent!==label)
+        return "incorrect near-perfect count";
+      target.selectedIndex=1;
+      target.dispatchEvent(new Event("change"));
       const draft=fit.querySelector("textarea").value;
       filter.click();
       target.value="@qualifying";
       target.dispatchEvent(new Event("change"));
-      const count=fit.querySelectorAll("#fit-proposals button").length;
-      if (count && count!==fit.querySelector("textarea").value.split("\n\n").length) return "incomplete batch draft";
+      if (fit.querySelectorAll("#fit-proposals button").length!==count) return "failed to restore the qualifying meshes";
       return !fit.hidden && draft.includes("Collider=") ? "verified controls" : "missing collider draft";
     });
     outcomes.push("Opened Collider Fit from the preview and verified a primitive draft in its own editor");

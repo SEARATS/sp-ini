@@ -14,6 +14,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
   const list=panel.querySelector<HTMLSelectElement>("#fit-target"),mode=panel.querySelector<HTMLSelectElement>("#fit-mode");
   const tolerance=panel.querySelector<HTMLInputElement>("#fit-tolerance");
   const hideMatches=panel.querySelector<HTMLInputElement>("#fit-hide-matches");
+  const matchCount=panel.querySelector("#fit-match-count");
   const draft=panel.querySelector("textarea"),controls=panel.querySelector<HTMLElement>("#fit-controls");
   const status=panel.querySelector<HTMLElement>("#fit-change"),note=panel.querySelector<HTMLElement>("#fit-note");
   const showSource=panel.querySelector<HTMLInputElement>("#fit-source"),showFit=panel.querySelector<HTMLInputElement>("#fit-result");
@@ -77,26 +78,25 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     status.textContent=batch ? current.length+" suggested changes" : "";
     draft.value=current.map(row=>showRow(row,batch)).join("\n\n");
     const part=!batch && current[0]?.part;
-    note.textContent=(part?.kinematic ? "Kinematic mesh. " : "")+(part?.hullCollider ? "Hull collider. " : "")+
-      (batch ? "Showing all single primitives within tolerance, including hidden matches. " : "")+
-      "Check bindings and layers before registering the draft with ColliderN and updating NumberOfColliders.";
-    for (const node of panel.querySelectorAll<HTMLElement>(".fit-buttons,textarea,#fit-copy,#fit-note")) node.hidden=!current.length;
+    note.textContent=[part?.kinematic && "Kinematic mesh.",part?.hullCollider && "Hull collider."].filter(Boolean).join(" ");
+    note.hidden=!note.textContent;
+    for (const node of panel.querySelectorAll<HTMLElement>(".fit-buttons,textarea,#fit-copy")) node.hidden=!current.length;
     draw();
   }
   function update() {
-    const visible=hideMatches.checked ? rows.filter(({fit,part})=>!fit.nearPerfect || !suggestedPrimitive(fit.best.type,part.scale)) : rows;
+    const remaining=rows.filter(({fit,part})=>!fit.nearPerfect || !suggestedPrimitive(fit.best.type,part.scale));
+    matchCount.textContent=" ("+(rows.length-remaining.length)+")";
+    const visible=hideMatches.checked ? remaining : rows;
     const limit=tolerance.valueAsNumber/100;
     qualifying=rows.filter(r=>r.fit.delta<=limit+1e-10);
     summary.textContent=!rows.length ? "No usable mesh colliders." :
       qualifying.length+" of "+rows.length+" within "+percent(limit);
-    message.textContent=(visible.length<rows.length ? (rows.length-visible.length)+" near-perfect matches hidden from the list. " : "")+
-      "Compared with convex mesh volume."+(skipped ? " "+skipped+" unavailable, flat or too large." : "");
+    message.textContent=skipped ? skipped+" unavailable, flat or too large." : "";
+    message.hidden=!skipped;
     controls.hidden=!rows.length;
     const batch=new Option("All qualifying meshes ("+qualifying.length+")",all);
     list.replaceChildren(batch,...visible.map(({part,fit})=>new Option(part.name+" · "+fit.best.type+" +"+percent(fit.delta),part.id)));
-    if (!visible.length) list.prepend(new Option("All individual matches hidden",""));
-    if (selected===all || visible.some(r=>r.part.id===selected)) list.value=selected;
-    else if (visible.length) list.value=visible[0].part.id;
+    list.value=visible.some(r=>r.part.id===selected) ? selected : all;
     preview();
   }
   hideMatches.onchange=()=>{if (rows.length && !pending) update();};
@@ -121,6 +121,8 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     clear();
     rows=[];qualifying=[];skipped=0;
     summary.textContent=error || "Loading model…";
+    matchCount.textContent="";
+    message.hidden=true;
     message.textContent="";
     controls.hidden=true;
     list.replaceChildren();
