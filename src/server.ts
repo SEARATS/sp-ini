@@ -1,5 +1,8 @@
 import {moveMainMesh} from "./main-mesh";
 import {KitTemplates} from "./kit-templates";
+import {kitMatches} from "./kit-search";
+import {assemblyIndex} from "./kit-assembly-search";
+import {assemblyPlacement} from "./kit-assembly-placement";
 import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
@@ -228,19 +231,82 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
   parsed.forEach((_,uri)=>publish(uri));
 });
 let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:KitTemplates;
-connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{locale:string;vanillaOnly?:boolean},token)=>{
-  await building;
-  const index=catalog;
+function ensureKitAssets(index:Catalog) {
   if (kitCatalog!==index) {
     kitCatalog=index;
+    quickAssemblies=undefined;
     kitAssets=new KitAssets(index,meshes,materials,stock);
     kitInherited=new KitTemplates(index,materials);
   }
-  const before=index.kitParts.size;
-  await kitInherited.expand(vanillaOnly,()=>token.isCancellationRequested || index!==catalog);
-  if (token.isCancellationRequested || index!==catalog) return [];
+  return kitAssets;
+}
+async function expandKitTemplates(index:Catalog,vanillaOnly:boolean,cancelled:()=>boolean) {
+  const added=await kitInherited.expand(vanillaOnly,cancelled);
   // Inventory pages depend on the set of declared meshes at scan start.
-  if (index.kitParts.size!==before) kitAssets=new KitAssets(index,meshes,materials,stock);
+  if (index===kitCatalog && added) kitAssets=new KitAssets(index,meshes,materials,stock);
+}
+let quickAssemblies:{assets:KitAssets;size:number;locale:string;find:ReturnType<typeof assemblyIndex>};
+connection.onRequest("seapower/kitSearch",async ({query,saved,inventory,locale}:{query:string;saved:string[];inventory:boolean;locale?:string},token)=>{
+  await building;
+  const index=catalog;
+  let assets=ensureKitAssets(index);
+  const excluded=new Set(saved);
+  const matches=()=>{
+    const parts=index.kitParts;
+    const lang=locale?.toLowerCase().split("-")[0] || "en";
+    const folder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
+    if (quickAssemblies?.assets!==assets || quickAssemblies.size!==parts.size || quickAssemblies.locale!==folder) {
+      quickAssemblies={assets,size:parts.size,locale:folder,find:assemblyIndex(parts,p=>
+        p.systems ? systemSearchLabels(p.systems,index,folder) : p.systemLabels??[])};
+    }
+    const groups=quickAssemblies.find(query);
+    return [...groups,...kitMatches(parts,query,excluded,12-groups.length)];
+  };
+  if (!inventory || query.length<2) return matches();
+  const cancelled=()=>token.isCancellationRequested || index!==catalog;
+  await expandKitTemplates(index,false,cancelled);
+  if (cancelled()) return [];
+  assets=kitAssets;
+  // Share the browser's incremental inventory. Never start a scan for an empty palette.
+  for (let page=0;!token.isCancellationRequested && index===catalog && assets===kitAssets;page++) {
+    const chunk=await assets.inventoryPage(page);
+    if (!chunk.more) break;
+  }
+  return token.isCancellationRequested || index!==catalog ? [] : matches();
+});
+connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement}:{id:string;mesh:string;donor:string;placement?:boolean},token)=>{
+  await building;
+  const index=catalog,assets=ensureKitAssets(index);
+  if (id.startsWith("assembly:")) {
+    const anchor=id.slice("assembly:".length);
+    if (token.isCancellationRequested || !index.kitParts.has(anchor)) return null;
+    if (placement) {
+      const result=await assets.get({id:anchor,kind:"subassembly"});
+      return !token.isCancellationRequested && index===catalog ? assemblyPlacement(result.members) ?? null : null;
+    }
+    const thumb=await assets.get({id:anchor,kind:"subassemblyThumbnail"});
+    if (thumb.image || token.isCancellationRequested) return thumb.image;
+    return (await assets.get({id:anchor,kind:"subassemblyGeometryThumbnail"})).image ?? null;
+  }
+  let part=index.kitParts.get(id);
+  if (!part) part=[...index.kitParts.values()].find(p=>p.mesh===mesh && p.donor===donor);
+  for (let page=0;!part && !token.isCancellationRequested && assets===kitAssets && index===catalog;page++) {
+    const chunk=await assets.inventoryPage(page);
+    part=index.kitParts.get(id);
+    if (!chunk.more) break;
+  }
+  if (!part || token.isCancellationRequested || index!==catalog) return null;
+  if (placement) return assets.get({id:part.id,kind:"geometry"});
+  const painted=await assets.get({id:part.id,kind:"texturedThumbnail"});
+  if (painted.image || token.isCancellationRequested) return painted.image;
+  return (await assets.get({id:part.id,kind:"thumbnail"})).image ?? null;
+});
+connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{locale:string;vanillaOnly?:boolean},token)=>{
+  await building;
+  const index=catalog;
+  ensureKitAssets(index);
+  await expandKitTemplates(index,vanillaOnly,()=>token.isCancellationRequested || index!==catalog);
+  if (token.isCancellationRequested || index!==catalog) return [];
   const lang=locale?.toLowerCase().split("-")[0] || "en";
   const localeFolder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
   return [...index.kitParts.values()].filter(part=>!part.origin && (!vanillaOnly || part.source==="Vanilla")).map(part=>{
@@ -371,8 +437,10 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       void connection.sendProgress(progress,request.progressToken,{kind:"watch",uri}).catch(error=>connection.console.warn(String(error)));
   };
   const selecting=request.streamChoices && request.render && request.progressToken;
-  if (selecting && !token.isCancellationRequested)
-    await connection.sendProgress(progress,request.progressToken,{kind:"resolving"});
+  const stage=selecting ? async (message:string)=>{
+    if (!token.isCancellationRequested) await connection.sendProgress(progress,request.progressToken,{kind:"resolving",message});
+  } : undefined;
+  await stage?.("Resolving entity and variant…");
   const reader=request.render ? materials.forPreview(watch,meshes.previewCache) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
@@ -385,6 +453,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
+  await stage?.("Resolving model sources…");
   const sources = await entityResourceSources(doc,sourceUri,catalog,request.modelSources,options.blenderPath);
   const menu={...choices,loadout,loadouts,modelSources:sources.choices};
   if (!request.render) return menu;
@@ -399,7 +468,8 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       abort.signal.throwIfAborted();
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
-    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods);
+    await stage?.("Reading model hierarchy…");
+    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods,stage);
     scene.warnings.push(...loadoutWarnings);
     return send ? {...scene,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }
