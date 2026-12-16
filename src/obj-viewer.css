@@ -23,6 +23,10 @@ body.entity {
 .entity #mirror-controls { display:flex; gap:5px; margin:6px 0; }
 .entity #mirror-axis { flex:1; min-width:0; }
 .entity #inspection { margin:6px 0; }
+.entity #optimization { margin:6px 0; }
+.entity #optimization > div { margin:6px 0; color:var(--vscode-descriptionForeground); overflow-wrap:anywhere; }
+.entity #optimization button { display:block; width:100%; margin-top:5px; padding:4px 6px; height:auto; white-space:normal; text-align:left; }
+.entity #optimization button[aria-pressed=true] { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground); }
 .entity #inspection > :not(summary), .entity #water-inputs label { display:block; margin-top:6px; }
 .entity #water-inputs input { width:5em; float:right; }
 .entity #water-inputs label { min-height:24px; }

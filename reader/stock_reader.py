@@ -166,6 +166,60 @@ class StockArchive:
             if root.peek_name() == name:
                 return root
 
+    def reuse_metadata(self, scope, names):
+        """Return comparison keys only. A topology match alone is advisory."""
+        result = {}
+        for name in names:
+            obj = self.mesh_object(scope, name)
+            if not obj:
+                continue
+            # Include non-drawable matches to prevent falling through to
+            # another root when the primary prefab shadows a name.
+            result[name] = None
+            go = obj.read()
+            parts = {c.component.type.name: c.component for c in go.m_Component}
+            if "MeshFilter" not in parts or "MeshRenderer" not in parts:
+                continue
+            link = parts["MeshFilter"].read().m_Mesh
+            if not link.m_PathID or link.m_FileID:
+                continue
+            mesh = link.read()
+            count = sum(s.indexCount for s in mesh.m_SubMeshes)
+            if not count or any(s.topology != 0 for s in mesh.m_SubMeshes):
+                continue
+            signature = hashlib.sha256(bytes(mesh.m_IndexBuffer))
+            signature.update(repr(sorted(round(d, 4) for d in xyz(mesh.m_LocalAABB.m_Extent))).encode())
+            topology = signature.hexdigest()
+            info = result[name] = dict(topology=topology, triangles=count // 3)
+            tr = self.transform(obj)
+            if (tr.m_Children or not go.m_IsActive or len(go.m_Component) != 3
+                    or "/" in name or self.mesh_object(scope, name + "_d")
+                    or self.mesh_object(scope + "_d", name + "_d")):
+                continue
+            parent = tr.m_Father
+            if not parent.m_PathID:
+                continue
+            siblings = (self.prefabs[c.read().m_GameObject.m_PathID].peek_name()
+                        for c in parent.read().m_Children)
+            if any(s.lower().startswith((name.lower() + "_lod", name.lower() + "_d_lod")) for s in siblings):
+                continue
+            # Exclude only the serialized mesh name. This retains all vertex
+            # streams, submesh ranges, indices, bounds and streamed data IDs.
+            raw = mesh.object_reader.get_raw_data()
+            length, = struct.unpack_from("<I", raw)
+            if raw[4:4+length] != mesh.m_Name.encode("utf-8"):
+                continue
+            digest = hashlib.sha256(raw[4+((length+3) & ~3):])
+            renderer = parts["MeshRenderer"].read()
+            if not renderer.m_Enabled:
+                continue
+            digest.update(repr([(m.m_FileID, m.m_PathID) for m in renderer.m_Materials]).encode())
+            q = tr.m_LocalRotation
+            digest.update(repr((go.m_Layer, xyz(tr.m_LocalScale), q.x, q.y, q.z, q.w,
+                                renderer.m_CastShadows, renderer.m_ReceiveShadows)).encode())
+            info["exact"] = digest.hexdigest()
+        return result
+
     def mesh_owners(self, name):
         parts = name.split("/")
         owners = set()
@@ -293,6 +347,8 @@ class StockArchive:
 
     def read(self, query):
         kind, name = query["kind"], query["name"]
+        if kind == "MeshReuse":
+            return self.reuse_metadata(query["scope"], json.loads(name))
         if kind == "MeshHierarchy":
             nodes = []
             for pid in self.paths.get(query["scope"].strip("/").casefold(), ()):
