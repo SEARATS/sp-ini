@@ -378,6 +378,19 @@ export const run = async () => {
       return document.querySelector('canvas[aria-label*="Taskforce1Aircraft1"][aria-label*="Squadron2"]') && /usn_p-3c\.ini · line \d+/i.test(source) ? "verified controls" : "waiting for P-3C source";
     });
     outcomes.push("Selected the Northern Passage P-3C and its declared squadron");
+    await renderedModel(port,()=>{
+      const open=document.getElementById("open-unit-card");
+      if (!open?.offsetWidth || !document.querySelector('canvas[aria-label*="Taskforce1Aircraft1"]')) return "waiting for Unit Card button";
+      open.click();
+      return "verified controls";
+    });
+    await renderedModel(port,()=>{
+      return document.querySelector("article:not([hidden]) h1")?.textContent &&
+        document.querySelector<HTMLSelectElement>("#entity")?.value==="Taskforce1Aircraft1" &&
+        document.querySelector<HTMLSelectElement>("#appearance")?.value==="Squadron2" ? "verified controls" : "waiting for selected unit card";
+    });
+    outcomes.push("Opened the selected mission unit and squadron from Visual Preview");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await vscode.commands.executeCommand("seapower-ini.previewUnitCard",ini);
     await renderedModel(port,()=>{
       if (!document.querySelector<HTMLImageElement>("#profile")?.naturalWidth ||

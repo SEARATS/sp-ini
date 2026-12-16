@@ -4,21 +4,35 @@ import type {PreviewRequest} from "./entity-selection";
 import type {unitCard} from "./unit-card";
 
 type ResolvedCard=Exclude<Awaited<ReturnType<typeof unitCard>>,{error:string}>;
+type CardSelection=Pick<PreviewRequest,"entity"|"appearance">;
 type RequestCard=(request:PreviewRequest,token:vscode.CancellationToken)=>Promise<Awaited<ReturnType<typeof unitCard>>>;
 export function registerUnitCard(context:vscode.ExtensionContext, request:RequestCard, indexed:vscode.Event<void>) {
   const view="seapower-ini.card", dist=vscode.Uri.joinPath(context.extensionUri,"dist");
-  const open=vscode.commands.registerCommand("seapower-ini.previewUnitCard",(resource?:vscode.Uri)=>{
-    const uri=resource || vscode.window.activeTextEditor?.document.uri;
-    if (uri) return vscode.commands.executeCommand("vscode.openWith",uri,view,vscode.ViewColumn.Beside);
-  });
-  const provider=vscode.window.registerCustomEditorProvider(view,{
-    resolveCustomTextEditor(document,panel) {
+  const cards=new Map<string,{panel:vscode.WebviewPanel;show:(doc:vscode.TextDocument,selection?:CardSelection)=>void}>();
+  const open=vscode.commands.registerCommand("seapower-ini.previewUnitCard",async (resource?:vscode.Uri,selection?:CardSelection)=>{
+      const input=vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+      const uri=resource ?? (input instanceof vscode.TabInputCustom ? input.uri : vscode.window.activeTextEditor?.document.uri);
+      if (!uri || !/\.ini$/i.test(uri.path)) return;
+      const document=await vscode.workspace.openTextDocument(uri);
+      const key=uri.toString();
+      const existing=cards.get(key);
+      if (existing) return existing.show(document,selection);
+      const title="Unit Card · "+uri.path.split("/").pop();
+      const panel=vscode.window.createWebviewPanel(view,title,input ? vscode.ViewColumn.Beside : vscode.ViewColumn.Active,
+        {enableScripts:true,localResourceRoots:[dist],retainContextWhenHidden:true});
       const web=panel.webview;
-      web.options={enableScripts:true,localResourceRoots:[dist]};
-      let entity:string,appearance:string,ready=false,timer:NodeJS.Timeout,pending:vscode.CancellationTokenSource;
+      let entity=selection?.entity,appearance=selection?.appearance,ready=false,timer:NodeJS.Timeout,pending:vscode.CancellationTokenSource;
       let current=document, topics:ResolvedCard["topics"]={}, revision=0;
       const history:{doc:vscode.TextDocument;entity:string;appearance:string;tab:string}[]=[];
       let restoreTab:string;
+      cards.set(key,{panel,show(doc,next) {
+        panel.reveal();
+        if (!next && current===doc) return;
+        history.length=0;
+        current=doc; entity=next?.entity; appearance=next?.appearance;
+        restoreTab="overview"; ++revision;
+        void update();
+      }});
       function cancel() {clearTimeout(timer);pending?.cancel();pending?.dispose();pending=undefined;}
       async function update() {
         cancel();
@@ -66,16 +80,20 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
         }
         if (message.type!=="ready" && message.type!=="select") return;
         ready=true;
-        entity=message.entity; appearance=message.appearance;
+        if (message.type==="select") {
+          entity=message.entity; appearance=message.appearance;
+        }
         void update();
       });
       const edits=vscode.workspace.onDidChangeTextDocument(event=>{
-        if (!event.contentChanges.length || (event.document!==current &&
-          !Object.values(topics).some(t=>t.source?.uri===event.document.uri.toString()))) return;
+        if (!event.contentChanges.length) return;
+        const changed=event.document.uri.toString();
+        if (current.uri.toString()===changed) current=event.document;
+        else if (!Object.values(topics).some(t=>t.source?.uri===changed)) return;
         cancel(); timer=setTimeout(update,250);
       });
       const index=indexed(()=>void update());
-      panel.onDidDispose(()=>{cancel();messages.dispose();edits.dispose();index.dispose();});
+      panel.onDidDispose(()=>{cards.delete(key);cancel();messages.dispose();edits.dispose();index.dispose();});
       const nonce=randomBytes(16).toString("base64");
       const script=web.asWebviewUri(vscode.Uri.joinPath(dist,"unit-card-viewer.js"));
       web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
@@ -126,7 +144,6 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       ${["sensors","air-wing"].map(id=>`<section id="${id}" role="tabpanel" aria-labelledby="tab-${id}" hidden><dl></dl></section>`).join("")}</div>
       </article></main>
       <script nonce="${nonce}" src="${script}"></script></body></html>`;
-    }
   });
-  return vscode.Disposable.from(open,provider);
+  return vscode.Disposable.from(open,new vscode.Disposable(()=>{for (const {panel} of cards.values()) panel.dispose();}));
 }

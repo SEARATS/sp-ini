@@ -601,6 +601,7 @@ const settings: DisplaySettings = {
   elevatorStyle:saved?.elevatorStyle ?? "colored",
   meshWireframe, colliderWireframe: saved?.colliderWireframe ?? true
 };
+document.getElementById("open-unit-card")?.addEventListener("click",()=>vscode.postMessage({type:"openUnitCard"}));
 document.getElementById("open-collider-fit")?.addEventListener("click",()=>vscode.postMessage({type:"openColliderFit"}));
 const fitTool=colliderInspector(draw,frameSelected);
 if (fitTool) {
