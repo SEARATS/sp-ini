@@ -2,6 +2,12 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {kitInsertion} from "../src/kit-insert";
 import type {KitPart} from "../src/kitbash-library";
+import {assemblyPlacement} from "../src/kit-assembly-placement";
+import {entityParts} from "../src/entity-model";
+import {parse} from "../src/ini";
+import {partNode} from "../src/entity-viewer";
+import {Vector3} from "three";
+import type {KitMember} from "../src/kitbash-assets";
 const part={mesh:"Boat",root:"ship",folder:"ships/sample/",material:"grey",materialFolder:"ships/materials/",scale:"2,2,2"} as KitPart;
 function apply(text:string,eol="\n") {
   const {changes}=kitInsertion(text,part,[-0.1234567,0.25,1],eol);
@@ -24,4 +30,32 @@ test("reject ambiguous models, inconsistent counts and invalid coordinates",()=>
   for(const s of ["","[Models]\n[Models]","[Models]\nNumberOfSubmodels=5"]) assert.throws(()=>apply(s));
   assert.throws(()=>kitInsertion("[Models]",part,[0,NaN,1],"\n"));
   assert.throws(()=>kitInsertion("[Models]",{...part,mesh:"boat\nMesh=other"},[0,0,1],"\n"));
+});
+
+test("one assembly edit preserves relative poses and matches the combined ghost",()=>{
+  const frame:KitMember["chain"][number]={position:[5,6,7],scale:[2,2,2],quaternion:[0,Math.SQRT1_2,0,Math.SQRT1_2]};
+  const geometry={positions:Buffer.from(new Float32Array([1,0,0,0,1,0,0,0,1]).buffer).toString("base64"),uvs:""};
+  const members:KitMember[]=[
+    {owner:"first",part:{...part,id:"first"},geometry,chain:[frame]},
+    {owner:"first",part:{...part,id:"second",diffuse:"paint.png"},geometry,
+      chain:[frame,{position:[3,4,5],scale:[1,2,3],quaternion:[0,0,0,1]}]}
+  ];
+  const prepared=assemblyPlacement(members);
+  const text="[Models]\nNumberOfSubmodels=1\nSubModel1=boat\n[boat]\nMesh=old";
+  const {changes,name}=kitInsertion(text,prepared.references,[1,2,3],"\n");
+  const lines=text.split("\n");
+  for(const c of changes.reverse()) lines[c.line]=lines[c.line].slice(0,c.start)+c.text+lines[c.line].slice(c.start+c.length);
+  const result=lines.join("\n");
+  assert.equal(name,"Boat_2");
+  assert.ok(result.includes("NumberOfSubmodels=3\nSubModel1=boat\nSubModel2=Boat_2\nSubModel3=Boat_3"));
+  assert.ok(result.includes("[Boat_3]\nParent=Boat_2"));
+  assert.ok(result.includes("MaterialTextureDiffuse=paint.png"));
+  const [root,child]=entityParts(parse(result),new Set()).slice(-2).map(d=>partNode(d.part));
+  root.add(child);
+  const bytes=Buffer.from(prepared.geometry.positions,"base64");
+  const vertices=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
+  for (const [i,node] of [root,child].entries()) {
+    const expected=new Vector3().fromArray(vertices,i*9).add(new Vector3(-1,2,3));
+    assert.ok(node.localToWorld(new Vector3(1,0,0)).distanceTo(expected)<1e-5);
+  }
 });

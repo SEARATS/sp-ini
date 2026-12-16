@@ -1,6 +1,7 @@
 import { BufferGeometry, Group, LoadingManager, Mesh, MeshPhongMaterial, TextureLoader } from "three";
 import type { EntityChunk, EntityScene } from "./entity-model";
-import { applyEntityTexture, entityGeometry, entityTexture, partNode } from "./entity-viewer";
+import { applyEntityTexture, entityGeometry, entityTexture, partNode, primitiveShape } from "./entity-viewer";
+import {previewColors} from "./preview-colors";
 import { colorEntityMesh,previewLayer, type DisplaySettings } from "./preview-display";
 
 // Keep a completed view interactive during an edit. On first open, draw arriving assets
@@ -14,6 +15,7 @@ export class EntityStream {
   readonly buffers:BufferGeometry[] = [];
   readonly maps:ReturnType<typeof entityTexture>[] = [];
   private readonly nodes = new Map<string,Group>();
+  private readonly primitives = new Map<number,BufferGeometry>();
   private readonly surfaces = new Map<string,Mesh<BufferGeometry,MeshPhongMaterial>>();
   private readonly loader:TextureLoader;
   texturesSettled=false;
@@ -24,6 +26,31 @@ export class EntityStream {
     if (!display) return;
     for (const part of parts) this.nodes.set(part.id,partNode(part));
     for (const part of parts) (this.nodes.get(part.parent) ?? this.group).add(this.nodes.get(part.id));
+  }
+
+  showPrimitives(settings:DisplaySettings,hidden:Set<string>) {
+    if (!this.display) return 0;
+    this.group.updateMatrixWorld(true);
+    let count=0;
+    for (const part of this.parts) {
+      if (!part.primitive || this.surfaces.has(part.id)) continue;
+      const shape=primitiveShape(part,this.nodes.get(part.id),this.primitives);
+      if (this.addSurface(part,shape,settings,hidden)) count++;
+    }
+    return count;
+  }
+
+  private addSurface(part:EntityScene["parts"][number],shape:BufferGeometry,settings:DisplaySettings,hidden:Set<string>) {
+    const color=part.collider ? previewColors[part.hullCollider?"hull":part.referencedBy?.length?"object":"unassigned"] : 0xaaaaaa;
+    const surface=new Mesh(shape,new MeshPhongMaterial({color,wireframe:part.collider ? settings.colliderWireframe : settings.meshWireframe}));
+    surface.userData.partId=part.id;
+    surface.userData.meshRole=part.meshRole;
+    if (part.meshRole) colorEntityMesh(surface.material,part.meshRole,!!settings.meshColored,settings.missingTextureColor);
+    surface.layers.set(part.collider ? previewLayer.collider : previewLayer.mesh);
+    surface.visible=part.visible && !hidden.has(part.id) && (part.collider ? settings.colliders : settings.meshes);
+    this.nodes.get(part.id).add(surface);
+    this.surfaces.set(part.id,surface);
+    return surface.visible;
   }
 
   append(chunk:Exclude<EntityChunk,{kind:"parts"}>, settings:DisplaySettings, hidden:Set<string>,
@@ -37,15 +64,7 @@ export class EntityStream {
       if (!this.display) return;
       const shape=this.buffers[index] ??= entityGeometry(this.geometry[index]);
       const part=this.parts.find(p=>p.id===chunk.part);
-      const surface=new Mesh(shape,new MeshPhongMaterial({color:0xaaaaaa,wireframe:part.collider ? settings.colliderWireframe : settings.meshWireframe}));
-      surface.userData.partId=part.id;
-      surface.userData.meshRole=part.meshRole;
-      if (part.meshRole) colorEntityMesh(surface.material,part.meshRole,!!settings.meshColored,settings.missingTextureColor);
-      surface.layers.set(part.collider ? previewLayer.collider : previewLayer.mesh);
-      surface.visible=part.visible && !hidden.has(part.id) && (part.collider ? settings.colliders : settings.meshes);
-      this.nodes.get(part.id).add(surface);
-      this.surfaces.set(part.id,surface);
-      return surface.visible;
+      return this.addSurface(part,shape,settings,hidden);
     }
     if (chunk.digest || chunk.data) {
       this.textures[index]=chunk.data ?? previous.cachedTextures.get(chunk.digest);
@@ -69,6 +88,7 @@ export class EntityStream {
   dispose(transferAssets=false) {
     this.group.removeFromParent();
     this.surfaces.forEach(mesh=>mesh.material.dispose());
+    this.primitives.forEach(g=>g.dispose());
     if (!transferAssets) {
       this.buffers.forEach(g=>g.dispose());
       this.maps.forEach(t=>t.dispose());

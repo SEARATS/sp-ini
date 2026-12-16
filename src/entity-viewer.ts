@@ -212,6 +212,14 @@ export function partNode(part:EntityPart) {
   return node;
 }
 
+export function primitiveShape(part:EntityPart,node:Group,shapes:Map<number,BufferGeometry>) {
+  if (!part.primitive) return;
+  // The unit sphere has diameter 1. Tessellate from the scaled world diameter.
+  const divisions=part.primitive==="box" ? 0 : MathUtils.clamp(Math.round(node.matrixWorld.getMaxScaleOnAxis()/0.05),1,4);
+  if (!shapes.has(divisions)) shapes.set(divisions,divisions ? new OctahedronGeometry(0.5,divisions-1) : new BoxGeometry());
+  return shapes.get(divisions);
+}
+
 export function assembledEntity(scene: EntityScene, manager: LoadingManager, meshes = scene.geometry.map(entityGeometry),
     textures = scene.textures.map(t=>entityTexture(new TextureLoader(manager),t))) {
   const model = new Group();
@@ -250,18 +258,10 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     (rows.get(parent?.id) || branch).children.push(rows.get(part.id));
   }
   model.updateMatrixWorld(true);
-  const spheres = new Map<number,OctahedronGeometry>();
+  const shapes = new Map<number,BufferGeometry>();
   for (const part of scene.parts) {
     const node = nodes.get(part.id);
-    let shape = meshes[part.geometry];
-    if (part.primitive === "box") shape = new BoxGeometry();
-    if (part.primitive === "sphere") {
-      // The unit sphere has diameter 1. Use the scaled diameter in Sea Power model units.
-      const diameter = node.matrixWorld.getMaxScaleOnAxis();
-      const divisions = MathUtils.clamp(Math.round(diameter / 0.05), 1, 4);
-      if (!spheres.has(divisions)) spheres.set(divisions,new OctahedronGeometry(0.5,divisions-1));
-      shape = spheres.get(divisions);
-    }
+    const shape = primitiveShape(part,node,shapes) ?? meshes[part.geometry];
     if (!shape) continue;
     const map = textures[part.texture];
     const surface = new Mesh(shape,part.collider
