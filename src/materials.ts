@@ -223,6 +223,9 @@ class Materials {
   async tintAppearance(image, file, catalog) {
     if (!image || !file) return image;
     const {doc} = await this.materialData(file,catalog);
+    const path=doc?.sections.find(s=>/^shader$/i.test(s.name))?.keys.find(k=>/^path$/i.test(k.name))?.value;
+    // A livery replaces the diffuse pixels, not the material's explicit alpha test.
+    if (/cutout/i.test(path ?? "")) return {...diffusePreview(image,doc),cutout:true};
     return baseTint(doc) ? diffusePreview(image,doc) : image;
   }
 
