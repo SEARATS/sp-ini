@@ -1,3 +1,4 @@
+import {kitChanged,savedKey,syncPalette} from "./kit-palette";
 import type {ThumbnailNotice} from "./thumbnail-progress";
 import {inventoryParts,type KitInventory} from "./kitbash-inventory";
 import {randomBytes} from "node:crypto";
@@ -7,7 +8,7 @@ import type {KitAsset,KitMember} from "./kitbash-assets";
 import type {EntityScene} from "./entity-model";
 
 type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>;
-const savedKey="kitbash.savedMeshes";
+
 
 export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<string[] | undefined>,progress:vscode.Event<ThumbnailNotice>) {
   let panel:vscode.WebviewPanel;
@@ -33,6 +34,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         if (task.token.isCancellationRequested) return;
         parts=new Map(entries.map(part=>[part.id,part]));
         post({type:"library",entries,saved:[...saved]});
+        if (saved.size) await syncPalette(context,saved,parts);
       } catch (error) {
         if (!task.token.isCancellationRequested) post({type:"libraryError",error:String(error.message || error)});
       }
@@ -58,7 +60,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
             if (task!==load || task.token.isCancellationRequested) return;
             for (const part of inventoryParts(groups)) parts.set(part.id,part);
             post({type:"inventory",groups,metrics,more,progress});
-            if (!more) break;
+            if (!more) {if (saved.size) await syncPalette(context,saved,parts);break;}
           }
         } catch(error) {if (task===load) post({type:"inventoryError",text:error.message});}
         return;
@@ -80,7 +82,8 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       if (message.type==="forgetMissing") {
         for (const id of saved) if (!parts.has(id)) saved.delete(id);
         post({type:"saved",ids:[...saved]});
-        await context.workspaceState.update(savedKey,[...saved]);return;
+        await context.workspaceState.update(savedKey,[...saved]);
+        await syncPalette(context,saved,parts);return;
       }
       if (!part) {
         if (message.type==="asset") post({type:"asset",ticket:message.ticket,data:{error:"This part left the library."}});
@@ -91,6 +94,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         const ids=[...saved];
         post({type:"saved",ids});
         await context.workspaceState.update(savedKey,ids);
+        await syncPalette(context,saved,parts);
         return;
       }
       if (message.type==="airfieldPreview" && part.airfield) {
@@ -155,5 +159,5 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
   const similar=vscode.commands.registerCommand("seapower-ini.findSimilarMesh",args=>{
     if (typeof args?.kitbashSimilarId==="string") void panel?.webview.postMessage({type:"similar",id:args.kitbashSimilarId});
   });
-  context.subscriptions.push(command,similar,{dispose:()=>panel?.dispose()});
+  context.subscriptions.push(kitChanged,command,similar,{dispose:()=>panel?.dispose()});
 }
