@@ -1,4 +1,5 @@
 import {kitDrop} from "./kit-drop";
+import {colliderInspector} from "./collider-inspector";
 import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
 import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
@@ -623,6 +624,7 @@ function inCategory(part: PreviewPart) {
 const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
 const comparisonGold=selectionGold.clone().multiplyScalar(6);
 const optimization=document.querySelector<HTMLDetailsElement>("#optimization");
+const fitTool=colliderInspector(draw,frameSelected);
 let comparing:string[]=[],compareTarget:string;
 function refreshReuse() {
   comparing=[];
@@ -1004,6 +1006,7 @@ function render() {
     renderer.render(scene,camera);
   }
   camera.layers.set(previewLayer.mesh);
+  fitTool?.render(renderer,camera);
   editor?.render(renderer);
 }
 
@@ -1130,6 +1133,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    fitTool?.scan(next.parts,view.surfaces);
     refreshReuse();
     document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
@@ -1405,6 +1409,7 @@ window.addEventListener("message", ({ data }) => {
     releaseClip();
     editor?.loading();
     streamVersion=data.version;
+    fitTool?.reset();
     clearStream();
     if (controls) paintStream();
     revision++;
