@@ -73,7 +73,7 @@ export type EntityChunk =
   | {kind:"parts"; parts:EntityPart[]}
   | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
-export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving"} |
+export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving";message?:string} |
   {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;modelSources:import("./entity-resources").ModelSourceChoice[]}};
 export {field};
 export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
@@ -260,6 +260,16 @@ export function expandEntityIni(text: string, uri?: string) {
 }
 
 export const systemMeshKey=/^(?:mount|containerbase|(?:gun|container)\d+)$/i;
+
+// A direct INI can draw its own primitive colliders before the game index is ready.
+// Inherited definitions need the server to resolve their parents first.
+export function localColliderParts(text:string) {
+  if (!/^\s*\[colliders\]/im.test(text)) return;
+  const doc=parse(text);
+  if (doc.modifiers.length || !doc.sections.some(s=>/^models$/i.test(s.name))) return;
+  const parts=entityParts(doc,new Set()).map(d=>d.part);
+  if (parts.some(p=>p.primitive)) return parts;
+}
 
 export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>) {
   const sections = new Map(doc.sections.map(s => [s.name.toLowerCase(),s]));

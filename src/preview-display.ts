@@ -60,7 +60,7 @@ export function applyDisplay(model: Object3D, categories: Map<string, boolean>, 
     return material;
   }
   model.traverse(node => {
-    if (!("geometry" in node)) return;
+    if (!("geometry" in node) || node.userData.placementGhost) return;
     const id = node.userData.partId ?? String((node as Object3D & {ID?: number}).ID);
     if (node.userData.deckZone) {
       if (settings.deckZones && !hidden.has(id)) node.layers.set(previewLayer.zone);

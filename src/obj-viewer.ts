@@ -460,7 +460,6 @@ if (chooser) {
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
   if (chooser) updateClipPicker();
-  if (editor?.editing || playback) return;
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   const hasParticles=!!particles?.rows.size;
@@ -473,6 +472,8 @@ function syncPlayback() {
   }
   document.getElementById("particle-filter").hidden = !hasParticles;
   document.getElementById("aircraft-filter").hidden=!network?.deck.spots.some(s=>s.types.length);
+  // Editing and scrubbing pause the clock, but emitter visibility still follows the controls.
+  if (editor?.editing || playback) return;
   if (((playable && animationToggle.checked) || playingParticles || (traffic?.playable && trafficVisible())) && !document.hidden) {
     previousFrame = performance.now();
     animationFrame = requestAnimationFrame(animate);
@@ -1016,6 +1017,23 @@ function paintStream() {
   if (!paintFrame) paintFrame=requestAnimationFrame(()=>{ paintFrame=0; if (controls) render(); });
 }
 let restoreOrbit:(()=>void)|undefined;
+let streamedMeshes=0,streamedTextures=0;
+function showStream(refit=false) {
+  if (!streamFramed) {
+    streamFramed=true;
+    if (model) {
+      restoreOrbit=saveOrbit(camera,controls,bounds);
+      model.visible=false;
+    }
+    scene.add(stream.group);
+    refit=true;
+  }
+  if (refit && !streamMoved) {
+    bounds.copy(entityBounds(stream.group));
+    bounds.radius ||= 1;
+    frame();
+  } else paintStream();
+}
 function clearStream() {
   restoreOrbit?.();
   restoreOrbit=undefined;
@@ -1262,12 +1280,12 @@ try {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
 }
 
-const palette=kitDrop(canvas,camera,()=>active?.view.model,()=>streamVersion,
+const palette=kitDrop(canvas,camera,()=>active?.view.nodes.get("models"),()=>streamVersion,
   ()=>!active || !!stream || (editor?.editing && document.querySelector<HTMLSelectElement>("#edit-target").disabled),
-  message=>vscode.postMessage(message));
+  message=>vscode.postMessage(message),draw);
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
-  if (data.type==="kitPalette") {palette?.(data.items,data.enabled,data.missing);return;}
+  if (["kitPalette","kitResults","kitThumb","kitPlacement"].includes(data.type)) {palette?.(data);return;}
   if (data.type==="kitSelected") {
     selectObject(data.id,false);
     const edit=document.getElementById("edit-part");
@@ -1309,6 +1327,7 @@ window.addEventListener("message", ({ data }) => {
     const resync=()=>vscode.postMessage({type:"transformResync",version:data.version});
     if (!active || stream || data.previous!==streamVersion) {resync();return;}
     streamVersion=data.version;
+    palette?.({type:"kitCancel"});
     releaseClip();
     editor?.loading();
     const next={...active.scene,parts:updatedParts(active.scene.parts,data.changes)};
@@ -1323,6 +1342,7 @@ window.addEventListener("message", ({ data }) => {
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
     if (data.version<streamVersion) return;
+    palette?.({type:"kitCancel"});
     releaseClip();
     editor?.loading();
     streamVersion=data.version;
@@ -1331,35 +1351,43 @@ window.addEventListener("message", ({ data }) => {
     revision++;
     document.body.classList.toggle("loading", data.type === "entityLoading");
     status.textContent = data.message || (model ? "Refreshing entity…" : "Reading entity catalogue…");
+    if (data.type==="entityLoading" && controls && !model && data.parts && settings.colliders) {
+      stream=new EntityStream(data.parts,true,new LoadingManager());
+      const count=stream.showPrimitives(settings,hidden);
+      if (count) {
+        showStream();
+        status.textContent=count+" primitive colliders · Reading entity catalogue…";
+      }
+    }
     return;
   }
   if (data.type==="entityChunk") {
     if (data.version!==streamVersion || !controls) return;
     const chunk=data.chunk;
     if (chunk.kind==="parts") {
-      status.textContent="Loading geometry…";
+      const moved=streamMoved;
+      clearStream();
+      streamMoved=moved;
+      streamedMeshes=streamedTextures=0;
+      status.textContent="Loading base mesh…";
       const manager=new LoadingManager();
       const batch=stream=new EntityStream(chunk.parts,active?.id!==data.entity,manager);
       manager.onProgress=()=>{if (stream===batch && streamFramed) paintStream();};
+      if (batch.showPrimitives(settings,hidden)) showStream();
     } else if (stream) {
-      if (chunk.kind==="texture" && status.textContent!=="Applying textures…") status.textContent="Applying textures…";
+      if (chunk.kind==="texture") streamedTextures++;
+      else streamedMeshes++;
+      const part=stream.parts.find(p=>p.id===chunk.part);
+      const stage=chunk.kind==="texture"?"Applying texture":part?.collider?"Loading collider":"Loading mesh";
+      status.textContent=stage+" · "+(part?.name??chunk.part)+" · "+streamedMeshes+" meshes · "+streamedTextures+" textured";
       const visible=stream.append(chunk,settings,hidden,retained);
-      if (visible && !streamFramed) {
-        streamFramed=true;
-        if (model) {
-          restoreOrbit=saveOrbit(camera,controls,bounds);
-          model.visible=false;
-        }
-        scene.add(stream.group);
-        bounds.copy(entityBounds(stream.group));
-        bounds.radius ||= 1;
-        frame();
-      } else if (streamFramed) paintStream();
+      if (visible) showStream(chunk.part==="models");
+      else if (streamFramed) paintStream();
     }
     return;
   }
   if (data.type==="entityResolving") {
-    if (data.version===streamVersion) status.textContent="Resolving model sources…";
+    if (data.version===streamVersion) status.textContent=data.message || "Resolving model sources…";
     return;
   }
   if (data.type === "entityChoices") {

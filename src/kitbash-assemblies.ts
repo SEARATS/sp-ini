@@ -74,7 +74,7 @@ export function assemblyMembers(part:KitPart,parts:KitPart[]|Map<string,KitPart>
 function declaredMembers(part:KitPart,byId:Map<string,KitPart>) {
   return part.assembly.members.flatMap(({id,label})=>{
     const member=byId.get(id);
-    return member?.uri===part.uri ? [{label,part:member}] : [];
+    return member && member.uri===part.uri ? [{label,part:member}] : [];
   });
 }
 
