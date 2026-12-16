@@ -69,7 +69,7 @@ export function reuseActions(document:TextDocument,doc:Doc,analysis:Analysis,lin
     if (actions.some(a=>a.title===title)) continue;
     const compare="Compare "+f.source.value+" and "+f.entry.value+" in the entity preview";
     actions.push({title:compare,kind:reuseKind,command:{title:compare,command:"seapower-ini.compareMeshes",
-      arguments:[id,f.entry.section.name.toLowerCase()]}});
+      arguments:[id,f.group.ids]}});
     actions.push({title,kind:reuseKind,command:{title,command:"seapower-ini.showMeshReferences",
       arguments:[id,[f.source,...entries].map(k=>range(k))]}});
     const ignore=entries.map(k=>suppression(doc.lines[k.line],k.line,reuseCode)).filter(Boolean);
