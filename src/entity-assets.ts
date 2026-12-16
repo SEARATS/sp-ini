@@ -260,7 +260,8 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       scene.warnings=[...warnings];
       return scene;
     }
-    scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings);
+    if (!mode && /\/aircraft\//i.test(uri)) scene.aircraftClips=[];
+    scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings,scene.aircraftClips);
     scene.objects = entityObjects(doc,scene.parts,scene.elevators);
     await resolveSensorArcs(scene.objects,doc,catalog,materials);
     scene.flightDeck = flightDeckLayout(doc,scene);
