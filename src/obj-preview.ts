@@ -1,3 +1,5 @@
+import {kitPalette,kitChanged,savedKey} from "./kit-palette";
+import {kitInsertion} from "./kit-insert";
 import {mirrorEdits} from "./mirror";
 import {transformLines,updatedParts} from "./preview-transforms";
 import {editableSections,transformEdits} from "./submodel-edits";
@@ -34,7 +36,7 @@ function openSourceBeside(document, column) {
   });
 }
 
-function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>) {
+function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
@@ -246,7 +248,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
             <button id="redo-part" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" aria-label="Redo"><i class="codicon codicon-redo"></i></button>
             <button id="reset-part">Reset</button><button id="apply-part">Apply to INI</button></div>
         </div>
-      </section>` : ""}
+      </section><details id="my-kit" hidden><summary>My kit</summary><div></div><small></small></details>` : ""}
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
@@ -268,7 +270,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
       <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div></details>
       ${entityView ? `<details id="inspection"><summary>Inspect model</summary>
-        <label><input id="contrast" type="checkbox">Highlight selected surface</label>
+        <label><input id="contrast" type="checkbox" checked>Highlight selected surface</label>
         <div id="water-controls" hidden><label><input id="water" type="checkbox">Estimated waterline</label>
           <div id="water-inputs" hidden>
             <label>Speed (kn) <input type="number" min="0" value="0" id="knots"></label>
@@ -466,7 +468,34 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",version,message:error.message});
         }
       }
+      let inserted:string;
+      function sendPalette() {
+        const items=kitPalette(context).map(({id,mesh,donor})=>({id,mesh,donor}));
+        const enabled=!document.isClosed && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
+        void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.length});
+      }
+      const kitSubscription=kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(message => {
+        if (message.type==="insertKit") {
+          const fail=(message:string)=>{inserted=undefined;sendPalette();void vscode.window.showWarningMessage(message);};
+          const part=kitPalette(context).find(p=>p.id===message.id);
+          if (!part || !panel.active || document.isClosed || referenceLocked(document.uri) ||
+              !/[\\/]vessels[\\/]/i.test(document.uri.fsPath) || message.version!==serial ||
+              renderedVersion!==serial || editVersion!==document.version) {
+            fail("Wait for the current writable vessel preview to finish loading.");return;
+          }
+          try {
+            const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+            const {name,changes}=kitInsertion(document.getText(),part,message.point,eol);
+            const edit=new vscode.WorkspaceEdit();
+            for(const c of changes) edit.replace(document.uri,new vscode.Range(c.line,c.start,c.line,c.start+c.length),c.text);
+            inserted=name.toLowerCase();editVersion=-1;quickEdit=undefined;
+            void vscode.workspace.applyEdit(edit).then(ok=>{
+              if (!ok) {fail("Could not add this part.");void update();}
+            },error=>{fail(error.message);void update();});
+          } catch(error) {fail(error.message);}
+          return;
+        }
         if (message.type==="transformHistory") {
           if (!panel.active || message.version!==serial || !editable.size || editVersion!==document.version ||
               document.isClosed || referenceLocked(document.uri) || typeof message.redo!=="boolean" || historyBusy) return;
@@ -515,6 +544,8 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           const next=stagedSources.get(message.version);
           if (message.applied && next && message.version===serial) {
             renderedVersion=serial;
+            sendPalette();
+            if (inserted) {void panel.webview.postMessage({type:"kitSelected",id:inserted});inserted=undefined;}
             knownAssets=message.digests ?? [];
             sources=next;
             const key=document.uri.toString(),id=flightTarget.get(key);
@@ -557,7 +588,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         if (event.affectsConfiguration(lodSetting,document.uri)) void update();
       });
       panel.onDidDispose(()=>{
-        lodChanges.dispose();
+        lodChanges.dispose();kitSubscription.dispose();
         const key=document.uri.toString();
         if(renderedPanels.get(key)===panel) renderedPanels.delete(key);
         flightTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});

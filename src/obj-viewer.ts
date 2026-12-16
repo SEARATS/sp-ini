@@ -1,3 +1,4 @@
+import {kitDrop} from "./kit-drop";
 import {previewClips,snapshotPose} from "./preview-clips";
 import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
@@ -601,7 +602,8 @@ function inCategory(part: PreviewPart) {
   if (part.widget) return settings.objects || (settings.arcs && arcGuides.has(part.id));
   return part.collider ? settings.colliders : settings.meshes;
 }
-const contrastMaterial=new MeshBasicMaterial({color:0xff48ad,side:DoubleSide});
+const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
+const savedEmission=new Color();
 let presenting=false;
 const contrast=document.querySelector<HTMLInputElement>("#contrast");
 const present=document.querySelector<HTMLButtonElement>("#present");
@@ -883,10 +885,14 @@ function render() {
   waterline();
   const selected=!presenting && contrast?.checked && active?.view.nodes.get(pickedObject);
   const surface=selected && selected.children.find(n=>n instanceof Mesh && n.userData.partId===pickedObject && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
-  const original=surface?.material;
-  if (surface) surface.material=contrastMaterial;
+  // Keep the surface's texture, cutout mask and lighting intact.
+  const emission=surface?.material instanceof MeshPhongMaterial ? surface.material.emissive : undefined;
+  if (emission) {
+    savedEmission.copy(emission);
+    emission.add(selectionGold);
+  }
   try {renderDaylight(renderer,scene,camera);}
-  finally {if (surface) surface.material=original;}
+  finally {emission?.copy(savedEmission);}
   if (presenting) return;
   if (active && settings.deckZones) {
     camera.layers.set(previewLayer.zone);
@@ -1235,8 +1241,18 @@ try {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
 }
 
+const palette=kitDrop(canvas,camera,()=>active?.view.model,()=>streamVersion,
+  ()=>!active || !!stream || (editor?.editing && document.querySelector<HTMLSelectElement>("#edit-target").disabled),
+  message=>vscode.postMessage(message));
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
+  if (data.type==="kitPalette") {palette?.(data.items,data.enabled,data.missing);return;}
+  if (data.type==="kitSelected") {
+    selectObject(data.id,false);
+    const edit=document.getElementById("edit-part");
+    if (!editor?.editing && active?.view.nodes.has(data.id)) edit.click();
+    return;
+  }
   if (data.type==="focusFlight") {
     modeSelect.value="Flight";
     modeSelect.dispatchEvent(new Event("change"));
