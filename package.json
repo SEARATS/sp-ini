@@ -1787,6 +1787,12 @@
           "scope": "window",
           "description": "Show known Sea Power units beside numeric INI values as inlay hints."
         },
+        "seapowerIni.entityPreview.checkLods": {
+          "type": "boolean",
+          "default": false,
+          "scope": "resource",
+          "description": "Check lower-detail meshes declared by LODLevels on each entity preview refresh. Report missing meshes and large size differences in Preview notes. This can slow loading."
+        },
         "seapowerIni.obj.collapseObjectsOnOpen": {
           "type": "boolean",
           "default": true,
