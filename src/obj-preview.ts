@@ -323,6 +323,31 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       </details>
       <details id="optimization"><summary>Optimization</summary>
         <div></div>
+      </details>
+      <details id="collider-fit" hidden><summary>Collider fit</summary>
+        <label>Volume tolerance <input type="range" id="fit-tolerance" min="0" max="20" value="2" step="0.5"><span id="fit-limit">2%</span></label>
+        <output></output>
+        <div id="fit-controls" hidden>
+          <label>Mesh collider<select id="fit-target"></select></label>
+          <label>Approximation<select id="fit-mode">
+            <option value="single">Best single primitive</option>
+            <option value="1">Oriented box</option>
+            <option value="2">Up to 2 boxes</option>
+            <option value="3">Up to 3 boxes</option>
+            <option value="4">Up to 4 boxes</option>
+            <option value="6">Up to 6 boxes</option>
+            <option value="8">Up to 8 boxes</option>
+          </select></label>
+          <strong id="fit-change"></strong>
+          <div class="fit-buttons">
+            <label><input id="fit-source" type="checkbox" checked>Original</label>
+            <label><input id="fit-result" type="checkbox" checked>Fit</label>
+            <button id="fit-frame">Frame</button>
+          </div>
+          <textarea readonly rows="5" aria-label="Primitive collider INI draft"></textarea>
+          <button id="fit-copy">Copy draft</button>
+          <div id="fit-note"></div>
+        </div>
       </details>` : ""}
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details>
       ${entityView ? '<label class="tree-search"><i class="codicon codicon-search" aria-hidden="true"></i><input id="tree-search" type="search" placeholder="Filter hierarchy…" aria-label="Filter hierarchy"></label>' : ""}
