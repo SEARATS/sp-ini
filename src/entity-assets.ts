@@ -69,7 +69,7 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
 import {hullPhysics} from "./hull-lift";
 import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false) {
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
   const hover=typeof mode==="object" ? mode : undefined;
   const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
@@ -134,7 +134,6 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   async function loadGeometry(definition:typeof definitions[number]) {
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
-    scene.parts.push(part);
     if (mode==="kitbash" && part.collider) return;
     if (mode==="silhouette" && !silhouettePart(part)) return;
     if (hoverSection==="colliders" && !part.collider) return;
@@ -237,7 +236,11 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const total=onGeometry ? definitions.filter(drawable).length : 0;
     let done=0;
     onGeometry?.(done,total);
-    for (const definition of definitions) {
+    // Only change delivery order. The final hierarchy keeps the authored order.
+    scene.parts=parts;
+    const queue=emit && !mode ? [definitions[0],...definitions.filter(d=>d.part.collider),
+      ...definitions.slice(1).filter(d=>!d.part.collider)] : definitions;
+    for (const definition of queue) {
       await loadGeometry(definition);
       if (onGeometry && drawable(definition)) onGeometry(++done,total);
     }
@@ -260,16 +263,23 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       scene.warnings=[...warnings];
       return scene;
     }
+    await stage?.("Loading animations and scene objects…");
     if (!mode && /\/aircraft\//i.test(uri)) scene.aircraftClips=[];
     scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings,scene.aircraftClips);
     scene.objects = entityObjects(doc,scene.parts,scene.elevators);
     await resolveSensorArcs(scene.objects,doc,catalog,materials);
     scene.flightDeck = flightDeckLayout(doc,scene);
-    if (scene.flightDeck) scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
+    if (scene.flightDeck) {
+      await stage?.("Loading deck aircraft…");
+      scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
+    }
+    await stage?.("Loading animations and particle effects…");
     scene.spins = await entitySpins(doc,scene.parts,catalog,materials);
     scene.particles = await entityParticles(doc,stock,warnings);
+    await stage?.("Finishing materials and textures…");
     await textureWork;
     if (textureFailure) throw textureFailure;
+    if (lodChecks.length) await stage?.("Checking LOD meshes…");
     for (const check of lodChecks) await check();
     signal.throwIfAborted();
     scene.warnings = [...warnings];
