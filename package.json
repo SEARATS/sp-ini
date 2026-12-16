@@ -149,6 +149,7 @@
       {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
       {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
       { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
+      { "command": "seapower-ini.normalizeMeshes", "title": "Normalize Mesh References…", "category": "Sea Power INI" },
       {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
@@ -265,6 +266,7 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        { "command": "seapower-ini.normalizeMeshes", "when": "editorLangId == seapower-ini && !editorReadonly && editorTextFocus", "group": "seapower@1" },
         { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
         {
           "command": "seapower-ini.suppress",

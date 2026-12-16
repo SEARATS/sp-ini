@@ -621,7 +621,52 @@ function inCategory(part: PreviewPart) {
   return part.collider ? settings.colliders : settings.meshes;
 }
 const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
-const savedEmission=new Color();
+const comparisonGold=selectionGold.clone().multiplyScalar(6);
+const optimization=document.querySelector<HTMLDetailsElement>("#optimization");
+let comparing:string[]=[],compareTarget:string;
+function refreshReuse() {
+  comparing=[];
+  if (!optimization?.open) return;
+  optimization.querySelector("div").textContent="Checking mesh references…";
+  vscode.postMessage({type:"meshReuse",version:streamVersion});
+}
+if (optimization) optimization.ontoggle=()=>{
+  refreshReuse();
+  if (active) draw();
+};
+function displayReuse(summary:import("./mesh-reuse").ReuseSummary) {
+  if (!optimization?.open) return;
+  const body=optimization.querySelector("div");
+  body.replaceChildren();
+  if (!summary?.before) {
+    body.textContent="No comparable submodel meshes in this INI.";
+    return;
+  }
+  const counts=document.createElement("div");
+  counts.textContent=summary.before+" → "+summary.after+" unique submodel meshes · "+
+    summary.triangles.toLocaleString()+" → "+(summary.triangles-summary.saved).toLocaleString()+" referenced triangles";
+  counts.title="Estimated across resolved, distinct mesh references. OBJ import still builds unused objects.";
+  body.append(counts);
+  const buttons:HTMLButtonElement[]=[];
+  for (const group of summary.groups) {
+    const button=document.createElement("button");
+    buttons.push(button);
+    button.textContent=group.names.join(" ↔ ")+" · "+group.reason;
+    button.title="Highlight "+group.ids.join(", ");
+    button.setAttribute("aria-pressed","false");
+    button.onclick=()=>{
+      comparing=comparing===group.ids ? [] : group.ids;
+      for (const item of buttons) item.setAttribute("aria-pressed",String(item===button && !!comparing.length));
+      draw();
+    };
+    body.append(button);
+    if (compareTarget && group.ids.at(-1)===compareTarget) {
+      button.click();
+      button.scrollIntoView({block:"nearest"});
+    }
+  }
+  compareTarget=undefined;
+}
 let presenting=false;
 const contrast=document.querySelector<HTMLInputElement>("#contrast");
 const present=document.querySelector<HTMLButtonElement>("#present");
@@ -901,16 +946,18 @@ function render() {
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
   waterline();
-  const selected=!presenting && contrast?.checked && active?.view.nodes.get(pickedObject);
-  const surface=selected && selected.children.find(n=>n instanceof Mesh && n.userData.partId===pickedObject && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
   // Keep the surface's texture, cutout mask and lighting intact.
-  const emission=surface?.material instanceof MeshPhongMaterial ? surface.material.emissive : undefined;
-  if (emission) {
-    savedEmission.copy(emission);
-    emission.add(selectionGold);
+  const emissions=new Map<Color,Color>();
+  if (!presenting && active) for (const id of comparing.length ? comparing : contrast?.checked && pickedObject ? [pickedObject] : []) {
+    const surface=active.view.nodes.get(id)?.children.find(n=>n instanceof Mesh && n.userData.partId===id && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
+    if (!(surface?.material instanceof MeshPhongMaterial)) continue;
+    const emission=surface.material.emissive;
+    if (emissions.has(emission)) continue;
+    emissions.set(emission,emission.clone());
+    emission.add(comparing.length ? comparisonGold : selectionGold);
   }
   try {renderDaylight(renderer,scene,camera);}
-  finally {emission?.copy(savedEmission);}
+  finally {for (const [emission,saved] of emissions) emission.copy(saved);}
   if (presenting) return;
   if (active && settings.deckZones) {
     camera.layers.set(previewLayer.zone);
@@ -1083,6 +1130,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    refreshReuse();
     document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
     if (key!==layoutKey) {
@@ -1321,6 +1369,17 @@ window.addEventListener("message", ({ data }) => {
     if (orderChanged && redrawOrder) redrawOrder();
     else updateFlagRows.forEach(update => update());
     updateDisplay();
+    return;
+  }
+  if (data.type==="compareMeshes" && optimization) {
+    outline.open=true;
+    compareTarget=data.id;
+    if (optimization.open) refreshReuse();
+    else optimization.open=true;
+    return;
+  }
+  if (data.type==="meshReuse") {
+    if (data.version===streamVersion) displayReuse(data.summary);
     return;
   }
   if (data.type==="entityTransforms") {
