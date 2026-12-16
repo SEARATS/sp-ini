@@ -279,9 +279,16 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           </div>
         </div>
         <div id="clips">
-          <select id="clip" aria-label="Animation clip"></select>
+          <details id="clip-picker">
+            <summary>Animations</summary>
+            <div id="clip" role="group" aria-label="Animation clips"></div>
+          </details>
           <div id="timeline" hidden>
-            <input type="range" id="scrub" aria-label="Clip position" min="0" step="any" value="0">
+            <div class="clip-options">
+              <label><input type="checkbox" id="clip-loop" checked>Loop</label>
+              <label id="clip-sync-row" hidden><input type="checkbox" id="clip-sync">Finish together</label>
+            </div>
+            <input type="range" id="scrub" aria-label="Animation position" min="0" step="any" value="0">
             <button id="clip-play">Play</button> <button id="clip-reset">Reset</button> <output id="clip-time"></output>
           </div>
         </div>
