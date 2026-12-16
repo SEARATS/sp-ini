@@ -1,5 +1,8 @@
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {kitInsertion} from "./kit-insert";
+import type {KitHit} from "./kit-assembly-search";
+import type {PlacedMember} from "./kit-assembly-placement";
+import type {KitAsset} from "./kitbash-assets";
 import {mirrorEdits} from "./mirror";
 import {transformLines,updatedParts} from "./preview-transforms";
 import {editableSections,transformEdits} from "./submodel-edits";
@@ -16,7 +19,7 @@ import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
 import { parse,previewSourceRange,type IniSource } from "./ini";
-import type { EntityScene } from "./entity-model";
+import {localColliderParts,type EntityScene} from "./entity-model";
 import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
 import { meshFlagMatcher, meshFlagSetting } from "./mesh-flags";
@@ -36,7 +39,8 @@ function openSourceBeside(document, column) {
   });
 }
 
-function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>) {
+function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>,
+  kitRequest:<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
@@ -224,7 +228,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:5px 10px; cursor:pointer; }
       </style><link nonce="${nonce}" rel="stylesheet" href="${theme}"></head><body class="${entityView ? "entity loading" : ""}">
       <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden><i class="codicon codicon-screen-full" aria-hidden="true"></i>Fit model</button> <span role="status">${loading}</span></aside>
-      ${entityView ? `<section id="transform" hidden aria-label="Transform editor">
+      ${entityView ? `<div id="model-tools"><section id="transform" hidden aria-label="Transform editor">
         <button id="edit-part" aria-pressed="false"><i class="codicon codicon-edit"></i>Edit transforms</button>
         <div id="edit-panel" hidden>
           <select id="edit-target" aria-label="Submodel or collider"></select>
@@ -248,7 +252,30 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             <button id="redo-part" title="Redo (Ctrl+Y or Ctrl+Shift+Z)" aria-label="Redo"><i class="codicon codicon-redo"></i></button>
             <button id="reset-part">Reset</button><button id="apply-part">Apply to INI</button></div>
         </div>
-      </section><details id="my-kit" hidden><summary>My kit</summary><div></div><small></small></details>` : ""}
+      </section>
+      <section id="my-kit" hidden aria-label="My kit">
+        <header><button id="kit-toggle" aria-expanded="true" aria-controls="kit-body"><i class="codicon codicon-chevron-down"></i><span>My kit</span></button>
+          <button id="kit-add" aria-label="Open Kitbash Mesh Browser" title="Open Kitbash Mesh Browser"><i class="codicon codicon-add"></i></button></header>
+        <div id="kit-body">
+          <label><i class="codicon codicon-search"></i><input id="kit-search" type="search" placeholder="Search kit and browser…" aria-label="Search kit and browser" maxlength="120"></label>
+          <div id="kit-options">
+            <label for="kit-mode">Place</label><select id="kit-mode">
+              <option value="surface">On surface</option><option value="center">Center</option>
+            </select>
+            <label class="kit-snapping"><input type="checkbox" id="kit-snap" aria-controls="kit-targets">Snapping</label>
+            <div id="kit-targets" role="group" aria-label="Snap targets" hidden>
+              <label><input type="checkbox" value="vertex" checked>Vertices</label>
+              <label><input type="checkbox" value="edge" checked>Edge midpoints</label>
+              <label><input type="checkbox" value="face" checked>Face centers</label>
+              <label><input type="checkbox" value="hole" checked>Hole centers</label>
+              <label title="Centers of adjacent triangle pairs and the whole connected flat surface"><input type="checkbox" value="coplanar" checked>Coplanar face centers</label>
+            </div>
+          </div>
+          <div id="kit-saved"></div>
+          <section id="kit-matches" hidden><h4>Mesh Browser</h4><div></div></section>
+          <small role="status"></small>
+        </div>
+      </section></div>` : ""}
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" open><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
@@ -440,7 +467,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         // Only an acknowledged render can supply assets for the next request.
         knownAssets=[];
         try {
-          await panel.webview.postMessage({type:"entityLoading",version});
+          const parts=!resolvedParts.length ? localColliderParts(request.text) : undefined;
+          await panel.webview.postMessage({type:"entityLoading",version,parts});
           if (token.isCancellationRequested) return;
           let posted = Promise.resolve();
           const scene: EntityScene = await entityRequest(request,token,(chunk:import("./entity-model").EntityProgress)=>{
@@ -454,7 +482,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
                 modelSources=Object.fromEntries(choices.modelSources.filter(c=>c.selected).map(c=>[c.key,c.selected]));
                 await panel.webview.postMessage({type:"entityChoices",...choices,version});
               } else if (chunk.kind==="resolving") {
-                await panel.webview.postMessage({type:"entityResolving",version});
+                await panel.webview.postMessage({type:"entityResolving",version,message:chunk.message});
               } else await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
             });
           });
@@ -476,6 +504,12 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         }
       }
       let inserted:string;
+      let libraryMatches=new Map<string,KitHit>(),search:vscode.CancellationTokenSource;
+      let prepared:{id:string;references:PlacedMember[]};
+      const previews=new vscode.CancellationTokenSource();
+      let placement:vscode.CancellationTokenSource;
+      const row=(hit:KitHit)=>({id:hit.id,mesh:hit.mesh,donor:hit.donor,count:"count" in hit?hit.count:undefined});
+      const partById=(id:string)=>kitPalette(context).find(p=>p.id===id) ?? libraryMatches.get(id);
       function sendPalette() {
         const items=kitPalette(context).map(({id,mesh,donor})=>({id,mesh,donor}));
         const enabled=!document.isClosed && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
@@ -483,9 +517,56 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       const kitSubscription=kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(message => {
+        if (message.type==="kitBrowse") {
+          void vscode.commands.executeCommand("seapower-ini.openMeshBrowser");return;
+        }
+        if (message.type==="kitSearch") {
+          search?.cancel();search?.dispose();libraryMatches.clear();
+          const query=String(message.query??"").trim().slice(0,120);
+          if (!query) return;
+          const task=search=new vscode.CancellationTokenSource();
+          const saved=kitPalette(context).map(p=>p.id);
+          void (async()=>{
+            for (const inventory of [false,true]) {
+              const parts=await kitRequest<KitHit[]>("seapower/kitSearch",{query,saved,inventory,locale:vscode.env.language},task.token);
+              if (task!==search || task.token.isCancellationRequested) return;
+              // Keep first-pass hits valid while the inventory completes during a drag.
+              for (const p of parts) libraryMatches.set(p.id,p);
+              const more=!inventory && query.length>=2 && (parts.length<12 || !parts.some(p=>"count" in p));
+              void panel.webview.postMessage({type:"kitResults",ticket:message.ticket,items:parts.map(row),more});
+              if (!more) break;
+            }
+          })().catch(()=>{if (task===search && !task.token.isCancellationRequested)
+            void panel.webview.postMessage({type:"kitResults",ticket:message.ticket,items:[...libraryMatches.values()].map(row),error:true});});
+          return;
+        }
+        if (message.type==="kitPlacement") {
+          placement?.cancel();placement?.dispose();
+          const part=message.id && partById(message.id);
+          if (!part) return;
+          prepared=undefined;
+          const task=placement=new vscode.CancellationTokenSource();
+          void kitRequest<KitAsset & {references?:PlacedMember[]}>("seapower/kitPreview",{...row(part),placement:true},task.token)
+            .catch(()=>undefined).then(data=>{
+              if (task!==placement || task.token.isCancellationRequested) return;
+              if (data?.references) prepared={id:part.id,references:data.references};
+              void panel.webview.postMessage({type:"kitPlacement",ticket:message.ticket,id:part.id,
+                geometry:data?.geometry,scale:data?.scale,explicitScale:"scale" in part && !!part.scale});
+            });
+          return;
+        }
+        if (message.type==="kitThumb") {
+          const part=partById(message.id);
+          const image=part && kitRequest<string>("seapower/kitPreview",row(part),previews.token);
+          void Promise.resolve(image).catch(()=>null).then(image=>{
+            if (!previews.token.isCancellationRequested) void panel.webview.postMessage({type:"kitThumb",id:message.id,image});
+          });
+          return;
+        }
         if (message.type==="insertKit") {
           const fail=(message:string)=>{inserted=undefined;sendPalette();void vscode.window.showWarningMessage(message);};
-          const part=kitPalette(context).find(p=>p.id===message.id);
+          const hit=partById(message.id);
+          const part=!hit ? undefined : "count" in hit ? (prepared?.id===hit.id ? prepared.references : undefined) : hit;
           if (!part || !panel.active || document.isClosed || referenceLocked(document.uri) ||
               !/[\\/]vessels[\\/]/i.test(document.uri.fsPath) || message.version!==serial ||
               renderedVersion!==serial || editVersion!==document.version) {
@@ -595,6 +676,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         if (event.affectsConfiguration(lodSetting,document.uri)) void update();
       });
       panel.onDidDispose(()=>{
+        search?.cancel();search?.dispose();previews.cancel();previews.dispose();
+        placement?.cancel();placement?.dispose();
         lodChanges.dispose();kitSubscription.dispose();
         const key=document.uri.toString();
         if(renderedPanels.get(key)===panel) renderedPanels.delete(key);

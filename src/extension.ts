@@ -23,6 +23,7 @@ import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 import {registerKitbashBrowser} from "./kitbash-editor";
+import {isLooseUnitIni} from "./unit-ini-language";
 let client;
 let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
 
@@ -33,9 +34,13 @@ function registerModIniLanguage() {
     if (checked.has(editor) || doc.languageId !== "ini" || doc.uri.scheme !== "file" || !/\.ini$/i.test(doc.uri.path)) return;
     checked.add(editor);
     const workspace = vscode.workspace.getWorkspaceFolder(doc.uri);
-    if (!workspace) return;
     const associations = vscode.workspace.getConfiguration("files", doc.uri).get("associations", {});
     if (Object.keys(associations).some(pattern => vscode.languages.match({ pattern: pattern.includes("/") ? pattern : "**/" + pattern }, doc))) return;
+    if (isLooseUnitIni(doc.uri.path,doc.getText())) {
+      await vscode.languages.setTextDocumentLanguage(doc,"seapower-ini");
+      return;
+    }
+    if (!workspace) return;
     for (let dir = vscode.Uri.joinPath(doc.uri, ".."); ; dir = vscode.Uri.joinPath(dir, "..")) {
       const marker = await vscode.workspace.fs.stat(vscode.Uri.joinPath(dir, "_info.ini")).then(stat => stat.type, () => 0);
       if (marker & vscode.FileType.File) {
@@ -166,7 +171,8 @@ async function activate(context) {
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event),
+  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event,
+    (method,params,token)=>client.sendRequest(method,params,token)),
     registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
