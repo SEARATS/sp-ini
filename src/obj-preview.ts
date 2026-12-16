@@ -216,6 +216,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       .render-branch > select { justify-self:end; font-size:inherit; width:8em; height:var(--branch-height); }
       .render-branch:has(> select) > details > summary { padding-right:8.5em; }
       input[type=checkbox] { margin:0; accent-color:var(--vscode-focusBorder); }
+      #outline label:has(> input[type=checkbox]):not([hidden]) { display:inline-flex; align-items:center; gap:var(--branch-gap); }
       ${Object.entries(previewColors).map(([name,color])=>`.row.${name} { color:${color}; }`).join("\n")}
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
       button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:5px 10px; cursor:pointer; }
@@ -266,7 +267,6 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
       <div id="airPaths-filter" hidden><label><input id="airPaths" type="checkbox">Airborne paths</label></div>
       <div id="animation-filter" hidden><label><input id="animations" type="checkbox">Animations</label></div></div></details>
-      ${entityView ? '<label><input id="check-lods" type="checkbox">Check LODs on refresh</label>' : ""}
       ${entityView ? `<details id="inspection"><summary>Inspect model</summary>
         <label><input id="contrast" type="checkbox">Highlight selected surface</label>
         <div id="water-controls" hidden><label><input id="water" type="checkbox">Estimated waterline</label>
@@ -382,7 +382,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
       let resolvedParts:EntityScene["parts"]=[];
       let editVersion=-1, editable=new Map<string,IniSource>();
       let serial=0, sources = new Map<string,IniSource>();
-      let checkLods=false;
+      const lodSetting="seapowerIni.entityPreview.checkLods";
       let knownAssets:string[] = [];
       const watched=new Map<string,()=>void>();
       let quickEdit:ReturnType<typeof transformLines>;
@@ -425,6 +425,7 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         const token = source.token;
         const version=++serial, documentVersion=document.version;
         editable.clear();
+        const checkLods=vscode.workspace.getConfiguration(undefined,document.uri).get<boolean>(lodSetting,false);
         const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,loadout,modelSources,
           render:true,streamChoices:true,knownAssets,checkLods};
         // Only an acknowledged render can supply assets for the next request.
@@ -506,7 +507,6 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
           } catch(error) {fail(error.message);}
           return;
         }
-        if (message.type==="checkLods") { checkLods=message.checked===true; void update(); return; }
         if (message.type==="transformResync") {
           if (message.version===serial) void update();
           return;
@@ -553,7 +553,11 @@ function registerObjPreview(context, entityRequest, onIndexChanged: vscode.Event
         timer=setTimeout(update,350);
       });
       const indexed = onIndexChanged(()=>void update());
+      const lodChanges=vscode.workspace.onDidChangeConfiguration(event=>{
+        if (event.affectsConfiguration(lodSetting,document.uri)) void update();
+      });
       panel.onDidDispose(()=>{
+        lodChanges.dispose();
         const key=document.uri.toString();
         if(renderedPanels.get(key)===panel) renderedPanels.delete(key);
         flightTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
