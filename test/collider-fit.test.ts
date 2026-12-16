@@ -5,6 +5,12 @@ import {colliderDraft,colliderFit,type PrimitiveFit} from "../src/collider-fit";
 import {transform} from "../src/entity-viewer";
 import {entityParts} from "../src/entity-model";
 import {parse} from "../src/ini";
+import {colliderActions,colliderDiagnostics} from "../src/collider-diagnostics";
+import {Catalog} from "../src/catalog";
+import {checkIni} from "../src/analysis";
+import {defaultMissingEntries} from "../src/missing-entries";
+import {MeshFiles} from "../src/meshes";
+import type {StockAssets} from "../src/stock-assets";
 
 function contains(p:PrimitiveFit,v:Vector3) {
   const local=v.clone().sub(p.center).applyQuaternion(p.rotation.clone().invert());
@@ -23,6 +29,7 @@ test("fits translated and rotated box and round-trips the draft into mirrored pr
   const points=shape.getAttribute("position");
   const fit=colliderFit(points.array);
   assert.equal(fit.best.type,"Box");
+  assert.ok(fit.nearPerfect);
   assert.ok(fit.delta<1e-5);
   assert.ok(Math.abs(fit.volume-6)<1e-5);
   const draft=colliderDraft("Cabin",[fit.best],["Cabin_fit_1"]);
@@ -60,4 +67,42 @@ test("compound fit encloses the convex solid between vertices and reduces extra 
 test("rejects flat, empty, malformed and over-budget input",()=>{
   for (const points of [[],[1,2],[0,0,0,1,0,0,1,1,0,0,1,0],[NaN,0,1],new Float32Array(300003)])
     assert.equal(colliderFit(points),undefined);
+});
+
+test("a small missing corner fails the shape check even when volume agrees",()=>{
+  const points=[];
+  for (const x of [0,1]) for (const y of [0,1]) for (const z of [0,1])
+    if (!(x && y && z)) points.push(x,y,z);
+  const fit=colliderFit([...points,.8,1,1,1,.8,1,1,1,.8]);
+  assert.ok(fit.delta<.01);
+  assert.equal(fit.nearPerfect,false);
+});
+
+const unit="[Models]\nResourcesRoot=demo.obj\nResourcesMesh=Ship\n[Colliders]\nMeshCollider1=Cabin\nCollider1=Other\n[Other]\nCollider=Cube\n[Cabin]\nCollider=Cube";
+test("registered exact OBJ fit offers review on the authored line, never a blind replacement",async()=>{
+  const obj="o Cube\nv 0 0 0\nv 0 0 1\nv 0 1 0\nv 0 1 1\nv 1 0 0\nv 1 0 1\nv 1 1 0\nv 1 1 1\nf 1 2 4 3\nf 5 7 8 6\nf 1 5 6 2\nf 3 4 8 7\nf 1 3 7 5\nf 2 6 8 4";
+  const catalog=new Catalog(),doc=parse(unit);
+  catalog.assets.set("demo.obj",[{file:{uri:"file:///demo.obj",full:"demo.obj",source:"Workspace"}}]);
+  const meshes=new MeshFiles(()=>({version:1,getText:()=>obj}));
+  const index={checked:catalog,full:catalog,excludes:()=>false};
+  const issues=(await checkIni(doc,"file:///ship.ini",index,defaultMissingEntries,meshes)).filter(d=>d.code==="primitive-collider-fit");
+  assert.equal(issues.length,1);
+  assert.equal(issues[0].range.start.line,9);
+  assert.match(issues[0].message,/Box/);
+  const [action]=colliderActions(issues,doc,"file:///ship.ini",4);
+  assert.equal(action.edit,undefined);
+  assert.deepEqual(action.command.arguments,["file:///ship.ini",4,"cabin"]);
+  assert.deepEqual(await colliderDiagnostics(parse(unit+" ; sp-ini-ignore primitive-collider-fit"),catalog,meshes),[]);
+  assert.deepEqual(await colliderDiagnostics(doc,catalog,meshes,undefined,()=>false),[]);
+});
+
+test("packed round mesh suggests a sphere only with uniform scale",async()=>{
+  const positions=Buffer.from(new SphereGeometry(2,48,32).getAttribute("position").array.buffer).toString("base64");
+  const stock={directory:"test",read:async(kind,name,root)=>{
+    assert.deepEqual([kind,name,root],["MeshGeometry","Cube","packed"]);
+    return {positions};
+  }} as unknown as StockAssets;
+  const check=(suffix:string)=>colliderDiagnostics(parse(unit.replace("demo.obj","packed")+suffix),new Catalog(),new MeshFiles(()=>undefined),stock);
+  assert.match((await check(""))[0].message,/Sphere/);
+  assert.deepEqual(await check("\nScale=1,2,1"),[]);
 });
