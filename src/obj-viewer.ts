@@ -1,5 +1,5 @@
 import {kitDrop} from "./kit-drop";
-import {previewClips,snapshotPose} from "./preview-clips";
+import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
 import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
 import {updatedParts} from "./preview-transforms";
@@ -380,12 +380,25 @@ function animate(now:number) {
   render();
   animationFrame = requestAnimationFrame(animate);
 }
-const chooser=document.querySelector<HTMLSelectElement>("#clip");
+const chooser=document.getElementById("clip");
+const pickerDetails=document.querySelector<HTMLDetailsElement>("#clip-picker");
+const finishTogether=document.querySelector<HTMLInputElement>("#clip-sync");
+const loopClip=document.querySelector<HTMLInputElement>("#clip-loop");
 const timeline=document.getElementById("timeline");
 const slider=document.querySelector<HTMLInputElement>("#scrub");
 const play=document.getElementById("clip-play");
 let clips:ReturnType<typeof previewClips>=[];
-let restorePose:()=>void, tick=0;
+let selectedClips:typeof clips=[];
+let playback:ReturnType<typeof clipTimeline>, tick=0;
+function updateClipPicker() {
+  const disabled=!!editor?.editing || !clips.length;
+  pickerDetails.inert=disabled;
+  pickerDetails.setAttribute("aria-disabled",String(disabled));
+  if (disabled) pickerDetails.open=false;
+  pickerDetails.querySelector("summary").textContent=editor?.editing ? "Exit editing to scrub"
+    : !clips.length ? "No supported clips" : selectedClips.length ? "Animations ("+selectedClips.length+")" : "Choose animations…";
+  chooser.querySelectorAll("input").forEach((box,i)=>box.checked=selectedClips.includes(clips[i]));
+}
 function pauseClip() {
   cancelAnimationFrame(tick);
   tick=0;
@@ -393,57 +406,61 @@ function pauseClip() {
 }
 function releaseClip() {
   pauseClip();
-  restorePose?.();
-  restorePose=undefined;
+  playback?.restore();
+  playback=undefined;
+  selectedClips=[];
   if (timeline) timeline.hidden=true;
-  if (chooser) chooser.value="";
+  if (chooser) updateClipPicker();
   elevatorPanel.inert=false;
 }
 function sampleClip(t:number) {
-  const clip=clips[Number(chooser.value)];
-  slider.value=String(Math.min(clip.duration,t));
-  clip.sample(+slider.value);
-  document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+clip.duration.toFixed(2)+" s";
+  slider.value=String(Math.min(playback.duration,t));
+  playback.sample(+slider.value,finishTogether.checked);
+  document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+playback.duration.toFixed(2)+" s";
   renderer.shadowMap.needsUpdate=true;
   syncArcs();
   draw();
 }
 if (chooser) {
-  chooser.onchange=()=>{
-    const value=chooser.value;
-    releaseClip();
-    chooser.value=value;
-    if (!value) {syncPlayback(); draw();return;}
+  chooser.onchange=event=>{
+    const box=event.target as HTMLInputElement;
+    const time=playback ? +slider.value : 0;
+    pauseClip();
+    playback?.restore();
+    selectedClips=toggleClip(selectedClips,clips[Number(box.value)],box.checked);
+    playback=clipTimeline(active.view.nodes,selectedClips);
+    if (!playback) {releaseClip(); syncPlayback(); syncArcs(); draw(); return;}
+    updateClipPicker();
     cancelAnimationFrame(animationFrame);
-    const clip=clips[Number(value)];
-    restorePose=snapshotPose(active.view.nodes,clip.ids);
-    slider.max=String(clip.duration);
+    slider.max=String(playback.duration);
+    document.getElementById("clip-sync-row").hidden=selectedClips.length<2;
     timeline.hidden=false;
     elevatorPanel.inert=true;
-    sampleClip(0);
+    sampleClip(time);
   };
+  finishTogether.onchange=()=>sampleClip(+slider.value);
   slider.oninput=()=>{pauseClip();sampleClip(+slider.value);};
   play.onclick=()=>{
     if (tick) {pauseClip();return;}
-    const start=performance.now()-(+slider.value>=+slider.max ? 0 : +slider.value*1000);
+    let start=performance.now()-(+slider.value>=+slider.max ? 0 : +slider.value*1000);
     play.textContent="Pause";
     const step=(now:number)=>{
-      sampleClip(Math.max(0,(now-start)/1000));
-      if (+slider.value>=+slider.max) pauseClip();
+      const elapsed=Math.max(0,(now-start)/1000);
+      const time=clipTime(elapsed,playback.duration,loopClip.checked);
+      if (elapsed>=playback.duration) start=now-time*1000;
+      sampleClip(time);
+      if (time>=playback.duration) pauseClip();
       else tick=requestAnimationFrame(step);
     };
     tick=requestAnimationFrame(step);
   };
-  document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();draw();};
+  document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();syncArcs();draw();};
   document.getElementById("edit-part").addEventListener("click",releaseClip,true);
 }
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
-  if (chooser) {
-    chooser.disabled=!!editor?.editing || !clips.length;
-    if (chooser.options[0]) chooser.options[0].text=editor?.editing ? "Exit editing to scrub" : clips.length ? "Choose animation…" : "No supported clips";
-  }
-  if (editor?.editing || restorePose) return;
+  if (chooser) updateClipPicker();
+  if (editor?.editing || playback) return;
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   const hasParticles=!!particles?.rows.size;
@@ -1058,8 +1075,15 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     if (incoming) retained={cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
     showElevators(next,same);
-    clips=previewClips(next.elevators ?? [],view.nodes);
-    chooser.replaceChildren(new Option("Choose animation…",""),...clips.map((c,i)=>new Option(c.label,String(i))));
+    clips=previewClips(next.elevators ?? [],view.nodes,next.aircraftClips);
+    chooser.replaceChildren(...clips.map((clip,i)=>{
+      const label=document.createElement("label"), box=document.createElement("input"), duration=document.createElement("small");
+      box.type="checkbox";
+      box.value=String(i);
+      duration.textContent=clip.duration.toFixed(2)+" s";
+      label.append(box,clip.label,duration);
+      return label;
+    }));
     document.getElementById("deckZones-filter").hidden = !next.objects?.some(obj=>obj.zone);
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
@@ -1232,10 +1256,7 @@ try {
   renderer.shadowMap.autoUpdate = false;
   resize();
   window.addEventListener("resize", resize);
-  if (search) {
-    outline.addEventListener("toggle", resize);
-    if (window.innerWidth < 620) outline.open = false;
-  }
+  if (search) outline.addEventListener("toggle", resize);
   fit.addEventListener("click",()=>frame(true));
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";

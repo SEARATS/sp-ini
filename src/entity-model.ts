@@ -61,6 +61,7 @@ export interface EntityScene {
   flightDeck?:FlightDeckLayout;
   parts: EntityPart[];
   elevators?: EntityElevator[];
+  aircraftClips?: {label:string;tracks:DoorTrack[]}[];
   spins?: EntitySpin[];
   objects?: EntityObject[];
   geometry: {positions: string; uvs: string; normals?:string}[];
