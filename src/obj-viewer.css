@@ -23,8 +23,24 @@ body.entity {
 .entity #mirror-controls { display:flex; gap:5px; margin:6px 0; }
 .entity #mirror-axis { flex:1; min-width:0; }
 .entity #inspection { margin:6px 0; }
-.entity #optimization { margin:6px 0; }
-.entity #collider-fit { margin:7px 0; }
+.entity:has(#collider-fit) { --inspector-width:clamp(300px,34vw,420px); }
+.entity #collider-fit {
+  position:fixed; inset:0 auto 0 0; width:var(--inspector-width); box-sizing:border-box;
+  overflow:auto; padding:14px 16px; overflow-wrap:anywhere; background:var(--panel); border-right:1px solid var(--line);
+}
+.entity:has(#collider-fit) aside {
+  left:calc(var(--inspector-width) + var(--gutter)); max-width:calc(100vw - var(--inspector-width) - 3 * var(--gutter));
+}
+@media (max-width:619px) {
+  .entity:has(#collider-fit) { --inspector-width:0px; }
+  .entity #collider-fit { width:100%; height:40vh; border:0; border-bottom:1px solid var(--line); }
+}
+.entity #collider-fit h2 { font-size:1.15em; font-weight:600; margin:0 0 12px; }
+.entity #collider-fit #fit-copy { background:var(--vscode-button-background); color:var(--vscode-button-foreground); }
+.entity #collider-fit #fit-copy:hover { background:var(--vscode-button-hoverBackground); }
+.entity #collider-fit #fit-controls > label { margin:14px 0; }
+.entity #collider-fit textarea { display:block; margin:10px 0; }
+.entity #collider-fit #fit-note { margin-top:12px; }
 .entity #collider-fit label, .entity #collider-fit .fit-buttons { display:flex; align-items:center; gap:6px; margin:6px 0; }
 .entity #collider-fit input[type=range] { min-width:0; flex:1; }
 .entity #collider-fit #fit-controls > label { display:grid; gap:4px; }
@@ -37,9 +53,6 @@ body.entity {
 .entity #collider-fit input { margin:0; }
 .entity #collider-fit #fit-source { accent-color:#51caff; }
 .entity #collider-fit #fit-result { accent-color:#ffcc55; }
-.entity #optimization > div { margin:6px 0; color:var(--vscode-descriptionForeground); overflow-wrap:anywhere; }
-.entity #optimization button { display:block; width:100%; margin-top:5px; padding:4px 6px; height:auto; white-space:normal; text-align:left; }
-.entity #optimization button[aria-pressed=true] { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground); }
 .entity #inspection > :not(summary), .entity #water-inputs label { display:block; margin-top:6px; }
 .entity #water-inputs input { width:5em; float:right; }
 .entity #water-inputs label { min-height:24px; }

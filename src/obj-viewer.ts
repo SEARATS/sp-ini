@@ -220,6 +220,7 @@ function selectObject(id: string | undefined, reveal: boolean) {
   const selected = objectLabels.get(id);
   if (id && !selected) return;
   if (editor && !editor.pick(id)) return;
+  comparing=[];
   pickedObject=id;
   focusTraffic();
   showArcValues();
@@ -358,7 +359,7 @@ function showAircraftTypes() {
 }
 let sampleSpins:ReturnType<typeof bindEntitySpins>, animationFrame:number, previousFrame:number;
 let animationSeconds = 0;
-document.addEventListener("keydown",event=>{if (event.key==="Escape" && pickedObject) selectObject(undefined,false);});
+document.addEventListener("keydown",event=>{if (event.key==="Escape" && (pickedObject || comparing.length)) selectObject(undefined,false);});
 function animate(now:number) {
   const delta=(now-previousFrame)/1000;
   if (animationToggle.checked) animationSeconds += delta;
@@ -456,7 +457,7 @@ if (chooser) {
     tick=requestAnimationFrame(step);
   };
   document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();syncArcs();draw();};
-  document.getElementById("edit-part").addEventListener("click",releaseClip,true);
+  document.getElementById("edit-part")?.addEventListener("click",releaseClip,true);
 }
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
@@ -600,6 +601,13 @@ const settings: DisplaySettings = {
   elevatorStyle:saved?.elevatorStyle ?? "colored",
   meshWireframe, colliderWireframe: saved?.colliderWireframe ?? true
 };
+document.getElementById("open-collider-fit")?.addEventListener("click",()=>vscode.postMessage({type:"openColliderFit"}));
+const fitTool=colliderInspector(draw,frameSelected);
+if (fitTool) {
+  Object.assign(settings,{meshes:true,meshColored:false,meshWireframe:false,colliders:false,objects:false,arcs:false,
+    deckZones:false,taxiPaths:false,airPaths:false});
+  animationToggle.checked=particleToggle.checked=aircraftToggle.checked=false;
+}
 const elevatorStyle=document.querySelector<HTMLSelectElement>("#elevator-style");
 elevatorStyle.value=settings.elevatorStyle;
 elevatorStyle.onclick=event=>event.stopPropagation();
@@ -622,53 +630,8 @@ function inCategory(part: PreviewPart) {
   return part.collider ? settings.colliders : settings.meshes;
 }
 const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
+let comparing:string[]=[];
 const comparisonGold=selectionGold.clone().multiplyScalar(6);
-const optimization=document.querySelector<HTMLDetailsElement>("#optimization");
-const fitTool=colliderInspector(draw,frameSelected);
-let comparing:string[]=[],compareTarget:string;
-function refreshReuse() {
-  comparing=[];
-  if (!optimization?.open) return;
-  optimization.querySelector("div").textContent="Checking mesh references…";
-  vscode.postMessage({type:"meshReuse",version:streamVersion});
-}
-if (optimization) optimization.ontoggle=()=>{
-  refreshReuse();
-  if (active) draw();
-};
-function displayReuse(summary:import("./mesh-reuse").ReuseSummary) {
-  if (!optimization?.open) return;
-  const body=optimization.querySelector("div");
-  body.replaceChildren();
-  if (!summary?.before) {
-    body.textContent="No comparable submodel meshes in this INI.";
-    return;
-  }
-  const counts=document.createElement("div");
-  counts.textContent=summary.before+" → "+summary.after+" unique submodel meshes · "+
-    summary.triangles.toLocaleString()+" → "+(summary.triangles-summary.saved).toLocaleString()+" referenced triangles";
-  counts.title="Estimated across resolved, distinct mesh references. OBJ import still builds unused objects.";
-  body.append(counts);
-  const buttons:HTMLButtonElement[]=[];
-  for (const group of summary.groups) {
-    const button=document.createElement("button");
-    buttons.push(button);
-    button.textContent=group.names.join(" ↔ ")+" · "+group.reason;
-    button.title="Highlight "+group.ids.join(", ");
-    button.setAttribute("aria-pressed","false");
-    button.onclick=()=>{
-      comparing=comparing===group.ids ? [] : group.ids;
-      for (const item of buttons) item.setAttribute("aria-pressed",String(item===button && !!comparing.length));
-      draw();
-    };
-    body.append(button);
-    if (compareTarget && group.ids.at(-1)===compareTarget) {
-      button.click();
-      button.scrollIntoView({block:"nearest"});
-    }
-  }
-  compareTarget=undefined;
-}
 let presenting=false;
 const contrast=document.querySelector<HTMLInputElement>("#contrast");
 const present=document.querySelector<HTMLButtonElement>("#present");
@@ -1026,7 +989,7 @@ function frameSelected(node:Group) {
 }
 
 function fitExtent(extent:Sphere,direction?:Vector3) {
-  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001), (window.innerWidth - panelInset()) / window.innerHeight);
+  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001), (window.innerWidth - panelInset()) / (window.innerHeight - topInset()));
   placeOrbitCamera(camera,controls,extent.center,distance,direction);
   camera.near = Math.min(bounds.radius,distance) / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
@@ -1037,7 +1000,12 @@ function fitExtent(extent:Sphere,direction?:Vector3) {
 }
 
 // Keep the orbit target centered in the unobstructed area without resizing the canvas.
+function topInset() {
+  return fitTool && window.innerWidth < 620 ? fitTool.panel.getBoundingClientRect().bottom : 0;
+}
+
 function panelInset() {
+  if (fitTool) return window.innerWidth < 620 ? 0 : fitTool.panel.getBoundingClientRect().right;
   if (presenting || !search || !outline.open || window.innerWidth < 620) return 0;
   return outline.getBoundingClientRect().right + 14;
 }
@@ -1046,7 +1014,7 @@ function resize() {
   if (!window.innerHeight || !window.innerWidth) return;
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   const {innerWidth: width, innerHeight: height} = window;
-  camera.setViewOffset(width,height,-panelInset()/2,0,width,height);
+  camera.setViewOffset(width,height,-panelInset()/2,-topInset()/2,width,height);
   draw();
 }
 
@@ -1134,7 +1102,6 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     initializedEntity=id;
     active={id,scene:next,view};
     fitTool?.scan(next.parts,view.surfaces);
-    refreshReuse();
     document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
     if (key!==layoutKey) {
@@ -1308,7 +1275,7 @@ try {
       bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY, button: event.button
     }));
   });
-  editor=submodelEditor(camera,canvas,()=>{renderer.shadowMap.needsUpdate=true;draw();},
+  if (!fitTool) editor=submodelEditor(camera,canvas,()=>{renderer.shadowMap.needsUpdate=true;draw();},
     enabled=>{controls.enabled=enabled;},syncPlayback,id=>{
       const part=active?.scene.parts.find(p=>p.id===id);
       if (part?.collider) {
@@ -1375,15 +1342,19 @@ window.addEventListener("message", ({ data }) => {
     updateDisplay();
     return;
   }
-  if (data.type==="compareMeshes" && optimization) {
-    outline.open=true;
-    compareTarget=data.id;
-    if (optimization.open) refreshReuse();
-    else optimization.open=true;
-    return;
-  }
-  if (data.type==="meshReuse") {
-    if (data.version===streamVersion) displayReuse(data.summary);
+  if (data.type==="focusCollider") {fitTool?.focus(data.id);return;}
+  if (data.type==="compareMeshes" && !fitTool && active) {
+    comparing=data.ids;
+    const box=new Box3();
+    for (const id of comparing) {
+      const node=active.view.nodes.get(id);
+      if (node) {
+        node.updateWorldMatrix(true,true);
+        box.expandByObject(node);
+      }
+    }
+    if (!box.isEmpty()) fitExtent(box.getBoundingSphere(new Sphere()),camera.position.clone().sub(controls.target));
+    else draw();
     return;
   }
   if (data.type==="entityTransforms") {
@@ -1409,7 +1380,8 @@ window.addEventListener("message", ({ data }) => {
     releaseClip();
     editor?.loading();
     streamVersion=data.version;
-    fitTool?.reset();
+    comparing=[];
+    fitTool?.reset(data.type==="entityError" ? data.message : undefined);
     clearStream();
     if (controls) paintStream();
     revision++;

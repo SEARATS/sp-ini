@@ -1,6 +1,7 @@
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
-import {reuseActions,reuseDiagnostics,reuseKind} from "./mesh-reuse-actions";
+import {colliderActions} from "./collider-diagnostics";
+import {reuseActions,reuseKind} from "./mesh-reuse-actions";
 import {KitTemplates} from "./kit-templates";
 import {kitMatches} from "./kit-search";
 import {assemblyIndex} from "./kit-assembly-search";
@@ -24,7 +25,7 @@ import {stat} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
-import { analyze, analysisIndexes, checkIni } from "./analysis";
+import { analyze, analysisIndexes, checkGeometry, checkIni } from "./analysis";
 import { importData, importUsage } from "./import-usage";
 import { isReferenceLocked } from "./previews";
 import { StockAssets } from "./stock-assets";
@@ -109,20 +110,20 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
 connection.onNotification("seapower/previewCache", settings => meshes.previewCache.setBudgets(settings));
 connection.onNotification("seapower/gameSettings",settings=>{options.gameSettings=settings;});
 
-const reusePending=new Map<string,NodeJS.Timeout>();
-function cancelReuse(uri:string) {
-  clearTimeout(reusePending.get(uri));
-  reusePending.delete(uri);
+const geometryPending=new Map<string,NodeJS.Timeout>();
+function cancelGeometryCheck(uri:string) {
+  clearTimeout(geometryPending.get(uri));
+  geometryPending.delete(uri);
 }
 async function publish(uri:string) {
-  cancelReuse(uri);
+  cancelGeometryCheck(uri);
   const document=documents.get(uri);
   if (!document) return;
   const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
   const excluded=uri.startsWith("file:") && index.excludes(fileURLToPath(uri));
   if (!excluded) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials);
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials,"defer");
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
@@ -132,15 +133,16 @@ async function publish(uri:string) {
   if (excluded || !doc?.sections.some(s=>/^models$/i.test(s.name))) return;
   // Do not block typing, basic diagnostics, or the first preview on geometry.
   const timer=setTimeout(async ()=>{
+    const live=()=>current() && geometryPending.get(uri)===timer;
     try {
-      if (!current()) return;
-      const extra=reuseDiagnostics(uri,doc,await meshReuse(doc,index.checked,meshes,stock));
-      if (extra.length && current() && reusePending.get(uri)===timer)
-        connection.sendDiagnostics({uri,version,diagnostics:[...issues,...extra]});
-    } catch (error) { connection.console.warn("Mesh reuse analysis skipped. "+String(error)); }
-    finally { if (reusePending.get(uri)===timer) reusePending.delete(uri); }
+      await checkGeometry(doc,uri,index,meshes,stock,extra=>{
+        if (!extra.length || !live()) return;
+        issues=[...issues,...extra];
+        connection.sendDiagnostics({uri,version,diagnostics:issues});
+      },live,message=>connection.console.warn(message));
+    } finally { if (geometryPending.get(uri)===timer) geometryPending.delete(uri); }
   },450);
-  reusePending.set(uri,timer);
+  geometryPending.set(uri,timer);
 }
 
 function refresh(paths?:string[]) {
@@ -249,7 +251,7 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
     return start===end ? from<=start && start<=to : from<end && start<to;
   }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
   if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
-  return [...reuse,...actions];
+  return [...reuse,...colliderActions(context.diagnostics,doc,textDocument.uri,version),...actions];
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -454,12 +456,6 @@ connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => 
   const file = catalog.filesByUri.get(uriKey(uri)) ?? {uri,full,rel:path.basename(full)};
   return materials.preview(file,catalog,true,true);
 });
-connection.onRequest("seapower/meshReuse", async ({uri,version},token) => {
-  const doc=parsed.get(uri),index=indexes;
-  if (!doc || documents.get(uri)?.version!==version || (uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) return;
-  const {summary}=await meshReuse(doc,index.checked,meshes,stock);
-  if (!token.isCancellationRequested && doc===parsed.get(uri) && index===indexes) return summary;
-});
 connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, token) => {
   await discoverDocumentGame(request.uri);
   await building;
@@ -587,7 +583,7 @@ documents.onDidChangeContent(({ document }) => {
   publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
-  cancelReuse(document.uri);
+  cancelGeometryCheck(document.uri);
   if (document.languageId === "wavefront-obj") {
     const key = uriKey(document.uri);
     if (openModels.get(key) === document) openModels.delete(key);
