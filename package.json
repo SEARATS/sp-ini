@@ -122,6 +122,12 @@
         "priority": "option"
       },
       {
+        "viewType": "seapower-ini.colliderFit",
+        "displayName": "Sea Power Collider Fit",
+        "selector": [{ "filenamePattern": "*.[iI][nN][iI]" }],
+        "priority": "option"
+      },
+      {
         "viewType": "seapower-ini.card",
         "displayName": "Sea Power Unit Card",
         "selector": [
@@ -241,6 +247,12 @@
         "enablement": "isWindows && !remoteName"
       },
       {
+        "command": "seapower-ini.openColliderFit",
+        "title": "Open Collider Fit",
+        "category": "Sea Power INI",
+        "icon": "$(package)"
+      },
+      {
         "command": "seapower-ini.previewEntity",
         "title": "Preview Entity",
         "category": "Sea Power INI",
@@ -294,6 +306,11 @@
           "group": "navigation"
         },
         {
+          "command": "seapower-ini.openColliderFit",
+          "when": "resourceExtname =~ /[.]ini$/i && activeCustomEditorId != seapower-ini.colliderFit && (editorLangId == seapower-ini || resourcePath =~ /[\\\\\\/](vessels|aircraft|land_units|biologic|missions)[\\\\\\/]/i)",
+          "group": "seapower@2"
+        },
+        {
           "command": "seapower-ini.previewEntity",
           "when": "resourceExtname =~ /[.]ini$/i && activeCustomEditorId != seapower-ini.entity && (editorLangId == seapower-ini || resourcePath =~ /[\\\\\\/](vessels|aircraft|land_units|biologic|missions)[\\\\\\/]/i)",
           "group": "navigation"
@@ -335,6 +352,10 @@
         {
           "command": "seapower-ini.copyColliders",
           "when": "!explorerResourceIsFolder && resourceExtname =~ /[.]fbx$/i"
+        },
+        {
+          "command": "seapower-ini.openColliderFit",
+          "when": "resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"
         },
         {
           "command": "seapower-ini.previewEntity",
@@ -382,6 +403,10 @@
         {
           "command": "seapower-ini.copyColliders",
           "when": "false"
+        },
+        {
+          "command": "seapower-ini.openColliderFit",
+          "when": "resourceExtname =~ /[.]ini$/i"
         },
         {
           "command": "seapower-ini.previewEntity",

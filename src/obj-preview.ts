@@ -88,7 +88,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
     const updateModelTags = showViewer(panel, document.uri);
     pair();
   }
-  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening model…") {
+  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening model…", fitPage = false) {
     const colorKey = "seapowerIni.missingTextureColor";
     const hasProject = () => !!(vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile);
     const sendColor = () => panel.webview.postMessage({type:"missingTextureColor", project:hasProject(),
@@ -227,8 +227,35 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
       button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:5px 10px; cursor:pointer; }
       </style><link nonce="${nonce}" rel="stylesheet" href="${theme}"></head><body class="${entityView ? "entity loading" : ""}">
-      <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden><i class="codicon codicon-screen-full" aria-hidden="true"></i>Fit model</button> <span role="status">${loading}</span></aside>
-      ${entityView ? `<div id="model-tools"><section id="transform" hidden aria-label="Transform editor">
+      <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden><i class="codicon codicon-screen-full" aria-hidden="true"></i>Fit model</button>${entityView && !fitPage ? '<button id="open-collider-fit"><i class="codicon codicon-package" aria-hidden="true"></i>Collider fit</button>' : ""} <span role="status">${loading}</span></aside>
+      ${fitPage ? `<section id="collider-fit" aria-label="Collider fit">
+          <h2>Collider fit</h2>
+          <strong id="fit-summary">Loading model…</strong>
+          <label>Volume tolerance <input type="range" id="fit-tolerance" min="0" max="20" value="2" step="0.5"><span id="fit-limit">2%</span></label>
+          <output></output>
+          <div id="fit-controls" hidden>
+            <label>Mesh collider<select id="fit-target"></select></label>
+            <label>Approximation<select id="fit-mode">
+              <option value="single">Best single primitive</option>
+              <option value="1">Oriented box</option>
+              <option value="2">Up to 2 boxes</option>
+              <option value="3">Up to 3 boxes</option>
+              <option value="4">Up to 4 boxes</option>
+              <option value="6">Up to 6 boxes</option>
+              <option value="8">Up to 8 boxes</option>
+            </select></label>
+            <strong id="fit-change"></strong>
+            <div class="fit-buttons">
+              <label><input id="fit-source" type="checkbox" checked>Original</label>
+              <label><input id="fit-result" type="checkbox" checked>Fit</label>
+              <button id="fit-frame">Frame</button>
+            </div>
+            <textarea readonly rows="5" aria-label="Primitive collider INI draft"></textarea>
+            <button id="fit-copy">Copy draft</button>
+            <div id="fit-note"></div>
+          </div>
+      </section>` : ""}
+      ${entityView && !fitPage ? `<div id="model-tools"><section id="transform" hidden aria-label="Transform editor">
         <button id="edit-part" aria-pressed="false"><i class="codicon codicon-edit"></i>Edit transforms</button>
         <div id="edit-panel" hidden>
           <select id="edit-target" aria-label="Submodel or collider"></select>
@@ -277,7 +304,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         </div>
       </section></div>` : ""}
       <div id="part-tip" role="tooltip" hidden></div>
-      <details id="outline" open><summary>Model hierarchy</summary>
+      <details id="outline" ${fitPage ? "hidden" : "open"}><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>
 
       <label for="entity">Entity</label><select id="entity"></select>
@@ -320,34 +347,6 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           </div>
         </div>
         <button id="present">Presentation mode · Esc to exit</button>
-      </details>
-      <details id="optimization"><summary>Optimization</summary>
-        <div></div>
-      </details>
-      <details id="collider-fit" hidden><summary>Collider fit</summary>
-        <label>Volume tolerance <input type="range" id="fit-tolerance" min="0" max="20" value="2" step="0.5"><span id="fit-limit">2%</span></label>
-        <output></output>
-        <div id="fit-controls" hidden>
-          <label>Mesh collider<select id="fit-target"></select></label>
-          <label>Approximation<select id="fit-mode">
-            <option value="single">Best single primitive</option>
-            <option value="1">Oriented box</option>
-            <option value="2">Up to 2 boxes</option>
-            <option value="3">Up to 3 boxes</option>
-            <option value="4">Up to 4 boxes</option>
-            <option value="6">Up to 6 boxes</option>
-            <option value="8">Up to 8 boxes</option>
-          </select></label>
-          <strong id="fit-change"></strong>
-          <div class="fit-buttons">
-            <label><input id="fit-source" type="checkbox" checked>Original</label>
-            <label><input id="fit-result" type="checkbox" checked>Fit</label>
-            <button id="fit-frame">Frame</button>
-          </div>
-          <textarea readonly rows="5" aria-label="Primitive collider INI draft"></textarea>
-          <button id="fit-copy">Copy draft</button>
-          <div id="fit-note"></div>
-        </div>
       </details>` : ""}
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details>
       ${entityView ? '<label class="tree-search"><i class="codicon codicon-search" aria-hidden="true"></i><input id="tree-search" type="search" placeholder="Filter hierarchy…" aria-label="Filter hierarchy"></label>' : ""}
@@ -423,16 +422,39 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
     if (uri && /\.ini$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith",uri,entityType,vscode.ViewColumn.Beside);
   });
   const flightTarget=new Map<string,string>(), renderedPanels=new Map<string,vscode.WebviewPanel>();
-  const compareTarget=new Map<string,string>();
-  const compareMeshes=vscode.commands.registerCommand("seapower-ini.compareMeshes",async (source,id:string)=>{
+  const fitPageType="seapower-ini.colliderFit";
+  const compareTarget=new Map<string,string[]>(), fitPagePanels=new Map<string,vscode.WebviewPanel>();
+  const fitTargets=new Map<string,string>();
+  const openColliderFit=vscode.commands.registerCommand("seapower-ini.openColliderFit",(resource?:vscode.Uri)=>{
+    const input=vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    const uri=resource ?? (input instanceof vscode.TabInputCustom ? input.uri : vscode.window.activeTextEditor?.document.uri);
+    if (!uri || !/\.ini$/i.test(uri.path)) return;
+    const panel=fitPagePanels.get(uri.toString());
+    if (panel) return panel.reveal(panel.viewColumn);
+    const viewColumn=input instanceof vscode.TabInputCustom ? vscode.ViewColumn.Active : vscode.ViewColumn.Beside;
+    return vscode.commands.executeCommand("vscode.openWith",uri,fitPageType,{viewColumn,preview:false});
+  });
+  const reviewFit=vscode.commands.registerCommand("seapower-ini.reviewColliderFit",async (uri:string,version:number,id:string)=>{
     const doc=vscode.window.activeTextEditor?.document;
-    if (!doc || doc.uri.toString()!==source.uri || doc.version!==source.version || typeof id!=="string") return;
+    if (!doc || doc.uri.toString()!==uri || doc.version!==version || typeof id!=="string") return;
+    const panel=fitPagePanels.get(uri);
+    if (panel?.visible) {
+      panel.reveal(panel.viewColumn);
+      if (await panel.webview.postMessage({type:"focusCollider",id})) return;
+    }
+    fitTargets.set(uri,id);
+    try {await vscode.commands.executeCommand("seapower-ini.openColliderFit",doc.uri);}
+    catch(error) {fitTargets.delete(uri);throw error;}
+  });
+  const compareMeshes=vscode.commands.registerCommand("seapower-ini.compareMeshes",async (source,ids:string[])=>{
+    const doc=vscode.window.activeTextEditor?.document;
+    if (!doc || doc.uri.toString()!==source.uri || doc.version!==source.version || !Array.isArray(ids) || !ids.every(id=>typeof id==="string")) return;
     const panel=renderedPanels.get(source.uri);
     if (panel) {
       panel.reveal(panel.viewColumn);
-      if (await panel.webview.postMessage({type:"compareMeshes",id})) return;
+      if (await panel.webview.postMessage({type:"compareMeshes",ids})) return;
     }
-    compareTarget.set(source.uri,id);
+    compareTarget.set(source.uri,ids);
     try {await vscode.commands.executeCommand("seapower-ini.previewEntity",doc.uri);}
     catch(error) {compareTarget.delete(source.uri);throw error;}
   });
@@ -450,9 +472,11 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
     try {await vscode.commands.executeCommand("vscode.openWith",document.uri,entityType,vscode.ViewColumn.Beside);}
     catch(error) {flightTarget.delete(key);throw error;}
   });
-  const entity = vscode.window.registerCustomEditorProvider(entityType, {
+  // Both editors follow the same document, asset watches and streamed scene updates.
+  const entityProvider=(fitPage:boolean)=>vscode.window.registerCustomEditorProvider(fitPage ? fitPageType : entityType, {
     resolveCustomTextEditor(document,panel) {
       panel.webview.options = {enableScripts:true,localResourceRoots:[dist]};
+      const panels=fitPage ? fitPagePanels : renderedPanels;
       let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string;
       let modelSources:Record<string,string> = {};
       let historyBusy=false;
@@ -534,7 +558,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           for (const part of [...scene.parts,...(scene.objects || []),...(scene.particles || [])]) if (part.source) next.set(part.id,part.source);
           scene.notes?.forEach((note,i)=>note.links.forEach((link,j)=>next.set("note:"+i+":"+j,link.source)));
           stagedSources.set(version,next);
-          const parsed=referenceLocked(document.uri) ? undefined : parse(request.text);
+          const parsed=fitPage || referenceLocked(document.uri) ? undefined : parse(request.text);
           editable=parsed ? editableSections(parsed,request.uri,scene.parts) : new Map();
           if (parsed && editable.size && !loadout && !checkLods) quickEdit=transformLines(parsed,scene,editable);
           resolvedParts=scene.parts;
@@ -556,18 +580,13 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         const enabled=!document.isClosed && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
         void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.length});
       }
-      const kitSubscription=kitChanged.event(sendPalette);
+      const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(message => {
-        if (message.type==="meshReuse") {
-          const version=serial;
-          if (message.version!==version) return;
-          void kitRequest("seapower/meshReuse",{uri:document.uri.toString(),version:document.version},previews.token)
-            .catch(()=>undefined).then(summary=>{
-              if (!previews.token.isCancellationRequested && version===serial)
-                void panel.webview.postMessage({type:"meshReuse",summary,version});
-            });
+        if (!fitPage && message.type==="openColliderFit") {
+          void vscode.commands.executeCommand("seapower-ini.openColliderFit",document.uri);
           return;
         }
+        if (fitPage && !["entityRendered","openEntityPart","ready","selectEntity"].includes(message.type)) return;
         if (message.type==="kitBrowse") {
           void vscode.commands.executeCommand("seapower-ini.openMeshBrowser");return;
         }
@@ -683,17 +702,20 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           const next=stagedSources.get(message.version);
           if (message.applied && next && message.version===serial) {
             renderedVersion=serial;
-            sendPalette();
+            if (!fitPage) sendPalette();
             if (inserted) {void panel.webview.postMessage({type:"kitSelected",id:inserted});inserted=undefined;}
             knownAssets=message.digests ?? [];
             sources=next;
-            const key=document.uri.toString(),id=flightTarget.get(key);
-            renderedPanels.set(key,panel);
-            if (compareTarget.has(key)) {
-              void panel.webview.postMessage({type:"compareMeshes",id:compareTarget.get(key)});
-              compareTarget.delete(key);
+            const key=document.uri.toString();
+            panels.set(key,panel);
+            if (fitPage && fitTargets.has(key)) {
+              void panel.webview.postMessage({type:"focusCollider",id:fitTargets.get(key)});
+              fitTargets.delete(key);
+            } else if (!fitPage) {
+              const id=flightTarget.get(key),ids=compareTarget.get(key);
+              if (id) {flightTarget.delete(key);void panel.webview.postMessage({type:"focusFlight",id});}
+              if (ids) {compareTarget.delete(key);void panel.webview.postMessage({type:"compareMeshes",ids});}
             }
-            if (id) {flightTarget.delete(key);void panel.webview.postMessage({type:"focusFlight",id});}
           }
           stagedSources.delete(message.version);
           return;
@@ -733,14 +755,18 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       panel.onDidDispose(()=>{
         search?.cancel();search?.dispose();previews.cancel();previews.dispose();
         placement?.cancel();placement?.dispose();
-        lodChanges.dispose();kitSubscription.dispose();
+        lodChanges.dispose();kitSubscription?.dispose();
         const key=document.uri.toString();
-        if(renderedPanels.get(key)===panel) renderedPanels.delete(key);
-        flightTarget.delete(key);compareTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
-      showViewer(panel, document.uri);
+        if(panels.get(key)===panel) panels.delete(key);
+        if (fitPage) fitTargets.delete(key);
+        else {flightTarget.delete(key);compareTarget.delete(key);}
+        cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
+      showViewer(panel, document.uri, undefined, fitPage);
     }
   });
-  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, compareMeshes, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
+  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight,
+    compareMeshes, openColliderFit, reviewFit, entityProvider(false), entityProvider(true),
+    vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
 }
 
 export { registerObjPreview };

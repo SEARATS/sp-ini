@@ -8,9 +8,9 @@ const percent=(n:number)=>n.toLocaleString(undefined,{style:"percent",maximumFra
 const cache=new WeakMap<BufferGeometry,ColliderFit|undefined>();
 
 export function colliderInspector(draw:()=>void,frame:(node:Group)=>void) {
-  const panel=document.querySelector<HTMLDetailsElement>("#collider-fit");
+  const panel=document.getElementById("collider-fit");
   if (!panel) return;
-  const summary=panel.querySelector("summary"),message=panel.querySelector("output");
+  const summary=panel.querySelector("#fit-summary"),message=panel.querySelector("output");
   const list=panel.querySelector<HTMLSelectElement>("#fit-target"),mode=panel.querySelector<HTMLSelectElement>("#fit-mode");
   const tolerance=panel.querySelector<HTMLInputElement>("#fit-tolerance");
   const draft=panel.querySelector("textarea"),controls=panel.querySelector<HTMLElement>("#fit-controls");
@@ -37,7 +37,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group)=>void) {
   }
   function preview() {
     clear();
-    if (!panel.open || !rows.length) {draw();return;}
+    if (!rows.length) return;
     current=rows.find(r=>r.part.id===list.value) ?? rows[0];
     const {part,surface,fit}=current;
     selected=part.id;
@@ -60,14 +60,13 @@ export function colliderInspector(draw:()=>void,frame:(node:Group)=>void) {
   function update() {
     const limit=tolerance.valueAsNumber/100;
     const count=rows.filter(r=>r.fit.delta<=limit+1e-10).length;
-    summary.textContent="Collider fit · "+count+" of "+rows.length+" within "+percent(limit);
+    summary.textContent=!rows.length ? "No usable mesh colliders." : count+" of "+rows.length+" within "+percent(limit);
     message.textContent="Compared with convex mesh volume."+(skipped ? " "+skipped+" unavailable, flat or too large." : "");
     controls.hidden=!rows.length;
     list.replaceChildren(...rows.map(({part,fit})=>new Option(part.name+" · "+fit.best.type+" +"+percent(fit.delta),part.id)));
     if (rows.some(r=>r.part.id===selected)) list.value=selected;
     preview();
   }
-  panel.ontoggle=preview;
   for (const input of [list,mode,showSource,showFit]) input.onchange=preview;
   tolerance.oninput=()=>{
     panel.querySelector("#fit-limit").textContent=tolerance.value+"%";
@@ -80,23 +79,32 @@ export function colliderInspector(draw:()=>void,frame:(node:Group)=>void) {
     catch {draft.focus();draft.select();button.textContent="Press Ctrl+C";}
     window.setTimeout(()=>button.textContent="Copy draft",1500);
   };
-  function reset() {
+  function reset(error?:string) {
     window.clearTimeout(pending);
     clear();
     rows=[];skipped=0;
-    panel.hidden=true;
+    summary.textContent=error || "Loading model…";
+    message.textContent="";
     controls.hidden=true;
     list.replaceChildren();
     draft.value="";
   }
   return {
-    reset,
+    panel,reset,
+    focus(id:string) {
+      selected=id;
+      mode.value="single";
+      showSource.checked=showFit.checked=true;
+      if (list.options.length && rows.some(r=>r.part.id===id)) {
+        list.value=id;
+        preview();
+      }
+    },
     scan(parts:EntityPart[],surfaces:Map<string,Mesh>) {
       reset();
       names=parts.map(p=>p.name);
       const targets=parts.filter(p=>p.meshCollider && !p.primitive && p.meshName);
-      if (!targets.length) return;
-      panel.hidden=false;
+      if (!targets.length) {summary.textContent="No mesh colliders in this model.";return;}
       summary.textContent="Checking "+targets.length+" mesh colliders…";
       message.textContent="";
       let index=0;
@@ -119,7 +127,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group)=>void) {
       pending=window.setTimeout(step,0);
     },
     render(renderer:WebGLRenderer,camera:Camera) {
-      if (!current || !overlay.children.length || !panel.closest<HTMLDetailsElement>("#outline").open) return;
+      if (!current || !overlay.children.length) return;
       overlay.matrix.copy(current.surface.matrixWorld);
       overlay.matrixWorldNeedsUpdate=true;
       renderer.render(overlay,camera);

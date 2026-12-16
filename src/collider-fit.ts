@@ -13,6 +13,7 @@ export interface ColliderFit {
   sphere:PrimitiveFit;
   best:PrimitiveFit;
   delta:number;
+  nearPerfect:boolean;
   split:(count:number)=>{parts:PrimitiveFit[];delta:number};
 }
 
@@ -109,7 +110,19 @@ export function colliderFit(positions:ArrayLike<number>):ColliderFit|undefined {
     }
     return {parts,delta:excess(total)};
   }
-  return {volume:actual,box:chosen,sphere,best,delta:excess(volume(best)),split};
+  const delta=excess(volume(best));
+  // Volume alone misses clipped corners. For every outward hull plane,
+  // limit the primitive's support to 1% beyond the plane, relative to its
+  // radius in that direction. A thin axis matters as much as a long one.
+  const inverse=best.rotation.clone().invert();
+  const nearPerfect=delta<=.01 && hull.faces.every(face=>{
+    const n=face.normal.clone().applyQuaternion(inverse);
+    const support=best.type==="Sphere" ? radius :
+      (Math.abs(n.x)*best.size.x+Math.abs(n.y)*best.size.y+Math.abs(n.z)*best.size.z)/2;
+    const distance=face.normal.dot(face.midpoint.clone().sub(best.center));
+    return distance>=.99*support;
+  });
+  return {volume:actual,box:chosen,sphere,best,delta,nearPerfect,split};
 }
 
 // The viewer mirrors the Unity X axis. Keep the outline in preview space

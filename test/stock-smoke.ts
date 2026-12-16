@@ -323,6 +323,22 @@ export const run = async () => {
     });
     await editDoc.save(); // Only the test session's copy is writable here.
     outcomes.push("Verified brighter collider pixels and retained the zoom and collider branch across live INI edits");
+    await renderedModel(port,()=>{
+      const open=document.getElementById("open-collider-fit");
+      if (!open || !document.querySelector("canvas[data-orbit]")) return "waiting for preview toolbar";
+      if (document.querySelector("#optimization, #collider-fit")) return "analysis still embedded in preview";
+      open.click();
+      return "verified controls";
+    });
+    await renderedModel(port,()=>{
+      const fit=document.getElementById("collider-fit");
+      if (!fit || !document.getElementById("outline")?.hidden) return "waiting for Collider Fit";
+      if (!fit.querySelector("#fit-target option")) return "waiting for fitted colliders";
+      const draft=fit.querySelector("textarea").value;
+      return !fit.hidden && draft.includes("Collider=") ? "verified controls" : "missing collider draft";
+    });
+    outcomes.push("Opened Collider Fit from the preview and verified a primitive draft in its own editor");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     const aircraft = vscode.Uri.joinPath(ini,"../../aircraft/usn_f-14a_squadrons.ini");
     await vscode.commands.executeCommand("seapower-ini.previewEntity",aircraft);
     await renderedModel(port,()=>{
