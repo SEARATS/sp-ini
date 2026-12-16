@@ -41,6 +41,10 @@ body.entity {
 .entity #collider-fit #fit-controls > label { margin:14px 0; }
 .entity #collider-fit textarea { display:block; margin:10px 0; }
 .entity #collider-fit #fit-note { margin-top:12px; }
+.entity #fit-proposals { max-height:28vh; margin-top:8px; overflow:auto; }
+.entity #fit-proposals button { display:flex; justify-content:space-between; gap:8px; width:100%; height:auto; text-align:left; padding:5px; background:none; color:var(--text); border:none; }
+.entity #fit-proposals button:hover { background:var(--vscode-list-hoverBackground); }
+.entity #fit-proposals span { flex-shrink:0; color:var(--muted); }
 .entity #collider-fit label, .entity #collider-fit .fit-buttons { display:flex; align-items:center; gap:6px; margin:6px 0; }
 .entity #collider-fit input[type=range] { min-width:0; flex:1; }
 .entity #collider-fit #fit-controls > label { display:grid; gap:4px; }

@@ -1,4 +1,4 @@
-import {parse,type IniEntry,type IniSection} from "./ini";
+import {field,parse,type IniEntry,type IniSection} from "./ini";
 import type {FormSection} from "./ini-form";
 
 type Document=ReturnType<typeof parse>;
@@ -54,6 +54,41 @@ export function mergeFormColliders(doc:Document,sections:FormSection[]) {
     });
     group.colliderLists.push({kind,countLine:list.count?.line,rows});
   }
+}
+
+// Move the existing registration, including its trailing comment. Only
+// renumber keys after the removed slot, leaving all section bindings intact.
+export function replacementRegistration(doc:Document,mesh:IniEntry,eol:string) {
+  const definition=mesh.section;
+  if (!definition || !/^collider$/i.test(mesh.name) || doc.modifiers.length) return;
+  const name=definition.name;
+  // The camera locates coll_ph by mesh name. Kinematic objects use a
+  // different parent. Moving these to the primitive list changes behavior.
+  if (/^coll_ph/i.test(name) || field(definition,"parent") ||
+      !/^(false|0)$/i.test(field(definition,"kinematic")?.value ?? "false") ||
+      definition.keys.some(k=>k.source || k.repeated) ||
+      new Set(definition.keys.map(k=>k.name.toLowerCase())).size!==definition.keys.length ||
+      doc.entries.some(k=>/^(resources|assetbundle)meshhullcollider$/i.test(k.name) &&
+        [mesh.value,name].some(n=>n.toLowerCase()===k.value.toLowerCase()))) return;
+  const section=owner(doc);
+  if (!section) return;
+  const meshes=inventory(section,"MeshCollider"),primitive=inventory(section,"Collider");
+  if (!meshes || !primitive) return;
+  const matches=(k:IniEntry)=>k.value.toLowerCase()===name.toLowerCase();
+  const source=meshes.entries.filter(matches);
+  if (source.length!==1 || primitive.entries.some(matches)) return;
+  const entry=source[0],line=doc.lines[entry.line];
+  const edits=colliderEdits(doc,{kind:"unlinkCollider",list:"MeshCollider",line:section.line,index:meshes.entries.indexOf(entry)},eol);
+  const dest=primitive.entries.at(-1) ?? primitive.count ?? section;
+  const raw=doc.lines[dest.line],indent=line.slice(0,entry.start);
+  let text=primitive.count ? "" : eol+indent+"NumberOfColliders=1";
+  if (primitive.count) {
+    const k=primitive.count;
+    edits.push({line:k.line,start:k.valueStart,endLine:k.line,end:k.valueStart+k.value.length,text:String(primitive.entries.length+1)});
+  }
+  text+=eol+indent+"Collider"+(primitive.entries.length+1)+line.slice(entry.start+entry.name.length);
+  edits.push({line:dest.line,start:raw.length,endLine:dest.line,end:raw.length,text});
+  return edits;
 }
 
 export function colliderEdits(doc:Document,action:ColliderAction,eol:string) {
