@@ -24,6 +24,19 @@ body.entity {
 .entity #mirror-axis { flex:1; min-width:0; }
 .entity #inspection { margin:6px 0; }
 .entity #optimization { margin:6px 0; }
+.entity #collider-fit { margin:7px 0; }
+.entity #collider-fit label, .entity #collider-fit .fit-buttons { display:flex; align-items:center; gap:6px; margin:6px 0; }
+.entity #collider-fit input[type=range] { min-width:0; flex:1; }
+.entity #collider-fit #fit-controls > label { display:grid; gap:4px; }
+.entity #collider-fit :is(select,textarea) { box-sizing:border-box; width:100%; min-width:0; }
+.entity #collider-fit :is(output,#fit-note) { display:block; color:var(--muted); font-size:0.94em; margin:6px 0; }
+.entity #collider-fit textarea { padding:6px; resize:vertical; color:var(--vscode-input-foreground); background:var(--vscode-input-background); border:1px solid var(--input-border); font-family:var(--vscode-editor-font-family); }
+.entity #collider-fit .fit-buttons { flex-wrap:wrap; justify-content:space-between; }
+.entity #collider-fit button { background:var(--vscode-button-secondaryBackground); color:var(--vscode-button-secondaryForeground); cursor:pointer; }
+.entity #collider-fit button:hover { background:var(--vscode-button-secondaryHoverBackground); }
+.entity #collider-fit input { margin:0; }
+.entity #collider-fit #fit-source { accent-color:#51caff; }
+.entity #collider-fit #fit-result { accent-color:#ffcc55; }
 .entity #optimization > div { margin:6px 0; color:var(--vscode-descriptionForeground); overflow-wrap:anywhere; }
 .entity #optimization button { display:block; width:100%; margin-top:5px; padding:4px 6px; height:auto; white-space:normal; text-align:left; }
 .entity #optimization button[aria-pressed=true] { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground); }

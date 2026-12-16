@@ -53,6 +53,8 @@ export interface EntityPart {
   meshRole?: PreviewColor;
   referencedBy?: string[];
   hullCollider?: boolean;
+  meshCollider?: boolean;
+  kinematic?: boolean;
 }
 export interface EntityScene {
   hull?:ReturnType<typeof import("./hull-lift").hullPhysics>;
@@ -278,7 +280,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
   const hull = field(models,"resourcesmesh") || field(models,"mesh") || field(models,"assetbundlemesh");
   const hullColliders = new Set(models.keys.filter(key=>/^(resources|assetbundle)meshhullcollider$/i.test(key.name))
     .map(key=>key.value.toLowerCase()));
-  const list = [{section: models, root: true, collider: false}];
+  const list = [{section: models, root: true, collider: false,meshCollider:false}];
   const seen = new Set([models.name.toLowerCase()]);
   for (const [section, keys, collider] of [
     [sections.get("submodels") || models, sections.has("submodels") ? /./ : /^submodel(?:\d|_)/i, false],
@@ -289,11 +291,11 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     if (seen.has(id)) continue;
     seen.add(id);
     const target = sections.get(id);
-    if (target) list.push({section:target, root:false, collider});
+    if (target) list.push({section:target, root:false, collider,meshCollider:collider && /^meshcollider\d+$/i.test(entry.name)});
     else warnings.add("Missing section ["+entry.value+"]");
   }
   const {late}=submodelOrder(doc);
-  const parts = list.map(({section,root,collider}) => {
+  const parts = list.map(({section,root,collider,meshCollider}) => {
     const mesh = root ? hull : field(section,collider ? "collider" : "mesh");
     const shape = collider && (mesh?.value || "Box").toLowerCase();
     const parent = field(section,"parent")?.value.toLowerCase();
@@ -316,6 +318,10 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     };
     if (section.source && section.keys.some(k=>k.source && k.source.uri!==section.source.uri)) part.inheritedKeys=true;
     if (/^false$/i.test(field(section,"castshadows")?.value || "")) part.castShadows = false;
+    if (meshCollider) {
+      part.meshCollider=true;
+      if (/^true$/i.test(field(section,"kinematic")?.value ?? "")) part.kinematic=true;
+    }
     if (collider) part.hullCollider = [section.name,mesh?.value].some(name => name &&
       (hullColliders.has(name.toLowerCase()) || /(?:^|[^a-z]|collider|coll|col)hull(?:$|[^a-z]|col)/i.test(name)));
     return {part, mesh, material:field(section,root ? "resourcesmaterial" : "material") || (root && field(section,"assetbundlematerial")) || undefined};
