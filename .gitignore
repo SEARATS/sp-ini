@@ -21,3 +21,6 @@ release/
 
 src/Hotreload/bin/
 src/Hotreload/obj/
+
+!docs/screenshots/*.png
+!docs/screenshots/*.gif

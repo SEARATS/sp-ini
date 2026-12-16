@@ -66,6 +66,40 @@ To comment out or restore a whole section, including its header, right-click any
 
 ## Screenshots
 
+### Kitbash Mesh Browser
+
+| Browse textured hulls | Filter submeshes by part type |
+| --- | --- |
+| [![Stock hulls in the Kitbash Mesh Browser](docs/screenshots/mesh-browser.png)](docs/screenshots/mesh-browser.png) | [![Boat meshes with included and excluded tags](docs/screenshots/mesh-filters.png)](docs/screenshots/mesh-filters.png) |
+| **Compare turrets and launchers** | **Inspect a donor** |
+| [![A turret stack expanded to show its parts and donor instances](docs/screenshots/subassemblies.png)](docs/screenshots/subassemblies.png) | [![Boats selected on a Spruance-class destroyer](docs/screenshots/donor-inspection.png)](docs/screenshots/donor-inspection.png) |
+
+Search for Spruance, filter by nation, open a hull and select a part.
+
+[![Finding and selecting a reusable part in the mesh browser](docs/screenshots/mesh-walkthrough.gif)](docs/screenshots/mesh-walkthrough.gif)
+
+### Editing in 3D
+
+A visual kitbash on a copy of the Kidd-class INI replaces the forward gun model with a five-part ASROC assembly from a Spruance-class destroyer.
+
+[![The Kidd-class INI beside the selected assembly and move gizmo](docs/screenshots/ini-editor.png)](docs/screenshots/ini-editor.png)
+
+Hide the original model one piece at a time, then move the complete assembly onto the empty deck.
+
+[![Transforming the assembly in the 3D editor](docs/screenshots/kitbash-editing.gif)](docs/screenshots/kitbash-editing.gif)
+
+### Aircraft previews
+
+Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.
+
+[![Two stock F-14A loadouts side by side](docs/screenshots/loadouts.png)](docs/screenshots/loadouts.png)
+
+Scrub through the F-14A's landing gear animation. This demo uses a preview-only INI that binds the stock gear sequences to the door clip controls.
+
+[![Scrubbing the F-14A landing gear through retraction and extension](docs/screenshots/gear-scrubbing.gif)](docs/screenshots/gear-scrubbing.gif)
+
+### Spruance VLS previews
+
 The examples use the stock Spruance VLS destroyer. Select a screenshot to view it at full size.
 
 | Entity previews and tooltips | INI navigation |

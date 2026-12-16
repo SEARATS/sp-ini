@@ -85,7 +85,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     for (const {part,mesh} of definitions) {
       signal.throwIfAborted();
       const parent=worldScales.get(part.parent) ?? [1,1,1];
-      if (mesh && !part.collider && !field(mesh.section,"scale") && !/^dummy$/i.test(mesh.value)) {
+      if (mesh && !part.collider && (part.id==="models" || !field(mesh.section,"scale")) && !/^dummy$/i.test(mesh.value)) {
         const roots=modelResources(mesh.section,models);
         for (const root of roots) {
           if (resources.groups.has(root.key)) {
@@ -220,7 +220,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       }
       let texture:EntityScene["textures"][number];
       if (image) {
-        const opaque = !!override && usesHullMaterial;
+        const opaque = !!override && usesHullMaterial && !image.cutout;
         const digest = createHash("sha256").update(image.data).digest("hex");
         texture = await meshes.previewCache.textures.get(["texture",image.width,image.height,opaque,digest],async()=>previewTexture(image,opaque));
       }
