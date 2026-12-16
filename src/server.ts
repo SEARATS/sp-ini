@@ -1,6 +1,6 @@
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
-import {colliderActions} from "./collider-diagnostics";
+import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
 import {reuseActions,reuseKind} from "./mesh-reuse-actions";
 import {KitTemplates} from "./kit-templates";
 import {kitMatches} from "./kit-search";
@@ -236,14 +236,21 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
   const rewrite=!context.only || context.only.some(k=>k==="refactor" || k==="refactor.rewrite");
   const move=rewrite && moveMainMesh(document,doc,range.start.line,versionedEdits);
   const reuseOnly=context.only?.includes(reuseKind);
-  if (context.only && !context.only.includes("quickfix") && !reuseOnly) return move ? [move] : [];
+  const replaceOnly=context.only?.includes(replaceKind);
+  if (context.only && !context.only.includes("quickfix") && !reuseOnly && !replaceOnly) return move ? [move] : [];
   const lines=new Set(context.diagnostics.filter(d=>d.code===reuseCode).map(d=>d.range.start.line));
   if (reuseOnly) lines.add(range.start.line);
   const version=document.version, index=indexes;
-  const reuse=lines.size && !(textDocument.uri.startsWith("file:") && index.excludes(fileURLToPath(textDocument.uri))) ?
+  const excluded=textDocument.uri.startsWith("file:") && index.excludes(fileURLToPath(textDocument.uri));
+  const reuse=lines.size && !excluded && !replaceOnly ?
     reuseActions(document,doc,await meshReuse(doc,index.checked,meshes,stock),lines,versionedEdits) : [];
+  const review=colliderActions(context.diagnostics,doc,textDocument.uri,version);
+  const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
+  const replacement=!reuseOnly && !excluded && (replaceOnly || review.length) && range.start.line===range.end.line ?
+    await replaceCollider(document,doc,range.start.line,index.checked,meshes,packed,versionedEdits) : undefined;
   if (index!==indexes || version!==document.version || doc!==parsed.get(textDocument.uri)) return [];
   if (reuseOnly) return reuse;
+  if (replaceOnly) return replacement ? [replacement] : [];
   const start=document.offsetAt(range.start),end=document.offsetAt(range.end);
   const actions=context.diagnostics.filter(d=>{
     if (d.code!=="missing-reference") return true;
@@ -251,7 +258,7 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
     return start===end ? from<=start && start<=to : from<end && start<to;
   }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
   if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
-  return [...reuse,...colliderActions(context.diagnostics,doc,textDocument.uri,version),...actions];
+  return [...reuse,...(replacement ? [replacement] : []),...review,...actions];
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));

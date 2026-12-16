@@ -231,6 +231,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       ${fitPage ? `<section id="collider-fit" aria-label="Collider fit">
           <h2>Collider fit</h2>
           <strong id="fit-summary">Loading model…</strong>
+          <label><input id="fit-hide-matches" type="checkbox" checked>Hide near-perfect matches from the list (1%)</label>
           <label>Volume tolerance <input type="range" id="fit-tolerance" min="0" max="20" value="2" step="0.5"><span id="fit-limit">2%</span></label>
           <output></output>
           <div id="fit-controls" hidden>
@@ -245,6 +246,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               <option value="8">Up to 8 boxes</option>
             </select></label>
             <strong id="fit-change"></strong>
+            <div id="fit-proposals" hidden></div>
             <div class="fit-buttons">
               <label><input id="fit-source" type="checkbox" checked>Original</label>
               <label><input id="fit-result" type="checkbox" checked>Fit</label>
