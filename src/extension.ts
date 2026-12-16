@@ -158,6 +158,15 @@ async function activate(context) {
   gameSettings=await gameSettingsController();
   context.subscriptions.push(gameSettings);
   context.subscriptions.push(registerMaterialAlignment());
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.normalizeMeshes",()=>
+    vscode.commands.executeCommand("editor.action.codeAction",{kind:"quickfix.seapower.meshReuse",apply:"never"})),
+    vscode.commands.registerCommand("seapower-ini.showMeshReferences",(id,ranges)=>{
+      const editor=vscode.window.activeTextEditor;
+      if (!editor || editor.document.uri.toString()!==id.uri || editor.document.version!==id.version) return;
+      const uri=editor.document.uri;
+      const locations=ranges.map(({start,end})=>new vscode.Location(uri,new vscode.Range(start.line,start.character,end.line,end.character)));
+      return vscode.commands.executeCommand("editor.action.showReferences",uri,editor.selection.active,locations);
+    }));
   context.subscriptions.push(reloadModels);
   registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);

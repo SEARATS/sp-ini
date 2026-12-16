@@ -8,6 +8,7 @@ import { Materials, diffusePreview } from "./materials";
 import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
+export type StockReuse=Record<string,{topology:string;triangles:number;exact?:string}|null>;
 type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
 export interface StockMeshNode {
   path:string; name:string; parent:number; drawable:boolean;
@@ -25,7 +26,7 @@ export function stockHierarchies(stock:StockAssets) {
     return roots.get(stem);
   };
 }
-type StockTypes = { MeshInventoryPage:{models:StockTypes["MeshInventory"];total:number;next:number|null}, MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+type StockTypes = { MeshReuse:StockReuse, MeshInventoryPage:{models:StockTypes["MeshInventory"];total:number;next:number|null}, MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
 
 export class StockAssets {
   directory?: string;

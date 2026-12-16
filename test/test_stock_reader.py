@@ -20,6 +20,35 @@ class RotationMatching(unittest.TestCase):
 
 
 class ResourceLookup(unittest.TestCase):
+    def test_reuse_requires_matching_serialized_mesh_and_leaf_renderer(self):
+        archive = StockArchive.__new__(StockArchive)
+        def ref(value):
+            return SimpleNamespace(read=lambda: value, m_PathID=1, m_FileID=0)
+        xyz = SimpleNamespace(x=1, y=1, z=1, w=1)
+        tr = SimpleNamespace(m_Children=[], m_LocalRotation=xyz, m_LocalScale=xyz,
+                             m_Father=ref(SimpleNamespace(m_Children=[])))
+        archive.transform = lambda obj: tr
+        def mesh(name):
+            tail = b"changed" if name == "C" else b"same"
+            data = SimpleNamespace(m_Name=name, m_SubMeshes=[SimpleNamespace(indexCount=3, topology=0)],
+                m_IndexBuffer=[0, 1, 2], m_LocalAABB=SimpleNamespace(m_Extent=xyz),
+                object_reader=SimpleNamespace(get_raw_data=lambda: b"\x01\0\0\0"+name.encode()+b"\0\0\0"+tail))
+            parts = []
+            for kind, item in [("Transform", tr), ("MeshFilter", SimpleNamespace(m_Mesh=ref(data))),
+                               ("MeshRenderer", SimpleNamespace(m_Materials=[], m_Enabled=True,
+                                                                m_CastShadows=True, m_ReceiveShadows=True))]:
+                link = ref(item)
+                link.type = SimpleNamespace(name=kind)
+                parts.append(SimpleNamespace(component=link))
+            return ref(SimpleNamespace(m_Component=parts, m_IsActive=True, m_Layer=1))
+        archive.mesh_object = lambda scope, name: mesh(name) if name in ("A", "B", "C") else None
+        result = archive.reuse_metadata("root", ["A", "B", "C"])
+        self.assertEqual(result["A"]["exact"], result["B"]["exact"])
+        self.assertNotEqual(result["A"]["exact"], result["C"]["exact"])
+        self.assertEqual(set(result["A"]), {"triangles", "exact", "topology"})
+        tr.m_Children = [1]
+        self.assertNotIn("exact", archive.reuse_metadata("root", ["A"])["A"])
+
     def test_inventory_can_resume_at_a_page_boundary(self):
         archive = StockArchive.__new__(StockArchive)
         archive.prefab_paths = {n:[str(n)] for n in range(193)}
