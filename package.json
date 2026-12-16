@@ -234,6 +234,12 @@
         "category": "Sea Power INI"
       },
       {
+        "command": "seapower-ini.openInGame",
+        "category": "Sea Power INI",
+        "title": "Open in Game",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
         "command": "seapower-ini.previewEntity",
         "title": "Preview Entity",
         "category": "Sea Power INI",
@@ -297,6 +303,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
         { "command": "seapower-ini.editForm", "when": "!explorerResourceIsFolder && resourceExtname =~ /[.]ini$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
@@ -337,6 +344,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i"},
         {"command":"seapower-ini.findSimilarMesh","when":"false"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
         {"command":"seapower-ini.promoteFormHeader","when":"false"},
@@ -531,6 +539,12 @@
           "minimum": 0,
           "default": 256,
           "description": "Disk space in MiB for cached texture previews. Set to 0 to disable this cache."
+        },
+        "seapowerIni.gameCliPath": {
+          "type": "string",
+          "scope": "machine",
+          "default": "",
+          "description": "Absolute path to seapower-cli.exe for Open in Game. Requires a running Sea Power Game Bridge."
         },
         "seapowerIni.blenderPath": {
           "type": "string",
