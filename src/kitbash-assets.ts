@@ -569,7 +569,7 @@ export class KitAssets {
       const override=request.appearanceTexture && await this.appearance(part,request.appearanceTexture);
       const {maps,groups,error}:SurfacePaint=override ? {maps:[override]} : await this.paint(part);
       const alpha=maps.map(image=>{
-        if (override && request.opaque) return "opaque";
+        if (override && request.opaque && !("cutout" in override && override.cutout)) return "opaque";
         let mode:"opaque"|"cutout"="opaque";
         for (let i=3;i<(image?.data.length??0);i+=4) {
           const a=image.data[i];if (a>0 && a<255) return "blend";if (!a) mode="cutout";

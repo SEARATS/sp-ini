@@ -31,19 +31,24 @@ async function readObjNames(file:string, text?:string) {
   return names;
 }
 
-function parseObj(text: string, groupObjects = false) {
+function parseObj(text: string, mode: "objects" | "groups" | "game" = "objects") {
   const vertices = [], normals = [], uvs = [], objects = [], libraries = [];
   let object, material;
   const groups = new Map<string, typeof object>();
   let activeGroups = [];
   for (const [line, raw] of text.split(/\r\n|\n|\r/).entries()) {
     const data = raw.split("#", 1)[0].trim();
-    if (!groupObjects && /^o(?:\s|$)/.test(data)) {
+    if ((mode === "objects" && /^o(?:\s|$)/.test(data)) || (mode === "game" && /^[og](?:\s|$)/.test(data))) {
+      // Sea Power resumes the same face list across repeated o/g headers in this file.
       const name = data.slice(1).trim();
-      object = { name, line, start: raw.indexOf(name, raw.indexOf("o") + 1),
-        faces: [], firstVertex: vertices.length, vertexCount: 0 };
-      if (name) objects.push(object);
-    } else if (groupObjects && /^g(?:\s|$)/.test(data)) {
+      object = mode === "game" ? groups.get(name) : undefined;
+      if (name && !object) {
+        object = {name, line, start:raw.indexOf(name, raw.indexOf(data[0])+1),
+          faces:[], firstVertex:vertices.length, vertexCount:0};
+        if (mode === "game") groups.set(name, object);
+        objects.push(object);
+      }
+    } else if (mode === "groups" && /^g(?:\s|$)/.test(data)) {
       activeGroups = [...new Set(data.slice(1).trim().split(/\s+/).filter(Boolean))].map(name => {
         if (!groups.has(name)) {
           const group = {name, line, start:raw.indexOf(name), faces:[], firstVertex:0, vertexCount:0};
@@ -133,6 +138,7 @@ class MeshFiles {
     const persistent = this.previewCache.directory && !blend && !this.openDocument(file.uri);
     const stat = persistent && await fs.stat(file.full).catch(()=>undefined);
     const key = stat && [file.uri,stat.size,stat.mtimeMs,stat.ctimeMs];
+    if (key && /\.obj$/i.test(file.full)) key.push("merged-obj-v1");
     let loading:Promise<ReturnType<typeof parseObj>>;
     const model = () => loading ??= this.model(file,blend);
     const names = async () => (await model())?.objects.filter(o=>o.faces.length).map(o=>o.name);
@@ -165,7 +171,7 @@ class MeshFiles {
       } else if (/\.fbx$/i.test(file.full)) {
         const bytes = text !== undefined && !text.startsWith("Kaydara FBX Binary") ? Buffer.from(text) : await fs.readFile(file.full);
         model = fbxGeometry(bytes);
-      } else model = parseObj(text ?? await fs.readFile(file.full, "utf8"));
+      } else model = parseObj(text ?? await fs.readFile(file.full, "utf8"), "game");
     } catch { return; }
     if (this.cache.size >= 3) this.cache.delete(this.cache.keys().next().value);
     this.cache.set(file.uri, { version, doc, model });

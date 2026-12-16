@@ -15,6 +15,25 @@ import { StockAssets } from "../src/stock-assets";
 import { MeshFiles } from "../src/meshes";
 import { PreviewCache } from "../src/preview-cache";
 
+test("explicit cutout liveries keep their alpha test without warning about transparency",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-livery-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"unit.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=body.obj\nResourcesMesh=Body\nResourcesMaterial=hull.ini");
+  await writeFile(join(root,"body.obj"),"o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3");
+  await writeFile(join(root,"hull.ini"),"[Shader]\nPath=Marmoset/Transparent/Cutout/Diffuse IBL");
+  const bitmap=new PNG({width:1,height:1});
+  bitmap.data.set([200,100,50,64]);
+  await writeFile(join(root,"paint.png"),PNG.sync.write(bitmap));
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const selected=parse("[Variant1]\nLiveryTexture=paint.png").sections[0];
+  const scene=await entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),undefined,{selected},sources,new AbortController().signal);
+  assert.equal(scene.textures[0].alpha,"cutout");
+  assert.deepEqual(scene.notes ?? [],[]);
+  assert.deepEqual(scene.warnings,[]);
+});
+
 test("preview checks separate shared material overrides and only inspect LODs on demand",async t=>{
   const root=await mkdtemp(join(tmpdir(),"sp-notes-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
