@@ -160,12 +160,13 @@ class Materials {
     }));
   }
 
-  async materialData(file,catalog,check = false) {
+  async materialData(file,catalog,check = false,sourceText?:string) {
     if (!/\.mat$/i.test(file.rel)) {
-      const doc = await this.readIni(file);
+      const doc = sourceText === undefined ? await this.readIni(file) : parse(sourceText);
       return {doc,maps:this.maps(file,catalog,doc),issues:check && doc ? materialProperties(doc) : []};
     }
-    const {text,asset} = await this.readDocument(file,text=>({text,asset:unityMaterial(text)})) ?? {text:"",asset:undefined};
+    const decode = (text:string)=>({text,asset:unityMaterial(text)});
+    const {text,asset} = sourceText === undefined ? await this.readDocument(file,decode) ?? decode("") : decode(sourceText);
     const maps = (asset?.maps ?? []).map(({name,guid}) => {
       const texture = catalog.textureByGuid(guid,file.full);
       return {key:{name,value:texture?.rel ?? guid},file:texture};
@@ -173,8 +174,8 @@ class Materials {
     return {doc:asset?.doc,maps,issues:check ? unityPropertyDiagnostics(text) : []};
   }
 
-  async preview(file, catalog, images = true, check = false) {
-    const {doc,maps,issues} = await this.materialData(file,catalog,check);
+  async preview(file, catalog, images = true, check = false, sourceText?:string) {
+    const {doc,maps,issues} = await this.materialData(file,catalog,check,sourceText);
     const textures = new Map();
     if (images) for (const map of maps) textures.set(map.key.name.toLowerCase(), await this.texture(map.file));
     const preview = this.tiles(file.rel,doc,maps,textures,images);
