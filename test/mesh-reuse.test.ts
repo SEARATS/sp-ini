@@ -3,6 +3,8 @@ import test from "node:test";
 import {Group,Vector3} from "three";
 import {TextDocument} from "vscode-languageserver-textdocument";
 import {Catalog} from "../src/catalog";
+import {checkIni} from "../src/analysis";
+import {defaultMissingEntries} from "../src/missing-entries";
 import {parse} from "../src/ini";
 import {MeshFiles,parseObj} from "../src/meshes";
 import {entityParts} from "../src/entity-model";
@@ -69,6 +71,16 @@ for (const flag of ["",", CORRECT_OBJ_ORIENTATION"]) test("compensates position,
   const before=world(input,obj),after=world(result,obj);
   before.forEach((v,i)=>assert.ok(v.distanceTo(after[i])<0.00001));
   assert.equal((await check(result,obj)).analysis.findings.length,0);
+});
+
+test("static analysis reports duplicate meshes without opening a preview",async()=>{
+  const catalog=new Catalog();
+  catalog.assets.set("test.obj",[{file:{uri:"file:///test.obj",full:"test.obj",source:"Workspace"}}]);
+  const meshes=new MeshFiles(()=>({version:1,getText:()=>model()}));
+  const issues=await checkIni(parse(ini),uri,{checked:catalog,full:catalog,excludes:()=>false},defaultMissingEntries,meshes);
+  const duplicate=issues.find(d=>d.code==="duplicate-mesh");
+  assert.equal(duplicate?.range.start.line,9);
+  assert.equal(duplicate?.relatedInformation[0].location.range.start.line,7);
 });
 
 test("inserts missing fields once and keeps a planar part in place",async ()=>{
