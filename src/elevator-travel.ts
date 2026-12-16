@@ -1,6 +1,6 @@
 import { elevatorRidePath } from "./elevator-motion";
 import type { Catalog } from "./catalog";
-import { field, point, type DoorTrack, type ElevatorPose, type EntityElevator, type EntityPart, type Vector } from "./entity-model";
+import { field, point, type DoorTrack, type ElevatorPose, type EntityElevator, type EntityPart, type EntityScene, type Vector } from "./entity-model";
 import { readEntityDefinition } from "./entity-selection";
 import type { IniSection, parse } from "./ini";
 import type { Materials } from "./materials";
@@ -50,7 +50,7 @@ function poses(sequence:IniSection, part:EntityPart, warn:(message:string)=>void
   }
   return steps;
 }
-export async function elevatorTravel(doc:ReturnType<typeof parse>, parts:EntityPart[], catalog:Catalog, materials:Materials, warnings:Set<string>) {
+export async function elevatorTravel(doc:ReturnType<typeof parse>, parts:EntityPart[], catalog:Catalog, materials:Materials, warnings:Set<string>,aircraftClips?:EntityScene["aircraftClips"]) {
   const sections=sectionsByName(doc), partById=new Map(parts.map(p=>[p.id,p]));
   const count=Number(value(sections.get("flightdeck"),"numberofelevators") ?? 0);
   const elevators=doc.sections.filter(s=>{
@@ -58,7 +58,7 @@ export async function elevatorTravel(doc:ReturnType<typeof parse>, parts:EntityP
     return index && Number(index[1])<=count && !/^true$/i.test(value(s,"unused"));
   });
   const result:EntityElevator[]=[];
-  if (!elevators.length) return result;
+  if (!elevators.length && !aircraftClips) return result;
   const clips=new Map<string,Map<string,IniSection>>();
   const refs=sections.get("animations");
   for (const i of numbered(refs,/^animationfile_(\d+)$/i,Number(value(refs,"numberofanimationreferences") ?? 1))) {
@@ -72,12 +72,7 @@ export async function elevatorTravel(doc:ReturnType<typeof parse>, parts:EntityP
       numbered(registry,/^animation(\d+)$/i,Number(n)).map(i=>value(registry,"animation"+i));
     for (const entry of names) if (local.has(entry.toLowerCase())) clips.set(entry.toLowerCase(),local);
   }
-  for (const elevator of elevators) {
-    const mesh=value(elevator,"mesh") ?? elevator.name.replace(/^elevator/i,"Elevator_");
-    const warn=(text:string)=>warnings.add("["+elevator.name+"] "+text);
-    const part=mesh && !/^dummy$/i.test(mesh) ? partById.get(mesh.toLowerCase()) : undefined;
-    function tracks(key:string,target?:EntityPart):DoorTrack[] {
-      const name=value(elevator,key.toLowerCase());
+  function readTracks(name:string,key:string,warn:(text:string)=>void,target?:EntityPart,mesh?:string):DoorTrack[] {
       if (!name || /^(none|false)$/i.test(name)) return [];
       const local=clips.get(name.toLowerCase()), clip=local?.get(name.toLowerCase());
       if (!clip) { warn(key+"="+name+" is not a registered animation."); return []; }
@@ -96,9 +91,30 @@ export async function elevatorTravel(doc:ReturnType<typeof parse>, parts:EntityP
           warn(name+" has no readable platform travel in ["+sequence.name+"].");
         result.push({part:node.id,steps});
       }
-      if (!result.length) warn(target ? name+" has no readable sequence targeting "+mesh+"." : name+" has no readable door sequences.");
+      if (!result.length) warn(target ? name+" has no readable sequence targeting "+mesh+"." : name+" has no readable sequences.");
       return result;
+  }
+  if (aircraftClips) for (const [id,library] of clips) {
+    const name=library.get(id).name;
+    const all=readTracks(name,name,text=>warnings.add("["+name+"] "+text));
+    if (!all.length) continue;
+    if (!/^gear_(extend|retract)$/.test(id)) {
+      // Keep paired surfaces and multi-part animations on their authored clock.
+      const label=name.replace("_"," · ").replaceAll("_"," ");
+      aircraftClips.push({label,tracks:all});
+      continue;
     }
+    const direction=id==="gear_extend" ? "Extend" : "Retract";
+    for (const doors of [false,true]) {
+      const tracks=all.filter(track=>track.part.includes("door")===doors);
+      if (tracks.length) aircraftClips.push({label:(doors ? "Gear doors" : "Landing gear")+" · "+direction,tracks});
+    }
+  }
+  for (const elevator of elevators) {
+    const mesh=value(elevator,"mesh") ?? elevator.name.replace(/^elevator/i,"Elevator_");
+    const warn=(text:string)=>warnings.add("["+elevator.name+"] "+text);
+    const part=mesh && !/^dummy$/i.test(mesh) ? partById.get(mesh.toLowerCase()) : undefined;
+    const tracks=(key:string,target?:EntityPart)=>readTracks(value(elevator,key.toLowerCase()),key,warn,target,mesh);
     const open=tracks("HangarOpenAnimation"),close=tracks("HangarCloseAnimation");
     const doors=open.length || close.length ? {id:[value(elevator,"hangaropenanimation"),value(elevator,"hangarcloseanimation")].join("|").toLowerCase(),open,close} : undefined;
     if (!part && mesh && !/^dummy$/i.test(mesh)) warn("Missing platform "+mesh+". The game attaches aircraft to the ship root.");

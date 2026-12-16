@@ -24,8 +24,12 @@ function sampleModelTrack(node:Group,steps:EntityElevator["raise"],time:number) 
 }
 
 export function poseDoors(nodes:Map<string,Group>,doors:HangarDoors,motion:"open"|"close",time:number) {
+  poseTracks(nodes,doors[motion],time);
+}
+
+export function poseTracks(nodes:Map<string,Group>,tracks:HangarDoors["open"],time:number) {
   // Tracks share a clock. Shorter sequences hold their final local pose.
-  for (const track of doors[motion]) {
+  for (const track of tracks) {
     const node=nodes.get(track.part);
     if (node) sampleModelTrack(node,track.steps,time);
   }

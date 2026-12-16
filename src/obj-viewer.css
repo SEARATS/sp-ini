@@ -10,6 +10,16 @@ body.entity {
 }
 .entity.presenting > :not(canvas,script,style,link) { display:none !important; }
 .entity :is(#clip,#scrub) { width:100%; min-width:0; }
+.entity #clip { max-height: min(32vh, 240px); overflow-y:auto; }
+.entity #outline #clips label:not([hidden]) { display:flex; align-items:center; gap:6px; padding:3px 2px; overflow-wrap:anywhere; }
+.entity #clips input[type=checkbox] { flex:none; }
+.entity .clip-options { display:flex; flex-wrap:wrap; gap:0 10px; }
+.entity #clip label:hover { background:var(--vscode-list-hoverBackground); }
+.entity #clip small { margin-left:auto; white-space:nowrap; color:var(--muted); }
+.entity #clip-picker summary { padding:4px 0; }
+.entity #clip-picker[aria-disabled=true] summary { color:var(--muted); cursor:default; }
+.entity #scrub { display:block; margin:6px 0; accent-color:var(--vscode-progressBar-background); }
+.entity #clip-time { font-variant-numeric:tabular-nums; }
 .entity #mirror-controls { display:flex; gap:5px; margin:6px 0; }
 .entity #mirror-axis { flex:1; min-width:0; }
 .entity #inspection { margin:6px 0; }
