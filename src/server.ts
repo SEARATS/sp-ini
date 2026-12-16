@@ -1,3 +1,4 @@
+import {moveMainMesh} from "./main-mesh";
 import {KitTemplates} from "./kit-templates";
 import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
@@ -183,7 +184,7 @@ connection.onInitialize(params => {
     documentFormattingProvider:!textFeatures?.formatting?.dynamicRegistration,
     documentRangeFormattingProvider:!textFeatures?.rangeFormatting?.dynamicRegistration,
     documentOnTypeFormattingProvider:textFeatures?.onTypeFormatting?.dynamicRegistration ? undefined : onType,
-    codeActionProvider: { codeActionKinds: ["quickfix"] } } };
+    codeActionProvider: { codeActionKinds: ["quickfix","refactor.rewrite"] } } };
 });
 connection.languages.inlayHint.on(({ textDocument, range }, token) => {
   const doc = parsed.get(textDocument.uri);
@@ -204,13 +205,18 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
 connection.onCodeAction(({ textDocument, context, range }) => {
   if (textDocument.uri.startsWith("file:") && isReferenceLocked(fileURLToPath(textDocument.uri),options.workshopDirectories,options.referenceExceptions)) return [];
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
-  if (!document || !doc || (context.only && !context.only.includes("quickfix"))) return [];
+  if (!document || !doc) return [];
+  const rewrite=!context.only || context.only.some(k=>k==="refactor" || k==="refactor.rewrite");
+  const move=rewrite && moveMainMesh(document,doc,range.start.line,versionedEdits);
+  if (context.only && !context.only.includes("quickfix")) return move ? [move] : [];
   const start=document.offsetAt(range.start),end=document.offsetAt(range.end);
-  return context.diagnostics.filter(d=>{
+  const actions=context.diagnostics.filter(d=>{
     if (d.code!=="missing-reference") return true;
     const from=document.offsetAt(d.range.start),to=document.offsetAt(d.range.end);
     return start===end ? from<=start && start<=to : from<end && start<to;
   }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
+  if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
+  return actions;
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
