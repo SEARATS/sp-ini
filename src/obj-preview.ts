@@ -320,6 +320,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           </div>
         </div>
         <button id="present">Presentation mode · Esc to exit</button>
+      </details>
+      <details id="optimization"><summary>Optimization</summary>
+        <div></div>
       </details>` : ""}
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details>
       ${entityView ? '<label class="tree-search"><i class="codicon codicon-search" aria-hidden="true"></i><input id="tree-search" type="search" placeholder="Filter hierarchy…" aria-label="Filter hierarchy"></label>' : ""}
@@ -395,6 +398,19 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
     if (uri && /\.ini$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith",uri,entityType,vscode.ViewColumn.Beside);
   });
   const flightTarget=new Map<string,string>(), renderedPanels=new Map<string,vscode.WebviewPanel>();
+  const compareTarget=new Map<string,string>();
+  const compareMeshes=vscode.commands.registerCommand("seapower-ini.compareMeshes",async (source,id:string)=>{
+    const doc=vscode.window.activeTextEditor?.document;
+    if (!doc || doc.uri.toString()!==source.uri || doc.version!==source.version || typeof id!=="string") return;
+    const panel=renderedPanels.get(source.uri);
+    if (panel) {
+      panel.reveal(panel.viewColumn);
+      if (await panel.webview.postMessage({type:"compareMeshes",id})) return;
+    }
+    compareTarget.set(source.uri,id);
+    try {await vscode.commands.executeCommand("seapower-ini.previewEntity",doc.uri);}
+    catch(error) {compareTarget.delete(source.uri);throw error;}
+  });
   const openFlight=vscode.commands.registerCommand("seapower-ini.openFlightSection",async (source:string,id:string)=>{
     const document=vscode.window.activeTextEditor?.document;
     if (!document || document.uri.scheme!=="file" || typeof source!=="string" ||
@@ -517,6 +533,16 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       const kitSubscription=kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(message => {
+        if (message.type==="meshReuse") {
+          const version=serial;
+          if (message.version!==version) return;
+          void kitRequest("seapower/meshReuse",{uri:document.uri.toString(),version:document.version},previews.token)
+            .catch(()=>undefined).then(summary=>{
+              if (!previews.token.isCancellationRequested && version===serial)
+                void panel.webview.postMessage({type:"meshReuse",summary,version});
+            });
+          return;
+        }
         if (message.type==="kitBrowse") {
           void vscode.commands.executeCommand("seapower-ini.openMeshBrowser");return;
         }
@@ -638,6 +664,10 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             sources=next;
             const key=document.uri.toString(),id=flightTarget.get(key);
             renderedPanels.set(key,panel);
+            if (compareTarget.has(key)) {
+              void panel.webview.postMessage({type:"compareMeshes",id:compareTarget.get(key)});
+              compareTarget.delete(key);
+            }
             if (id) {flightTarget.delete(key);void panel.webview.postMessage({type:"focusFlight",id});}
           }
           stagedSources.delete(message.version);
@@ -681,11 +711,11 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         lodChanges.dispose();kitSubscription.dispose();
         const key=document.uri.toString();
         if(renderedPanels.get(key)===panel) renderedPanels.delete(key);
-        flightTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
+        flightTarget.delete(key);compareTarget.delete(key);cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
       showViewer(panel, document.uri);
     }
   });
-  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
+  return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight, compareMeshes, entity, vscode.window.registerCustomEditorProvider(viewType, { resolveCustomTextEditor }));
 }
 
 export { registerObjPreview };
