@@ -180,7 +180,7 @@ test("flight paths use raised elevators, deck-relative air coordinates and indep
     "CircuitWaypoints=1,100,0","[Elevator1]","SpawnPosition=0,0,0","RidePosition=0,0,1","MoveUpAnimation=Lift",
     "[TaxiPath1]","From=Elevator1","Waypoints=0,999,0","To=RecoveryPoint1","[TaxiPath2]","From=RecoveryPoint1","Waypoints=0,-999,0","To=Elevator1",
     "[Animations]","AnimationFile_1=DeckLift"].join("\n"));
-  const library = parse("[Animations]\nAnimation1=Lift\n[Lift]\nSequence1=Up\nSequence1_Model=Elevator_1\n[Up]\nNumberOfSteps=2\nPositionY1=-1.75\nStep2=8|none,0,none|none|linear");
+  const library = parse("[Animations]\nAnimation1=Lift\n[Lift]\nSequence1=Up\nSequence1_Model=Elevator_1\n[Up]\nNumberOfSteps=2\nPositionY1=-1.75\nStep2=8|x,0,none|X,y,z|linear");
   const catalog = new Catalog(), uri="file:///animations/DeckLift.ini";
   catalog.add({rel:"animations/DeckLift.ini",source:"Workspace",uri},library);
   const parts = entityParts(doc,new Set()).map(r=>r.part), warnings=new Set<string>();

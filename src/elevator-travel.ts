@@ -36,7 +36,9 @@ function poses(sequence:IniSection, part:EntityPart, warn:(message:string)=>void
       return previous.map((prior,axis)=>{
         const component=(!compact ? value(sequence,key+"xyz"[axis]+i) : undefined) ?? xyz?.[axis];
         const number=finite(component);
-        if (component && number===undefined && !/^none$/i.test(component.trim()))
+        // Compact steps use axis letters to leave that component unchanged.
+        const placeholder=compact && component?.trim().toLowerCase()==="xyz"[axis];
+        if (component && number===undefined && !placeholder && !/^none$/i.test(component.trim()))
           warn("Unreadable "+key+" component '"+component+"' in ["+sequence.name+"], step "+i+".");
         return number ?? prior;
       }) as Vector;

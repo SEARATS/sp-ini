@@ -481,8 +481,6 @@ let initializedEntity = saved?.entity;
 const picker = document.querySelector<HTMLElement>("#entity-pickers");
 const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appearanceSelect = picker.querySelector<HTMLSelectElement>("#appearance");
 const loadoutSelect=picker.querySelector<HTMLSelectElement>("#loadout");
-const lodCheck=document.querySelector<HTMLInputElement>("#check-lods");
-if (lodCheck) lodCheck.onchange=()=>vscode.postMessage({type:"checkLods",checked:lodCheck.checked});
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
 const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
 const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
