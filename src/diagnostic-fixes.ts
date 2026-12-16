@@ -1,3 +1,4 @@
+import {moveMainMesh,rootScaleCode} from "./main-mesh";
 import { CodeActionKind, Range, TextEdit, type CodeAction, type Diagnostic } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { family, type Catalog } from "./catalog";
@@ -20,6 +21,10 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
   }
   const line=issue.range.start.line,key=doc.entries.find(e=>e.line===line);
   if (!key?.section || key.repeated || ignoredRules(doc.lines[line]).includes(String(issue.code))) return [];
+  if (issue.code===rootScaleCode) {
+    const action=moveMainMesh(document,doc,line,versioned,issue);
+    return action ? [action] : [];
+  }
   const actions:CodeAction[]=[];
   function offer(title:string,edit:TextEdit|TextEdit[],preferred=false) {
     const id={uri:document.uri,version:document.version}, edits=Array.isArray(edit) ? edit : [edit];

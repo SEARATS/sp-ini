@@ -18,6 +18,19 @@ test("Sea Power material properties validate the loader's typed argument and kno
   assert.equal(check("_Overflow=Float,1e60")[0].code,"material-property-value");
 });
 
+test("shader texture slots are checked independently of the Properties section",()=>{
+  const shader="Marmoset/Transparent/Cutout/Diffuse IBL";
+  const check=(name:string)=>diagnostics(parse([
+    "[Shader]","Path="+name,"#[Properties]","[Textures]","_MainTex=body.png",
+    "  _SpecTex=spec.png","_BumpMap=normal.png","_Ignored=test.png ; sp-ini-ignore unsupported-shader-texture",
+  ].join("\n")),undefined,"file:///mod/body.ini").filter(d=>d.code==="unsupported-shader-texture");
+  const issues=check(shader);
+  assert.deepEqual(issues.map(d=>[d.range.start.line,d.range.start.character,d.range.end.character]),[[5,2,10],[6,0,8]]);
+  assert.match(issues[0].message,/_SpecTex/);
+  assert.match(issues[1].message,/_BumpMap/);
+  assert.deepEqual(check("Custom/Diffuse"),[]);
+});
+
 test("Unity material diagnostics highlight numeric YAML scalars, including texture transforms and HDR colors", () => {
   const text = ["%YAML 1.1","%TAG !u! tag:unity3d.com,2011:","--- !u!21 &2100000","Material:",
     "  m_Shader: {fileID: 46, guid: 0000000000000000f000000000000000, type: 0}","  m_SavedProperties:",

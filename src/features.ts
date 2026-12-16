@@ -1,3 +1,4 @@
+import {rootScaleCode} from "./main-mesh";
 import { exportPrecision } from "./export-precision";
 import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscode-languageserver/node";
 import { family, normalize, submodelNames } from "./catalog";
@@ -199,6 +200,13 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     if (/[{}]/.test(key.value)) continue;
     const report = (code, severity, message, start = key.valueStart, end = start + key.value.length) =>
       result.push({ range: span(key.line, start, end), severity, source: "Sea Power INI", code, message });
+    if (/^models$/i.test(key.section?.name ?? "") && /^scale$/i.test(key.name) &&
+        !["ammunition","biologic"].includes(group)) {
+      report(rootScaleCode, DiagnosticSeverity.Warning,
+        "Sea Power ignores Scale on the main mesh. Move it into a submodel or scale the source model.",
+        key.start, key.valueStart+key.value.length);
+      continue;
+    }
     const rule = valueRule(group, key.section?.name, key.name, catalog,key.section);
     const numeric = rule ? /^(?:number|integer|count|latitude|longitude|vector[234])$/.test(rule.type)
       : isPlacementField(key.name) || /^scale$/i.test(key.name);
