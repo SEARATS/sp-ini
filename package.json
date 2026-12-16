@@ -156,6 +156,7 @@
       {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
       { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
       { "command": "seapower-ini.normalizeMeshes", "title": "Normalize Mesh References…", "category": "Sea Power INI" },
+      { "command": "seapower-ini.replaceCollider", "title": "Replace Mesh Collider with Fitted Primitive", "category": "Sea Power INI" },
       {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
@@ -279,6 +280,7 @@
       ],
       "editor/context": [
         { "command": "seapower-ini.normalizeMeshes", "when": "editorLangId == seapower-ini && !editorReadonly && editorTextFocus", "group": "seapower@1" },
+        { "command": "seapower-ini.replaceCollider", "when": "editorLangId == seapower-ini && !editorReadonly && seapowerIni.hasColliderFit", "group": "seapower@1" },
         { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
         {
           "command": "seapower-ini.suppress",
@@ -367,6 +369,7 @@
         }
       ],
       "commandPalette": [
+        { "command": "seapower-ini.replaceCollider", "when": "seapowerIni.hasColliderFit && !editorReadonly" },
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i"},
         {"command":"seapower-ini.findSimilarMesh","when":"false"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },

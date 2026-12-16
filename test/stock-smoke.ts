@@ -334,7 +334,16 @@ export const run = async () => {
       const fit=document.getElementById("collider-fit");
       if (!fit || !document.getElementById("outline")?.hidden) return "waiting for Collider Fit";
       if (!fit.querySelector("#fit-target option")) return "waiting for fitted colliders";
+      const filter=fit.querySelector<HTMLInputElement>("#fit-hide-matches");
+      const target=fit.querySelector<HTMLSelectElement>("#fit-target");
+      if (!filter.checked || !target.querySelector('option[value="@qualifying"]')) return "missing default filter or qualifying option";
+      filter.click();
       const draft=fit.querySelector("textarea").value;
+      filter.click();
+      target.value="@qualifying";
+      target.dispatchEvent(new Event("change"));
+      const count=fit.querySelectorAll("#fit-proposals button").length;
+      if (count && count!==fit.querySelector("textarea").value.split("\n\n").length) return "incomplete batch draft";
       return !fit.hidden && draft.includes("Collider=") ? "verified controls" : "missing collider draft";
     });
     outcomes.push("Opened Collider Fit from the preview and verified a primitive draft in its own editor");

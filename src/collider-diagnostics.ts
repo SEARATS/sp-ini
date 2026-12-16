@@ -1,17 +1,20 @@
 import {createHash} from "node:crypto";
-import {DiagnosticSeverity,Range,type Diagnostic,type CodeAction} from "vscode-languageserver/node";
+import {DiagnosticSeverity,Range,TextEdit,type Diagnostic,type CodeAction} from "vscode-languageserver/node";
+import type {TextDocument} from "vscode-languageserver-textdocument";
 import type {Catalog} from "./catalog";
-import {colliderFit} from "./collider-fit";
+import {colliderFit,primitiveFields,suggestedPrimitive} from "./collider-fit";
+import {replacementRegistration} from "./ini-form-colliders";
 import {entityParts} from "./entity-model";
-import type {parse} from "./ini";
+import {field,type parse,type IniEntry} from "./ini";
 import {ignoredRules} from "./ini-edits";
 import type {MeshFiles} from "./meshes";
 import {modelResources,resourceFiles} from "./model-resources";
 import type {StockAssets} from "./stock-assets";
 
 const code="primitive-collider-fit";
-type Match={type:"Box"|"Sphere";delta:number};
-// Keep only the classification. The preview cache owns the geometry.
+export const replaceKind="quickfix.seapower.replaceCollider";
+type Match={fields:ReturnType<typeof primitiveFields>;delta:number};
+// Cache only primitive INI parameters, never the source geometry.
 const results=new Map<string,Match|undefined>();
 function classify(positions:string) {
   if (!positions || positions.length>1600000) return;
@@ -21,19 +24,19 @@ function classify(positions:string) {
     if (bytes.length%12) return;
     const fit=colliderFit(new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4));
     if (results.size>=1024) results.delete(results.keys().next().value);
-    results.set(key,fit?.nearPerfect ? {type:fit.best.type,delta:fit.delta} : undefined);
+    results.set(key,fit?.nearPerfect ? {fields:primitiveFields(fit.best),delta:fit.delta} : undefined);
   }
   return results.get(key);
 }
 
-export async function colliderDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,meshes:MeshFiles,
-    stock?:StockAssets,current=()=>true) {
-  const issues:Diagnostic[]=[];
+async function colliderMatches(doc:ReturnType<typeof parse>,catalog:Catalog,meshes:MeshFiles,
+    stock?:StockAssets,current=()=>true,line?:number) {
+  const issues:{mesh:IniEntry;match:Match}[]=[];
   const models=doc.sections.find(s=>/^models$/i.test(s.name));
   if (!models || doc.modifiers.length || models.source || !doc.sections.some(s=>/^colliders$/i.test(s.name)) ||
       new Set(doc.sections.map(s=>s.name.toLowerCase())).size!==doc.sections.length) return issues;
   const targets=entityParts(doc,new Set()).filter(({part,mesh})=>part.meshCollider && !part.primitive &&
-    mesh?.value && !mesh.source && !mesh.section.source && !mesh.repeated && !/[{}]/.test(mesh.value) &&
+    mesh?.value && (line===undefined || mesh.line===line) && !mesh.source && !mesh.section.source && !mesh.repeated && !/[{}]/.test(mesh.value) &&
     !ignoredRules(doc.lines[mesh.line]).includes(code));
   if (!targets.length) return issues;
   const [root]=modelResources(models,models);
@@ -57,13 +60,48 @@ export async function colliderDiagnostics(doc:ReturnType<typeof parse>,catalog:C
       await new Promise<void>(resolve=>setImmediate(resolve));
     }
     const match=matches.get(name);
-    if (!match || (match.type==="Sphere" && new Set(part.scale).size!==1)) continue;
-    const extra=(match.delta*100).toFixed(2);
-    issues.push({code,source:"Sea Power INI",severity:DiagnosticSeverity.Information,
-      range:Range.create(mesh.line,mesh.valueStart,mesh.line,mesh.valueStart+name.length),
-      message:"A "+match.type+" closely matches this convex mesh collider (+"+extra+"% volume). Review the fit and bindings before replacing it."});
+    if (match && suggestedPrimitive(match.fields.Collider,part.scale)) issues.push({mesh,match});
   }
   return issues;
+}
+
+export async function colliderDiagnostics(doc:ReturnType<typeof parse>,catalog:Catalog,meshes:MeshFiles,
+    stock?:StockAssets,current=()=>true) {
+  const issues:Diagnostic[]=[];
+  for (const {mesh,match} of await colliderMatches(doc,catalog,meshes,stock,current)) {
+    const extra=(match.delta*100).toFixed(2);
+    issues.push({code,source:"Sea Power INI",severity:DiagnosticSeverity.Information,
+      range:Range.create(mesh.line,mesh.valueStart,mesh.line,mesh.valueStart+mesh.value.length),
+      message:"A "+match.fields.Collider+" closely matches this convex mesh collider (+"+extra+"% volume). Review the fit and bindings before replacing it."});
+  }
+  return issues;
+}
+
+export async function replaceCollider(document:TextDocument,doc:ReturnType<typeof parse>,line:number,
+    catalog:Catalog,meshes:MeshFiles,stock:StockAssets|undefined,versioned:boolean):Promise<CodeAction|undefined> {
+  const version=document.version;
+  // Re-resolve this one mesh. An external OBJ or the document may have changed since publication.
+  const [result]=await colliderMatches(doc,catalog,meshes,stock,()=>document.version===version,line);
+  if (!result || document.version!==version) return;
+  const {mesh,match}=result,section=mesh.section;
+  const eol=document.getText().includes("\r\n") ? "\r\n" : "\n";
+  const move=replacementRegistration(doc,mesh,eol);
+  if (!move) return;
+  const edits=move.map(k=>TextEdit.replace(Range.create(k.line,k.start,k.endLine,k.end),k.text));
+  const missing:string[]=[],indent=doc.lines[mesh.line].slice(0,mesh.start);
+  // Mesh colliders take vertices directly from sharedMesh. Their authored
+  // transforms are ignored by the loader. A primitive uses the fitted pose.
+  for (const [key,value] of Object.entries(match.fields)) {
+    const k=field(section,key.toLowerCase());
+    if (k) edits.push(TextEdit.replace(Range.create(k.line,k.valueStart,k.line,k.valueStart+k.value.length),value));
+    else missing.push(indent+key+"="+value);
+  }
+  // Unity creates mesh objects on layer 0. Primitive hitboxes otherwise default to 15.
+  if (!field(section,"layer")) missing.push(indent+"Layer=Default");
+  if (missing.length) edits.push(TextEdit.insert({line,character:doc.lines[line].length},eol+missing.join(eol)));
+  const uri=document.uri;
+  return {title:"Replace ["+section.name+"] mesh collider with "+match.fields.Collider,kind:replaceKind,
+    edit:versioned ? {documentChanges:[{textDocument:{uri,version},edits}]} : {changes:{[uri]:edits}}};
 }
 
 export function colliderActions(issues:Diagnostic[],doc:ReturnType<typeof parse>,uri:string,version:number):CodeAction[] {
