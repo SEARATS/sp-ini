@@ -2,11 +2,23 @@
 
 ## Unreleased
 
-- Open a local vessel, aircraft or land unit INI in the running Sea Power encyclopedia with Open in Game.
+### Build and edit in 3D
 
-- Show the Hotreload companion version, connection state and reload outcome in the Windows status bar.
+- Drag saved parts from **My kit** onto a vessel in the entity editor. SP.ini adds the donor reference, selects the new part for adjustment and lets you undo the insertion in one step.
+- Highlight the selected surface with a subtle gold tint by default. Turn it off under Inspect model.
+- Preview all objects sharing the same OBJ mesh name, including repeated geometry that previously disappeared.
+
+### INI diagnostics
 
 - Warn when a primary OBJ shadows a same-named mesh in an explicit donor OBJ.
+- Warn when a main mesh ignores Scale and offer a Quick Fix to move the mesh into a submodel.
+- Flag unsupported texture assignments on the Marmoset cutout diffuse shader.
+- Handle axis placeholders in compact animations and move optional LOD checks to VS Code settings.
+
+### Game integration
+
+- Open a local vessel, aircraft or land unit INI in the running Sea Power encyclopedia with Open in Game.
+- Show the Hotreload companion version, connection state and reload outcome in the Windows status bar.
 
 ## 0.18.1 - 2026-12-13
 

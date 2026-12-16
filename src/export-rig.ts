@@ -23,7 +23,7 @@ function fit(points:Float32Array, pivot:Vector3): MeshBounds {
 export function readExportGeometry(filename:string, bytes:Buffer) {
   const geometry: RigAssets["geometry"] = [], names = new Map<string,number>(), bounds = new Map<string,MeshBounds>();
   if (/\.obj$/i.test(filename)) {
-    const text = bytes.toString("utf8"), model = parseObj(text,!text.split(/\r?\n/).some(line => objectHeader.test(line)));
+    const text = bytes.toString("utf8"), model = parseObj(text,text.split(/\r?\n/).some(line => objectHeader.test(line)) ? "objects" : "groups");
     const roots = assignPaths(model.objects.map((o,i) => ({id:String(i),name:o.name,mesh:o.name,path:"",position:[0,0,0],children:[]})));
     for (const [i,obj] of model.objects.entries()) {
       const data = triangles(model,obj);
