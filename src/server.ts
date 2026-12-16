@@ -457,11 +457,12 @@ connection.onRequest("seapower/meshMaterials", async ({uri,entries}:{uri:string;
     return [name,await images.get(key)];
   }));
 });
-connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
+connection.onRequest("seapower/materialPreview", async ({uri,text}: {uri:string;text?:string}) => {
+  await discoverDocumentGame(uri);
   await building;
   const full = fileURLToPath(uri);
   const file = catalog.filesByUri.get(uriKey(uri)) ?? {uri,full,rel:path.basename(full)};
-  return materials.preview(file,catalog,true,true);
+  return materials.preview(file,catalog,true,true,text);
 });
 connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, token) => {
   await discoverDocumentGame(request.uri);

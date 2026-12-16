@@ -76,12 +76,6 @@
     },
     "customEditors": [
       {
-        "viewType": "seapower-ini.form",
-        "displayName": "Sea Power INI Editor",
-        "selector": [{ "filenamePattern": "*.[iI][nN][iI]" }],
-        "priority": "option"
-      },
-      {
         "viewType": "seapower-ini.obj",
         "displayName": "OBJ Preview",
         "selector": [
@@ -113,8 +107,11 @@
       },
       {
         "viewType": "seapower-ini.entity",
-        "displayName": "Sea Power Entity Preview",
+        "displayName": "Sea Power Visual Preview",
         "selector": [
+          {
+            "filenamePattern": "*.[mM][aA][tT]"
+          },
           {
             "filenamePattern": "*.[iI][nN][iI]"
           }
@@ -126,29 +123,6 @@
         "displayName": "Sea Power Collider Fit",
         "selector": [{ "filenamePattern": "*.[iI][nN][iI]" }],
         "priority": "option"
-      },
-      {
-        "viewType": "seapower-ini.card",
-        "displayName": "Sea Power Unit Card",
-        "selector": [
-          {
-            "filenamePattern": "*.[iI][nN][iI]"
-          }
-        ],
-        "priority": "option"
-      },
-      {
-        "viewType": "seapower-ini.material",
-        "displayName": "Sea Power Material Preview",
-        "selector": [
-          {
-            "filenamePattern": "*.[mM][aA][tT]"
-          },
-          {
-            "filenamePattern": "*.[iI][nN][iI]"
-          }
-        ],
-        "priority": "option"
       }
     ],
     "commands": [
@@ -157,8 +131,6 @@
       { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
       { "command": "seapower-ini.normalizeMeshes", "title": "Normalize Mesh References…", "category": "Sea Power INI" },
       { "command": "seapower-ini.replaceCollider", "title": "Replace Mesh Collider with Fitted Primitive", "category": "Sea Power INI" },
-      {"command":"seapower-ini.promoteFormHeader","title":"Increase Header Priority","category":"Sea Power INI"},
-      { "command": "seapower-ini.editForm", "title": "Open Graphical INI Editor", "category": "Sea Power INI", "icon": "$(settings)" },
       {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
       { "command": "seapower-ini.exportIniData", "title": "Export INI Data…", "category": "Sea Power INI" },
       {
@@ -255,7 +227,7 @@
       },
       {
         "command": "seapower-ini.previewEntity",
-        "title": "Preview Entity",
+        "title": "Visual Preview",
         "category": "Sea Power INI",
         "icon": "$(preview)"
       },
@@ -314,19 +286,13 @@
         },
         {
           "command": "seapower-ini.previewEntity",
-          "when": "resourceExtname =~ /[.]ini$/i && activeCustomEditorId != seapower-ini.entity && (editorLangId == seapower-ini || resourcePath =~ /[\\\\\\/](vessels|aircraft|land_units|biologic|missions)[\\\\\\/]/i)",
-          "group": "navigation"
-        },
-        {
-          "command": "seapower-ini.previewUnitCard",
-          "when": "resourceExtname =~ /[.]ini$/i && activeCustomEditorId != seapower-ini.card && (editorLangId == seapower-ini || resourcePath =~ /[\\\\\\/](vessels|aircraft|land_units|biologic|missions)[\\\\\\/]/i)",
+          "when": "activeCustomEditorId != seapower-ini.entity && (resourceExtname =~ /[.]mat$/i || (resourceExtname =~ /[.]ini$/i && (editorLangId == seapower-ini || resourcePath =~ /[\\\\\\/](vessels|aircraft|land_units|biologic|missions|materials)[\\\\\\/]/i)))",
           "group": "navigation"
         }
       ],
       "explorer/context": [
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
-        { "command": "seapower-ini.editForm", "when": "!explorerResourceIsFolder && resourceExtname =~ /[.]ini$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
         {
           "command": "seapower-ini.previewBlend",
@@ -361,7 +327,7 @@
         },
         {
           "command": "seapower-ini.previewEntity",
-          "when": "resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"
+          "when": "resourceExtname =~ /[.](ini|mat)$/i && !explorerResourceIsFolder"
         },
         {
           "command": "seapower-ini.previewUnitCard",
@@ -373,7 +339,6 @@
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i"},
         {"command":"seapower-ini.findSimilarMesh","when":"false"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "resourceScheme == file && resourceExtname =~ /[.]blend$/i" },
-        {"command":"seapower-ini.promoteFormHeader","when":"false"},
         {"command":"seapower-ini.promoteHeader","when":"false"},
         {
           "command": "seapower-ini.previewBlend",
@@ -413,7 +378,7 @@
         },
         {
           "command": "seapower-ini.previewEntity",
-          "when": "resourceExtname =~ /[.]ini$/i"
+          "when": "resourceExtname =~ /[.](ini|mat)$/i"
         },
         {
           "command": "seapower-ini.previewUnitCard",
@@ -450,7 +415,6 @@
       "webview/context": [
         {"command":"seapower-ini.findSimilarMesh","when":"webviewId == seapower-ini.kitbash && kitbashSimilarId","group":"navigation"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "spIniExportUri =~ /[.]blend$/i", "group": "seapower@0" },
-        {"command":"seapower-ini.promoteFormHeader","when":"spIniFormHeading","group":"seapower@0"},
         { "command": "seapower-ini.exportIniData", "when": "spIniExportUri", "group": "seapower@0" },
         {
           "command": "seapower-ini.copyHierarchy",

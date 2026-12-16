@@ -1,4 +1,6 @@
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
+import {showMaterialPreview} from "./material-editor";
+import {isMaterialPreview} from "./visual-preview";
 import {kitInsertion} from "./kit-insert";
 import type {KitHit} from "./kit-assembly-search";
 import type {PlacedMember} from "./kit-assembly-placement";
@@ -40,7 +42,7 @@ function openSourceBeside(document, column) {
 }
 
 function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>,
-  kitRequest:<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>) {
+  serverRequest:<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
@@ -227,7 +229,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
       button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:5px 10px; cursor:pointer; }
       </style><link nonce="${nonce}" rel="stylesheet" href="${theme}"></head><body class="${entityView ? "entity loading" : ""}">
-      <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden><i class="codicon codicon-screen-full" aria-hidden="true"></i>Fit model</button>${entityView && !fitPage ? '<button id="open-collider-fit"><i class="codicon codicon-package" aria-hidden="true"></i>Collider fit</button>' : ""} <span role="status">${loading}</span></aside>
+      <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden><i class="codicon codicon-screen-full" aria-hidden="true"></i>Fit model</button>${entityView && !fitPage ? '<button id="open-collider-fit"><i class="codicon codicon-package" aria-hidden="true"></i>Collider fit</button> <button id="open-unit-card"><i class="codicon codicon-book" aria-hidden="true"></i>Unit Card</button>' : ""} <span role="status">${loading}</span></aside>
       ${fitPage ? `<section id="collider-fit" aria-label="Collider fit">
           <h2>Collider fit</h2>
           <strong id="fit-summary">Loading model…</strong>
@@ -420,8 +422,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
   }
   const entityType = "seapower-ini.entity";
   const openEntity = vscode.commands.registerCommand("seapower-ini.previewEntity", resource => {
-    const uri = resource || vscode.window.activeTextEditor?.document.uri;
-    if (uri && /\.ini$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith",uri,entityType,vscode.ViewColumn.Beside);
+    const input=vscode.window.tabGroups.activeTabGroup.activeTab?.input;
+    const uri=resource ?? (input instanceof vscode.TabInputCustom ? input.uri : vscode.window.activeTextEditor?.document.uri);
+    if (uri && /\.(ini|mat)$/i.test(uri.path)) return vscode.commands.executeCommand("vscode.openWith",uri,entityType,vscode.ViewColumn.Beside);
   });
   const flightTarget=new Map<string,string>(), renderedPanels=new Map<string,vscode.WebviewPanel>();
   const fitPageType="seapower-ini.colliderFit";
@@ -477,6 +480,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
   // Both editors follow the same document, asset watches and streamed scene updates.
   const entityProvider=(fitPage:boolean)=>vscode.window.registerCustomEditorProvider(fitPage ? fitPageType : entityType, {
     resolveCustomTextEditor(document,panel) {
+      if (!fitPage && isMaterialPreview(document.uri.path,document.getText())) {
+        return showMaterialPreview(document,panel,onIndexChanged,(params,token)=>serverRequest("seapower/materialPreview",params,token));
+      }
       panel.webview.options = {enableScripts:true,localResourceRoots:[dist]};
       const panels=fitPage ? fitPagePanels : renderedPanels;
       let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string;
@@ -584,6 +590,10 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(message => {
+        if (!fitPage && message.type==="openUnitCard") {
+          void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
+          return;
+        }
         if (!fitPage && message.type==="openColliderFit") {
           void vscode.commands.executeCommand("seapower-ini.openColliderFit",document.uri);
           return;
@@ -600,7 +610,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           const saved=kitPalette(context).map(p=>p.id);
           void (async()=>{
             for (const inventory of [false,true]) {
-              const parts=await kitRequest<KitHit[]>("seapower/kitSearch",{query,saved,inventory,locale:vscode.env.language},task.token);
+              const parts=await serverRequest<KitHit[]>("seapower/kitSearch",{query,saved,inventory,locale:vscode.env.language},task.token);
               if (task!==search || task.token.isCancellationRequested) return;
               // Keep first-pass hits valid while the inventory completes during a drag.
               for (const p of parts) libraryMatches.set(p.id,p);
@@ -618,7 +628,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           if (!part) return;
           prepared=undefined;
           const task=placement=new vscode.CancellationTokenSource();
-          void kitRequest<KitAsset & {references?:PlacedMember[]}>("seapower/kitPreview",{...row(part),placement:true},task.token)
+          void serverRequest<KitAsset & {references?:PlacedMember[]}>("seapower/kitPreview",{...row(part),placement:true},task.token)
             .catch(()=>undefined).then(data=>{
               if (task!==placement || task.token.isCancellationRequested) return;
               if (data?.references) prepared={id:part.id,references:data.references};
@@ -629,7 +639,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         }
         if (message.type==="kitThumb") {
           const part=partById(message.id);
-          const image=part && kitRequest<string>("seapower/kitPreview",row(part),previews.token);
+          const image=part && serverRequest<string>("seapower/kitPreview",row(part),previews.token);
           void Promise.resolve(image).catch(()=>null).then(image=>{
             if (!previews.token.isCancellationRequested) void panel.webview.postMessage({type:"kitThumb",id:message.id,image});
           });
