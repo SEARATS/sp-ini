@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.19.0 - 2026-12-15
+
 ### Build and edit in 3D
 
 - Drag saved parts from **My kit** onto a vessel in the entity editor. SP.ini adds the donor reference, selects the new part for adjustment and lets you undo the insertion in one step.
