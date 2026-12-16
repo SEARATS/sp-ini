@@ -5,7 +5,8 @@ import {colliderDraft,colliderFit,type PrimitiveFit} from "../src/collider-fit";
 import {transform} from "../src/entity-viewer";
 import {entityParts} from "../src/entity-model";
 import {parse} from "../src/ini";
-import {colliderActions,colliderDiagnostics} from "../src/collider-diagnostics";
+import {colliderActions,colliderDiagnostics,replaceCollider} from "../src/collider-diagnostics";
+import {TextDocument} from "vscode-languageserver-textdocument";
 import {Catalog} from "../src/catalog";
 import {checkIni} from "../src/analysis";
 import {defaultMissingEntries} from "../src/missing-entries";
@@ -105,4 +106,67 @@ test("packed round mesh suggests a sphere only with uniform scale",async()=>{
   const check=(suffix:string)=>colliderDiagnostics(parse(unit.replace("demo.obj","packed")+suffix),new Catalog(),new MeshFiles(()=>undefined),stock);
   assert.match((await check(""))[0].message,/Sphere/);
   assert.deepEqual(await check("\nScale=1,2,1"),[]);
+});
+
+async function replacement(text:string,shape:BoxGeometry|SphereGeometry=new BoxGeometry(2,4,6).translate(-3,5,7)) {
+  const positions=Buffer.from(shape.getAttribute("position").array.buffer).toString("base64");
+  const stock={directory:"test",read:async()=>({positions})} as unknown as StockAssets;
+  const doc=parse(text),file=TextDocument.create("file:///ship.ini","seapower-ini",3,text);
+  const line=doc.entries.find(k=>k.value==="Cube").line;
+  const action=await replaceCollider(file,doc,line,new Catalog(),new MeshFiles(()=>undefined),stock,true);
+  if (!action) return;
+  const change=action.edit.documentChanges[0];
+  assert.ok("edits" in change);
+  assert.equal(change.textDocument.version,3);
+  return TextDocument.applyEdits(file,change.edits);
+}
+
+const registered=["[Models]","ResourcesRoot=packed","ResourcesMesh=Main","[Colliders]",
+  "NumberOfMeshColliders=3 ; keep","MeshCollider1=Front"," MeshCollider2 = Cabin // center",
+  "MeshCollider3=Rear # aft","NumberOfColliders=1","Collider1=Seat","[Cabin]",
+  "Collider=Cube // shape","Rotation=12,34,56 ; ignored on mesh","[Detail]","Collider=Cabin"].join("\r\n");
+test("one versioned replacement moves the registration and preserves comments, references and CRLF",async()=>{
+  const result=await replacement(registered);
+  assert.equal(result,["[Models]","ResourcesRoot=packed","ResourcesMesh=Main","[Colliders]",
+    "NumberOfMeshColliders=2 ; keep","MeshCollider1=Front","MeshCollider2=Rear # aft",
+    "NumberOfColliders=2","Collider1=Seat"," Collider2 = Cabin // center","[Cabin]",
+    "Collider=Box // shape","Position=3,5,7","Scale=2,4,6","Layer=Default",
+    "Rotation=0,0,0 ; ignored on mesh","[Detail]","Collider=Cabin"].join("\r\n"));
+});
+
+test("a sphere can create the primitive list and leave zero mesh entries",async()=>{
+  const text="[Models]\nResourcesRoot=packed\n[Colliders]\nNumberOfMeshColliders=1\nMeshCollider1=Ball\n[Ball]\nCollider=Cube";
+  const result=await replacement(text,new SphereGeometry(2,48,32));
+  assert.match(result,/NumberOfColliders=1\nCollider1=Ball/);
+  assert.match(result,/NumberOfMeshColliders=0\n\[Ball\]\nCollider=Sphere/);
+  assert.doesNotMatch(result,/MeshCollider1=/);
+});
+
+test("ambiguous lists and mesh-specific behavior never get automatic collider edits",async()=>{
+  for (const text of [registered.replace("MeshCollider3=","MeshCollider4="),registered.replace("Colliders=3","Colliders=4"),
+    registered.replace("Collider1=Seat","Collider1=Cabin"),registered.replace("Rotation=","Kinematic=True\nRotation="),
+    registered.replaceAll("Cabin","coll_ph"),registered.replace("[Colliders]","ResourcesMeshHullCollider=Cube\n[Colliders]")])
+    assert.equal(await replacement(text),undefined);
+  assert.equal(await replacement(registered,new SphereGeometry(2,8,6)),undefined);
+});
+
+test("multi-box search varies spacing and individual orientations while enclosing every sampled segment",()=>{
+  function rings(levels:number[][]) {
+    const points:Vector3[]=[];
+    for (const [z,a,b,r] of levels) for (const x of [a,-a]) for (const y of [b,-b])
+      points.push(new Vector3(x*Math.cos(r)-y*Math.sin(r),y*Math.cos(r)+x*Math.sin(r),z));
+    const fit=colliderFit(points.flatMap(v=>v.toArray()));
+    const result=fit.split(2);
+    assert.equal(result.parts.length,2);
+    assert.equal(fit.split(2),result);
+    for (const a of points) for (const b of points) for (let i=0;i<=30;i++)
+      assert.ok(result.parts.some(p=>contains(p,a.clone().lerp(b,i/30))));
+    return result;
+  }
+  const taper=rings([[0,2,1,0],[3,2,1,0],[4,0,0,0]]);
+  assert.ok(taper.delta<.1);
+  assert.ok(Math.abs(taper.parts[0].size.z-taper.parts[1].size.z)>1);
+  const twist=rings([[0,2,1,0],[2,2,1,0],[4,2,1,.52]]);
+  const a=twist.parts[0].rotation,b=twist.parts[1].rotation;
+  assert.ok(Math.abs(Math.sin(2*a.angleTo(b)))>.1);
 });

@@ -978,9 +978,13 @@ function frame(fitVisibleRoutes=false) {
   fitExtent(extent);
 }
 
-function frameSelected(node:Group) {
+function frameSelected(node:Group,...others:Group[]) {
   node.updateWorldMatrix(true,true);
   const extent=entityBounds(node);
+  for (const other of others) {
+    other.updateWorldMatrix(true,true);
+    extent.union(entityBounds(other));
+  }
   if (extent.isEmpty()) {
     node.getWorldPosition(extent.center);
     extent.radius=bounds.radius*.1;
