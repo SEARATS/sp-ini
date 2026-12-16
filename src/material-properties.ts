@@ -17,17 +17,40 @@ function numericIssue(name: string, type: "Int" | "Float", raw: string, standard
     return {severity:DiagnosticSeverity.Warning, code:"material-property-range", message:name+" is outside the Standard shader's slider range (0 to 1)."};
 }
 
+// Texture slots from the installed shader declarations. Only validate known layouts.
+// Unity's SetTexture uses the exact property name, even though INI section names are case insensitive.
+const shaderTextures = new Map<string, readonly string[]>([
+  ["Marmoset/Transparent/Cutout/Diffuse IBL", ["_MainTex"]],
+]);
+
+function textureSlotDiagnostics(doc: ReturnType<typeof parse>, path: string): Diagnostic[] {
+  const slots=shaderTextures.get(path);
+  if (!slots) return [];
+  const code="unsupported-shader-texture";
+  const issues:Diagnostic[]=[];
+  for (const section of doc.sections) {
+    if (!/^textures$/i.test(section.name)) continue;
+    for (const entry of section.keys) {
+      if (slots.includes(entry.name) || ignoredRules(doc.lines[entry.line]).includes(code)) continue;
+      issues.push({code,source:"Sea Power INI",severity:DiagnosticSeverity.Error,
+        range:Range.create(entry.line,entry.start,entry.line,entry.start+entry.name.length),
+        message: path+" has no texture property '"+entry.name+"'. Supported texture slots: "+slots.join(", ")+"."});
+    }
+  }
+  return issues;
+}
+
 export function materialProperties(doc: ReturnType<typeof parse>): Diagnostic[] {
   const sections = doc.sections.filter(s => /^properties$/i.test(s.name));
-  if (!sections.length) return [];
   const shader = doc.sections.find(s => /^shader$/i.test(s.name));
   const material = shader || doc.sections.some(s => /^textures$/i.test(s.name));
-  const standard = /^Standard(?: \(Specular setup\))?$/.test(shader?.keys.find(k => /^path$/i.test(k.name))?.value ?? "");
+  const path = shader?.keys.find(k => /^path$/i.test(k.name))?.value ?? "";
+  const standard = /^Standard(?: \(Specular setup\))?$/.test(path);
   return sections.flatMap(s => s.keys.flatMap(k => {
     if (!material && !/^(?:float|int|color)\s*,/i.test(k.value) && !k.name.startsWith("_")) return [];
     const issue = iniMaterialProperty(k, standard);
     return issue && !ignoredRules(doc.lines[k.line]).includes(String(issue.code)) ? [issue] : [];
-  }));
+  })).concat(textureSlotDiagnostics(doc,path));
 }
 
 function iniMaterialProperty(entry: IniEntry, standard: boolean): Diagnostic | undefined {

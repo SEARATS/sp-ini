@@ -147,3 +147,17 @@ body.entity {
 #edit-camera button, #edit-tools button { padding: 1px 4px; white-space: nowrap; }
 #edit-tools { margin-top: 4px; }
 #transform kbd { font: 11px var(--vscode-editor-font-family,monospace); opacity: .85; padding: 0 3px; border: 1px solid var(--vscode-keybindingLabel-border,var(--line)); border-radius: 3px; }
+
+#my-kit {
+  position:absolute; bottom:var(--gutter); right:var(--gutter); width:min(248px,40vw);
+  background:var(--surface); border:1px solid var(--line); border-radius:5px; padding:6px;
+}
+#my-kit summary { cursor:pointer; padding:4px 6px; }
+#my-kit div { max-height:25vh; overflow:auto; }
+#my-kit button { display:block; width:100%; cursor:grab; background:transparent; color:var(--text);
+  text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; padding:5px 8px; }
+#my-kit button:hover { background:var(--hover); }
+#my-kit button[aria-pressed=true] { background:var(--selected); color:var(--selected-text); }
+#my-kit small { display:block; padding:6px; color:var(--vscode-descriptionForeground); }
+canvas.placing { cursor:crosshair; }
+body.presenting #my-kit { display:none; }

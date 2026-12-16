@@ -66,6 +66,40 @@ To comment out or restore a whole section, including its header, right-click any
 
 ## Screenshots
 
+### Kitbash Mesh Browser
+
+| Browse textured hulls | Filter submeshes by part type |
+| --- | --- |
+| [![Stock hulls in the Kitbash Mesh Browser](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-browser.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-browser.png) | [![Boat meshes with included and excluded tags](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-filters.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-filters.png) |
+| **Compare turrets and launchers** | **Inspect a donor** |
+| [![A turret stack expanded to show its parts and donor instances](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/subassemblies.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/subassemblies.png) | [![Boats selected on a Spruance-class destroyer](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/donor-inspection.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/donor-inspection.png) |
+
+Search for Spruance, filter by nation, open a hull and select a part.
+
+[![Finding and selecting a reusable part in the mesh browser](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-walkthrough.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/mesh-walkthrough.gif)
+
+### Editing in 3D
+
+A visual kitbash on a copy of the Kidd-class INI replaces the forward gun model with a five-part ASROC assembly from a Spruance-class destroyer.
+
+[![The Kidd-class INI beside the selected assembly and move gizmo](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/ini-editor.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/ini-editor.png)
+
+Hide the original model one piece at a time, then move the complete assembly onto the empty deck.
+
+[![Transforming the assembly in the 3D editor](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/kitbash-editing.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/kitbash-editing.gif)
+
+### Aircraft previews
+
+Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.
+
+[![Two stock F-14A loadouts side by side](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/loadouts.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/loadouts.png)
+
+Scrub through the F-14A's landing gear animation. This demo uses a preview-only INI that binds the stock gear sequences to the door clip controls.
+
+[![Scrubbing the F-14A landing gear through retraction and extension](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/gear-scrubbing.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/gear-scrubbing.gif)
+
+### Spruance VLS previews
+
 The examples use the stock Spruance VLS destroyer. Select a screenshot to view it at full size.
 
 | Entity previews and tooltips | INI navigation |

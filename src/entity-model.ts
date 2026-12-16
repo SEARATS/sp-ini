@@ -300,7 +300,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
       id: section.name.toLowerCase(), name: root ? hull?.value || "Model" : section.name,
       parent: root ? undefined : lateParent || !parent || /^(rootobject|visibleparent)$/.test(parent) || parent === hull?.value.toLowerCase() ? "models" : parent,
       collider, source:section.source, meshName:mesh?.value, primitive: shape === "box" || shape === "sphere" ? shape : undefined,
-      position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: vector("scale",[1,1,1]),
+      position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: root ? [1,1,1] : vector("scale",[1,1,1]),
       visible: !/^false$/i.test(field(section,"isvisible")?.value || "")
     };
     if (section.source && section.keys.some(k=>k.source && k.source.uri!==section.source.uri)) part.inheritedKeys=true;
