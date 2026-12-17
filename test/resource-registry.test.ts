@@ -5,7 +5,7 @@ import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {decode,encode} from "blurhash";
-import {previewPixels} from "../src/preview-blur";
+import {decodePreview,previewPixels} from "../src/preview-blur";
 import {PNG} from "pngjs";
 import {LoadingManager,Mesh} from "three";
 import {geometryHash,pixelHash,previewBlur} from "../src/resource-registry";
@@ -78,6 +78,62 @@ test("a persisted alias survives restart, repairs a stale mapping and ignores a 
   assert.equal((await readdir(join(dir,"meshes"))).length,2);
 });
 
+test("the fast 9×9 decoder matches the reference, with legacy sizes still readable",()=>{
+  const rgba=new Uint8ClampedArray(16*16*4);
+  for (const n of [0,1,41,83,127,255]) {
+    for (let i=0;i<rgba.length;i++) rgba[i]=(i*n+Math.floor(i/17)*n)%256;
+    for (const [x,y] of [[9,9],[4,3],[1,1]]) {
+      const hash=encode(rgba,16,16,x,y);
+      assert.deepEqual(decodePreview(hash),decode(hash,16,16));
+    }
+  }
+  const hash=encode(rgba,16,16,9,9);
+  assert.throws(()=>decodePreview(hash.slice(0,-1)));
+  assert.throws(()=>decodePreview(hash.slice(0,-1)+"!"));
+});
+
+test("4×3 candidate matches never share a PNG when alpha differs, even during parallel loads",async t=>{
+  const dir=await setup(t),registry=new PreviewCache(dir).resources;
+  const image=pixels(255),transparent=pixels(0);
+  const collision=encode(new Uint8ClampedArray(16*16*4).fill(70),16,16,4,3);
+  const blur=previewBlur(image);
+  const first={name:"a",hash:pixelHash(image),blur,collision};
+  const other={...first,name:"b",hash:pixelHash(transparent)};
+  const png=(source:ReturnType<typeof pixels>)=>PNG.sync.write(source as PNG).toString("base64");
+  const a={name:"a",png:png(image)},b={name:"b",png:png(transparent)};
+  let release:()=>void;
+  const held=new Promise<void>(resolve=>{release=resolve;});
+  const one=registry.stock("a","1",async()=>{await held;return a;},first);
+  try {
+    const two=await registry.stock("b","1",async()=>b,other);
+    assert.deepEqual(two,b);
+  } finally {release();}
+  assert.deepEqual(await one,a);
+  assert.equal((await readdir(join(dir,"textures"))).length,2);
+  const records=(await readFile(join(dir,"resource-hashes-v1.jsonl"),"utf8")).trim().split("\n");
+  assert.equal(records.length,2);
+  for (const row of records) {
+    const ref=JSON.parse(row)[1].refs[0];
+    assert.equal(ref.collision,collision);
+    assert.equal(ref.blur.length,166);
+  }
+});
+
+test("baked display colors survive a warm lookup and stop applying when the underlying pixels change",async t=>{
+  const dir=await setup(t),registry=new PreviewCache(dir).resources;
+  const rgba=pixels(255),hash=pixelHash(rgba);
+  const hint={hash,blur:previewBlur({...rgba,data:Buffer.from([220,45,120,255])}),
+    collision:encode(new Uint8ClampedArray(rgba.data),1,1,4,3)};
+  const stockImage=async(source:typeof rgba)=>({name:"test",png:PNG.sync.write(source as PNG).toString("base64")});
+  assert.equal(registry.blur("image",hint),hint.blur);
+  await registry.stock("image","1",()=>stockImage(rgba));
+  assert.notEqual(registry.blur("image"),hint.blur);
+  assert.equal(registry.blur("image",hint),hint.blur);
+  const changed={...rgba,data:Buffer.from([0,0,0,255])};
+  await registry.stock("image","2",()=>stockImage(changed),{...hint,name:"test"});
+  assert.equal(registry.blur("image",hint),previewBlur(changed));
+});
+
 test("local BlurHash averages atlas blocks instead of sampling alternating seam colors",()=>{
   const stripes=Buffer.alloc(32*32*4),flat=Buffer.alloc(16*16*4);
   for (let i=0;i<32*32;i++) stripes.writeUInt32BE(i%2 ? 0xe04020ff : 0x2040e0ff,i*4);
@@ -105,6 +161,7 @@ test("name-free pixel identity includes alpha and dimensions, even when the Blur
   const dir=await setup(t), registry=new PreviewCache(dir).resources;
   const one=pixels(255),two=pixels(0);
   assert.equal(previewBlur(one),previewBlur(two));
+  assert.equal(previewBlur(one).length,166);
   assert.notEqual(pixelHash(one),pixelHash(two));
   const a=await registry.pixels("red","1",async()=>one);
   const b=await registry.pixels("blue","1",async()=>pixels(255));
@@ -112,6 +169,10 @@ test("name-free pixel identity includes alpha and dimensions, even when the Blur
   assert.strictEqual(a,b);
   assert.notStrictEqual(a,c);
   assert.equal(registry.blur("red"),registry.blur("green"));
+  const rows=(await readFile(join(dir,"resource-hashes-v1.jsonl"),"utf8")).trim().split("\n");
+  const candidates=rows.map(row=>JSON.parse(row)[1].refs[0].collision);
+  assert.equal(candidates[0].length,28);
+  assert.equal(new Set(candidates).size,1);
   assert.equal((await readdir(join(dir,"textures"))).length,2);
   const data=Buffer.concat([one.data,two.data]);
   assert.notEqual(pixelHash({width:1,height:2,data}),pixelHash({width:2,height:1,data}));
