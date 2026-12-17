@@ -1,5 +1,6 @@
 import { posix as path } from "node:path";
 import { createHash } from "node:crypto";
+import { geometryHash, pixelHash } from "./resource-registry";
 import { setImmediate as yieldToIO } from "node:timers/promises";
 import { PNG } from "pngjs";
 import { Catalog, uriKey } from "./catalog";
@@ -24,21 +25,14 @@ import { airGroupPerformance } from "./flight-speeds";
 import { flightDeckLayout } from "./flight-traffic";
 import {silhouettePart} from "./silhouette";
 
-async function previewTexture(image: PNG, opaque: boolean): Promise<EntityScene["textures"][number]> {
+function textureAlpha(image: PNG, opaque: boolean) {
   let alpha: "opaque" | "cutout" | "blend" = "opaque";
   if (!opaque) for (let i=3;i<image.data.length;i+=4) {
     const a = image.data[i];
     if (a > 0 && a < 255) { alpha = "blend"; break; }
     if (!a) alpha = "cutout";
   }
-  const output = new PNG({width:image.width,height:image.height});
-  output.data=image.data;
-  const chunks:Buffer[]=[];
-  await new Promise<void>((resolve,reject)=>{
-    output.on("data",chunk=>chunks.push(chunk)).once("end",resolve).once("error",reject);
-    output.pack();
-  });
-  return {png:Buffer.concat(chunks).toString("base64"),alpha};
+  return alpha;
 }
 
 // Once per unique buffer in this build. Repeated parts already reference its scene index.
@@ -70,7 +64,13 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
 import {hullPhysics} from "./hull-lift";
 import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
+export async function entityAssets(...args:Parameters<typeof buildEntity>) {
+  const finish=args[3].previewCache.resources.begin();
+  try {return await buildEntity(...args);}
+  finally {finish();}
+}
+
+async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
   const hover=typeof mode==="object" ? mode : undefined;
   const warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
@@ -106,6 +106,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
   const paints=new Map<string,EntityScene["parts"][number]["paint"]>();
   const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>();
+  const buffers=new Map<string,number>(), maps=new Map<string,number>();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
   async function chooseModel(key:string) {
     const choice = resources.choices.find(c=>c.key===key);
@@ -142,15 +143,20 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     if (part.primitive || !mesh || /^dummy$/i.test(mesh.value)) return;
     const roots=modelResources(part.collider ? models : mesh.section,models);
     const key=JSON.stringify([roots,mesh.value]);
-    const newGeometry=!geometry.has(key);
-    if (newGeometry) {
+    let newGeometry=false;
+    if (!geometry.has(key)) {
       let data:EntityScene["geometry"][number];
       for (const root of roots) {
         data=await readPart(root,mesh.value);
         if (data || (roots.length>1 && !resources.groups.has(root.key) && await stock?.read("MeshExists",mesh.value,root.stem))) break;
       }
       if (!data) warnings.add("Missing mesh "+mesh.value);
-      geometry.set(key,data ? scene.geometry.push(data)-1 : undefined);
+      if (data) {
+        const digest=geometryHash(data);
+        newGeometry=!buffers.has(digest);
+        if (newGeometry) buffers.set(digest,scene.geometry.push(data)-1);
+        geometry.set(key,buffers.get(digest));
+      } else geometry.set(key,undefined);
     }
     part.geometry = geometry.get(key);
     if (checkLods && !part.collider && part.geometry!==undefined) {
@@ -172,7 +178,19 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
         }
       });
     }
-    if (part.geometry!==undefined) await emit?.({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined});
+    if (emit && part.geometry!==undefined) {
+      let blurHash:string;
+      if (!part.collider && !mode && material && stock?.placeholder) {
+        const folder=materialFolder(mesh.section,models);
+        const diffuse=field(mesh.section,"materialtexturediffuse")?.value;
+        const override=paintTexture(paint,part.id,material.value.toLowerCase()===definitions[0].material?.value.toLowerCase());
+        const texture=override || (diffuse && path.join(folder,diffuse));
+        if (texture) blurHash=stock.placeholder("Texture2D",path.parse(texture).name,texture.replace(/\.(png|jpe?g|tga|dds)$/i,""));
+        else if (!materials.materialFile(material,doc,uri,catalog))
+          blurHash=stock.placeholder("MaterialDiffuse",material.value,path.join(folder,material.value));
+      }
+      await emit({kind:"geometry",part:part.id,index:part.geometry,data:newGeometry ? scene.geometry[part.geometry] : undefined,blurHash});
+    }
     if (mode!=="silhouette" && mode!=="kitbash" && !hoverSection && part.geometry !== undefined && material) {
       // One background texture job at a time leaves the mesh lane free and bounds decoded image memory.
       textureWork=textureWork.then(async()=>{
@@ -193,8 +211,8 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       return;
     }
     const textureKey = JSON.stringify([matScope,override,field(mesh.section,"materialtexturediffuse")?.value]);
-    const newTexture = !textures.has(textureKey);
-    if (newTexture) {
+    let newTexture=false;
+    if (!textures.has(textureKey)) {
       const messages:string[]=[];
       textureNotes.set(textureKey,messages);
       const file = materials.materialFile(material,doc,uri,catalog);
@@ -224,13 +242,17 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
           if (refs) paints.set(textureKey,{color:"#ffffff",stock:refs});
         }
       }
-      let texture:EntityScene["textures"][number];
       if (image) {
         const opaque = !!override && usesHullMaterial && !image.cutout;
-        const digest = createHash("sha256").update(image.data).digest("hex");
-        texture = await meshes.previewCache.textures.get(["texture",image.width,image.height,opaque,digest],async()=>previewTexture(image,opaque));
-      }
-      textures.set(textureKey,texture ? scene.textures.push(texture)-1 : undefined);
+        const hash=pixelHash(image), alpha=textureAlpha(image,opaque);
+        const digest=hash+":"+alpha;
+        newTexture=!maps.has(digest);
+        if (newTexture) {
+          const texture={png:await meshes.previewCache.resources.png(image,hash),alpha};
+          maps.set(digest,scene.textures.push(texture)-1);
+        }
+        textures.set(textureKey,maps.get(digest));
+      } else textures.set(textureKey,undefined);
     }
     for (const message of textureNotes.get(textureKey) ?? [])
       note(scene,message,part,(message.startsWith("Missing diffuse") && field(mesh.section,"materialtexturediffuse")?.source) || material.source || part.source);

@@ -17,12 +17,26 @@ One release owner runs it, start to finish.
 |---|---|---|
 | 1 | Decide | "Today we release", who owns it, the number (table below) |
 | 2 | Snapshot | PR "Release x.y.z": `## Unreleased` becomes `## x.y.z - <date>`, `version` in `package.json` set, a fresh empty `## Unreleased` above it; merge it |
-| 3 | Tag | `git tag vx.y.z <merge commit>` and `git push origin vx.y.z` |
+| 3a | Prepare | Run the local vanilla index build below from the merged release commit. This prepares a draft release. |
+| 3b | Tag | `git tag vx.y.z <merge commit>` and `git push origin vx.y.z` |
 | 4 | Build + publish | The tag starts **Publish editor releases**. The build checks the version and publishes the release on GitHub using the CHANGELOG notes. Marketplace and Open VSX use the same VSIX when their respective flags are enabled. |
 | 5 | Virus scan | the release's `stock-reader.exe` and other program files through VirusTotal; a flagged file is pulled and fixed before anyone is pointed at it |
 | 6 | Tell people | the release owner posts (Discord, wherever the users are) |
 
 A tag whose version has no `## x.y.z` section in the CHANGELOG fails before anything is published.
+
+## Vanilla preview index
+
+The hosted Windows build has no game installation. From a clean checkout of the merged release commit, use PowerShell 7.3+, Node, the project dependencies, Python with UnityPy 1.25.4, the GitHub CLI and the installed game.
+
+```powershell
+pnpm install --frozen-lockfile
+./scripts/prepare-stock-index.ps1 -StageRelease
+```
+
+Use `-GameDirectory` to select a non-default Sea Power install and `-Python` for a virtual environment. The command regenerates the index every time from the installed game. Only resource names, archive sizes, exact preview fingerprints and BlurHash strings go into the compressed draft asset. It contains no model or texture files. Never commit a generated index or upload an editor profile. Push the release tag only after the draft exists. The tag workflow checks the commit-specific file before packaging it into the VSIX. If generation fails, correct the cause and rerun before tagging.
+
+For a local build omit `-StageRelease` to generate `dist/stock-preview-index.json.gz` without contacting GitHub. Ordinary development and PR builds also work without it and learn hashes as resources load.
 
 ## Extension registries
 

@@ -1,4 +1,5 @@
 import { BufferGeometry, Group, LoadingManager, Mesh, MeshPhongMaterial, TextureLoader } from "three";
+import {TexturePlaceholders} from "./texture-placeholders";
 import type { EntityChunk, EntityScene } from "./entity-model";
 import { applyEntityTexture, entityGeometry, entityTexture, partNode, primitiveShape } from "./entity-viewer";
 import {previewColors} from "./preview-colors";
@@ -18,6 +19,7 @@ export class EntityStream {
   private readonly primitives = new Map<number,BufferGeometry>();
   private readonly surfaces = new Map<string,Mesh<BufferGeometry,MeshPhongMaterial>>();
   private readonly loader:TextureLoader;
+  private readonly placeholders=new TexturePlaceholders();
   texturesSettled=false;
   constructor(readonly parts:EntityScene["parts"], readonly display:boolean, readonly manager:LoadingManager) {
     this.loader = new TextureLoader(manager);
@@ -64,7 +66,13 @@ export class EntityStream {
       if (!this.display) return;
       const shape=this.buffers[index] ??= entityGeometry(this.geometry[index]);
       const part=this.parts.find(p=>p.id===chunk.part);
-      return this.addSurface(part,shape,settings,hidden);
+      const visible=this.addSurface(part,shape,settings,hidden);
+      // Transient only. A placeholder never enters the retained texture or digest maps.
+      if (chunk.blurHash) {
+        const map=this.placeholders.get(chunk.blurHash);
+        if (map) this.surfaces.get(part.id).material.map=map;
+      }
+      return visible;
     }
     if (chunk.digest || chunk.data) {
       this.textures[index]=chunk.data ?? previous.cachedTextures.get(chunk.digest);
@@ -89,6 +97,7 @@ export class EntityStream {
     this.group.removeFromParent();
     this.surfaces.forEach(mesh=>mesh.material.dispose());
     this.primitives.forEach(g=>g.dispose());
+    this.placeholders.dispose();
     if (!transferAssets) {
       this.buffers.forEach(g=>g.dispose());
       this.maps.forEach(t=>t.dispose());
