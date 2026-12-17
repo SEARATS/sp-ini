@@ -16,7 +16,7 @@ test("MCP discovery defaults on and remains a user-controlled setting",async()=>
 
 test("MCP exposes read-only INI tools over stdio with scoped paths, pagination and fresh buffers",async t=>{
   const tmp=await mkdtemp(path.join(tmpdir(),"sp-ini-mcp-"));
-  t.after(()=>rm(tmp,{recursive:true,force:true}));
+  t.after(()=>rm(tmp,{recursive:true,force:true,maxRetries:5}));
   const root=path.join(tmp,"test mod"),file="vessels/sample.ini";
   await mkdir(path.join(root,"vessels"),{recursive:true});
   const text="[General]\nUnitType=Vessel\n[Models]\nResourcesRoot=demo.obj\nResourcesMesh=Body\n[Submodels]\nSubModel1=Cab\n[Cab]\nMesh=Cab\nPosition=0,1,2\nPosition=0,0,0";
@@ -25,9 +25,11 @@ test("MCP exposes read-only INI tools over stdio with scoped paths, pagination a
   await writeFile(path.join(tmp,"outside.ini"),"[Private]");
   await symlink(tmp,path.join(root,"external"),"junction");
   await build({entryPoints:["src/mcp.ts","src/server.ts"],bundle:true,platform:"node",target:"node18",outdir:tmp,external:["vscode"]});
+  const alias=path.join(tmp,"project alias");
+  await symlink(root,alias,"junction");
   const client=new Client({name:"test",version:"1.0"});
   try {
-    await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(tmp,"mcp.js"),root]}));
+    await client.connect(new StdioClientTransport({command:process.execPath,args:[path.join(tmp,"mcp.js"),alias]}));
     const {tools}=await client.listTools();
     assert.equal(tools.length,24);
     const params={file,line:6,character:11,query:"Cab",newName:"Room"};
