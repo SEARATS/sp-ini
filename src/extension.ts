@@ -1,3 +1,4 @@
+import {registerMcp} from "./mcp-provider";
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
@@ -198,6 +199,7 @@ function registerGamePreview(context:vscode.ExtensionContext) {
 }
 
 async function activate(context) {
+  registerMcp(context);
   if (process.platform==="win32" && !vscode.env.remoteName) {
     registerGamePreview(context);
     registerLocalMods(context,options);
