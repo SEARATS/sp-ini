@@ -1,16 +1,61 @@
 name: Publish editor releases
 
-# Releases are deliberate (docs/release-process.md): only a pushed v* tag publishes.
-# A manual run on main only checks the Marketplace trust, it publishes nothing.
+# Only a pushed v* tag publishes SP.ini. Manual runs default to a trust check.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      sp_look_version:
+        description: Publish only SP Look to both registries by entering its exact version
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  sp-look:
+    if: github.event_name == 'workflow_dispatch' && inputs.sp_look_version != ''
+    runs-on: ubuntu-latest
+    concurrency: publish-sp-look
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.23.0
+      - name: Check theme identity and requested version
+        env:
+          VERSION: ${{ inputs.sp_look_version }}
+        run: |
+          node -e "const p=require('./sp-look/package.json'); if(p.publisher!=='searats'||p.name!=='sp-look'||p.version!==process.env.VERSION) process.exit(1)"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx scripts/package-sp-look.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sp-look
+          path: dist/dev/sp-look.vsix
+          if-no-files-found: error
+      - name: Publish SP Look to Visual Studio Marketplace
+        if: vars.PUBLISH_MARKETPLACE == 'true'
+        run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath dist/dev/sp-look.vsix
+      - name: Publish SP Look to Open VSX
+        if: ${{ !cancelled() && vars.PUBLISH_OPEN_VSX == 'true' && hashFiles('dist/dev/sp-look.vsix') != '' }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [[ -n "$OVSX_PAT" ]]; then
+            pnpm exec ovsx publish dist/dev/sp-look.vsix --skip-duplicate
+          else
+            pnpm exec ovsx publish dist/dev/sp-look.vsix --trusted-publishing --skip-duplicate
+          fi
+
   build:
     if: github.event_name == 'push'
     uses: ./.github/workflows/release.yml
@@ -69,7 +114,7 @@ jobs:
     needs: [build, github-release]
     concurrency: marketplace-${{ needs.build.outputs.tag || github.ref }}
     if: >-
-      always() && vars.PUBLISH_MARKETPLACE == 'true' &&
+      always() && !inputs.sp_look_version && vars.PUBLISH_MARKETPLACE == 'true' &&
       (needs.github-release.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
