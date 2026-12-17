@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Vector3} from "three";
 import {screenshotTemplate} from "../src/screenshot-bake";
-import {screenshotViews} from "../src/screenshot-views";
+import {screenshotViews,shotUnits,unitCameras} from "../src/screenshot-views";
 import {cameraGuide,screenshotCamera} from "../src/screenshot-camera";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
@@ -19,6 +19,29 @@ test("camera defaults apply independently to the three baked Kidd poses",()=>{
   assert.deepEqual(screenshotViews("[Screenshot.Bad]\nUnit=a\nDistance=-1").views,[]);
   const partial=screenshotViews("[Screenshot.A]\nUnit=ship ; note\nYaw=0\n[Screenshot.B]\nUnit=plane").views;
   assert.deepEqual(partial.map(v=>[v.unit,v.yaw,v.distance]),[["ship",0,300],["plane",35,300]]);
+});
+
+test("each unit shows all its cameras with inherited and per-shot INI frames",()=>{
+  const {views}=screenshotViews(`[ScreenshotDefaults]
+Unit=Tug
+Frame=16:9
+[Screenshot.Bow]
+[Screenshot.Stern]
+Unit=tug
+Frame=1024:1024
+[Screenshot.Profile]
+Unit=Ship
+[Screenshot.Invalid]
+Frame=1:0`);
+  assert.deepEqual(shotUnits(views).map(s=>s.toLowerCase()),["tug","ship"]);
+  const rig=unitCameras(views,"TUG");
+  assert.deepEqual(rig.map(s=>[s.name,s.aspect]),[["Bow",16/9],["Stern",1]]);
+  for (const view of rig) {
+    const guide=cameraGuide(view,new Vector3());
+    assert.equal(guide.camera.aspect,view.aspect);
+    guide.dispose();
+  }
+  assert.equal(unitCameras(views,"Ship")[0].aspect,16/9);
 });
 
 test("the guide corners project to the edges of the through-camera frame",()=>{
