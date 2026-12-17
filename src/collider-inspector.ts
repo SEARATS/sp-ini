@@ -1,13 +1,43 @@
 import {BoxGeometry,EdgesGeometry,LineBasicMaterial,LineSegments,Scene,SphereGeometry,WireframeGeometry,
-  type BufferGeometry,type Camera,Group,type Mesh,type WebGLRenderer} from "three";
+  type BufferGeometry,type Camera,PerspectiveCamera,Group,Mesh,MeshBasicMaterial,DoubleSide,Vector3,type Raycaster,type WebGLRenderer} from "three";
 import {colliderDraft,colliderFit,suggestedPrimitive,type ColliderFit} from "./collider-fit";
 import type {EntityPart} from "./entity-model";
 
+type FitTarget={id:string;line:LineSegments;face:Mesh};
 type Row={part:EntityPart;surface:Mesh;fit:ColliderFit};
 const percent=(n:number)=>n.toLocaleString(undefined,{style:"percent",maximumFractionDigits:2});
 const cache=new WeakMap<BufferGeometry,ColliderFit|undefined>();
 
-export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Group[])=>void) {
+// The overlay draws through the model. Prefer a wire within five CSS pixels
+// even when another collider's face is nearer, then fall back to the nearest face.
+export function pickFit(ray:Raycaster,targets:readonly FitTarget[],height:number) {
+  const camera=ray.camera;
+  if (!(camera instanceof PerspectiveCamera)) return;
+  const scale=height*camera.projectionMatrix.elements[5]/2;
+  const a=new Vector3(),b=new Vector3(),hit=new Vector3();
+  let edge:string,face:string,pixels=5,depth=Infinity,distance=Infinity;
+  for (const target of targets) {
+    const {line,id}=target,positions=line.geometry.getAttribute("position");
+    for (let i=0;i<positions.count;i+=2) {
+      a.fromBufferAttribute(positions,i).applyMatrix4(line.matrixWorld);
+      b.fromBufferAttribute(positions,i+1).applyMatrix4(line.matrixWorld);
+      const separation=Math.sqrt(Math.max(0,ray.ray.distanceSqToSegment(a,b,undefined,hit)));
+      const z=-hit.applyMatrix4(camera.matrixWorldInverse).z;
+      if (z<camera.near || z>camera.far) continue;
+      const px=separation*scale/z;
+      if (px<pixels || (px===pixels && z<depth)) {edge=id;pixels=px;depth=z;}
+    }
+    if (edge) continue;
+    const first=ray.intersectObject(target.face,false).find(h=>{
+      const z=-hit.copy(h.point).applyMatrix4(camera.matrixWorldInverse).z;
+      return z>=camera.near && z<=camera.far;
+    });
+    if (first && first.distance<distance) {face=id;distance=first.distance;}
+  }
+  return edge ?? face;
+}
+
+export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Group[])=>void,open:(id:string)=>void) {
   const panel=document.getElementById("collider-fit");
   if (!panel) return;
   const summary=panel.querySelector("#fit-summary"),message=panel.querySelector("output");
@@ -25,7 +55,14 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
   const all="@qualifying";
   let qualifying:Row[]=[],current:Row[]=[];
   const overlays=new Map<Group,Mesh>();
+  const targets:FitTarget[]=[];
+  const faceMaterial=new MeshBasicMaterial({side:DoubleSide});
+  const details=new Map<string,string>();
+  const go=panel.querySelector<HTMLButtonElement>("#fit-open");
+  go.onclick=()=>open(selected);
   function clear() {
+    targets.length=0;
+    details.clear();
     overlay.traverse(item=>{
       if (!(item instanceof LineSegments)) return;
       item.geometry.dispose();
@@ -36,9 +73,15 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     proposals.replaceChildren();
     current=[];
   }
-  function wire(group:Group,geometry:BufferGeometry,color:number) {
+  function wire(group:Group,id:string,shape:BufferGeometry,color:number,sphere=false) {
+    const geometry=sphere ? new WireframeGeometry(shape) : new EdgesGeometry(shape,1);
     const line=new LineSegments(geometry,new LineBasicMaterial({color,depthTest:false,depthWrite:false}));
     line.renderOrder=group.children.length;
+    // Share the displayed transform and geometry, including split and rotated drafts.
+    const face=new Mesh(shape,faceMaterial);
+    face.visible=false;
+    line.add(face);
+    targets.push({id,line,face});
     group.add(line);
     return line;
   }
@@ -48,10 +91,13 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     group.matrixAutoUpdate=false;
     overlays.set(group,surface);
     overlay.add(group);
-    if (showSource.checked) wire(group,new EdgesGeometry(surface.geometry,1),0x51caff);
+    const triangles=(surface.geometry.index ?? surface.geometry.getAttribute("position")).count/3;
+    const shape=parts.length===1 ? parts[0].type : parts.length+" boxes";
+    details.set(part.id,"Original · "+triangles+" triangles\nFit · "+shape+" · +"+percent(delta)+" volume");
+    if (showSource.checked) wire(group,part.id,surface.geometry,0x51caff);
     if (showFit.checked) for (const p of parts) {
       const geometry=p.type==="Box" ? new BoxGeometry() : new SphereGeometry(.5,16,12);
-      const line=wire(group,p.type==="Box" ? new EdgesGeometry(geometry) : new WireframeGeometry(geometry),0xffcc55);
+      const line=wire(group,part.id,geometry,0xffcc55,p.type!=="Box");
       geometry.dispose();
       line.position.copy(p.center);
       line.quaternion.copy(p.rotation);
@@ -62,8 +108,8 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
       button.textContent=part.name+" → "+fit.best.type;
       extra.textContent="+"+percent(delta);
       button.append(extra);
-      button.title=part.meshName+" · Inspect this fit";
-      button.onclick=()=>focus(part.id);
+      button.title=part.meshName+"\n"+details.get(part.id)+"\nClick to inspect · Ctrl/Cmd+click to open INI";
+      button.onclick=event=>event.ctrlKey || event.metaKey ? open(part.id) : focus(part.id);
       proposals.append(button);
     } else status.textContent=(parts.length===1 ? parts[0].type : parts.length+" boxes")+" · "+percent(delta)+" extra volume";
     return colliderDraft(part.name,parts,names);
@@ -75,6 +121,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     current=batch ? qualifying : rows.filter(r=>r.part.id===selected);
     mode.parentElement.hidden=batch || !current.length;
     proposals.hidden=!batch;
+    go.hidden=batch || !current[0]?.part.source;
     status.textContent=batch ? current.length+" suggested changes" : "";
     draft.value=current.map(row=>showRow(row,batch)).join("\n\n");
     const part=!batch && current[0]?.part;
@@ -137,6 +184,9 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
   }
   return {
     panel,reset,focus,
+    details,
+    pick:(ray:Raycaster,height:number)=>pickFit(ray,targets,height),
+    inspect(id:string) { if (selected===all && details.has(id)) focus(id); },
     scan(parts:EntityPart[],surfaces:Map<string,Mesh>) {
       reset();
       names=parts.map(p=>p.name);
