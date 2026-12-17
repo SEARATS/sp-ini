@@ -7,6 +7,7 @@ import {KitAssets} from "../src/kitbash-assets";
 import {Materials} from "../src/materials";
 import {MeshFiles} from "../src/meshes";
 import {StockAssets,stockDiffuse} from "../src/stock-assets";
+import {encode} from "blurhash";
 import {PNG} from "pngjs";
 
 const file={uri:"file:///mod/vessels/workboat.ini",rel:"vessels/workboat.ini",source:"Workspace"};
@@ -102,6 +103,39 @@ test("geometry is available before materials; shared geometry keeps each diffuse
   const switched=await assets.get({kind:"texture",id:red.id,appearanceTexture:"liveries/blue.png",opaque:true});
   assert.equal(switched.paint.maps[0],s.paint.maps[0]);
   assert.deepEqual((await assets.get({kind:"texture",id:red.id})).paint,r.paint);
+});
+
+test("stock cards and hulls use per-material BlurHash before any texture reads",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  const [body,port,starboard]=donorMeshes({...file,source:"Vanilla"},parse(ini));
+  const blue={...port,id:starboard.id,section:starboard.section,diffuse:"blue.png"};
+  for (const p of [body,port,blue]) catalog.kitParts.set(p.id,p);
+  const redHash=encode(new Uint8ClampedArray([240,20,30,255]),1,1,1,1);
+  const blueHash=encode(new Uint8ClampedArray([20,30,240,255]),1,1,1,1);
+  const geometry={positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
+  const reads=new Set<string>();
+  t.mock.method(stock,"read",async(kind:string)=>{reads.add(kind);if (kind==="MeshGeometry") return geometry;});
+  t.mock.method(stock,"placeholder",(_kind:string,_name:string,scope:string)=>({
+    "ships/workboat/paint":redHash,"ships/fittings/red":redHash,"ships/fittings/blue":blueHash
+  })[scope]);
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
+  const first=await assets.get({kind:"thumbnail",id:port.id});
+  const second=await assets.get({kind:"thumbnail",id:blue.id});
+  assert.ok(first.image && second.image);
+  assert.notEqual(first.image,second.image);
+  const scene:import("../src/entity-model").EntityScene={geometry:[geometry],textures:[],warnings:[],parts:[
+    {id:"models",name:"Hull",geometry:0,visible:true,collider:false,position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]}
+  ]};
+  const hull=await assets.assemblyThumbnail(body,false,async()=>({scene,paint:{}}),()=>false);
+  assert.equal(scene.parts[0].blurHash,redHash);
+  assert.equal(hull.image,first.image);
+  assert.deepEqual([...reads],["MeshExists","MeshGeometry"]);
+  const png=new PNG({width:1,height:1});
+  png.data.set([20,240,30,255]);
+  Object.assign(assets,{paint:async()=>({maps:[png]})});
+  const full=await assets.assemblyThumbnail(body,true,async()=>assert.fail("expected cached hull"),()=>false);
+  assert.ok(full.image);
+  assert.notEqual(full.image,hull.image);
 });
 
 test("packed group picks preserve the child path and intermediate transform, excluding siblings",async t=>{
