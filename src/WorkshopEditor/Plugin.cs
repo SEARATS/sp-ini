@@ -5,7 +5,7 @@ using UnityEngine;
 
 namespace WorkshopEditor;
 
-[ACPlugin("searats.sp-ini.editor", "SP.ini INI Editor", "0.1.0")]
+[ACPlugin("searats.sp-ini.editor", "SP.ini INI Editor", "1.0.0")]
 public sealed class Plugin : IAnchorChainMod
 {
     public void TriggerEntryPoint()
