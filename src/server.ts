@@ -9,7 +9,7 @@ import {assemblyPlacement} from "./kit-assembly-placement";
 import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
-import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
+import {aircraftLoadouts,applyAircraftLoadout,weaponAircraft} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
 import { partDiffuse, stockHover } from "./part-material";
@@ -87,7 +87,10 @@ let missing=defaultMissingEntries;
 let versionedEdits = false;
 let canRefreshHints=false,canRefreshLenses=false;
 let lensTimer:ReturnType<typeof setTimeout>;
+let compatibility:ReturnType<typeof weaponAircraft>,compatibilityVersion=0;
 function invalidateNavigation() {
+  compatibilityVersion++;
+  compatibility=undefined;
   navigation=undefined;
   if (canRefreshLenses) {
     clearTimeout(lensTimer);
@@ -502,6 +505,21 @@ connection.onRequest("seapower/materialPreview", async ({uri,text}: {uri:string;
   const full = fileURLToPath(uri);
   const file = catalog.filesByUri.get(uriKey(uri)) ?? {uri,full,rel:path.basename(full)};
   return materials.preview(file,catalog,true,true,text);
+});
+// Share one lazy reverse index across cards for the current catalog and open buffers.
+connection.onRequest("seapower/weaponAircraft",async ({id}:{id:string},token)=>{
+  await building;
+  const version=compatibilityVersion;
+  const request=compatibility ??= weaponAircraft(catalog,materials,()=>version!==compatibilityVersion);
+  try {
+    const matches=await request;
+    if (token.isCancellationRequested) return [];
+    if (!matches || request!==compatibility) throw Error("Aircraft definitions changed. Reopen the list to refresh.");
+    return matches.get(id.toLowerCase()) ?? [];
+  } catch(error) {
+    if (request===compatibility) compatibility=undefined;
+    throw error;
+  }
 });
 connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, token) => {
   await discoverDocumentGame(request.uri);

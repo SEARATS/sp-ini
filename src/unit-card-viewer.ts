@@ -1,3 +1,4 @@
+import type {AircraftMatch} from "./aircraft-loadouts";
 import type {CardItem,CardRow} from "./card-references";
 import type {unitCard} from "./unit-card";
 type Card=Awaited<ReturnType<typeof unitCard>>;
@@ -32,12 +33,25 @@ function itemNode(item:CardItem) {
   };
   return button;
 }
+const compatibility=el<HTMLDetailsElement>("#compatibility");
+const note=el("#compatibility-note"),list=el("#compatibility-list");
+function requestCompatibility() {
+  if (compatibility.hidden || !compatibility.open || !active?.topics[detail]?.analysis) return;
+  note.textContent="Checking indexed loadouts…";
+  list.replaceChildren();
+  post("compatibility",detail);
+}
+compatibility.ontoggle=requestCompatibility;
 function showDetail() {
   const topic=active?.topics[detail];
   el("#entry").hidden=!topic; el("article").hidden=!!topic;
   el("nav").hidden=!!topic || (entity.parentElement.hidden && appearance.parentElement.hidden);
   if (!topic) return;
   const analysis=topic.analysis;
+  compatibility.hidden=!analysis;
+  if (compatibility.dataset.topic!==detail) compatibility.open=false;
+  compatibility.dataset.topic=detail;
+  requestCompatibility();
   const definition=el<HTMLDetailsElement>("#definition");
   definition.hidden=!analysis;
   if (definition.dataset.topic!==detail) definition.open=false;
@@ -102,7 +116,20 @@ for (const tab of tabs) {
 }
 entity.onchange=()=>vscode.postMessage({type:"select",entity:entity.value});
 appearance.onchange=()=>vscode.postMessage({type:"select",entity:entity.value,appearance:appearance.value});
-window.addEventListener("message",({data}:{data:{card?:Card;error?:string;canBack?:boolean;tab?:string;revision:number}})=>{
+window.addEventListener("message",({data}:{data:{type?:string;matches?:AircraftMatch[];topic?:string;card?:Card;error?:string;canBack?:boolean;tab?:string;revision:number}})=>{
+  if (data.type==="compatibility") {
+    if (data.revision!==revision || data.topic!==detail || !compatibility.open) return;
+    const matches=data.matches ?? [];
+    note.textContent=data.error || (matches.length ? "Configured hardpoints across all service dates. Patches are shown separately." : "No matching loadouts in the indexed aircraft.");
+    list.replaceChildren(...matches.map(match=>{
+      const item=document.createElement("li"),meta=document.createElement("span");
+      item.textContent=match.aircraft+" · "+match.loads.join(", ");
+      meta.textContent=match.source+(match.patch?" · Patch "+match.patch:"");
+      item.append(meta);
+      return item;
+    }));
+    return;
+  }
   const card=data.card, status=el('[role="status"]');
   status.hidden=!!card; status.textContent=data.error || "";
   revision=data.revision; el("#back-unit").hidden=!data.canBack; el("#entry").hidden=true;
@@ -120,7 +147,7 @@ window.addEventListener("message",({data}:{data:{card?:Card;error?:string;canBac
   picture("#profile",card.profile,card.title+" side profile"); el("#missing").hidden=!!card.profile;
   rows("#facts",card.facts.map(f=>({label:f.label,values:[{text:f.value}]})));
   el("#service").textContent=card.serviceYears || ""; el("#service").hidden=!card.serviceYears;
-  const weapons=card.groups.filter(g=>g.label==="Weapons" || g.label==="Defences");
+  const weapons=card.groups.filter(g=>g.label==="Weapons" || g.label==="Defences" || g.label==="Loadout stores");
   rows("#overview dl",weapons); rows("#armament dl",weapons);
   el("#mount-list").hidden=!card.installedMounts.length; rows("#mount-list dl",card.installedMounts);
   rows("#sensors dl",card.groups.filter(g=>g.label==="Sensors"));
