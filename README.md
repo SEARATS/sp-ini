@@ -100,7 +100,7 @@ Scrub through the F-14A's landing gear animation. This demo uses a preview-only 
 
 ### Spruance VLS previews
 
-The examples use the stock Spruance VLS destroyer. Select a screenshot to view it at full size.
+The examples use the stock Spruance VLS destroyer.
 
 | Entity previews and tooltips | INI navigation |
 | --- | --- |
