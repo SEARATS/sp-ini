@@ -11,6 +11,7 @@ export class KitTemplates {
   constructor(private index:Catalog,private materials:Materials) {}
 
   expand(vanillaOnly:boolean,cancelled:()=>boolean) {
+    let added=false;
     const task=this.tail.then(async()=>{
       const files=this.index.kitTemplates.filter(f=>(!vanillaOnly || f.source==="Vanilla") && !this.done.has(f.uri));
       for (let i=0;i<files.length;i+=8) {
@@ -23,12 +24,13 @@ export class KitTemplates {
         }));
         if (cancelled()) return;
         for (const result of batch) if (result) {
+          if (result.parts.length) added=true;
           for (const part of result.parts) this.index.kitParts.set(part.id,part);
           this.done.add(result.file.uri);
         }
       }
     });
     this.tail=task.catch(()=>{});
-    return task;
+    return task.then(()=>added);
   }
 }

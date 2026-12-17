@@ -1,16 +1,61 @@
 name: Publish editor releases
 
-# Releases are deliberate (docs/release-process.md): only a pushed v* tag publishes.
-# A manual run on main only checks the Marketplace trust, it publishes nothing.
+# Only a pushed v* tag publishes SP.ini. Manual runs default to a trust check.
 on:
   push:
     tags: ['v*']
   workflow_dispatch:
+    inputs:
+      sp_theme_version:
+        description: Publish only SP Theme to both registries by entering its exact version
+        required: false
+        type: string
 
 permissions:
   contents: read
 
 jobs:
+  sp-theme:
+    if: github.event_name == 'workflow_dispatch' && inputs.sp_theme_version != ''
+    runs-on: ubuntu-latest
+    concurrency: publish-sp-theme
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.23.0
+      - name: Check theme identity and requested version
+        env:
+          VERSION: ${{ inputs.sp_theme_version }}
+        run: |
+          node -e "const p=require('./sp-theme/package.json'); if(p.publisher!=='searats'||p.name!=='sp-theme'||p.version!==process.env.VERSION) process.exit(1)"
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx scripts/package-sp-theme.ts
+      - uses: actions/upload-artifact@v4
+        with:
+          name: sp-theme
+          path: dist/dev/sp-theme.vsix
+          if-no-files-found: error
+      - name: Publish SP Theme to Visual Studio Marketplace
+        if: vars.PUBLISH_MARKETPLACE == 'true'
+        run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath dist/dev/sp-theme.vsix
+      - name: Publish SP Theme to Open VSX
+        if: ${{ !cancelled() && vars.PUBLISH_OPEN_VSX == 'true' && hashFiles('dist/dev/sp-theme.vsix') != '' }}
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [[ -n "$OVSX_PAT" ]]; then
+            pnpm exec ovsx publish dist/dev/sp-theme.vsix --skip-duplicate
+          else
+            pnpm exec ovsx publish dist/dev/sp-theme.vsix --trusted-publishing --skip-duplicate
+          fi
+
   build:
     if: github.event_name == 'push'
     uses: ./.github/workflows/release.yml
@@ -69,7 +114,7 @@ jobs:
     needs: [build, github-release]
     concurrency: marketplace-${{ needs.build.outputs.tag || github.ref }}
     if: >-
-      always() && vars.PUBLISH_MARKETPLACE == 'true' &&
+      always() && !inputs.sp_theme_version && vars.PUBLISH_MARKETPLACE == 'true' &&
       (needs.github-release.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
@@ -97,3 +142,45 @@ jobs:
           vsix="seapower-ini-$version.vsix"
           gh release download "v$version" --pattern "$vsix" --dir "$RUNNER_TEMP"
           pnpm exec vsce publish --oidc --skip-duplicate --packagePath "$RUNNER_TEMP/$vsix"
+
+  open-vsx:
+    needs: [build, github-release]
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      vars.PUBLISH_OPEN_VSX == 'true' && needs.github-release.outputs.publish == 'true'
+    concurrency: open-vsx-${{ needs.build.outputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.23.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download the released VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          vsix="seapower-ini-${GITHUB_REF_NAME#v}.vsix"
+          gh release download "$GITHUB_REF_NAME" --pattern "$vsix" --dir "$RUNNER_TEMP"
+          echo "VSIX=$RUNNER_TEMP/$vsix" >> "$GITHUB_ENV"
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [[ -n "$OVSX_PAT" ]]; then
+            status=$(curl -sS -o /dev/null -w '%{http_code}' https://open-vsx.org/api/searats)
+            case "$status" in
+              200) ;;
+              404) pnpm exec ovsx create-namespace searats ;;
+              *) echo "Open VSX namespace lookup returned HTTP $status"; exit 1 ;;
+            esac
+            pnpm exec ovsx publish "$VSIX" --skip-duplicate
+          else
+            pnpm exec ovsx publish "$VSIX" --trusted-publishing --skip-duplicate
+          fi
