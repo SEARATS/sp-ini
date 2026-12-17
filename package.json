@@ -218,7 +218,13 @@
       {
         "command": "seapower-ini.openLocalMod",
         "category": "Sea Power INI",
-        "title": "Open or Create Local Mod…",
+        "title": "Open Local Mod…",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
+        "command": "seapower-ini.createLocalMod",
+        "category": "Sea Power INI",
+        "title": "Create Local Mod…",
         "enablement": "isWindows && !remoteName"
       },
       {
