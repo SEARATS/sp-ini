@@ -46,7 +46,7 @@ export interface EntityPart {
   id: string; name: string; parent?: string; geometry?: number; texture?: number;
   collider: boolean; primitive?: "box" | "sphere"; visible: boolean;
   position: Vector; rotation: Vector; scale: Vector;
-  source?: IniSource; meshName?: string; materialName?: string;
+  source?: IniSource; meshName?: string; materialName?: string; blurHash?: string;
   paint?: {color:string; uri?:string; stock?:{shader:string; references:Record<string,string>}};
   missingDiffuse?: boolean;
   inheritedKeys?:boolean;

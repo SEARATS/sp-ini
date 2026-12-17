@@ -50,8 +50,9 @@ export class StockAssets {
     return JSON.stringify(["stock",this.directory,kind,stockScope(scope),name]);
   }
 
-  placeholder(kind:"MaterialDiffuse"|"Texture2D",name:string,scope:string) {
+  placeholder(kind:"MaterialDiffuse"|"Texture2D"|"MeshSurface",name:string,scope:string) {
     const known=this.previewCache?.resources.blur(this.resourcePath(kind,name,scope));
+    if (kind==="MeshSurface") return known;
     const key=stockScope(scope);
     return known ?? (kind==="MaterialDiffuse" ? this.index?.materials[key] : this.index?.textures[key]?.[1]);
   }
