@@ -21,7 +21,7 @@ import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
-import {stat} from "node:fs/promises";
+import {stat,realpath} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
@@ -115,7 +115,16 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
+connection.onRequest("seapower/indexReady",async()=>{await building;return true;});
+connection.onRequest("seapower/iniDiagnostics",async ({textDocument})=>{
+  await building;
+  const uri=textDocument.uri,doc=parsed.get(uri);
+  if(!doc || !documents.get(uri) || indexes.excludes(fileURLToPath(uri))) return [];
+  return checkIni(doc,uri,indexes,missing,meshes,stock,options.exportPrecision,materials);
+});
+
 async function publish(uri:string) {
+  if(options?.pullDiagnostics) return;
   cancelGeometryCheck(uri);
   const document=documents.get(uri);
   if (!document) return;
@@ -153,6 +162,16 @@ function refresh(paths?:string[]) {
       catalogCache.useChanges(changes.take());
       const content = await roots(options, folders, [...documentGames]);
       const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
+      // Additional search roots such as Assets/Resources may be junctions outside the project.
+      if (options.pullDiagnostics) {
+        for (const {dir} of content) {
+          const resolved=await realpath(dir).catch(()=>undefined);
+          if (!resolved) continue;
+          const relative=path.relative(local[0],resolved);
+          if (relative===".." || relative.startsWith(".."+path.sep) || path.isAbsolute(relative))
+            throw Error("A project search root resolves outside the MCP workspace.");
+        }
+      }
       const nextIndexes=await analysisIndexes(content,options,local[0],local,catalogCache);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (changes.pending) continue;
@@ -559,6 +578,8 @@ async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) 
     next.set(uriKey(uri),{uri,diagnostics});
   }, cancelled,indexes,stock);
   if (cancelled()) return;
+  if (options.pullDiagnostics) return {summary,issues:[...next.values()].flatMap(({uri,diagnostics})=>
+    diagnostics.map(({range,severity,code,message})=>({uri,range,severity,code,message})))};
   const opened = new Set(documents.all().map(doc=>uriKey(doc.uri)));
   for (const [key,{uri}] of scanned) if (!next.has(key) && !opened.has(key)) connection.sendDiagnostics({uri,diagnostics:[]});
   for (const [key,result] of next) if (!opened.has(key)) connection.sendDiagnostics(result);
