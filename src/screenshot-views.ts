@@ -5,7 +5,7 @@ const limits={
   right:[0,-100000,100000], up:[10,-100000,100000], forward:[0,-100000,100000],
   variant:[0,0,2147483647]
 };
-export type ShotView={name:string;unit:string} & Record<keyof typeof limits,number>;
+export type ShotView={name:string;unit:string;aspect:number} & Record<keyof typeof limits,number>;
 
 // Read just the camera fields. Keep editing usable while a section is incomplete.
 // The CLI validates the whole batch before it can affect the game.
@@ -23,7 +23,10 @@ export function screenshotViews(text:string) {
     const read=(key:string)=>(field(section,key) ?? field(defaults,key))?.value.split(/\/\/|;|#/,1)[0].trim();
     const unit=read("unit");
     if (!unit || unit.length>180 || /[\/\\:\[\]\x00-\x1f]|\.ini$/i.test(unit)) continue;
-    const view={name,unit} as ShotView;
+    const frame=/^(\d{1,5}):(\d{1,5})$/.exec(read("frame") ?? "16:10");
+    const aspect=frame && Number(frame[1])/Number(frame[2]);
+    if (!(aspect>=0.25 && aspect<=4)) continue;
+    const view={name,unit,aspect} as ShotView;
     const valid=(Object.keys(limits) as (keyof typeof limits)[]).every(key=>{
       const [fallback,min,max]=limits[key], raw=read(key);
       const value=raw===undefined ? fallback : raw ? Number(raw) : NaN;
@@ -34,4 +37,12 @@ export function screenshotViews(text:string) {
     if (valid) views.push(view);
   }
   return {views,standalone};
+}
+
+export function shotUnits(views:ShotView[]) {
+  return [...new Map(views.map(v=>[v.unit.toLowerCase(),v.unit])).values()];
+}
+
+export function unitCameras(views:ShotView[],unit:string) {
+  return views.filter(v=>v.unit.toLowerCase()===unit?.toLowerCase());
 }
