@@ -1,6 +1,12 @@
 # Sea Power INI
 
-[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [PSPad](https://github.com/SEARATS/sp-ini/blob/main/pspad/README.txt) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
+[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [VSCodium (Open VSX)](https://open-vsx.org/extension/searats/seapower-ini) | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
+
+Sea Power INI is an editor extension for Sea Power modders. It understands Sea Power’s INI files, so it can autocomplete entries, flag errors and let you Ctrl+click references to open their definitions without digging through files.
+
+The 3D preview lets you explore ships and aircraft and inspect their mounts, colliders and flight deck routes.
+
+We recommend [VSCodium](https://vscodium.com/) or [Visual Studio Code](https://code.visualstudio.com/).
 
 Ctrl+click an underlined INI value to open its source. 
 Collider tooltips show its shape / wireframe. 
