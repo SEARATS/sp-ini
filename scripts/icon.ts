@@ -8,23 +8,23 @@ const glyphs = {
   P: "M0 0H23Q42 0 42 16V21Q42 37 23 37H14V56H0Z M14 11V26H21Q28 26 28 20V17Q28 11 21 11Z",
   I: "M0 0H19V7H15V34H19V41H0V34H4V7H0Z",
   N: "M0 0H11L25 23V0H36V41H25L11 18V41H0Z",
-  L: "M0 0H18V6H14V35H20V29H26V41H0V35H4V6H0Z",
-  O: "M0 11Q0 0 13 0Q26 0 26 11V30Q26 41 13 41Q0 41 0 30Z M10 10V31Q10 34 13 34Q16 34 16 31V10Q16 7 13 7Q10 7 10 10Z",
-  K: "M0 0H10V16L18 0H28L18 19L29 41H18L11 26L10 28V41H0Z"
+  T: "M0 0H30V13H23V7H20V34H24V41H6V34H10V7H7V13H0Z",
+  H: "M0 0H10V16H20V0H30V41H20V24H10V41H0Z",
+  M: "M0 0H12L19 18L26 0H38V41H28V17L22 33H16L10 17V41H0Z"
 };
 
-export async function generateIcon(look = false) {
-  const directory = resolve(__dirname, look ? "../sp-look" : "../dist");
+export async function generateIcon(theme = false) {
+  const directory = resolve(__dirname, theme ? "../sp-theme" : "../dist");
   const letter = (name: keyof typeof glyphs, x: number, y: number) =>
     `    <path transform="translate(${x} ${y})" d="${glyphs[name]}"/>`;
   const svg = [
     '<svg xmlns="http://www.w3.org/2000/svg" width="256" height="256" viewBox="0 0 128 128">',
-    look ? '  <title>SP LOOK</title>' : '  <title>SP INI</title>',
+    theme ? '  <title>SP THM</title>' : '  <title>SP INI</title>',
     '  <rect width="128" height="128" fill="#080808"/>',
     '  <g fill="white" fill-rule="evenodd">',
     letter("S", 17, 6), letter("P", 69, 6),
-    ...(look
-      ? [letter("L", 6, 68), letter("O", 35, 68), letter("O", 64, 68), letter("K", 93, 68)]
+    ...(theme
+      ? [letter("T", 9, 68), letter("H", 45, 68), letter("M", 81, 68)]
       : [letter("I", 18, 68), letter("N", 46, 68), letter("I", 92, 68)]),
     '  </g>',
     '  <rect y="115" width="128" height="13" fill="#ba2025"/>',
@@ -32,7 +32,7 @@ export async function generateIcon(look = false) {
   ].join("\n");
   await mkdir(directory, { recursive: true });
   await Promise.all([
-    !look && writeFile(resolve(directory, "icon.svg"), svg),
+    !theme && writeFile(resolve(directory, "icon.svg"), svg),
     writeFile(resolve(directory, "icon.png"), new Resvg(svg).render().asPng())
   ]);
 }
