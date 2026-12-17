@@ -66,6 +66,14 @@ To comment out or restore a whole section, including its header, right-click any
 
 ## Screenshots
 
+### Local mods
+
+Press **Ctrl+Shift+P** and choose **Sea Power INI: Open Local Mod…** or **Sea Power INI: Create Local Mod…**.
+
+| Search and open a local mod | Create a mod and optionally initialize Git |
+| --- | --- |
+| [![Sea Power Projects showing the local mod list](docs/screenshots/local-mod-projects.png)](docs/screenshots/local-mod-projects.png) | [![New local mod form with a destination preview and Git option](docs/screenshots/local-mod-create.png)](docs/screenshots/local-mod-create.png) |
+
 ### Kitbash Mesh Browser
 
 | Browse textured hulls | Filter submeshes by part type |

@@ -3,13 +3,25 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
-import {createLocalMod,isModLandingFolder,localMods,modNameError} from "../src/local-mods";
+import {createLocalMod,initializeLocalGit,isModLandingFolder,localMods,modNameError} from "../src/local-mods";
 
 test("the launcher prompts only on its landing folder",()=>{
   const mods=join(tmpdir(),"Mods");
   assert.ok(isModLandingFolder(mods,mods));
   assert.ok(!isModLandingFolder(join(mods,"Ferry"),mods));
   assert.ok(!isModLandingFolder(join(tmpdir(),"Unrelated"),mods));
+});
+
+test("Git is opt-in, scoped to the new mod and leaves its metadata intact if Git is missing",async t=>{
+  const parent=await fs.mkdtemp(join(tmpdir(),"spini-git-"));
+  t.after(()=>fs.rm(parent,{recursive:true,force:true}));
+  const mod=await createLocalMod(parent,"Harbor Lights");
+  assert.deepEqual(await fs.readdir(mod),["_info.ini"]);
+  await assert.rejects(initializeLocalGit(mod,join(parent,"missing-git")),{code:"ENOENT"});
+  assert.match(await fs.readFile(join(mod,"_info.ini"),"utf8"),/Name=Harbor Lights/);
+  await initializeLocalGit(mod);
+  assert.ok((await fs.stat(join(mod,".git","HEAD"))).isFile());
+  assert.deepEqual(await fs.readdir(parent),["Harbor Lights"]);
 });
 
 test("new mods have valid metadata and cannot overwrite folders or escape their parent",async t=>{

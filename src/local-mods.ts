@@ -1,20 +1,13 @@
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
+import {execFile} from "node:child_process";
+import {promisify} from "node:util";
 import {roots,userModsFolder,workshopTitle,type SearchOptions} from "./roots";
+import {reserved,modNameError} from "./mod-name";
+export {modNameError} from "./mod-name";
 
 export function isModLandingFolder(folder:string,mods=userModsFolder()) {
   return Boolean(mods && !path.relative(mods,folder));
-}
-
-// Sea Power's FileManager ignores these suffixes when enumerating StreamingAssets.
-const reserved=/(?:original|user|EntityScenes)$/i;
-
-export function modNameError(name:string) {
-  if (!name.trim()) return "Enter a mod name.";
-  if (name!==name.trim() || name.endsWith(".") || name.length>100 ||
-      /[\x00-\x1f<>:"/\\|?*#,;=]/.test(name) || /^(con|prn|aux|nul|com[1-9]|lpt[1-9])(\.|$)/i.test(name))
-    return "Use a Windows folder name of up to 100 characters without INI separators or commas.";
-  if (reserved.test(name)) return "Sea Power skips folders ending in original, user or EntityScenes.";
 }
 
 export async function localMods(settings:SearchOptions) {
@@ -35,6 +28,12 @@ export async function localMods(settings:SearchOptions) {
     return {dir,name:workshopTitle(info ?? "") || path.basename(dir)};
   }));
   return {gameFolders,mods:choices.filter(Boolean).sort((a,b)=>a.name.localeCompare(b.name))};
+}
+
+export async function initializeLocalGit(dir:string,binary="git") {
+  // The editor may itself have been launched from a Git process in another repository.
+  const env=Object.fromEntries(Object.entries(process.env).filter(([key])=>!/^GIT_/i.test(key)));
+  await promisify(execFile)(binary,["init","--quiet",dir],{env,windowsHide:true,timeout:15000});
 }
 
 export async function createLocalMod(parent:string,name:string) {
