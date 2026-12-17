@@ -10,7 +10,7 @@ import { MeshFiles } from "./meshes";
 import {stockPaint} from "./material-paint";
 import { materialFolder } from "./references";
 import { appearanceTexture, partDiffuse } from "./part-material";
-import { StockAssets, stockHierarchies, stockMeshNode } from "./stock-assets";
+import { StockAssets, stockHierarchies, stockMeshNode, localMeshScale } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
 import { entityResourceSources } from "./entity-resources";
@@ -96,9 +96,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
           }
           const node=stockMeshNode(await hierarchy(root.stem),mesh.value);
           if (!node) continue;
-          // Instantiated parts retain their scale when Unity parents them. An authored
-          // INI Scale instead sets localScale after parenting.
-          part.scale=node.scale.map((v,i)=>parent[i] ? v/parent[i] : v) as typeof part.scale;
+          part.scale=localMeshScale(node.scale,parent);
           break;
         }
       }

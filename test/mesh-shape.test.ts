@@ -108,10 +108,10 @@ test("environment and variant tags preserve their parent categories and mesh sco
   assert.deepEqual(tags("terrain/unit","runway_decal"),["Decals","Airfields","Runways"]);
   assert.deepEqual(tags("ships/unit","mast_antenna_stbd"),["Masts","Antennas"]);
   assert.deepEqual(tags("aircraft/unit","canopy_glass_d1"),["Damage model","Canopies","Glass"]);
-  assert.deepEqual(tags("aircraft/unit","gear_actuator_l"),["Landing gear"]);
+  assert.deepEqual(tags("aircraft/unit","gear_actuator_l"),["Actuators","Landing gear"]);
   assert.deepEqual(tags("ships/unit","reduction_gear"),[]);
   assert.deepEqual(tags("aircraft/unit","arg_e111_nose_gear_wheel"),["Landing gear","Wheels"]);
-  assert.deepEqual(tags("aircraft/unit","arg_e111_wheelwells"),["Landing gear"]);
+  assert.deepEqual(tags("aircraft/unit","arg_e111_wheelwells"),["Landing gear","Wheel wells"]);
   assert.deepEqual(tags("ground objects/unit","wheel_left"),["Wheels"]);
   assert.deepEqual(tags("aircraft/unit","windshield_glass_d1"),["Damage model","Glass","Windshields"]);
   for (const name of ["usn_sh-3_tailrotor_disc","usn_sh-3_rotorhub","rotor_CCW_blade_a"]) assert.deepEqual(tags("aircraft/unit",name),["Rotors"]);
@@ -196,4 +196,28 @@ test("packed inventory keeps shape tags scoped to each mesh",()=>{
   assert.equal(rows[1].shapeTags,undefined);
   assert.deepEqual(rows[0].profile,a.profile);
   assert.equal(rows[1].profile,undefined);
+});
+
+test("individual fittings and aircraft details get contextual tags",()=>{
+  const tags=(mesh:string,scope="ships/example")=>meshPartTags(rawMesh(scope,mesh));
+  assert.deepEqual(tags("example_inflatable02"),["Boats","Inflatable boats"]);
+  assert.deepEqual(tags("example_navigationlights"),["Lights","Navigation lights"]);
+  assert.deepEqual(tags("example_hangardoor_l"),["Doors","Hangar doors"]);
+  assert.deepEqual(tags("example_vds_winch"),["Winches"]);
+  assert.deepEqual(tags("example_emblem_flipped"),["Emblems","Decals"]);
+  assert.deepEqual(tags("example_fish","ships/crab_boat"),["Fishing gear"]);
+  assert.deepEqual(tags("example_fish"),[]);
+  assert.deepEqual(tags("example_airbreak_4","aircraft/example"),["Air brakes"]);
+  assert.deepEqual(tags("example_canopyframe","aircraft/example"),["Canopies","Canopy frames"]);
+  assert.deepEqual(tags("example_wheel_well","aircraft/example"),["Landing gear","Wheel wells"]);
+  assert.deepEqual(tags("example_alerion_l","aircraft/example"),["Ailerons"]);
+  assert.deepEqual(tags("example_tail_hook","aircraft/example"),["Arresting hooks"]);
+});
+
+test("authored section labels refine individual ship mesh tags",()=>{
+  const lights=rawMesh("ships/workboat","workboat_lights");
+  assert.deepEqual(meshPartTags({...lights,section:"Nav_Lights"}),["Lights","Navigation lights"]);
+  assert.deepEqual(meshPartTags(lights),["Lights"]);
+  assert.deepEqual(meshPartTags(rawMesh("ships/boat","civ_fv_sterntrawler_b_nets")),["Netting","Fishing gear"]);
+  assert.deepEqual(meshPartTags(rawMesh("ships/unit","unit_hangar_ceilings")),["Hangar ceilings","Hangars"]);
 });

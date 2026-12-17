@@ -148,3 +148,72 @@ test("nested assemblies preserve helper transforms, donor identity and relative 
   const changed=trackedAssemblies(parts);
   assert.notEqual(changed[0].stack,changed[1].stack);
 });
+
+test("sibling subtrees preserve placement, descendants and complete assembly export",async()=>{
+  const sections={
+    Silex_Launcher:"Mesh=wp_bpk_udaloy_early_silex_launcher\nPosition=10,0,0\nRotation=0,90,0",
+    Hatch:"Mesh=hatch\nParent=Silex_Launcher\nPosition=0,0,1",
+    Silex_Tubes:"Mesh=wp_bpk_udaloy_early_silex_launchers\nPosition=12,0,0\nRotation=0,-90,0",
+    Detail:"Mesh=detail\nParent=Silex_Tubes\nPosition=0,0,2"
+  };
+  const parts=hull("joined",sections),[group]=trackedAssemblies(parts);
+  assert.deepEqual(group.members.map(m=>m.part.section),Object.keys(sections));
+  assert.deepEqual(group.members[2].part.assemblyPose[0].position,[2,0,0]);
+  assert.deepEqual(group.members[3].part.assemblyPose[0].rotation,[0,-90,0]);
+  const catalog=new Catalog();
+  for (const part of parts) catalog.kitParts.set(part.id,part);
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),new StockAssets());
+  const {ini}=await assets.get({kind:"assemblyIni",id:group.members[3].part.id});
+  assert.match(ini,/NumberOfSubmodels=4/);
+  assert.match(ini,/Rotation=0,90,0/);
+  assert.match(ini,/Rotation=0,-90,0/);
+  assert.match(ini,/Position=1,0,0/);
+  const ambiguous=hull("ambiguous",{...sections,Duplicate:sections.Silex_Tubes});
+  assert.deepEqual(trackedAssemblies(ambiguous).map(g=>g.members.length),[2,2]);
+});
+
+test("hatch-only labels are restricted to verified partial models",()=>{
+  const sections={Frame:"Mesh=wp_bpk_kara_silex_launcher",Hatch_A:"Mesh=panel\nParent=Frame"};
+  const [partial]=trackedAssemblies(hull("partial",sections));
+  assert.equal(assemblyType(partial.name),"Doors & hatches");
+  assert.match(partial.name,/hatches only/);
+  assert.equal(trackedAssemblies(hull("full",{...sections,Frame:"Mesh=body"}))[0].name,"Frame");
+  assert.equal(trackedAssemblies(hull("extra",{...sections,Floor:"Mesh=floor\nParent=Frame"}))[0].name,"Frame");
+});
+
+test("library transport keeps per-part overrides and shares only donor and assembly data",async()=>{
+  const {packLibrary,libraryParts}=await import("../src/kitbash-inventory");
+  const sections={Panel:"Mesh=door",Trim:"Parent=Panel\nMesh=trim\nMaterialTextureDiffuse=red"};
+  const parts=[...hull("first",sections),...hull("second",sections)];
+  const wire=JSON.parse(JSON.stringify(packLibrary(parts)));
+  assert.equal(wire.donors.length,2);
+  assert.equal(wire.assemblies.length,2);
+  const decoded=libraryParts(wire);
+  assert.deepEqual(decoded,JSON.parse(JSON.stringify(parts)));
+  assert.equal(decoded[1].assembly,decoded[2].assembly);
+  assert.notEqual(decoded[1].assembly,decoded[4].assembly);
+});
+
+test("prefab scales are world-relative through helpers while INI overrides stay local",async t=>{
+  const parts=hull("scene",{
+    Frame:"Mesh=frame",Pivot:"Parent=Frame\nPosition=0,1,0",
+    Panel:"Mesh=panel\nParent=Pivot\nPosition=0,0,2",
+    Trim:"Mesh=trim\nParent=Panel\nScale=2,2,2"
+  });
+  const catalog=new Catalog(),stock=new StockAssets();
+  for (const part of parts) catalog.kitParts.set(part.id,part);
+  stock.directory="fixture";
+  t.mock.method(stock,"read",async(kind,name)=>{
+    assert.equal(kind,"MeshHierarchy");
+    return [{path:"frame",scale:[.5,.5,.5]},{path:"panel",scale:[.25,.25,.25]},{path:"trim",scale:[10,10,10]}];
+  });
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
+  const {ini}=await assets.get({kind:"assemblyIni",id:parts[3].id});
+  assert.deepEqual(ini.match(/^Scale=.*$/gm),["Scale=0.5,0.5,0.5","Scale=0.25,0.25,0.25","Scale=0.5,0.5,0.5"]);
+  assert.match(ini,/Position=0,0.5,1/);
+  Object.assign(assets,{geometry:async()=>({positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64")})});
+  const {members}=await assets.get({kind:"subassembly",id:parts[1].id});
+  assert.deepEqual(members[2].chain.map(n=>n.scale[0]),[.5,1,.5,2]);
+  const {dimensions}=await assets.get({kind:"assemblyBounds",id:parts[1].id});
+  assert.deepEqual(dimensions,[.5,1,1]);
+});
