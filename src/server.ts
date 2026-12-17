@@ -3,6 +3,7 @@ import {meshReuse,reuseCode} from "./mesh-reuse";
 import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
 import {reuseActions,reuseKind} from "./mesh-reuse-actions";
 import {KitTemplates} from "./kit-templates";
+import {kitTarget} from "./kit-insert";
 import {kitMatches} from "./kit-search";
 import {assemblyIndex} from "./kit-assembly-search";
 import {assemblyPlacement} from "./kit-assembly-placement";
@@ -547,6 +548,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     throw Error("Missing model definition for "+choices.entities.find(e=>e.id === choices.entity)?.label);
   }
   const doc = await entityDocument(sourceText,sourceUri,catalog,reader);
+  const target=request.render && kitTarget(doc,sourceUri,request.uri);
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
@@ -568,7 +570,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     await stage?.("Reading model hierarchy…");
     const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods,stage);
     scene.warnings.push(...loadoutWarnings);
-    return send ? {...scene,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
+    return send ? {...scene,kitTarget:target,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }
   finally { listener.dispose(); }
 });
