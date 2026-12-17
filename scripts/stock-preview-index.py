@@ -18,7 +18,10 @@ import {encode} from 'blurhash';
 import {createInterface} from 'node:readline';
 for await (const row of createInterface({input:process.stdin})) {
   const [visible,whole]=row.split(" ").map(s=>Buffer.from(s,"base64"));
-  console.log(encode(visible,16,16,9,9), encode(whole,16,16,4,3));
+  // A hash can contain printf tokens like %s. Send one literal line.
+  const preview=encode(visible,16,16,9,9);
+  const collision=encode(whole,16,16,4,3);
+  console.log(preview+" "+collision);
 }
 """
 
@@ -137,8 +140,8 @@ def texture_index(archive, paths, materials, masks):
             print(*(base64.b64encode(t.tobytes()).decode() for t in (thumb, whole)),
                   file=encoder.stdin, flush=True)
             hashes = encoder.stdout.readline().split()
-            if len(hashes) != 2:
-                raise RuntimeError("BlurHash encoder failed")
+            if len(hashes) != 2 or len(hashes[0]) != 166 or len(hashes[1]) != 28:
+                raise RuntimeError(f"Invalid BlurHash pair for texture {pid}")
             blur, collision = hashes
             large = digest(image)
             for scope in materials.get(pid, ()):
