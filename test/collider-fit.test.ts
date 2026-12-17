@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {BoxGeometry,Euler,Group,Quaternion,SphereGeometry,Vector3} from "three";
+import {pickFit} from "../src/collider-inspector";
+import {BoxGeometry,EdgesGeometry,Euler,Group,LineSegments,Mesh,PerspectiveCamera,Quaternion,Raycaster,SphereGeometry,Vector2,Vector3} from "three";
 import {colliderDraft,colliderFit,type PrimitiveFit} from "../src/collider-fit";
 import {transform} from "../src/entity-viewer";
 import {entityParts} from "../src/entity-model";
@@ -12,6 +13,34 @@ import {checkIni} from "../src/analysis";
 import {defaultMissingEntries} from "../src/missing-entries";
 import {MeshFiles} from "../src/meshes";
 import type {StockAssets} from "../src/stock-assets";
+
+test("Collider Fit picks visible wires through nearer faces, with a pixel tolerance at either zoom",()=>{
+  const camera=new PerspectiveCamera(90,1,.01,100),ray=new Raycaster();
+  function target(id:string,x:number,z:number) {
+    const box=new BoxGeometry(),line=new LineSegments(new EdgesGeometry(box)),face=new Mesh(box);
+    line.position.set(x,0,z);
+    line.add(face);
+    face.visible=false;
+    line.updateMatrixWorld(true);
+    return {id,line,face};
+  }
+  const front=target("near",0,-3),back=target("far",.5,-6);
+  for (const zoom of [1,2]) {
+    camera.zoom=zoom;
+    camera.updateProjectionMatrix();
+    function pick(x:number,targets=[front,back]) {
+      ray.setFromCamera(new Vector2(x/500,0),camera);
+      return pickFit(ray,targets,1000);
+    }
+    assert.equal(pick(-4),"far");
+    assert.equal(pick(-6),"near");
+    assert.equal(pick(-6,[back]),undefined);
+    assert.equal(pick(20,[back,front]),"near");
+    assert.equal(pick(20,[back]),"far");
+    assert.equal(pick(0,[]),undefined);
+    assert.equal(pick(0,[target("behind",.5,3)]),undefined);
+  }
+});
 
 function contains(p:PrimitiveFit,v:Vector3) {
   const local=v.clone().sub(p.center).applyQuaternion(p.rotation.clone().invert());

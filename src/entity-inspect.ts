@@ -1,3 +1,4 @@
+import type { colliderInspector } from "./collider-inspector";
 import { visibleRoutePoints } from "./entity-model";
 import { Matrix4, Raycaster, Vector2, Vector3, type Object3D, type PerspectiveCamera } from "three";
 import { previewLayer } from "./preview-display";
@@ -81,7 +82,7 @@ export function nearbyFlightWidgets(widgets:Iterable<Object3D>, parts:ReadonlyMa
 
 export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCamera, model: () => Object3D, widgets:()=>Iterable<Object3D>, open: (id: string) => void,
   select: (id: string) => void, highlight: (ids:string[])=>void, inMode: (id:string)=>boolean,
-  particleAt:(pointer:Vector2,width:number,height:number)=>string | undefined) {
+  particleAt:(pointer:Vector2,width:number,height:number)=>string | undefined,fit?:ReturnType<typeof colliderInspector>) {
   const tip = document.querySelector<HTMLElement>("#part-tip");
   const parts = new Map<string,Inspectable>();
   const ray = new Raycaster(), pointer = new Vector2();
@@ -100,11 +101,13 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
       .sort((a,b)=>hoverPriority[objectColor(a.group)]-hoverPriority[objectColor(b.group)])[0];
   }
   function targetId(hits:Inspectable[],shift:boolean) {
+    if (fit) return shift ? hits.find(part=>"collider" in part && !part.collider)?.id : hits[0]?.id;
     if (shift) return hits.find(part=>"collider" in part && part.collider)?.id;
     const first=hits[0];
     return first && (firstOwner(first)?.id ?? first.id);
   }
   function hint(hits:Inspectable[]) {
+    if (fit && fit.details.has(hits[0]?.id)) return modifier+"+click to open collider"+(hits.length>1 ? " · Shift+click to open visual mesh" : "");
     if (!hits.some(part=>"collider" in part && part.collider)) return openHint;
     return openHint+" · Shift+click: collider";
   }
@@ -124,14 +127,14 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
       const owner = parts.get("object:"+name.toLowerCase());
       return owner && "group" in owner ? [owner.system ? name+" ("+owner.system+")" : name,...arcText(owner)].join("\n") : name;
     }).join(", ")] : [];
-    return [["["+(part.id === "models" ? source.header : part.name)+"]",label].filter(Boolean).join(" "), detail,...usedBy,
+    return [["["+(part.id === "models" ? source.header : part.name)+"]",label].filter(Boolean).join(" "), detail,fit?.details.get(part.id),...usedBy,
       sourceLocation(source,documentUri)].filter(Boolean).join("\n");
   }
   function hitsAt(event: MouseEvent) {
     if (!parts.size || !model()) return [];
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX-rect.left)/rect.width*2-1, 1-(event.clientY-rect.top)/rect.height*2);
-    const emitter=parts.get(particleAt(pointer,rect.width,rect.height));
+    const emitter=!fit && parts.get(particleAt(pointer,rect.width,rect.height));
     if (emitter) return [emitter];
     ray.setFromCamera(pointer,camera);
     ray.params.Line.threshold = 0;
@@ -139,6 +142,12 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
       for (let node=object;node;node=node.parent) if (!node.visible) return false;
       return true;
     });
+    if (fit) {
+      const collider=parts.get(fit.pick(ray,rect.height));
+      const visual=exact.map(({object})=>parts.get(object.userData.partId))
+        .find(part=>part && "collider" in part && !part.collider);
+      return [collider,visual].filter(Boolean);
+    }
     if (exact.some(({object})=>object.userData.deckPoint || object.userData.routeKind)) return hoverStack(exact,parts);
     return hoverStack([...nearbyFlightWidgets(widgets(),parts,camera,pointer,rect.width,rect.height),...exact],parts);
   }
@@ -186,6 +195,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
       const id=targetId(hits,event.shiftKey);
       if (id) { select(event.shiftKey ? id : part.id); open(id); }
     }
+    else if (fit) fit.inspect(part?.id);
     else select(part?.id);
   });
   return {
