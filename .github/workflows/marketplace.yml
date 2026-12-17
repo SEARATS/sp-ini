@@ -56,7 +56,31 @@ jobs:
             pnpm exec ovsx publish dist/dev/sp-theme.vsix --trusted-publishing --skip-duplicate
           fi
 
+  # Draft releases require push access. Keep that token out of the build job.
+  stock-index:
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Fetch the prepared index for the exact tagged commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          name="stock-preview-index-$GITHUB_SHA.json.gz"
+          gh release download "$GITHUB_REF_NAME" --pattern "$name" --output stock-preview-index.json.gz || {
+            echo "::error::Run scripts/prepare-stock-index.ps1 -StageRelease before pushing the release tag."
+            exit 1
+          }
+      - uses: actions/upload-artifact@v4
+        with:
+          name: stock-preview-index
+          path: stock-preview-index.json.gz
+          if-no-files-found: error
+
   build:
+    needs: stock-index
     if: github.event_name == 'push'
     uses: ./.github/workflows/release.yml
 

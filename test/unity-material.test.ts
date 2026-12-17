@@ -125,7 +125,10 @@ test("model material folder and part overrides are shared by loose and packed pr
   const calls=[];
   t.mock.method(stock,"read",async(kind,name,scope)=>{
     calls.push([kind,name,scope]);
-    if (kind==="Mesh") return {obj:"o Door\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3"};
+    if (kind==="MeshGeometry") return {
+      positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),
+      uvs:Buffer.alloc(24).toString("base64")
+    };
   });
   await stockHover(stock,reader,doc,uri,doc.entries[2],await buildCatalog([]),true,"meshes");
   assert.ok(calls.some(([kind,,scope])=>kind==="Texture2D" && scope==="skins/finish"));
