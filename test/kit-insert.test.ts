@@ -1,16 +1,48 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {kitInsertion} from "../src/kit-insert";
+import {kitInsertion,kitTarget} from "../src/kit-insert";
 import type {KitPart} from "../src/kitbash-library";
 import {assemblyPlacement} from "../src/kit-assembly-placement";
-import {entityParts} from "../src/entity-model";
+import {entityParts,expandEntityIni} from "../src/entity-model";
 import {parse} from "../src/ini";
 import {partNode} from "../src/entity-viewer";
 import {Vector3} from "three";
 import type {KitMember} from "../src/kitbash-assets";
 const part={mesh:"Boat",root:"ship",folder:"ships/sample/",material:"grey",materialFolder:"ships/materials/",scale:"2,2,2"} as KitPart;
+
+test("kit placement follows the preview's own model definition in any folder",()=>{
+  const doc=parse("[Models]\nResourcesMesh=wing");
+  for (const folder of ["aircraft","land_units","ammunition","biologic","vessels","concepts"]) {
+    const uri="file:///mod/"+folder+"/unit.ini";
+    const target=kitTarget(doc,uri,uri);
+    assert.ok(target);
+    assert.equal(kitTarget(doc,uri,"file:///mod/missions/demo.ini"),undefined);
+  }
+  assert.equal(kitTarget(parse("[General]\nTitle=Demo")),undefined);
+  assert.equal(kitTarget(parse("[Models]\n[Submodels]\n[Submodels]")),undefined);
+});
+test("adding a part to an inherited definition reserves base names and slots",()=>{
+  const text="#!extend aircraft/base.ini\n[General]\nLength=30";
+  for(const layout of ["[Submodels]\nSubModel7=Boat","NumberOfSubmodels=1\nSubModel1=Boat"]){
+    const base="[Models]\n"+layout+"\n[Boat]\nMesh=base";
+    const target=kitTarget(parse(base));
+    assert.ok(target);
+    const {changes,name}=kitInsertion(text,part,[0,0,0],"\n",target);
+    assert.equal(name,"Boat_2");
+    assert.equal(changes.length,1);
+    const next=text+changes[0].text;
+    assert.ok(next.includes(target.legacy ? "[Models]\nNumberOfSubmodels=2\nSubModel2=Boat_2" : "[Submodels]\nSubModel8=Boat_2"));
+    assert.ok(!next.includes("Mesh=base"));
+  }
+});
+test("one drop after a repeated list registers once and keeps the count in sync",()=>{
+  const text="[Models]\n[Submodels]\nNumberOfSubmodels=2\n#!repeat n=1|2\nSubModel{n}=Boat{n}\n#!end\n[Boat1]\nMesh=old";
+  const next=apply(text);
+  assert.ok(next.includes("#!end\nSubModel3=Boat\n[Boat1]"));
+  assert.deepEqual(expandEntityIni(next).sections[1].keys.map(k=>k.value),["3","Boat1","Boat2","Boat"]);
+});
 function apply(text:string,eol="\n") {
-  const {changes}=kitInsertion(text,part,[-0.1234567,0.25,1],eol);
+  const {changes}=kitInsertion(text,part,[-0.1234567,0.25,1],eol,kitTarget(expandEntityIni(text)));
   const lines=text.split(eol);
   for(const c of changes.reverse()) lines[c.line]=lines[c.line].slice(0,c.start)+c.text+lines[c.line].slice(c.start+c.length);
   return lines.join(eol);

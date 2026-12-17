@@ -5,7 +5,7 @@ import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
 import {isMaterialPreview} from "./visual-preview";
 import {screenshotViews,shotUnits,unitCameras,type ShotView} from "./screenshot-views";
-import {kitInsertion} from "./kit-insert";
+import {kitInsertion,type kitTarget} from "./kit-insert";
 import type {KitHit} from "./kit-assembly-search";
 import type {PlacedMember} from "./kit-assembly-placement";
 import type {KitAsset} from "./kitbash-assets";
@@ -503,6 +503,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       let shotPlan:{views:ShotView[];standalone:boolean}={views:[],standalone:false};
       let historyBusy=false;
       let resolvedParts:EntityScene["parts"]=[];
+      let target:ReturnType<typeof kitTarget>;
       let editVersion=-1, editable=new Map<string,IniSource>();
       let serial=0, sources = new Map<string,IniSource>();
       const lodSetting="seapowerIni.entityPreview.checkLods";
@@ -569,7 +570,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           if (shotPlan.standalone && !shot) throw Error("Set Unit and valid camera values in a [Screenshot.name] section.");
           if (token.isCancellationRequested) return;
           let posted = Promise.resolve();
-          const scene: EntityScene = await entityRequest(request,token,(chunk:import("./entity-model").EntityProgress)=>{
+          const {kitTarget:destination,...scene}:EntityScene & {kitTarget?:ReturnType<typeof kitTarget>} = await entityRequest(request,token,(chunk:import("./entity-model").EntityProgress)=>{
             if (token.isCancellationRequested) return;
             if (chunk.kind==="watch") { watchDependency(chunk.uri); return; }
             posted = posted.then(async()=>{
@@ -599,6 +600,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           if (parsed && root && root.source.header.toLowerCase()==="models" &&
               parsed.sections.filter(s=>/^models$/i.test(s.name)).length===1) editable.set(root.id,root.source);
           if (parsed && editable.size && !loadout && !checkLods) quickEdit=transformLines(parsed,scene,editable);
+          target=parsed ? destination : undefined;
           resolvedParts=scene.parts;
           editVersion=documentVersion;
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,
@@ -614,9 +616,12 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       let placement:vscode.CancellationTokenSource;
       const row=(hit:KitHit)=>({id:hit.id,mesh:hit.mesh,donor:hit.donor,count:"count" in hit?hit.count:undefined});
       const partById=(id:string)=>kitPalette(context).find(p=>p.id===id) ?? libraryMatches.get(id);
+      function canPlace() {
+        return !!target && !document.isClosed && !shotPlan.standalone && !referenceLocked(document.uri);
+      }
       function sendPalette() {
         const items=kitPalette(context).map(({id,mesh,donor})=>({id,mesh,donor}));
-        const enabled=!document.isClosed && !shotPlan.standalone && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
+        const enabled=canPlace();
         void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.length});
       }
       let loadoutIds:string[]=[];
@@ -720,14 +725,13 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           const fail=(message:string)=>{inserted=undefined;sendPalette();void vscode.window.showWarningMessage(message);};
           const hit=partById(message.id);
           const part=!hit ? undefined : "count" in hit ? (prepared?.id===hit.id ? prepared.references : undefined) : hit;
-          if (!part || !panel.active || shotPlan.standalone || document.isClosed || referenceLocked(document.uri) ||
-              !/[\\/]vessels[\\/]/i.test(document.uri.fsPath) || message.version!==serial ||
+          if (!part || !panel.active || !canPlace() || message.version!==serial ||
               renderedVersion!==serial || editVersion!==document.version) {
-            fail("Wait for the current writable vessel preview to finish loading.");return;
+            fail("Wait for the current writable model preview to finish loading.");return;
           }
           try {
             const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
-            const {name,changes}=kitInsertion(document.getText(),part,message.point,eol);
+            const {name,changes}=kitInsertion(document.getText(),part,message.point,eol,target);
             const edit=new vscode.WorkspaceEdit();
             for(const c of changes) edit.replace(document.uri,new vscode.Range(c.line,c.start,c.line,c.start+c.length),c.text);
             inserted=name.toLowerCase();editVersion=-1;quickEdit=undefined;
