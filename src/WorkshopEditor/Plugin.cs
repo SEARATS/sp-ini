@@ -13,6 +13,11 @@ public sealed class Plugin : IAnchorChainMod
         if (Application.platform != RuntimePlatform.WindowsPlayer) return;
         var game = Path.GetDirectoryName(Application.dataPath)!;
         MainMenuAction.Register("SpIniEditor", "INI EDITOR", "OPENING EDITOR…",
-            () => PortableEditor.LaunchAsync("SP.ini", game));
+            () => PortableEditor.LaunchAsync("SP.ini", game, mods =>
+            {
+                // Activate even when a new player's Mods folder contains no _info.ini yet.
+                string marker = Path.Combine(mods, ".sp-ini-launch");
+                if (!File.Exists(marker)) File.Open(marker, FileMode.CreateNew, FileAccess.Write).Dispose();
+            }));
     }
 }

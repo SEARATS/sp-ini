@@ -1,4 +1,5 @@
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
+import {registerLocalMods} from "./local-mod-picker";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
 import {basename} from "node:path";
@@ -168,7 +169,10 @@ function registerGamePreview(context:vscode.ExtensionContext) {
 }
 
 async function activate(context) {
-  if (process.platform==="win32" && !vscode.env.remoteName) registerGamePreview(context);
+  if (process.platform==="win32" && !vscode.env.remoteName) {
+    registerGamePreview(context);
+    registerLocalMods(context,options);
+  }
   if (process.platform==="win32") watchCompanion(context);
   if (context.extensionMode===vscode.ExtensionMode.Development) {
     const revision=typeof __SP_INI_REVISION__==="string" ? __SP_INI_REVISION__ : "revision unavailable";
