@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+## 1.0.0 - 2026-12-17
+
+- Launch [SP.ini INI Editor](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) straight from the Sea Power Workshop folder. Subscribe to the editor and Keel, then choose **INI EDITOR** from the main menu.
+- VSCodium, Sea Power INI and SP Theme ship unpacked and update together through Steam. Your local mods and editor settings stay separate from the Workshop download.
+
 ## 0.20.0 - 2026-12-17
 
 ### Visual Preview and kitbashing
