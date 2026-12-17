@@ -37,6 +37,24 @@ function showDetail() {
   el("#entry").hidden=!topic; el("article").hidden=!!topic;
   el("nav").hidden=!!topic || (entity.parentElement.hidden && appearance.parentElement.hidden);
   if (!topic) return;
+  const analysis=topic.analysis;
+  const definition=el<HTMLDetailsElement>("#definition");
+  definition.hidden=!analysis;
+  if (definition.dataset.topic!==detail) definition.open=false;
+  definition.dataset.topic=detail;
+  if (analysis) {
+    const {sections,properties,inherited,files,incomplete}=analysis;
+    el("#definition-counts").textContent=sections+" sections · "+properties+" properties · "+inherited+" inherited"+
+      (incomplete?"\nInheritance incomplete. Counts cover only the local definition.":"");
+    el("#definition-files").replaceChildren(...files.map((file,index)=>{
+      const row=document.createElement("li"),link=document.createElement("button"),meta=document.createElement("span");
+      link.className="entry-link"; link.textContent=file.label;
+      link.onclick=()=>vscode.postMessage({type:"definition",topic:detail,index,revision});
+      meta.textContent=(index?"Inherited":"Local")+" · "+file.origin+" · "+file.count+(file.count===1?" property":" properties");
+      row.append(link,meta);
+      return row;
+    }));
+  }
   el("#entry-title").textContent=topic.title;
   el("#entry-kind").textContent=({ammunition:"Ammunition",weapons:"Mount",sensors:"Sensor",decoys:"Decoy",aircraft:"Aircraft"})[topic.domain];
   el("#entry-description").textContent=topic.description || "";
