@@ -11,6 +11,7 @@ $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 if (!$Vsix) { $Vsix = "$root/seapower-ini-$version.vsix" }
 if (!$OutputDirectory) { $OutputDirectory = "$root/dist/dev/WorkshopEditor" }
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
+if (Get-ChildItem -LiteralPath $out -Force | Select-Object -First 1) { throw "Use an empty Workshop output directory: $out" }
 $themeVersion = (Get-Content "$root/sp-theme/package.json" -Raw | ConvertFrom-Json).version
 & "$root/node_modules/.bin/tsx.cmd" "$root/scripts/package-sp-theme.ts"
 if ($LASTEXITCODE) { throw 'SP Theme packaging failed' }
@@ -23,7 +24,7 @@ $bundle = @{
     TitleBarIconSvg = "$root/dist/icon.svg"
     VSCodiumZip = $VSCodiumZip
     CacheDirectory = "$root/dist/dev"
-    Archive = Join-Path $out 'Editor.zip'
+    OutputDirectory = Join-Path $out 'Editor'
     Settings = @{
         'files.associations' = @{ '*.ini' = 'seapower-ini' }
         'workbench.startupEditor' = 'none'
@@ -36,4 +37,4 @@ $hash = & "$root/external/sp-cli/scripts/pack-portable-editor.ps1" @bundle
 dotnet build "$root/src/WorkshopEditor/WorkshopEditor.csproj" -c Release "-p:EditorSHA256=$hash" -p:DeployToGame=false
 if ($LASTEXITCODE -ne 0) { throw 'Workshop editor build failed' }
 Copy-Item -LiteralPath "$root/src/WorkshopEditor/bin/Release/SeaPower.WorkshopEditor.dll","$root/src/WorkshopEditor/_info.ini","$root/LICENSE" -Destination $out -Force
-Write-Output "Workshop preview staged at $out. Editor SHA-256 $hash"
+Write-Output "Workshop package staged at $out. VSCodium.exe SHA-256 $hash"
