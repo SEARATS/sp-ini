@@ -5,7 +5,7 @@ import {assemblyMembers,assemblyTransform,meshAssembly} from "./kitbash-assembli
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
-import {decode} from "blurhash";
+import {hintSize,previewPixels} from "./preview-blur";
 import {PNG} from "pngjs";
 import {geometryHash,pixelHash,stockPixels} from "./resource-registry";
 import {parse,field} from "./ini";
@@ -298,8 +298,8 @@ export class KitAssets {
     if (!this.hints.has(hash)) {
       let paint:SurfacePaint;
       try {
-        const data=Buffer.from(decode(hash,16,16));
-        paint={maps:[{data,width:16,height:16}]};
+        const data=Buffer.from(previewPixels(hash));
+        paint={maps:[{data,width:hintSize,height:hintSize}]};
       } catch { /* Invalid hints fall back to the untextured geometry. */ }
       if (this.hints.size>=256) this.hints.delete(this.hints.keys().next().value);
       this.hints.set(hash,paint);

@@ -1,5 +1,5 @@
 import {DataTexture,LinearFilter,RepeatWrapping,SRGBColorSpace} from "three";
-import {decode} from "blurhash";
+import {hintSize,previewPixels} from "./preview-blur";
 
 // A placeholder belongs to one loading view. It is never a final texture or an asset ID.
 export class TexturePlaceholders {
@@ -8,7 +8,7 @@ export class TexturePlaceholders {
   get(hash:string) {
     if (!this.placeholders.has(hash)) {
       try {
-        const map=new DataTexture(new Uint8Array(decode(hash,16,16)),16,16);
+        const map=new DataTexture(new Uint8Array(previewPixels(hash)),hintSize,hintSize);
         map.colorSpace=SRGBColorSpace;
         map.flipY=true;
         map.wrapS=map.wrapT=RepeatWrapping;
