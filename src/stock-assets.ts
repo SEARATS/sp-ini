@@ -2,7 +2,8 @@ import { spawn, ChildProcessWithoutNullStreams } from "node:child_process";
 import { createInterface } from "node:readline";
 import { stat } from "node:fs/promises";
 import * as path from "node:path";
-import { PNG } from "pngjs";
+import { stockPixels as decode } from "./resource-registry";
+import { stockIndex,stockScope } from "./stock-index";
 import { parse } from "./ini";
 import { Materials, diffusePreview } from "./materials";
 import type {ParticleSystemData} from "./entity-particles";
@@ -43,6 +44,17 @@ export class StockAssets {
   directory?: string;
   previewCache?:import("./preview-cache").PreviewCache;
   private stamp = "";
+  private index?:Awaited<ReturnType<typeof stockIndex>>;
+
+  private resourcePath(kind:string,name:string,scope:string) {
+    return JSON.stringify(["stock",this.directory,kind,stockScope(scope),name]);
+  }
+
+  placeholder(kind:"MaterialDiffuse"|"Texture2D",name:string,scope:string) {
+    const known=this.previewCache?.resources.blur(this.resourcePath(kind,name,scope));
+    const key=stockScope(scope);
+    return known ?? (kind==="MaterialDiffuse" ? this.index?.materials[key] : this.index?.textures[key]?.[1]);
+  }
   private process?: ChildProcessWithoutNullStreams;
   private id = 0;
   private pending = new Map<number, (value: unknown) => void>();
@@ -54,6 +66,8 @@ export class StockAssets {
     this.pending.forEach(resolve => resolve(undefined));
     this.pending.clear();
     this.cache.clear();
+    this.index=undefined;
+    this.stamp="";
   }
 
   private start(directory: string) {
@@ -86,6 +100,11 @@ export class StockAssets {
     if (!stamps[0] || this.directory !== directory) return;
     const stamp = [directory,...stamps].join("|");
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
+    if (this.previewCache?.directory && !this.index) {
+      const index=await stockIndex(stamps.map(s=>Number(s?.split("/")[1])));
+      if (this.stamp!==stamp) return;
+      this.index=index;
+    }
     const key = JSON.stringify([kind,name,scope]);
     if (!this.cache.has(key)) {
       const read=()=>{
@@ -100,11 +119,21 @@ export class StockAssets {
       };
       // Direct texture overrides otherwise start the archive reader even
       // when every mesh and material on the page is already cached.
-      const cache=["MaterialDiffuse","MeshSurface","Texture2D","ResourceTexture"].includes(kind)
-        ? this.previewCache?.textures
-        : ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MeshExists"].includes(kind)
-          ? this.previewCache?.meshes : undefined;
-      const result=cache ? cache.get([previewVersions[kind]??"stock-preview-v1",stamp,key],read) : read();
+      const resources=this.previewCache?.resources,scopeKey=stockScope(scope);
+      const pathKey=this.resourcePath(kind,name,scope);
+      const version=(previewVersions[kind]??"stock-preview-v1")+":"+stamps.join("|");
+      const invalidate=()=>{if (this.cache.get(key)===result) this.cache.delete(key);};
+      let result:Promise<unknown>;
+      if (resources && kind==="MeshGeometry") {
+        result=resources.geometry(pathKey,version,read as ()=>Promise<StockTypes["MeshGeometry"]>,
+          this.index?.meshes[scopeKey]?.[name],invalidate);
+      } else if (resources && ["MaterialDiffuse","Material","MeshSurface","Texture2D","ResourceTexture"].includes(kind)) {
+        const hint=(kind==="Texture2D" || kind==="ResourceTexture") && this.index?.textures[scopeKey];
+        const seed=hint ? {name:hint[0],blur:hint[1],hash:hint[kind==="Texture2D" ? 3 : 2]} : undefined;
+        result=resources.stock(pathKey,version,read as ()=>Promise<StockImage|StockMaterial|StockTypes["MeshSurface"]>,seed,invalidate);
+      } else if (this.previewCache && ["MeshInventoryPage","MeshInventory","MeshHierarchy","MeshExists"].includes(kind)) {
+        result=this.previewCache.meshes.get([previewVersions[kind]??"stock-preview-v1",stamp,key],read);
+      } else result=read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
       if (kind==="MeshInventoryPage") void result.then(value=>{
@@ -115,7 +144,7 @@ export class StockAssets {
   }
 }
 
-const decode = (image: StockImage) => PNG.sync.read(Buffer.from(image.png, "base64"));
+
 export const materialDoc = (m: Pick<StockMaterial,"shader"|"floats">) => parse(["[Shader]", "Path=" + m.shader, "[Properties]",
   ...Object.entries(m.floats).map(([k,v]) => k+"="+v)].join("\n"));
 
