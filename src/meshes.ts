@@ -149,9 +149,13 @@ class MeshFiles {
       if (!objects.has(name)) return;
       const build = async () => {
         const source = await model(), object = source?.objects.find(o=>o.name===name && o.faces.length);
-        if (object) return this.previewTriangles(source,object,mirror);
+        if (!object) return;
+        // Persistent previews are already interned by content. Do not retain a
+        // second triangle array in the per-object cache for a colliding path.
+        return key ? triangles(source,object,mirror) : this.previewTriangles(source,object,mirror);
       };
-      return key ? this.previewCache.meshes.get(["triangles",...key,name,mirror],build) : build();
+      return key ? this.previewCache.resources.geometry(
+        JSON.stringify(["triangles",file.uri,name,!!mirror]),JSON.stringify(key.slice(1)),build) : build();
     };
   }
 

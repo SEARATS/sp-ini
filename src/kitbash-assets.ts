@@ -6,6 +6,7 @@ import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
 import {PNG} from "pngjs";
+import {geometryHash,pixelHash,stockPixels} from "./resource-registry";
 import {parse,field} from "./ini";
 import {type Catalog,normalize,uriKey} from "./catalog";
 import {posix as path} from "node:path";
@@ -27,7 +28,7 @@ import {localMeshScale,materialDoc,stockDiffuse,stockHierarchies,stockMeshNode,t
 import {kitSections,rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 
-export type KitGeometry=import("./entity-model").EntityScene["geometry"][number];
+export type KitGeometry=EntityScene["geometry"][number] & {digest?:string};
 type Assembly={scene:EntityScene;paint:Appearance};
 const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
 export interface KitAssetRequest {id:string;panel?:string;ticket?:number;appearanceTexture?:string;opaque?:boolean;kind:"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyGeometryThumbnail"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
@@ -37,7 +38,7 @@ interface SurfacePaint {dependencies?:string[];maps:Pick<PNG,"width"|"height"|"d
 export interface KitMember {
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+export interface KitAsset {blurHash?:string;dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 
 export function assemblyBoundsKey(parts:KitPart[],geometry=true) {
   const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,geometry?p.profile?.geometryId:undefined]);
@@ -333,8 +334,10 @@ export class KitAssets {
     if (hit) return hit;
     if (!this.loading.has(key)) {
       this.loading.set(key,this.load(part).then(data=>{
-        if (data) cache.remember(key,data,geometryBytes(data));
-        return data;
+        if (!data) return;
+        const result={...data,digest:geometryHash(data)};
+        cache.remember(key,result,geometryBytes(data));
+        return result;
       }).finally(()=>this.loading.delete(key)));
     }
     return this.loading.get(key);
@@ -477,7 +480,7 @@ export class KitAssets {
         const groups=surface.counts.map((count,slot)=>{const group={start,count,slot};start+=count;return group;});
         return {maps:surface.images.map((image,i)=>{
           if (!image) return null;
-          const pixels=PNG.sync.read(Buffer.from(image.png,"base64")), settings=surface.shaders?.[i];
+          const pixels=stockPixels(image), settings=surface.shaders?.[i];
           return settings?.shader==="Nils/Terrain/Terrain Decal" ? pixels : diffusePreview(pixels,settings && materialDoc(settings));
         }),groups};
       }
@@ -496,6 +499,12 @@ export class KitAssets {
   }
 
   async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean,progress?:ThumbnailProgress):Promise<KitAsset> {
+    const done=this.meshes.previewCache.resources.begin();
+    try { return await this.renderAssembly(body,textured,load,cancelled,progress); }
+    finally {done();}
+  }
+
+  private async renderAssembly(body:KitPart,textured:boolean,load:()=>Promise<Assembly>,cancelled:()=>boolean,progress?:ThumbnailProgress):Promise<KitAsset> {
     const key=JSON.stringify(["assembly",body.id,textured]);
     if (this.thumbs.has(key)) return this.thumbs.get(key);
     const result=await this.assembly(body.id,load);
@@ -542,6 +551,12 @@ export class KitAssets {
   }
 
   async get(request:KitAssetRequest,progress?:ThumbnailProgress):Promise<KitAsset> {
+    const done=this.meshes.previewCache.resources.begin();
+    try { return await this.loadAsset(request,progress); }
+    finally {done();}
+  }
+
+  private async loadAsset(request:KitAssetRequest,progress?:ThumbnailProgress):Promise<KitAsset> {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
     if (["assemblyBounds","assemblyIni","subassemblyGeometryThumbnail","subassemblyThumbnail","subassembly"].includes(request.kind)) {
@@ -627,7 +642,9 @@ export class KitAssets {
         }
         return mode;
       });
-      return {paint:{maps:maps.map(image=>image ? "data:image/png;base64,"+PNG.sync.write(image as PNG).toString("base64") : null),alpha,groups},error};
+      const urls=await Promise.all(maps.map(async image=>image ?
+        "data:image/png;base64,"+await this.meshes.previewCache.resources.png(image,pixelHash(image)) : null));
+      return {paint:{maps:urls,alpha,groups},error};
     }
     const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh,part.scale]);
     const imageKey=request.kind==="texturedThumbnail" ? key+kitMaterialKey(part) : key;
@@ -638,7 +655,18 @@ export class KitAssets {
     const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
     const scale=await this.displayScale(part);
-    if (request.kind==="geometry") return {geometry,scale};
+    if (request.kind==="geometry") {
+      let blurHash:string;
+      if (part.source==="Vanilla" && !usesAirbaseRadarAtlas(part) && this.stock.placeholder) {
+        if (part.diffuse) {
+          const scope=path.join(part.materialFolder,part.diffuse).replace(/\.(png|jpe?g|tga|dds)$/i,"");
+          blurHash=this.stock.placeholder("Texture2D",path.basename(scope),scope);
+        } else if (part.material) {
+          blurHash=this.stock.placeholder("MaterialDiffuse",part.material,path.join(part.materialFolder,part.material));
+        }
+      }
+      return {geometry,scale,blurHash};
+    }
     progress?.render();
     return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}],paint?.dependencies);
   }

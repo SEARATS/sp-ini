@@ -66,6 +66,14 @@ jobs:
         run: python -m unittest discover -v -s test -p "test_stock_reader.py"
       - run: ./scripts/build-reader.ps1
       - run: ./dist/stock-reader/stock-reader.exe --self-test
+      - uses: actions/download-artifact@v4
+        if: startsWith(github.ref, 'refs/tags/')
+        with:
+          name: stock-preview-index
+          path: dist
+      - name: Validate vanilla preview fingerprints
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/check-stock-index.mjs
       - run: pnpm run package
       - name: Assemble editor downloads
         shell: pwsh
