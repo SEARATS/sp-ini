@@ -3,11 +3,11 @@ import {join} from "node:path";
 import {promisify} from "node:util";
 import {gunzip} from "node:zlib";
 
-type StockIndex = {
+export type StockIndex = {
   sizes:number[];
   meshes:Record<string,Record<string,string>>;
-  textures:Record<string,[string,string,string,string]>;
-  materials:Record<string,string>;
+  textures:Record<string,[name:string,preview:string,largeHash:string,smallHash:string,collision:string]>;
+  materials:Record<string,[preview:string,collision:string,largeHash:string]>;
 };
 
 let index:Promise<StockIndex>;

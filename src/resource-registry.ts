@@ -12,7 +12,8 @@ type Surface = {images:(Image|null)[]};
 type Material = {maps:Record<string,Image>};
 type StockTexture = Image | Surface | Material;
 type Format = "geometry" | "png";
-type Ref = {hash:string; blur?:string};
+export type TextureHint = {hash:string; blur:string; collision:string};
+type Ref = {hash:string; blur?:string; collision?:string};
 type RecordEntry = {stamp:string; refs:Ref[]; shape?:StockTexture; alias?:boolean};
 type Chunk = Ref & {value?:unknown; pixels?:Pixels};
 type Parts = {chunks:Chunk[]; shape?:StockTexture};
@@ -39,7 +40,7 @@ export function pixelHash(image:Pixels) {
   return createHash("sha256").update("rgba|"+image.width+"|"+image.height+"|").update(image.data).digest("hex");
 }
 
-export function previewBlur(image:Pixels) {
+function textureSample(image:Pixels) {
   // Average each block like the release index. Sampling a single texel
   // picks up atlas seams and can change the preview after the first load.
   const {width,height,data}=image;
@@ -55,7 +56,26 @@ export function previewBlur(image:Pixels) {
     const n=(x1-x0)*(y1-y0),at=4*(j*16+i);
     small[at]=r/n;small[at+1]=g/n;small[at+2]=b/n;small[at+3]=255;
   }
-  return encode(small,16,16,4,3);
+  return small;
+}
+
+export function previewBlur(image:Pixels) {
+  return encode(textureSample(image),16,16,9,9);
+}
+
+// Local textures use the whole image. A short hash only identifies possible
+// matches. Even alpha-only differences must keep distinct payloads.
+function textureHint(image:Pixels,cache:AssetCache,baked?:TextureHint):TextureHint {
+  const hash=pixelHash(image);
+  if (baked?.hash===hash) return {hash,blur:baked.blur,collision:baked.collision};
+  const sample=textureSample(image);
+  const collision=encode(sample,16,16,4,3);
+  const key="candidate:"+collision;
+  const candidate=cache.recall<TextureHint>(key);
+  if (candidate?.hash===hash) return candidate;
+  const ref={hash,collision,blur:encode(sample,16,16,9,9)};
+  cache.remember(key,ref,640);
+  return ref;
 }
 
 // Keep names, slot bindings, shader settings and submesh counts on the reference.
@@ -95,7 +115,7 @@ async function encodePixels(image:Pixels) {
   return Buffer.concat(chunks).toString("base64");
 }
 
-async function splitImages(asset:StockTexture):Promise<Parts> {
+async function splitImages(asset:StockTexture,cache:AssetCache,baked?:TextureHint):Promise<Parts> {
   const chunks:Chunk[]=[];
   const shape=mapImages(asset,image=>{
     chunks.push({value:image.png,hash:""});
@@ -107,8 +127,7 @@ async function splitImages(asset:StockTexture):Promise<Parts> {
       (err,image)=>resolve(err ? undefined : image)));
     if (image) {
       chunk.pixels={width:image.width,height:image.height,data:image.data};
-      chunk.hash=pixelHash(image);
-      chunk.blur=previewBlur(image);
+      Object.assign(chunk,textureHint(image,cache,baked));
     } else chunk.hash=createHash("sha256").update("invalid-png|").update(png).digest("hex");
   }
   return {shape,chunks};
@@ -132,7 +151,7 @@ export class ResourceRegistry {
   private writes=new Map<string,Promise<unknown>>();
   private verified=new Map<string,string>();
   private latest=new Map<string,string>();
-  private predictions=new Map<string,Promise<unknown>>();
+  private predictions=new Map<string,Map<string,Promise<unknown>>>();
   private queued=new Map<string,()=>Promise<void>>();
   private active=0;
   private timer?:NodeJS.Timeout;
@@ -210,16 +229,19 @@ export class ResourceRegistry {
     await this.checking;
   }
 
-  blur(path:string) {
+  blur(path:string,baked?:TextureHint) {
     const entry=this.entries.get(path);
+    const hint=(ref?:Ref)=>baked && (!ref || ref.hash===baked.hash) ? baked.blur : ref?.blur;
     if (entry?.shape && "maps" in entry.shape) {
       const slots=Object.keys(entry.shape.maps);
       for (const slot of ["_Texture1","_MainTex","_BaseMap","_BaseColorMap"]) {
-        const blur=entry.refs[slots.indexOf(slot)]?.blur;
+        const index=slots.indexOf(slot);
+        if (index===-1) continue;
+        const blur=hint(entry.refs[index]);
         if (blur) return blur;
       }
     }
-    return entry?.refs[0]?.blur;
+    return hint(entry?.refs[0]);
   }
 
   geometry<T extends Geometry>(path:string,stamp:string,read:()=>Promise<T>,seed?:string,invalidate?:()=>void) {
@@ -229,7 +251,7 @@ export class ResourceRegistry {
 
   pixels<T extends Pixels>(path:string,stamp:string,read:()=>Promise<T>,invalidate?:()=>void) {
     return this.load<T>({path,stamp,format:"png",read,invalidate,
-      split:async pixels=>({chunks:[{pixels,hash:pixelHash(pixels),blur:previewBlur(pixels)}]}),
+      split:async pixels=>({chunks:[{pixels,...textureHint(pixels,this.textures)}]}),
       restore:(values,entry)=>decoded(this.textures,entry.refs[0].hash,values[0] as string) as unknown as T});
   }
 
@@ -237,10 +259,11 @@ export class ResourceRegistry {
     return this.textures.get(["png",hash],()=>encodePixels(image));
   }
 
-  stock(path:string,stamp:string,read:()=>Promise<StockTexture>,seed?:{hash:string;name:string;blur:string},invalidate?:()=>void) {
-    return this.load<StockTexture>({path,stamp,format:"png",read,invalidate,split:splitImages,
+  stock(path:string,stamp:string,read:()=>Promise<StockTexture>,seed?:TextureHint & {name?:string},invalidate?:()=>void) {
+    return this.load<StockTexture>({path,stamp,format:"png",read,invalidate,split:value=>splitImages(value,this.textures,seed),
       restore:(values,entry)=>restoreImages(this.textures,values as string[],entry),
-      seed:seed && {stamp,refs:[{hash:seed.hash,blur:seed.blur}],shape:{name:seed.name,png:""}}});
+      // A material still needs its own shader, map slots and values.
+      seed:seed?.name==null ? undefined : {stamp,refs:[{hash:seed.hash,blur:seed.blur,collision:seed.collision}],shape:{name:seed.name,png:""}}});
   }
 
   private async load<T>(request:Request<T>) {
@@ -265,15 +288,23 @@ export class ResourceRegistry {
     const entry=previous ? (previous.stamp===stamp ? previous : undefined) : request.seed;
     // If two predicted aliases arrive together on a cold disk, let the first
     // decode finish. A wrong prediction falls through to the real source.
-    const predicted=entry?.refs.length===1 ? format+":"+entry.refs[0].hash : undefined;
-    if (predicted) {
-      const pending=this.predictions.get(predicted);
+    const ref=entry?.refs.length===1 ? entry.refs[0] : undefined;
+    if (ref) {
+      // Distinct content within a 4×3 bucket must neither wait on nor alias
+      // the first request. Older journals and meshes have just an exact key.
+      const key=format+":"+(ref.collision ?? ref.hash);
+      const group=this.predictions.get(key) ?? new Map<string,Promise<unknown>>();
+      const pending=group.get(ref.hash);
       if (pending) await pending.catch(()=>{});
       else {
         const work=this.lookup(cache,request,previous,entry);
-        this.predictions.set(predicted,work);
+        group.set(ref.hash,work);
+        this.predictions.set(key,group);
         try {return await work;}
-        finally {this.predictions.delete(predicted);}
+        finally {
+          group.delete(ref.hash);
+          if (!group.size) this.predictions.delete(key);
+        }
       }
     }
     return this.lookup(cache,request,previous,entry);
@@ -331,7 +362,7 @@ export class ResourceRegistry {
       }
       values.push(await write);
     }
-    const refs=chunks.map(({hash,blur})=>({hash,blur}));
+    const refs=chunks.map(({hash,blur,collision})=>({hash,blur,collision}));
     const sameContent=prediction?.refs.length===refs.length && refs.every((ref,i)=>ref.hash===prediction.refs[i].hash);
     const entry={stamp,refs,shape,alias:alias || !!sameContent};
     if (cache.enabled && this.latest.get(path)===stamp && this.entries.get(path)===previous) {
