@@ -50,11 +50,20 @@ export class StockAssets {
     return JSON.stringify(["stock",this.directory,kind,stockScope(scope),name]);
   }
 
-  placeholder(kind:"MaterialDiffuse"|"Texture2D"|"MeshSurface",name:string,scope:string) {
-    const known=this.previewCache?.resources.blur(this.resourcePath(kind,name,scope));
-    if (kind==="MeshSurface") return known;
+  private hint(kind:string,scope:string) {
     const key=stockScope(scope);
-    return known ?? (kind==="MaterialDiffuse" ? this.index?.materials[key] : this.index?.textures[key]?.[1]);
+    if (kind==="MaterialDiffuse") {
+      const row=this.index?.materials[key];
+      if (Array.isArray(row)) return {blur:row[0],collision:row[1],hash:row[2]};
+    } else if (kind==="Texture2D" || kind==="ResourceTexture") {
+      const row=this.index?.textures[key];
+      if (row?.[4]) return {name:row[0],blur:row[1],collision:row[4],hash:row[kind==="Texture2D"?3:2]};
+    }
+  }
+
+  placeholder(kind:"MaterialDiffuse"|"Texture2D"|"MeshSurface",name:string,scope:string) {
+    const baked=this.hint(kind,scope);
+    return this.previewCache?.resources.blur(this.resourcePath(kind,name,scope),baked) ?? baked?.blur;
   }
   private process?: ChildProcessWithoutNullStreams;
   private id = 0;
@@ -129,8 +138,7 @@ export class StockAssets {
         result=resources.geometry(pathKey,version,read as ()=>Promise<StockTypes["MeshGeometry"]>,
           this.index?.meshes[scopeKey]?.[name],invalidate);
       } else if (resources && ["MaterialDiffuse","Material","MeshSurface","Texture2D","ResourceTexture"].includes(kind)) {
-        const hint=(kind==="Texture2D" || kind==="ResourceTexture") && this.index?.textures[scopeKey];
-        const seed=hint ? {name:hint[0],blur:hint[1],hash:hint[kind==="Texture2D" ? 3 : 2]} : undefined;
+        const seed=this.hint(kind,scopeKey);
         result=resources.stock(pathKey,version,read as ()=>Promise<StockImage|StockMaterial|StockTypes["MeshSurface"]>,seed,invalidate);
       } else if (this.previewCache && ["MeshInventoryPage","MeshInventory","MeshHierarchy","MeshExists"].includes(kind)) {
         result=this.previewCache.meshes.get([previewVersions[kind]??"stock-preview-v1",stamp,key],read);
