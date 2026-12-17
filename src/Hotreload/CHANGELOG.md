@@ -2,6 +2,7 @@
 
 ## Unreleased (0.2.3)
 
+- Show errors from the current preview reload in VS Code Problems. Save again to update the diagnostics.
 - Report reload outcomes for individual saves in SP.ini. The companion keeps the most recent 64 file results in the local user profile and clears them when the preview session ends.
 - Publish connection and reload status for SP.ini through a local heartbeat. No network connection or additional plugin is required.
 
