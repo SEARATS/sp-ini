@@ -40,12 +40,20 @@ export function pixelHash(image:Pixels) {
 }
 
 export function previewBlur(image:Pixels) {
+  // Average each block like the release index. Sampling a single texel
+  // picks up atlas seams and can change the preview after the first load.
+  const {width,height,data}=image;
   const small=new Uint8ClampedArray(16*16*4);
-  for (let i=0;i<256;i++) {
-    const x=Math.floor(((i%16)+0.5)*image.width/16);
-    const y=Math.floor((Math.floor(i/16)+0.5)*image.height/16);
-    const offset=(y*image.width+x)*4;
-    small.set(image.data.subarray(offset,offset+4),i*4);
+  for (let j=0;j<16;j++) for (let i=0;i<16;i++) {
+    const x0=Math.floor(i*width/16),x1=Math.max(x0+1,Math.floor((i+1)*width/16));
+    const y0=Math.floor(j*height/16),y1=Math.max(y0+1,Math.floor((j+1)*height/16));
+    let r=0,g=0,b=0;
+    for (let y=y0;y<y1;y++) {
+      let p=4*(y*width+x0);
+      for (let x=x0;x<x1;x++,p+=4) {r+=data[p];g+=data[p+1];b+=data[p+2];}
+    }
+    const n=(x1-x0)*(y1-y0),at=4*(j*16+i);
+    small[at]=r/n;small[at+1]=g/n;small[at+2]=b/n;small[at+3]=255;
   }
   return encode(small,16,16,4,3);
 }

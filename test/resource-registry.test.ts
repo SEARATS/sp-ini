@@ -4,6 +4,8 @@ import {mkdtemp,readdir,readFile,rm,writeFile,appendFile} from "node:fs/promises
 import {tmpdir} from "node:os";
 import {join} from "node:path";
 import {pathToFileURL} from "node:url";
+import {decode,encode} from "blurhash";
+import {previewPixels} from "../src/preview-blur";
 import {PNG} from "pngjs";
 import {LoadingManager,Mesh} from "three";
 import {geometryHash,pixelHash,previewBlur} from "../src/resource-registry";
@@ -74,6 +76,29 @@ test("a persisted alias survives restart, repairs a stale mapping and ignores a 
   assert.deepEqual(await warm.geometry("b","1",async()=>assert.fail("repeat verification")),changed);
   assert.deepEqual(await warm.geometry("b","2",async()=>mesh),mesh);
   assert.equal((await readdir(join(dir,"meshes"))).length,2);
+});
+
+test("local BlurHash averages atlas blocks instead of sampling alternating seam colors",()=>{
+  const stripes=Buffer.alloc(32*32*4),flat=Buffer.alloc(16*16*4);
+  for (let i=0;i<32*32;i++) stripes.writeUInt32BE(i%2 ? 0xe04020ff : 0x2040e0ff,i*4);
+  for (let i=0;i<16*16;i++) flat.writeUInt32BE(0x804080ff,i*4);
+  assert.equal(previewBlur({width:32,height:32,data:stripes}),previewBlur({width:16,height:16,data:flat}));
+});
+
+test("temporary maps increase muted color separation and preserve neutral values and alpha",()=>{
+  const solid=(r:number,g:number,b:number)=>encode(new Uint8ClampedArray([r,g,b,255]),1,1,1,1);
+  for (const gray of [0,12,128,244,255]) {
+    const hash=solid(gray,gray,gray);
+    assert.deepEqual(previewPixels(hash),decode(hash,16,16));
+  }
+  const hash=solid(115,85,75),before=decode(hash,16,16),after=previewPixels(hash);
+  assert.ok(after[0]-after[2]>before[0]-before[2]);
+  assert.equal(after[3],255);
+  const gradient=new Uint8ClampedArray(16*16*4);
+  for (let i=0;i<256;i++) {const g=60+6*(i%16);gradient.set([g,g,g,255],i*4);}
+  const ramp=encode(gradient,16,16,3,1),raw=decode(ramp,16,16),graded=previewPixels(ramp);
+  assert.ok(graded[60]-graded[0]>raw[60]-raw[0]);
+  assert.equal(graded[0],graded[1]);
 });
 
 test("name-free pixel identity includes alpha and dimensions, even when the BlurHash collides",async t=>{
