@@ -26,7 +26,42 @@ for (const ship of ["wp_cv_orel","wp_takr_kiev"]) {
   register("Ka-27 · hangar",ship+"_ka-27","_hangar","_cockpit_hangar");
 }
 
-export function hullFittings<T extends {part:{mesh:string}}>(rows:T[]) {
+// These are sibling roots, each of which may already have its own subtree.
+register("Silex Launcher","wp_bpk_udaloy_early_silex_","launcher","launchers");
+register("Hangar","wp_em_sovremenny_hangar","","_interior");
+for (const ship of ["knm_ffg_oslo","knm_fs_sleipner"])
+  register("Terne Arm",ship+"_terne_","arm","hatch_l1","hatch_l2","hatch_r1","hatch_r2");
+for (const ship of ["jmsdf_dd_takatsuki","jmsdf_dd_yamagumo"])
+  register("VDS Winch",ship+"_vds_","winch","door_l","door_r");
+for (const ship of ["wp_skr_krivak1","wp_skr_krivak2","wp_bpk_kashin_mod"])
+  register("VDS Winch",ship+"_vds_","winch","door");
+for (const ship of ["wp_bpk_kara","wp_rkr_slava"])
+  register("VDS Winch",ship+"_vds_","winch","door","interior");
+for (const ship of ["wp_bpk_udaloy_early","wp_rkr_kirov"])
+  register("VDS Winch",ship+"_vds_","winch","actuator","door","interior");
+for (const ship of ["usn_ff_knox","usn_ff_knox_72","es_ffg_baleares"])
+  register("VDS Winch",ship+"_vds_","winch","interior","hatch1","hatch_l","hatch_r");
+register("VDS Winch","rn_ff_leander_vds_","winch","actuator_1","actuator_2");
+register("VDS Winch","wp_pkr_moskva_vds_","winch","actuator");
+register("VDS Winch","wp_takr_kiev_vds_","winch","actuator","door_l","door_r");
+
+for (const ship of ["ara_cl_belgrano","ara_cv_veinticondo_de_mayo"])
+  register("DA-02 antenna",ship+"_da-02","_mount","_radar");
+register("Type 967/968 antenna","rn_ff_broadsword_type967_968","_base","");
+register("Platform & rails","civ_ms_andizhan_gunplatform","","_trans");
+register("Mk141 mount","usn_avp_barnegat_mod_mk141","_mount","","_trans");
+// The alternate post base is hidden in the variants that show this post.
+register("Strut Pair antenna","wp_bpk_udaloy_early_strut_pair","_post","");
+register("Mk23 antenna","usn_dd_spruance_","early_mk23_tas_base","mk23_tas");
+
+const hatchAnchors=new Set(["wp_bpk_kara_silex_launcher","wp_bpk_kresta2_silex_launcher",
+  "wp_em_sovremenny_sunburn_launcher","wp_ptg_tarantul_topsail","wp_ptg_tarantul_re_topsail"]);
+export function fittingLabel(anchor:{mesh:string;section:string},children:{part:{section:string}}[]) {
+  const hatches=hatchAnchors.has(anchor.mesh.toLowerCase()) && children.length && children.every(c=>/hatch/i.test(c.part.section));
+  return anchor.section.replaceAll("_"," ")+(hatches?" · hatches only":"");
+}
+
+export function hullFittings<T extends {part:{mesh:string;section:string}}>(rows:T[]) {
   const byMesh=new Map<string,T>();
   for (const row of rows) {
     const mesh=row.part.mesh.toLowerCase();
@@ -34,6 +69,14 @@ export function hullFittings<T extends {part:{mesh:string}}>(rows:T[]) {
     byMesh.set(mesh,byMesh.has(mesh)?undefined:row);
   }
   const result:{name:string;members:T[]}[]=[];
+  // The two instances reuse one mesh. The authored section distinguishes them.
+  const stem="wp_bpk_udaloy_early_cross_sword";
+  for (const [index,end] of [["1","fwd"],["2","aft"]]) {
+    const post=byMesh.get(stem+"_post_"+end),platform=byMesh.get(stem+"_platform_"+end);
+    if (!post || !platform) continue;
+    const heads=rows.filter(r=>r.part.mesh.toLowerCase()===stem && r.part.section.toLowerCase()==="cross_sword_"+index);
+    if (heads.length===1) result.push({name:"Cross Sword "+index,members:[heads[0],post,platform]});
+  }
   for (const key of byMesh.keys()) {
     const fitting=fittings.get(key);
     if (!fitting) continue;
