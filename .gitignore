@@ -21,6 +21,8 @@ release/
 
 src/Hotreload/bin/
 src/Hotreload/obj/
+src/WorkshopEditor/bin/
+src/WorkshopEditor/obj/
 
 !docs/screenshots/*.png
 !docs/screenshots/*.gif
