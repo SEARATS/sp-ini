@@ -160,11 +160,13 @@ details[open]>summary .codicon-chevron-right{transform:rotate(90deg)}
 .assembly-actions{display:flex;flex-direction:column;flex:1;gap:6px;padding:0 10px 8px}
 .assembly-actions .secondary{margin-top:auto;min-height:25px;padding:2px 6px;font-size:12px}
 .member-list{max-height:144px;overflow:auto;scrollbar-width:thin;scrollbar-color:var(--vscode-scrollbarSlider-background) transparent}
-.member-list summary,.assembly-card .mesh-variants summary,.member-link{display:flex;align-items:center;justify-content:flex-start;min-height:24px;padding:2px 0;gap:4px;cursor:pointer;font-size:12px;list-style:none}
-.member-list summary .codicon,.assembly-card .mesh-variants summary .codicon{margin:0}
+.member-list summary,.stack-toggle,.member-link{display:flex;align-items:center;justify-content:flex-start;min-height:24px;padding:2px 0;gap:4px;cursor:pointer;font-size:12px;list-style:none}
+.member-list summary .codicon,.stack-toggle .codicon{margin:0}
 .member-link{display:block;width:100%;text-align:left;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;color:var(--vscode-textLink-foreground,var(--text))}
 .member-link .codicon{margin-right:4px;color:var(--vscode-icon-foreground,var(--muted))}
-.member-list summary:hover,.assembly-card .mesh-variants summary:hover,.member-link:hover{background:var(--vscode-list-hoverBackground);color:var(--vscode-list-hoverForeground,var(--text))}
-.assembly-card :is(summary,.member-link):focus-visible{outline-offset:-1px}
-.assembly-card .mesh-variants summary{padding:3px 10px}
-.assembly-card .mesh-variants{flex-shrink:0}
+.member-list summary:hover,.stack-toggle:hover,.member-link:hover{background:var(--vscode-list-hoverBackground);color:var(--vscode-list-hoverForeground,var(--text))}
+.assembly-card :is(summary,.member-link):focus-visible,.stack-toggle:focus-visible{outline-offset:-1px}
+.stack-toggle{width:100%;padding:3px 10px;flex-shrink:0;border-top:1px solid var(--line);border-radius:0}
+.assembly-stack{grid-column:1/-1;min-width:0;border:1px solid var(--focus);border-radius:4px;overflow:hidden}
+.assembly-stack>.stack-toggle{border:0;min-height:30px;background:var(--vscode-sideBarSectionHeader-background);font-weight:600;white-space:normal;text-align:left}
+.assembly-stack>.cards{padding:10px}

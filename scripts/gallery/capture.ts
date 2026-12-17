@@ -305,7 +305,7 @@ async function capture(screen) {
   await screen.capture("21-hierarchy-definition", "Repeated mesh and its source template", { preview: true });
   await command("workbench.action.closeAllEditors");
   await screen.resize(850,805);
-  await command("vscode.openWith",stock,"seapower-ini.card",vscode.ViewColumn.One);
+  await command("seapower-ini.previewUnitCard",stock);
   await renderedModel(port,()=>{
     const profile=document.querySelector<HTMLImageElement>("#profile"), flag=document.querySelector<HTMLImageElement>("#flag");
     return profile?.getBoundingClientRect().height>0 && profile.naturalWidth && flag?.naturalWidth && document.querySelector("#reach-bars")?.textContent.includes("Anti-surface") && document.querySelector("#groups")?.textContent.includes("SPS-40") && document.querySelector("h1")?.textContent.includes("Spruance")

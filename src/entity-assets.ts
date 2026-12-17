@@ -7,9 +7,10 @@ import { usesAirbaseRadarAtlas } from "./kitbash-material-key";
 import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
 import { MeshFiles } from "./meshes";
-import { referenceContext } from "./references";
+import {stockPaint} from "./material-paint";
+import { materialFolder } from "./references";
 import { appearanceTexture, partDiffuse } from "./part-material";
-import { StockAssets, stockHierarchies, stockMeshNode } from "./stock-assets";
+import { StockAssets, stockHierarchies, stockMeshNode, localMeshScale } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
 import { field, entityParts, entityObjects, type EntityScene, type EntityChunk } from "./entity-model";
 import { entityResourceSources } from "./entity-resources";
@@ -69,9 +70,9 @@ export async function carrierAircraft(doc:ReturnType<typeof parse>,paint:Appeara
 import {hullPhysics} from "./hull-lift";
 import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
 
-export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false) {
+export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
   const hover=typeof mode==="object" ? mode : undefined;
-  const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
+  const warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
   const physics=doc.sections.find(s=>/^physics$/i.test(s.name));
@@ -95,9 +96,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
           }
           const node=stockMeshNode(await hierarchy(root.stem),mesh.value);
           if (!node) continue;
-          // Instantiated parts retain their scale when Unity parents them. An authored
-          // INI Scale instead sets localScale after parenting.
-          part.scale=node.scale.map((v,i)=>parent[i] ? v/parent[i] : v) as typeof part.scale;
+          part.scale=localMeshScale(node.scale,parent);
           break;
         }
       }
@@ -105,6 +104,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
   }
   if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
+  const paints=new Map<string,EntityScene["parts"][number]["paint"]>();
   const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
   async function chooseModel(key:string) {
@@ -134,7 +134,6 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
   async function loadGeometry(definition:typeof definitions[number]) {
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
-    scene.parts.push(part);
     if (mode==="kitbash" && part.collider) return;
     if (mode==="silhouette" && !silhouettePart(part)) return;
     if (hoverSection==="colliders" && !part.collider) return;
@@ -183,7 +182,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
   }
   async function loadTexture({part,mesh,material}:typeof definitions[number]) {
-    const matScope = path.join(field(mesh.section,"resourcesmaterialfolder")?.value || ctx.resources || "",material.value);
+    const matScope = path.join(materialFolder(mesh.section,models),material.value);
     part.materialName = material.value;
     const usesHullMaterial = material.value.toLowerCase() === definitions[0].material?.value.toLowerCase();
     const override = paintTexture(paint,part.id,usesHullMaterial);
@@ -218,6 +217,13 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
           missingDiffuse.add(textureKey);
         }
       }
+      if (materials.separateTint && image) {
+        if (file && /\.ini$/i.test(file.rel)) paints.set(textureKey,{uri:file.uri,color:image.tint ?? "#ffffff"});
+        else if (!file && stock && !/\.(ini|mat)$/i.test(material.value)) {
+          const refs=stockPaint(await stock.read("MaterialDiffuse",material.value,matScope));
+          if (refs) paints.set(textureKey,{color:"#ffffff",stock:refs});
+        }
+      }
       let texture:EntityScene["textures"][number];
       if (image) {
         const opaque = !!override && usesHullMaterial && !image.cutout;
@@ -228,6 +234,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
     for (const message of textureNotes.get(textureKey) ?? [])
       note(scene,message,part,(message.startsWith("Missing diffuse") && field(mesh.section,"materialtexturediffuse")?.source) || material.source || part.source);
+    if (paints.has(textureKey)) part.paint=paints.get(textureKey);
     part.texture = textures.get(textureKey);
     if (!stopped && !signal.aborted && part.texture!==undefined) await emit?.({kind:"texture",part:part.id,index:part.texture,data:newTexture ? scene.textures[part.texture] : undefined});
     if (missingDiffuse.has(textureKey)) part.missingDiffuse = true;
@@ -237,7 +244,11 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     const total=onGeometry ? definitions.filter(drawable).length : 0;
     let done=0;
     onGeometry?.(done,total);
-    for (const definition of definitions) {
+    // Only change delivery order. The final hierarchy keeps the authored order.
+    scene.parts=parts;
+    const queue=emit && !mode ? [definitions[0],...definitions.filter(d=>d.part.collider),
+      ...definitions.slice(1).filter(d=>!d.part.collider)] : definitions;
+    for (const definition of queue) {
       await loadGeometry(definition);
       if (onGeometry && drawable(definition)) onGeometry(++done,total);
     }
@@ -260,15 +271,23 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
       scene.warnings=[...warnings];
       return scene;
     }
-    scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings);
+    await stage?.("Loading animations and scene objects…");
+    if (!mode && /\/aircraft\//i.test(uri)) scene.aircraftClips=[];
+    scene.elevators = await elevatorTravel(doc,scene.parts,catalog,materials,warnings,scene.aircraftClips);
     scene.objects = entityObjects(doc,scene.parts,scene.elevators);
     await resolveSensorArcs(scene.objects,doc,catalog,materials);
     scene.flightDeck = flightDeckLayout(doc,scene);
-    if (scene.flightDeck) scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
+    if (scene.flightDeck) {
+      await stage?.("Loading deck aircraft…");
+      scene.flightDeck.aircraft=await carrierAircraft(doc,paint,catalog,materials,signal);
+    }
+    await stage?.("Loading animations and particle effects…");
     scene.spins = await entitySpins(doc,scene.parts,catalog,materials);
     scene.particles = await entityParticles(doc,stock,warnings);
+    await stage?.("Finishing materials and textures…");
     await textureWork;
     if (textureFailure) throw textureFailure;
+    if (lodChecks.length) await stage?.("Checking LOD meshes…");
     for (const check of lodChecks) await check();
     signal.throwIfAborted();
     scene.warnings = [...warnings];

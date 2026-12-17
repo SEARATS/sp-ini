@@ -81,8 +81,13 @@ export function orientedDimensions(positions:ArrayLike<number>) {
       if (frames.has(key)) continue;
       frames.add(key);
       const dims=axes.map(v=>{
-        const projections=points.map(p=>v.dot(p));
-        return Math.max(...projections)-Math.min(...projections);
+        let lo=Infinity,hi=-Infinity;
+        for (const p of points) {
+          const value=v.dot(p);
+          lo=Math.min(lo,value);
+          hi=Math.max(hi,value);
+        }
+        return hi-lo;
       }).sort((a,b)=>b-a);
       const value=dims[0]*dims[1]*Math.max(dims[2],dims[0]*1e-7);
       if (value<score) {score=value;best=dims;}
