@@ -10,13 +10,17 @@ export interface PreviewRequest {uri: string; text: string; entity?: string; app
   shotUnit?:string; shotVariant?:number;
 }
 
-export async function readEntityDefinition(file:{uri:string}, catalog:Catalog, materials:Materials) {
+export interface DefinitionTrace {uris:string[]; incomplete?:boolean}
+export async function readEntityDefinition(file:{uri:string}, catalog:Catalog, materials:Materials,trace?:DefinitionTrace) {
   const doc = await materials.readIni(file);
   if (!doc?.modifiers.some(m=>/^(copy|alias|extend|prepend)$/.test(m.name))) return doc;
-  return entityDocument(doc.lines.join("\n"),file.uri,catalog,materials).catch(()=>doc);
+  return entityDocument(doc.lines.join("\n"),file.uri,catalog,materials,undefined,undefined,trace).catch(()=>{
+    if (trace) trace.incomplete=true;
+    return doc;
+  });
 }
 
-export async function entityDocument(text: string, uri: string, catalog: Catalog, materials: Materials, ancestors = new Set<string>(), copySources?: string[]) {
+export async function entityDocument(text: string, uri: string, catalog: Catalog, materials: Materials, ancestors = new Set<string>(), copySources?: string[], trace?:DefinitionTrace) {
   const doc = expandEntityIni(text, uri);
   const base = doc.modifiers.find(m => /^(alias|copy|extend|prepend)$/.test(m.name));
   if (!base) return doc;
@@ -27,7 +31,8 @@ export async function entityDocument(text: string, uri: string, catalog: Catalog
   const source = await materials.readIni(file);
   if (!source) throw Error("Cannot read entity base " + base.args);
   if (base.name==="copy" || base.name==="alias") copySources?.push(path.basename(normalize(file.rel),".ini"));
-  const inherited = await entityDocument(source.lines.join("\n"),file.uri,catalog,materials,new Set([...ancestors,uriKey(uri)]),copySources);
+  trace?.uris.push(file.uri);
+  const inherited = await entityDocument(source.lines.join("\n"),file.uri,catalog,materials,new Set([...ancestors,uriKey(uri)]),copySources,trace);
   const sections = new Map<string,IniSection>();
   const ordered = base.name === "prepend" ? [...doc.sections,...inherited.sections] : [...inherited.sections,...doc.sections];
   for (const s of ordered) {
