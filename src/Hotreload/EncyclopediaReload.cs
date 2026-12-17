@@ -73,9 +73,14 @@ public sealed class EncyclopediaReload : MonoBehaviour
             return;
         }
         status.Begin(pending.Keys);
+        Application.logMessageReceived += status.Observe;
         try { Reload(files, render, unit); }
         catch (Exception ex) { status.Complete("failed", ex.Message); Debug.LogWarning($"[Hotreload] Reload failed: {ex}"); }
-        finally { pending.Clear(); }
+        finally
+        {
+            Application.logMessageReceived -= status.Observe;
+            pending.Clear();
+        }
     }
 
     private void Reload(FileManager files, RenderPosition render, ObjectBase unit)

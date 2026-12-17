@@ -1,5 +1,6 @@
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
+import {gameProblems} from "./companion-problems";
 import {basename} from "node:path";
 import { precisionSetting } from "./export-precision";
 import { registerBlendExport } from "./blend-export-ui";
@@ -87,6 +88,12 @@ function watchCompanion(context:vscode.ExtensionContext) {
   const item=vscode.window.createStatusBarItem("seapower-ini.hotreload",vscode.StatusBarAlignment.Left,0);
   item.name="Sea Power Hotreload";
   const files=new SavedFiles();
+  const diagnostics=vscode.languages.createDiagnosticCollection("Sea Power Hotreload");
+  context.subscriptions.push(diagnostics,
+    vscode.workspace.onDidCloseTextDocument(doc=>diagnostics.delete(doc.uri)),
+    vscode.workspace.onDidChangeTextDocument(e=>{
+      if (e.contentChanges.length) diagnostics.delete(e.document.uri);
+    }));
   let disposed=false, reading=false;
   let session:string|undefined;
   let latest:{text:string;tooltip:string;expires:number}|undefined;
@@ -104,13 +111,25 @@ function watchCompanion(context:vscode.ExtensionContext) {
     reading=false;
     if (disposed) return;
     const {state}=frame;
+    if (session!==frame.session) diagnostics.clear();
     if (session!==frame.session || (latest && latest.expires<Date.now())) latest=undefined;
     session=frame.session;
     const results=files.collect(frame);
+    for (const receipt of results) {
+      const doc=vscode.workspace.textDocuments.find(d=>d.uri.scheme==="file" && d.uri.fsPath===receipt.path);
+      if (!doc || doc.isDirty || !/\.ini$/i.test(receipt.path)) continue;
+      const problems=gameProblems(receipt,doc.getText()).map(({line,message})=>{
+        const problem=new vscode.Diagnostic(doc.lineAt(line).range,message,vscode.DiagnosticSeverity.Error);
+        problem.source="Sea Power";
+        return problem;
+      });
+      diagnostics.set(doc.uri,problems);
+    }
     if (results.length) {
       const failed=results.some(r=>r.outcome==="failed");
+      const errors=results.some(r=>r.errors?.length);
       const label=results.length===1 ? basename(results[0].path) : results.length+" files";
-      latest={text:(failed?"$(warning) Hotreload failed · ":"$(check) Reloaded · ")+label,
+      latest={text:(failed?"$(warning) Hotreload failed · ":errors?"$(warning) Reloaded with errors · ":"$(check) Reloaded · ")+label,
         tooltip:results.map(r=>r.path+" — "+(r.message||r.outcome)).join("\n"),expires:Date.now()+15000};
     }
     item.text=latest?.text ?? "$(sync) Hotreload "+state;
