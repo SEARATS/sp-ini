@@ -5,7 +5,7 @@ import type {ThumbnailUpdate} from "./thumbnail-progress";
 import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags} from "./kitbash-assemblies";
 import {meshPartTags,meshCategories} from "./kitbash-category";
 import {geometryTags,shapeDistance} from "./kitbash-profile";
-import {inventoryParts} from "./kitbash-inventory";
+import {inventoryParts,libraryParts} from "./kitbash-inventory";
 import "./kitbash-viewer.css";
 import {KitStage,type KitAngle} from "./kitbash-stage";
 import type {KitPart} from "./kitbash-library";
@@ -52,7 +52,7 @@ const format=new Intl.NumberFormat(),num=(n:number)=>format.format(n);
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+extra+'>'+icon(glyph)+esc(label)+'</button>';
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
-let entries:KitPart[]=[],saved=new Set<string>(),loaded=false;
+let entries:KitPart[]=[],saved=new Set<string>(),loaded=false,stockOnly=false;
 
 let inventoryProgress:number|undefined;
 function ring(label:string,fraction?:number) {
@@ -68,6 +68,7 @@ function inventoryStatus() {
   return " · "+ring("Reading model contents",inventoryProgress)+" Reading model contents…"+percent;
 }
 let inventory:"idle"|"loading"|"ready"|"error"="idle";
+let inventoryRedraw:number;
 let byId=new Map<string,KitPart>(),donors=new Map<string,KitPart[]>();
 let detail:KitPart,selected:KitPart,assembly=false,searchPart="",solo=false,wire=false,textured=false;
 let memberRows:{node:string;owner:KitPart;part:KitPart}[]=[],selectedNode="";
@@ -294,6 +295,11 @@ const tileSizes=new ResizeObserver(entries=>requestAnimationFrame(()=>{
   }
 }));
 function library() {
+  if (stockOnly && !state.vanillaOnly) {
+    loaded=false;persist();loading("Reading mod meshes…");
+    api.postMessage({type:"ready",vanillaOnly:false});
+    return;
+  }
   cancelDetail();detail=selected=undefined;facetChoices.clear();header();
   const units=collection(),kit=state.tab==="kit";
   if ((!units || needsMetrics()) && inventory==="idle") {inventory="loading";api.postMessage({type:"inventory"});}
@@ -321,7 +327,10 @@ function library() {
     (!units ? facetFilter("systemTags","Subsystem",pool.flatMap(p=>p.systemTags ?? [])) : "")+
     (!units && !sets ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
     (!units && !sets ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
-    facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
+    facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div class="cards" id="grid-width" aria-hidden="true"></div><div id="results"></div>';
+  gridSize.disconnect();
+  gridSize.observe($("grid-width"));
+  pageSize=cardsPerPage($("grid-width"));
   tileSizes.disconnect();
   for (const tile of $("advanced").querySelectorAll(".advanced-fields > *")) tileSizes.observe(tile);
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
@@ -331,6 +340,23 @@ function library() {
   }
   drawCards();persist();
 }
+// An empty auto-fill grid resolves the same tracks as the results, even
+// before the first thumbnail request and on a sparse final page.
+function cardsPerPage(grid:Element) {
+  const columns=getComputedStyle(grid).gridTemplateColumns.split(" ").length;
+  return Math.ceil(24/columns)*columns;
+}
+const expandedStacks=new Set<string>();
+let pageSize=24;
+const gridSize=new ResizeObserver(([entry])=>{
+  if (!entry?.target.isConnected || !entry.contentRect.width) return;
+  const next=cardsPerPage(entry.target);
+  if (next===pageSize) return;
+  // Keep the previous first result on screen across column changes.
+  state.page=Math.floor(state.page*pageSize/next);
+  pageSize=next;
+  drawCards();
+});
 function pageControls(pages:number) {
   return '<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
 }
@@ -403,13 +429,10 @@ function drawCards() {
       const diff=state.order==="name"?compare(a.name,b.name):x-y;
       return (state.descending?-diff:diff) || tie;
     });
-    const {pages,page,visible,next}=cardPage(sorted,state.page);
+    const {pages,page,visible,next}=cardPage(sorted,state.page,pageSize);
     state.page=page;
     const pagination=pageControls(pages),total=new Set(pool.map(cardKey)).size;
-    $("results").innerHTML='<div class="result-bar"><span>'+num(sorted.length)+' / '+num(total)+' subassemblies'+
-      (sorted.length<groups.length?' · '+num(groups.length)+' instances':'')+
-      (inventoryStatus() || (missing.length?' · <span id="measure-progress">'+ring("Measuring assemblies",0)+' Measuring '+num(missing.length)+' assemblies…</span>':""))+'</span>'+pagination+'</div>'+
-      (groups.length ? '<div class="cards">'+visible.map(instances=>{const g=instances[0];
+    const assemblyCard=(g:typeof groups[number],footer="")=>{
         const dims=g.members[0].part.assemblyDimensions;
         const metric=state.order==="duplicates"?duplicateText(duplicateCount(g)):state.order==="size"?
           (dims?dims.map(d=>num(d)).join(" × ")+" model units":inventory==="loading" || missing.length?"Measuring…":"Size unavailable"):num(g.members.length)+" parts";
@@ -418,7 +441,35 @@ function drawCards() {
         '<div class="assembly-actions">'+(g.members.length>3?'<details class="member-list"><summary>'+icon("chevron-right")+num(g.members.length)+' parts</summary>':'<div class="member-list">')+
         g.members.map(m=>btn("inspect",m.label,"go-to-file","member-link",'data-id="'+m.part.id+'" title="'+esc(m.label)+'"')).join("")+(g.members.length>3?'</details>':'</div>')+
         btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+g.members[0].part.id+'"')+'</div>'+
-        (instances.length>1?'<details class="mesh-variants"><summary>'+icon("chevron-right")+num(instances.length)+' assemblies</summary>'+instances.map(i=>btn("openAssembly",i.members[0].part.donor+" · "+i.name,"go-to-file","secondary",'data-id="'+i.members[0].part.id+'"')).join("")+'</details>':"")+'</article>';}).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
+        footer+'</article>';
+    };
+    const stackCard=(instances:typeof groups,index:number)=>{
+      const first=instances[0],id=first.members[0].part.id;
+      if (instances.length===1) return assemblyCard(first);
+      const expanded=expandedStacks.has(id);
+      const toggle='<button type="button" class="stack-toggle" data-stack-index="'+index+'" aria-expanded="'+expanded+'">'+
+        icon(expanded?"chevron-down":"chevron-right")+num(instances.length)+' assemblies'+(expanded?' · '+esc(first.name):'')+'</button>';
+      if (!expanded) return assemblyCard(first,toggle);
+      return '<section class="assembly-stack" aria-label="'+esc(first.name)+'">'+toggle+
+        '<div class="cards">'+instances.map(g=>assemblyCard(g)).join("")+'</div></section>';
+    };
+    $("results").innerHTML='<div class="result-bar"><span>'+num(sorted.length)+' / '+num(total)+' subassemblies'+
+      (sorted.length<groups.length?' · '+num(groups.length)+' instances':'')+
+      (inventoryStatus() || (missing.length?' · <span id="measure-progress">'+ring("Measuring assemblies",0)+' Measuring '+num(missing.length)+' assemblies…</span>':""))+'</span>'+pagination+'</div>'+
+      (groups.length ? '<div class="cards">'+visible.map(stackCard).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' : inventory==="ready"?'<p>No matching subassemblies.</p>':'');
+    const grid=$("results").querySelector<HTMLElement>(".cards");
+    if (grid) grid.onclick=e=>{
+      const toggle=(e.target as HTMLElement).closest<HTMLButtonElement>("button[data-stack-index]");
+      if (!toggle) return;
+      const index=Number(toggle.dataset.stackIndex),instances=visible[index];
+      const id=instances[0].members[0].part.id;
+      if (expandedStacks.has(id)) expandedStacks.delete(id);else expandedStacks.add(id);
+      grid.children[index].outerHTML=stackCard(instances,index);
+      observeThumbs(nextIds);
+      const replacement=grid.children[index].querySelector<HTMLButtonElement>(".stack-toggle");
+      replacement.focus({preventScroll:true});
+      replacement.scrollIntoView({block:"nearest"});
+    };
     observeThumbs(next.map(([g])=>"assembly:"+g.members[0].part.id));
     persist();return;
   }
@@ -432,7 +483,7 @@ function drawCards() {
     filteredParts=ranked.map(r=>r.part);
   }
   const {cards,groups,duplicateCounts}=stackCards(filteredParts,state);
-  const {pages,page,visible:slice,next}=cardPage(cards,state.page);
+  const {pages,page,visible:slice,next}=cardPage(cards,state.page,pageSize);
   state.page=page;persist();
   const showSource=filteredParts.some(p=>p.source!==filteredParts[0]?.source);
   const pagination=pageControls(pages);
@@ -711,9 +762,7 @@ app.addEventListener("change",e=>{
   const input=e.target as HTMLSelectElement;
   if (input.id==="vanilla-only") {
     state.vanillaOnly=(input as unknown as HTMLInputElement).checked;
-    state.page=0;
-    api.postMessage({type:"scope",vanillaOnly:state.vanillaOnly});
-    library();$("vanilla-only").focus();return;
+    state.page=0;library();$("vanilla-only")?.focus();return;
   }
   if (input.id==="stack-near") {state.stackNear=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
   if (input.id==="match-system") {matchSubsystem=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
@@ -763,7 +812,6 @@ app.addEventListener("click",async e=>{
     case "tab":if (loaded) tab(b.dataset.tab as Tab);break;
     case "reload":cancelDetail();detail=selected=undefined;stopThumbnails();queue.invalidate();estimates.clear();refresh();break;
     case "reset":case "clearAdvanced":
-      if (state.vanillaOnly) api.postMessage({type:"scope",vanillaOnly:false});
       state.vanillaOnly=false;
       if (a==="reset") {similar=undefined;state.query="";}
       state.assemblyType=emptyRules();state.memberTypes=emptyRules();state.category=emptyRules();state.shapeTags=emptyRules();state.systemTags=emptyRules();state.meshRole=emptyRules();state.meshDetail=emptyRules();state.include=[];state.exclude=[];state.donorTypes=emptyRules();state.reference="";state.sources=emptyRules();state.classes=emptyRules();state.page=0;library();break;
@@ -829,28 +877,40 @@ window.addEventListener("message",e=>{
   }
   if (m.type==="libraryError") {loading(m.error,false);return;}
   if (m.type==="library") {
+    clearTimeout(inventoryRedraw);inventoryRedraw=undefined;
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly,wasTracked=tracked;
     sortedKey="";searchFields=new WeakMap();assemblyIndex=undefined;
-    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventoryProgress=undefined;entries=m.entries;saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
+    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventoryProgress=undefined;entries=libraryParts(m.packed);saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
     for (const p of entries) {if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);}
-    loaded=true;
+    loaded=true;stockOnly=!!m.vanillaOnly;
     if (byId.has(focus)) void inspect(byId.get(focus),wasAssembly,byId.get(pick),wasTracked);else library();
   }
   if (m.type==="inventory") {
-    sortedKey="";searchFields=new WeakMap();assemblyIndex=undefined;
+    sortedKey="";assemblyIndex=undefined;
     inventoryProgress=m.progress;inventory=m.more?"loading":"ready";
-    for (const [id,meter] of Object.entries(m.metrics??{})) if (byId.has(id)) Object.assign(byId.get(id),meter);
+    for (const [id,meter] of Object.entries(m.metrics??{})) if (byId.has(id)) {
+      const part=byId.get(id);
+      searchFields.delete(part);
+      Object.assign(part,meter);
+    }
 
     for (const p of inventoryParts(m.groups)) {
-      if (byId.has(p.id)) {Object.assign(byId.get(p.id),p);continue;}
+      if (byId.has(p.id)) {searchFields.delete(byId.get(p.id));Object.assign(byId.get(p.id),p);continue;}
       entries.push(p);byId.set(p.id,p);if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);
     }
+    if (!m.more) {clearTimeout(inventoryRedraw);inventoryRedraw=undefined;}
     if (detail) {
       if (selected && byId.get(selected.id)?.profile) selected.profile=byId.get(selected.id).profile;
       updatePart();
     } else if (m.more) {
-      if (state.tab==="assemblies") assemblyGroups=assemblyIndex=indexAssemblies(entries);
-      if (!collection() || needsMetrics()) drawCards();
+      // Warm inventory pages arrive in bursts. Merge them immediately, but
+      // avoid rebuilding all stacks and replacing the DOM for every packet.
+      inventoryRedraw??=window.setTimeout(()=>{
+        inventoryRedraw=undefined;
+        if (detail || inventory!=="loading" || !$("advanced")) return;
+        if (state.tab==="assemblies") assemblyGroups=assemblyIndex??=indexAssemblies(entries);
+        if (!collection() || needsMetrics()) drawCards();
+      },180);
     } else if (!collection() || needsMetrics()) {
       const input=$("query") as HTMLInputElement,focus=document.activeElement===input,caret=input?.selectionStart;
       library();

@@ -1,7 +1,11 @@
+import {registerMcp} from "./mcp-provider";
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
-import {readCompanionStatus} from "./companion-status";
+import {registerLocalMods} from "./local-mod-picker";
+import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
+import {readCompanionStatus,SavedFiles} from "./companion-status";
+import {gameProblems} from "./companion-problems";
+import {basename} from "node:path";
 import { precisionSetting } from "./export-precision";
-import { registerMaterialPreview } from "./material-editor";
 import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
@@ -17,12 +21,12 @@ import type {SearchOptions} from "./roots";
 import { registerIniActions } from "./ini-actions";
 import { registerMaterialAlignment } from "./material-alignment-ui";
 import {gameSettingsController} from "./game-settings-ui";
-import { registerIniForm } from "./ini-form-editor";
 import { registerAnalysisPages } from "./analysis-settings";
 import { projectImports, registerAdjustImports } from "./adjust-imports";
 import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 import {registerKitbashBrowser} from "./kitbash-editor";
+import {isLooseUnitIni} from "./unit-ini-language";
 let client;
 let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
 
@@ -33,9 +37,13 @@ function registerModIniLanguage() {
     if (checked.has(editor) || doc.languageId !== "ini" || doc.uri.scheme !== "file" || !/\.ini$/i.test(doc.uri.path)) return;
     checked.add(editor);
     const workspace = vscode.workspace.getWorkspaceFolder(doc.uri);
-    if (!workspace) return;
     const associations = vscode.workspace.getConfiguration("files", doc.uri).get("associations", {});
     if (Object.keys(associations).some(pattern => vscode.languages.match({ pattern: pattern.includes("/") ? pattern : "**/" + pattern }, doc))) return;
+    if (isLooseUnitIni(doc.uri.path,doc.getText())) {
+      await vscode.languages.setTextDocumentLanguage(doc,"seapower-ini");
+      return;
+    }
+    if (!workspace) return;
     for (let dir = vscode.Uri.joinPath(doc.uri, ".."); ; dir = vscode.Uri.joinPath(dir, "..")) {
       const marker = await vscode.workspace.fs.stat(vscode.Uri.joinPath(dir, "_info.ini")).then(stat => stat.type, () => 0);
       if (marker & vscode.FileType.File) {
@@ -82,47 +90,120 @@ declare const __SP_INI_REVISION__: string;
 function watchCompanion(context:vscode.ExtensionContext) {
   const item=vscode.window.createStatusBarItem("seapower-ini.hotreload",vscode.StatusBarAlignment.Left,0);
   item.name="Sea Power Hotreload";
-  let disposed=false;
+  const files=new SavedFiles();
+  const diagnostics=vscode.languages.createDiagnosticCollection("Sea Power Hotreload");
+  context.subscriptions.push(diagnostics,
+    vscode.workspace.onDidCloseTextDocument(doc=>diagnostics.delete(doc.uri)),
+    vscode.workspace.onDidChangeTextDocument(e=>{
+      if (e.contentChanges.length) diagnostics.delete(e.document.uri);
+    }));
+  let disposed=false, reading=false;
+  let session:string|undefined;
+  let latest:{text:string;tooltip:string;expires:number}|undefined;
+  context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(async doc=>{
+    if (doc.uri.scheme!=="file" || !session) return;
+    const version=doc.version, saved=Date.now(), current=session;
+    const stat=await vscode.workspace.fs.stat(doc.uri).then(s=>s,()=>undefined);
+    if (stat && !disposed && current===session && version===doc.version)
+      files.save(current,doc.uri.fsPath,stat.mtime,saved);
+  }));
   const refresh=async()=>{
-    const state=await readCompanionStatus();
+    if (reading) return;
+    reading=true;
+    const frame=await readCompanionStatus();
+    reading=false;
     if (disposed) return;
-    item.text="$(sync) Hotreload "+state;
-    item.tooltip=state==="stale" ? "No recent heartbeat from Sea Power." : "Hotreload companion status. See Player.log for details.";
+    const {state}=frame;
+    if (session!==frame.session) diagnostics.clear();
+    if (session!==frame.session || (latest && latest.expires<Date.now())) latest=undefined;
+    session=frame.session;
+    const results=files.collect(frame);
+    for (const receipt of results) {
+      const doc=vscode.workspace.textDocuments.find(d=>d.uri.scheme==="file" && d.uri.fsPath===receipt.path);
+      if (!doc || doc.isDirty || !/\.ini$/i.test(receipt.path)) continue;
+      const problems=gameProblems(receipt,doc.getText()).map(({line,message})=>{
+        const problem=new vscode.Diagnostic(doc.lineAt(line).range,message,vscode.DiagnosticSeverity.Error);
+        problem.source="Sea Power";
+        return problem;
+      });
+      diagnostics.set(doc.uri,problems);
+    }
+    if (results.length) {
+      const failed=results.some(r=>r.outcome==="failed");
+      const errors=results.some(r=>r.errors?.length);
+      const label=results.length===1 ? basename(results[0].path) : results.length+" files";
+      latest={text:(failed?"$(warning) Hotreload failed · ":errors?"$(warning) Reloaded with errors · ":"$(check) Reloaded · ")+label,
+        tooltip:results.map(r=>r.path+" — "+(r.message||r.outcome)).join("\n"),expires:Date.now()+15000};
+    }
+    item.text=latest?.text ?? "$(sync) Hotreload "+state;
+    item.tooltip=latest?.tooltip ?? (state==="stale" ? "No recent heartbeat from Sea Power." : "Hotreload companion status. See Player.log for details.");
     if (state==="offline" && vscode.window.activeTextEditor?.document.languageId!=="seapower-ini") item.hide();
     else item.show();
   };
-  const timer=setInterval(refresh,5000);
+  const timer=setInterval(refresh,1500);
   context.subscriptions.push(item,{dispose(){disposed=true;clearInterval(timer);}});
   void refresh();
 }
 
 function registerGamePreview(context:vscode.ExtensionContext) {
   let busy=false;
-  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.openInGame",async(resource?:vscode.Uri)=>{
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.newScreenshotPlan",async()=>{
+    const source=vscode.window.activeTextEditor?.document.uri.fsPath ?? "";
+    const doc=await vscode.workspace.openTextDocument({content:screenshotTemplate(gameUnit(source),/[\\/]aircraft[\\/]/i.test(source)),language:"seapower-ini"});
+    await vscode.window.showTextDocument(doc);
+  }));
+  async function run(resource:vscode.Uri|undefined,bake:boolean) {
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
-    const unit=uri?.scheme==="file" && gameUnit(uri.fsPath);
-    if (!unit) return vscode.window.showWarningMessage("Select a unit INI in vessels, aircraft or land_units.");
+    if (uri?.scheme!=="file" || !/\.ini$/i.test(uri.fsPath)) return vscode.window.showWarningMessage("Select a saved local INI.");
+    const unit=gameUnit(uri.fsPath);
+    if (!bake && !unit) return vscode.window.showWarningMessage("Select a unit INI in vessels, aircraft or land_units.");
     if (busy) return vscode.window.showInformationMessage("A Sea Power preview is already loading.");
     const cli=gameCliPath(vscode.workspace.getConfiguration("seapowerIni").get<string>("gameCliPath"),
       context.extensionMode===vscode.ExtensionMode.Development ? context.extensionPath : undefined);
     if (!cli) {
-      const choice=await vscode.window.showInformationMessage("Open in Game requires Sea Power CLI and a running Game Bridge.","Configure CLI");
+      const choice=await vscode.window.showInformationMessage("This command requires Sea Power CLI and a running Game Bridge.","Configure CLI");
       if (choice) await vscode.commands.executeCommand("workbench.action.openSettings","seapowerIni.gameCliPath");
       return;
     }
     busy=true;
     try {
+      if (bake) {
+        const dirty=vscode.workspace.textDocuments.find(doc=>doc.uri.toString()===uri.toString() && doc.isDirty);
+        if (dirty) {
+          if (!await vscode.window.showInformationMessage("Save the screenshot INI before baking?","Save and Continue") || !await dirty.save()) return;
+        }
+        const [folder]=await vscode.window.showOpenDialog({title:"Choose output folder for a new screenshot batch",
+          canSelectFiles:false,canSelectFolders:true,canSelectMany:false,openLabel:"Bake in Sea Power"}) ?? [];
+        if (!folder || folder.scheme!=="file") return;
+        const result=await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,
+          title:"Baking screenshots in the Sea Power Encyclopedia…",cancellable:true},async(_,token)=>{
+          const abort=new AbortController();
+          const subscription=token.onCancellationRequested(()=>abort.abort());
+          try { return await bakeScreenshots(cli,uri.fsPath,folder.fsPath,abort.signal); }
+          finally { subscription.dispose(); }
+        });
+        if (result && await vscode.window.showInformationMessage(`Saved ${result.count} screenshot(s) in ${result.output}`,"Open Folder"))
+          await vscode.env.openExternal(vscode.Uri.file(result.output));
+        return;
+      }
       await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Opening "+unit+" in Sea Power…"},
         async()=>openInGame(cli,unit));
       vscode.window.setStatusBarMessage("Opened "+unit+" in Sea Power",5000);
     } catch(error) {
       void vscode.window.showErrorMessage("Sea Power preview failed. "+(error instanceof Error ? error.message : String(error)));
     } finally { busy=false; }
-  }));
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("seapower-ini.openInGame",(resource?:vscode.Uri)=>run(resource,false)),
+    vscode.commands.registerCommand("seapower-ini.bakeScreenshots",(resource?:vscode.Uri)=>run(resource,true)));
 }
 
 async function activate(context) {
-  if (process.platform==="win32" && !vscode.env.remoteName) registerGamePreview(context);
+  registerMcp(context);
+  if (process.platform==="win32" && !vscode.env.remoteName) {
+    registerGamePreview(context);
+    registerLocalMods(context,options);
+  }
   if (process.platform==="win32") watchCompanion(context);
   if (context.extensionMode===vscode.ExtensionMode.Development) {
     const revision=typeof __SP_INI_REVISION__==="string" ? __SP_INI_REVISION__ : "revision unavailable";
@@ -153,20 +234,31 @@ async function activate(context) {
   gameSettings=await gameSettingsController();
   context.subscriptions.push(gameSettings);
   context.subscriptions.push(registerMaterialAlignment());
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.normalizeMeshes",()=>
+    vscode.commands.executeCommand("editor.action.codeAction",{kind:"quickfix.seapower.meshReuse",apply:"never"})),
+    vscode.commands.registerCommand("seapower-ini.showMeshReferences",(id,ranges)=>{
+      const editor=vscode.window.activeTextEditor;
+      if (!editor || editor.document.uri.toString()!==id.uri || editor.document.version!==id.version) return;
+      const uri=editor.document.uri;
+      const locations=ranges.map(({start,end})=>new vscode.Location(uri,new vscode.Range(start.line,start.character,end.line,end.character)));
+      return vscode.commands.executeCommand("editor.action.showReferences",uri,editor.selection.active,locations);
+    }));
   context.subscriptions.push(reloadModels);
   registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
   const indexed = new vscode.EventEmitter<void>();
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();
   context.subscriptions.push(meshIndex);
-  context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event));
+  context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event,
+    (id,token)=>client.sendRequest("seapower/weaponAircraft",{id},token)));
   const requestEntity = async (params,token,onChunk?:(chunk:EntityProgress)=>void) => {
     const progressToken = onChunk && randomUUID();
     const listener = onChunk && client.onProgress(new ProgressType<EntityProgress>(),progressToken,onChunk);
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event),
+  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event,
+    (method,params,token)=>client.sendRequest(method,params,token)),
     registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
     { module: context.asAbsolutePath("dist/server.js"), transport: TransportKind.ipc },
@@ -190,16 +282,7 @@ async function activate(context) {
           const result = await next(doc, pos, token);
           for (const location of Array.isArray(result) ? result : [result]) {
             if (!location || !("uri" in location) || location.uri.scheme!=="file") continue;
-            const path=location.uri.path.toLowerCase();
-            if (!path.endsWith(".obj")) {
-              if (!path.endsWith(".ini") || location.uri.toString()===doc.uri.toString()) continue;
-              const associations=vscode.workspace.getConfiguration("workbench").get<Record<string,string>>("editorAssociations",{});
-              if (!Object.values(associations).includes("seapower-ini.form")) continue;
-              const target=await vscode.workspace.openTextDocument(location.uri);
-              const match=Object.entries(associations).sort(([a],[b])=>b.length-a.length).find(([pattern])=>
-                vscode.languages.match({pattern:pattern.includes("/") ? pattern : "**/"+pattern},target)>0);
-              if (match?.[1]!=="seapower-ini.form") continue;
-            }
+            if (!/\.obj$/i.test(location.uri.path)) continue;
             const { start, end } = location.range;
             location.uri = location.uri.with({ fragment: "sp-ini-source=" + [start.line, start.character, end.character].join(",") });
           }
@@ -217,8 +300,6 @@ async function activate(context) {
   registerAdjustImports(context,options,indexed.event,
     (project,donors)=>client.sendRequest("seapower/importData",{project,donors}),
     (project,donors,token)=>client.sendRequest("seapower/importUsage",{project,donors},token));
-  context.subscriptions.push(registerIniForm(context,
-    params=>client.sendRequest("seapower/formSuggestions",params),params=>client.sendRequest("seapower/formValues",params)));
   context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.showReferences",(uri:string,at:{line:number;character:number},hits:import("vscode-languageserver").Location[])=>{
     const locations=hits.map(({uri,range:{start,end}})=>new vscode.Location(vscode.Uri.parse(uri),
       new vscode.Range(start.line,start.character,end.line,end.character)));
@@ -241,7 +322,6 @@ async function activate(context) {
         return [new vscode.InlineCompletionItem(edit.newText,range)];
       }
     }));
-  context.subscriptions.push(registerMaterialPreview(uri => client.sendRequest("seapower/materialPreview",{uri}),indexed.event));
   context.subscriptions.push(registerObjFolding());
   let rebuildId=0;
   let activeRebuilds=0;

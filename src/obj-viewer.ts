@@ -1,5 +1,9 @@
+import {capturePreview,clearance} from "./preview-measure";
+import {waitForTextures} from "./entity-viewer";
 import {kitDrop} from "./kit-drop";
-import {previewClips,snapshotPose} from "./preview-clips";
+import {screenshotControls} from "./screenshot-camera";
+import {colliderInspector} from "./collider-inspector";
+import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
 import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
 import {updatedParts} from "./preview-transforms";
@@ -212,13 +216,16 @@ function highlight(ids:string[]) {
   bright=next;
   if (renderer) render();
 }
-const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],id=>vscode.postMessage({type:"openEntityPart",id}),id=>selectObject(id,true),highlight,
-  id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height));
+const openPart=(id:string)=>vscode.postMessage({type:"openEntityPart",id});
+const fitTool=colliderInspector(draw,frameSelected,openPart);
+const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],openPart,id=>selectObject(id,true),highlight,
+  id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height),fitTool);
 function selectObject(id: string | undefined, reveal: boolean) {
   if (presenting) return;
   const selected = objectLabels.get(id);
   if (id && !selected) return;
   if (editor && !editor.pick(id)) return;
+  comparing=[];
   pickedObject=id;
   focusTraffic();
   showArcValues();
@@ -357,7 +364,7 @@ function showAircraftTypes() {
 }
 let sampleSpins:ReturnType<typeof bindEntitySpins>, animationFrame:number, previousFrame:number;
 let animationSeconds = 0;
-document.addEventListener("keydown",event=>{if (event.key==="Escape" && pickedObject) selectObject(undefined,false);});
+document.addEventListener("keydown",event=>{if (event.key==="Escape" && (pickedObject || comparing.length)) selectObject(undefined,false);});
 function animate(now:number) {
   const delta=(now-previousFrame)/1000;
   if (animationToggle.checked) animationSeconds += delta;
@@ -380,12 +387,25 @@ function animate(now:number) {
   render();
   animationFrame = requestAnimationFrame(animate);
 }
-const chooser=document.querySelector<HTMLSelectElement>("#clip");
+const chooser=document.getElementById("clip");
+const pickerDetails=document.querySelector<HTMLDetailsElement>("#clip-picker");
+const finishTogether=document.querySelector<HTMLInputElement>("#clip-sync");
+const loopClip=document.querySelector<HTMLInputElement>("#clip-loop");
 const timeline=document.getElementById("timeline");
 const slider=document.querySelector<HTMLInputElement>("#scrub");
 const play=document.getElementById("clip-play");
 let clips:ReturnType<typeof previewClips>=[];
-let restorePose:()=>void, tick=0;
+let selectedClips:typeof clips=[];
+let playback:ReturnType<typeof clipTimeline>, tick=0;
+function updateClipPicker() {
+  const disabled=!!editor?.editing || !clips.length;
+  pickerDetails.inert=disabled;
+  pickerDetails.setAttribute("aria-disabled",String(disabled));
+  if (disabled) pickerDetails.open=false;
+  pickerDetails.querySelector("summary").textContent=editor?.editing ? "Exit editing to scrub"
+    : !clips.length ? "No supported clips" : selectedClips.length ? "Animations ("+selectedClips.length+")" : "Choose animations…";
+  chooser.querySelectorAll("input").forEach((box,i)=>box.checked=selectedClips.includes(clips[i]));
+}
 function pauseClip() {
   cancelAnimationFrame(tick);
   tick=0;
@@ -393,57 +413,60 @@ function pauseClip() {
 }
 function releaseClip() {
   pauseClip();
-  restorePose?.();
-  restorePose=undefined;
+  playback?.restore();
+  playback=undefined;
+  selectedClips=[];
   if (timeline) timeline.hidden=true;
-  if (chooser) chooser.value="";
+  if (chooser) updateClipPicker();
   elevatorPanel.inert=false;
 }
 function sampleClip(t:number) {
-  const clip=clips[Number(chooser.value)];
-  slider.value=String(Math.min(clip.duration,t));
-  clip.sample(+slider.value);
-  document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+clip.duration.toFixed(2)+" s";
+  slider.value=String(Math.min(playback.duration,t));
+  playback.sample(+slider.value,finishTogether.checked);
+  document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+playback.duration.toFixed(2)+" s";
   renderer.shadowMap.needsUpdate=true;
   syncArcs();
   draw();
 }
 if (chooser) {
-  chooser.onchange=()=>{
-    const value=chooser.value;
-    releaseClip();
-    chooser.value=value;
-    if (!value) {syncPlayback(); draw();return;}
+  chooser.onchange=event=>{
+    const box=event.target as HTMLInputElement;
+    const time=playback ? +slider.value : 0;
+    pauseClip();
+    playback?.restore();
+    selectedClips=toggleClip(selectedClips,clips[Number(box.value)],box.checked);
+    playback=clipTimeline(active.view.nodes,selectedClips);
+    if (!playback) {releaseClip(); syncPlayback(); syncArcs(); draw(); return;}
+    updateClipPicker();
     cancelAnimationFrame(animationFrame);
-    const clip=clips[Number(value)];
-    restorePose=snapshotPose(active.view.nodes,clip.ids);
-    slider.max=String(clip.duration);
+    slider.max=String(playback.duration);
+    document.getElementById("clip-sync-row").hidden=selectedClips.length<2;
     timeline.hidden=false;
     elevatorPanel.inert=true;
-    sampleClip(0);
+    sampleClip(time);
   };
+  finishTogether.onchange=()=>sampleClip(+slider.value);
   slider.oninput=()=>{pauseClip();sampleClip(+slider.value);};
   play.onclick=()=>{
     if (tick) {pauseClip();return;}
-    const start=performance.now()-(+slider.value>=+slider.max ? 0 : +slider.value*1000);
+    let start=performance.now()-(+slider.value>=+slider.max ? 0 : +slider.value*1000);
     play.textContent="Pause";
     const step=(now:number)=>{
-      sampleClip(Math.max(0,(now-start)/1000));
-      if (+slider.value>=+slider.max) pauseClip();
+      const elapsed=Math.max(0,(now-start)/1000);
+      const time=clipTime(elapsed,playback.duration,loopClip.checked);
+      if (elapsed>=playback.duration) start=now-time*1000;
+      sampleClip(time);
+      if (time>=playback.duration) pauseClip();
       else tick=requestAnimationFrame(step);
     };
     tick=requestAnimationFrame(step);
   };
-  document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();draw();};
-  document.getElementById("edit-part").addEventListener("click",releaseClip,true);
+  document.getElementById("clip-reset").onclick=()=>{releaseClip();syncPlayback();syncArcs();draw();};
+  document.getElementById("edit-part")?.addEventListener("click",releaseClip,true);
 }
 function syncPlayback() {
   cancelAnimationFrame(animationFrame);
-  if (chooser) {
-    chooser.disabled=!!editor?.editing || !clips.length;
-    if (chooser.options[0]) chooser.options[0].text=editor?.editing ? "Exit editing to scrub" : clips.length ? "Choose animation…" : "No supported clips";
-  }
-  if (editor?.editing || restorePose) return;
+  if (chooser) updateClipPicker();
   const playable=!!sampleSpins || [...doorStates.values()].some(s=>s.value==="animate") || [...liftStates.values()].some(lift=>lift.play);
   document.getElementById("animation-filter").hidden = !playable;
   const hasParticles=!!particles?.rows.size;
@@ -456,6 +479,8 @@ function syncPlayback() {
   }
   document.getElementById("particle-filter").hidden = !hasParticles;
   document.getElementById("aircraft-filter").hidden=!network?.deck.spots.some(s=>s.types.length);
+  // Editing and scrubbing pause the clock, but emitter visibility still follows the controls.
+  if (editor?.editing || playback) return;
   if (((playable && animationToggle.checked) || playingParticles || (traffic?.playable && trafficVisible())) && !document.hidden) {
     previousFrame = performance.now();
     animationFrame = requestAnimationFrame(animate);
@@ -581,6 +606,13 @@ const settings: DisplaySettings = {
   elevatorStyle:saved?.elevatorStyle ?? "colored",
   meshWireframe, colliderWireframe: saved?.colliderWireframe ?? true
 };
+document.getElementById("open-unit-card")?.addEventListener("click",()=>vscode.postMessage({type:"openUnitCard"}));
+document.getElementById("open-collider-fit")?.addEventListener("click",()=>vscode.postMessage({type:"openColliderFit"}));
+if (fitTool || (!saved && document.body.classList.contains("shot-plan"))) {
+  Object.assign(settings,{meshes:true,meshColored:false,meshWireframe:false,colliders:false,objects:false,arcs:false,
+    deckZones:false,taxiPaths:false,airPaths:false});
+  animationToggle.checked=particleToggle.checked=aircraftToggle.checked=false;
+}
 const elevatorStyle=document.querySelector<HTMLSelectElement>("#elevator-style");
 elevatorStyle.value=settings.elevatorStyle;
 elevatorStyle.onclick=event=>event.stopPropagation();
@@ -603,8 +635,18 @@ function inCategory(part: PreviewPart) {
   return part.collider ? settings.colliders : settings.meshes;
 }
 const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
-const savedEmission=new Color();
+let comparing:string[]=[];
+const comparisonGold=selectionGold.clone().multiplyScalar(6);
 let presenting=false;
+let shotName:string;
+const shots=screenshotControls(
+  (extent,direction)=>fitExtent(bounds.clone().union(extent),direction),draw);
+canvas.addEventListener("dblclick",event=>{
+  if (!presenting && active) {
+    const shot=shots.pick(event,camera);
+    if (shot) startPresentation(shot);
+  }
+});
 const contrast=document.querySelector<HTMLInputElement>("#contrast");
 const present=document.querySelector<HTMLButtonElement>("#present");
 const water=document.querySelector<HTMLInputElement>("#water");
@@ -618,26 +660,31 @@ if (water) {
   water.onchange=()=>{document.getElementById("water-inputs").hidden=!water.checked;draw();};
   knots.oninput=sea.oninput=()=>draw();
   contrast.onchange=()=>draw();
-  present.onclick=()=>{
-    if (!active) return;
-    presenting=true;
-    present.blur();
-    editor?.suspend(true);
-    document.body.classList.add("presenting");
-    resize();
-    updateDisplay();
-  };
+  present.onclick=()=>startPresentation();
   window.addEventListener("keydown",event=>{
     if (!presenting) return;
     event.stopImmediatePropagation();
     if (event.key==="Escape") {
       presenting=false;
+      shotName=undefined;
+      canvas.style.pointerEvents="";
       editor?.suspend(false);
       document.body.classList.remove("presenting");
       resize();
       updateDisplay();
     }
   },true);
+}
+function startPresentation(shot?:string) {
+  if (!active) return;
+  presenting=true;
+  shotName=shot;
+  if (shot) canvas.style.pointerEvents="none";
+  (document.activeElement as HTMLElement)?.blur();
+  editor?.suspend(true);
+  document.body.classList.add("presenting");
+  resize();
+  updateDisplay();
 }
 function waterline() {
   const hull=active?.scene.hull;
@@ -874,6 +921,7 @@ function draw() {
   render();
 }
 function render() {
+  editor?.beforeRender();
   if (particles) {
     particles.group.visible=!presenting && !!model?.visible && particleToggle.checked;
     if (model) particles.group.position.copy(model.position);
@@ -883,16 +931,34 @@ function render() {
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
   waterline();
-  const selected=!presenting && contrast?.checked && active?.view.nodes.get(pickedObject);
-  const surface=selected && selected.children.find(n=>n instanceof Mesh && n.userData.partId===pickedObject && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
+  const throughShot=shotName && shots.camera(shotName);
+  if (throughShot) {
+    const {innerWidth:w,innerHeight:h}=window;
+    const height=Math.min(h,w/throughShot.aspect),width=height*throughShot.aspect;
+    const x=(w-width)/2,y=(h-height)/2;
+    renderer.setClearAlpha(1);
+    renderer.clear();
+    renderer.setClearAlpha(0);
+    renderer.setScissor(x,y,width,height);
+    renderer.setScissorTest(true);
+    renderer.clear();
+    renderer.setViewport(x,y,width,height);
+    try {renderDaylight(renderer,scene,throughShot);}
+    finally {renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);}
+    return;
+  }
   // Keep the surface's texture, cutout mask and lighting intact.
-  const emission=surface?.material instanceof MeshPhongMaterial ? surface.material.emissive : undefined;
-  if (emission) {
-    savedEmission.copy(emission);
-    emission.add(selectionGold);
+  const emissions=new Map<Color,Color>();
+  if (!presenting && active) for (const id of comparing.length ? comparing : contrast?.checked && pickedObject ? [pickedObject] : []) {
+    const surface=active.view.nodes.get(id)?.children.find(n=>n instanceof Mesh && n.userData.partId===id && n.layers.isEnabled(previewLayer.mesh)) as Mesh;
+    if (!(surface?.material instanceof MeshPhongMaterial)) continue;
+    const emission=surface.material.emissive;
+    if (emissions.has(emission)) continue;
+    emissions.set(emission,emission.clone());
+    emission.add(comparing.length ? comparisonGold : selectionGold);
   }
   try {renderDaylight(renderer,scene,camera);}
-  finally {emission?.copy(savedEmission);}
+  finally {for (const [emission,saved] of emissions) emission.copy(saved);}
   if (presenting) return;
   if (active && settings.deckZones) {
     camera.layers.set(previewLayer.zone);
@@ -939,7 +1005,12 @@ function render() {
     renderer.render(scene,camera);
   }
   camera.layers.set(previewLayer.mesh);
+  fitTool?.render(renderer,camera);
   editor?.render(renderer);
+  if (shots.overlay) {
+    renderer.clearDepth();
+    renderer.render(shots.overlay,camera);
+  }
 }
 
 function frame(fitVisibleRoutes=false) {
@@ -947,9 +1018,13 @@ function frame(fitVisibleRoutes=false) {
   fitExtent(extent);
 }
 
-function frameSelected(node:Group) {
+function frameSelected(node:Group,...others:Group[]) {
   node.updateWorldMatrix(true,true);
   const extent=entityBounds(node);
+  for (const other of others) {
+    other.updateWorldMatrix(true,true);
+    extent.union(entityBounds(other));
+  }
   if (extent.isEmpty()) {
     node.getWorldPosition(extent.center);
     extent.radius=bounds.radius*.1;
@@ -958,7 +1033,7 @@ function frameSelected(node:Group) {
 }
 
 function fitExtent(extent:Sphere,direction?:Vector3) {
-  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001), (window.innerWidth - panelInset()) / window.innerHeight);
+  const distance=perspectiveFitDistance(camera,Math.max(extent.radius,0.001), (window.innerWidth - panelInset()) / (window.innerHeight - topInset()));
   placeOrbitCamera(camera,controls,extent.center,distance,direction);
   camera.near = Math.min(bounds.radius,distance) / 1000;
   camera.far = Math.max(bounds.radius * 1000, distance * 2);
@@ -969,7 +1044,12 @@ function fitExtent(extent:Sphere,direction?:Vector3) {
 }
 
 // Keep the orbit target centered in the unobstructed area without resizing the canvas.
+function topInset() {
+  return fitTool && window.innerWidth < 620 ? fitTool.panel.getBoundingClientRect().bottom : 0;
+}
+
 function panelInset() {
+  if (fitTool) return window.innerWidth < 620 ? 0 : fitTool.panel.getBoundingClientRect().right;
   if (presenting || !search || !outline.open || window.innerWidth < 620) return 0;
   return outline.getBoundingClientRect().right + 14;
 }
@@ -978,7 +1058,7 @@ function resize() {
   if (!window.innerHeight || !window.innerWidth) return;
   renderer.setSize(window.innerWidth, window.innerHeight, false);
   const {innerWidth: width, innerHeight: height} = window;
-  camera.setViewOffset(width,height,-panelInset()/2,0,width,height);
+  camera.setViewOffset(width,height,-panelInset()/2,-topInset()/2,width,height);
   draw();
 }
 
@@ -999,6 +1079,23 @@ function paintStream() {
   if (!paintFrame) paintFrame=requestAnimationFrame(()=>{ paintFrame=0; if (controls) render(); });
 }
 let restoreOrbit:(()=>void)|undefined;
+let streamedMeshes=0,streamedTextures=0;
+function showStream(refit=false) {
+  if (!streamFramed) {
+    streamFramed=true;
+    if (model) {
+      restoreOrbit=saveOrbit(camera,controls,bounds);
+      model.visible=false;
+    }
+    scene.add(stream.group);
+    refit=true;
+  }
+  if (refit && !streamMoved) {
+    bounds.copy(entityBounds(stream.group));
+    bounds.radius ||= 1;
+    frame();
+  } else paintStream();
+}
 function clearStream() {
   restoreOrbit?.();
   restoreOrbit=undefined;
@@ -1048,6 +1145,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    fitTool?.scan(next.parts,view.surfaces);
     document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
     if (key!==layoutKey) {
@@ -1058,8 +1156,15 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     if (incoming) retained={cachedGeometry:incoming.cachedGeometry,cachedTextures:incoming.cachedTextures};
     if (!same) animationSeconds = 0;
     showElevators(next,same);
-    clips=previewClips(next.elevators ?? [],view.nodes);
-    chooser.replaceChildren(new Option("Choose animation…",""),...clips.map((c,i)=>new Option(c.label,String(i))));
+    clips=previewClips(next.elevators ?? [],view.nodes,next.aircraftClips);
+    chooser.replaceChildren(...clips.map((clip,i)=>{
+      const label=document.createElement("label"), box=document.createElement("input"), duration=document.createElement("small");
+      box.type="checkbox";
+      box.value=String(i);
+      duration.textContent=clip.duration.toFixed(2)+" s";
+      label.append(box,clip.label,duration);
+      return label;
+    }));
     document.getElementById("deckZones-filter").hidden = !next.objects?.some(obj=>obj.zone);
     for (const kind of ["taxiPaths","airPaths"] as const)
       document.getElementById(kind+"-filter").hidden = !next.objects?.some(obj=>obj.route?.kind===kind);
@@ -1214,7 +1319,7 @@ try {
       bubbles: true, cancelable: true, clientX: event.clientX, clientY: event.clientY, button: event.button
     }));
   });
-  editor=submodelEditor(camera,canvas,()=>{renderer.shadowMap.needsUpdate=true;draw();},
+  if (!fitTool) editor=submodelEditor(camera,canvas,()=>{renderer.shadowMap.needsUpdate=true;draw();},
     enabled=>{controls.enabled=enabled;},syncPlayback,id=>{
       const part=active?.scene.parts.find(p=>p.id===id);
       if (part?.collider) {
@@ -1224,7 +1329,15 @@ try {
         changed();
       }
       selectObject(id,false);
-    },frameSelected,message=>vscode.postMessage(message));
+    },frameSelected,message=>vscode.postMessage(message),id=>{
+      // Role colors and wireframes obscure the saved tint after applying the edit.
+      hidden.delete(id);
+      settings.meshes=true;
+      document.querySelector<HTMLInputElement>("#meshes").checked=true;
+      meshSelect.value="shaded";
+      settings.meshColored=settings.meshWireframe=false;
+      changed();
+    });
   controls = new OrbitControls(camera, canvas);
   controls.addEventListener("start",()=>{if (streamFramed) streamMoved=true;});
   controls.addEventListener("change", draw);
@@ -1232,21 +1345,34 @@ try {
   renderer.shadowMap.autoUpdate = false;
   resize();
   window.addEventListener("resize", resize);
-  if (search) {
-    outline.addEventListener("toggle", resize);
-    if (window.innerWidth < 620) outline.open = false;
-  }
-  fit.addEventListener("click",()=>frame(true));
+  if (search) outline.addEventListener("toggle", resize);
+  fit.addEventListener("click",()=>{if (!shots.fit()) frame(true);});
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
 }
 
-const palette=kitDrop(canvas,camera,()=>active?.view.model,()=>streamVersion,
+const palette=kitDrop(canvas,camera,()=>active?.view.nodes.get("models"),()=>streamVersion,
   ()=>!active || !!stream || (editor?.editing && document.querySelector<HTMLSelectElement>("#edit-target").disabled),
-  message=>vscode.postMessage(message));
+  message=>vscode.postMessage(message),draw);
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
-  if (data.type==="kitPalette") {palette?.(data.items,data.enabled,data.missing);return;}
+  if(data.type==="previewQuery"){
+    void (async()=>{
+      const respond=(value:object)=>vscode.postMessage({type:"previewResult",id:data.id,...value});
+      try {
+        const current=active,action=data.action;
+        if(!current || !controls || stream || streamVersion!==data.version) throw Error("Preview is loading.");
+        if(action.type==="capture") await waitForTextures(current.view.textures);
+        if(current!==active || streamVersion!==data.version) throw Error("Preview changed. Retry.");
+        const result=action.type==="capture"
+          ? capturePreview(renderer,scene,camera,bounds,current.view.nodes,action,render)
+          : clearance(current.view.nodes,action.first,action.second);
+        respond({result});
+      } catch(error) {respond({error:error.message});}
+    })();
+    return;
+  }
+  if (["kitPalette","kitResults","kitThumb","kitPlacement"].includes(data.type)) {palette?.(data);return;}
   if (data.type==="kitSelected") {
     selectObject(data.id,false);
     const edit=document.getElementById("edit-part");
@@ -1284,10 +1410,26 @@ window.addEventListener("message", ({ data }) => {
     updateDisplay();
     return;
   }
+  if (data.type==="focusCollider") {fitTool?.focus(data.id);return;}
+  if (data.type==="compareMeshes" && !fitTool && active) {
+    comparing=data.ids;
+    const box=new Box3();
+    for (const id of comparing) {
+      const node=active.view.nodes.get(id);
+      if (node) {
+        node.updateWorldMatrix(true,true);
+        box.expandByObject(node);
+      }
+    }
+    if (!box.isEmpty()) fitExtent(box.getBoundingSphere(new Sphere()),camera.position.clone().sub(controls.target));
+    else draw();
+    return;
+  }
   if (data.type==="entityTransforms") {
     const resync=()=>vscode.postMessage({type:"transformResync",version:data.version});
     if (!active || stream || data.previous!==streamVersion) {resync();return;}
     streamVersion=data.version;
+    palette?.({type:"kitCancel"});
     releaseClip();
     editor?.loading();
     const next={...active.scene,parts:updatedParts(active.scene.parts,data.changes)};
@@ -1302,43 +1444,54 @@ window.addEventListener("message", ({ data }) => {
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
     if (data.version<streamVersion) return;
+    palette?.({type:"kitCancel"});
     releaseClip();
     editor?.loading();
     streamVersion=data.version;
+    comparing=[];
+    fitTool?.reset(data.type==="entityError" ? data.message : undefined);
     clearStream();
     if (controls) paintStream();
     revision++;
     document.body.classList.toggle("loading", data.type === "entityLoading");
     status.textContent = data.message || (model ? "Refreshing entity…" : "Reading entity catalogue…");
+    if (data.type==="entityLoading" && controls && !model && data.parts && settings.colliders) {
+      stream=new EntityStream(data.parts,true,new LoadingManager());
+      const count=stream.showPrimitives(settings,hidden);
+      if (count) {
+        showStream();
+        status.textContent=count+" primitive colliders · Reading entity catalogue…";
+      }
+    }
     return;
   }
   if (data.type==="entityChunk") {
     if (data.version!==streamVersion || !controls) return;
     const chunk=data.chunk;
     if (chunk.kind==="parts") {
-      status.textContent="Loading geometry…";
+      const moved=streamMoved;
+      clearStream();
+      streamMoved=moved;
+      streamedMeshes=streamedTextures=0;
+      status.textContent="Loading base mesh…";
       const manager=new LoadingManager();
       const batch=stream=new EntityStream(chunk.parts,active?.id!==data.entity,manager);
       manager.onProgress=()=>{if (stream===batch && streamFramed) paintStream();};
+      if (batch.showPrimitives(settings,hidden)) showStream();
     } else if (stream) {
-      if (chunk.kind==="texture" && status.textContent!=="Applying textures…") status.textContent="Applying textures…";
+      if (chunk.kind==="texture") streamedTextures++;
+      else streamedMeshes++;
+      const part=stream.parts.find(p=>p.id===chunk.part);
+      const stage=chunk.kind==="texture"?"Applying texture":part?.collider?"Loading collider":"Loading mesh";
+      status.textContent=stage+" · "+(part?.name??chunk.part)+" · "+streamedMeshes+" meshes · "+streamedTextures+" textured";
       const visible=stream.append(chunk,settings,hidden,retained);
-      if (visible && !streamFramed) {
-        streamFramed=true;
-        if (model) {
-          restoreOrbit=saveOrbit(camera,controls,bounds);
-          model.visible=false;
-        }
-        scene.add(stream.group);
-        bounds.copy(entityBounds(stream.group));
-        bounds.radius ||= 1;
-        frame();
-      } else if (streamFramed) paintStream();
+      if (visible) showStream(chunk.part==="models");
+      else if (streamFramed) paintStream();
     }
     return;
   }
   if (data.type==="entityResolving") {
-    if (data.version===streamVersion) status.textContent="Resolving model sources…";
+    if (data.version===streamVersion) status.textContent=data.message || "Resolving model sources…";
     return;
   }
   if (data.type === "entityChoices") {
@@ -1358,6 +1511,10 @@ window.addEventListener("message", ({ data }) => {
     appearanceLabel.textContent = data.appearances.some(c=>/^squadron/i.test(c.id)) ? "Squadron" : "Variant";
     picker.querySelector<HTMLElement>("#loadout-label").hidden=loadoutSelect.hidden=!data.loadouts?.length;
     appearanceLabel.hidden = appearanceSelect.hidden = !data.appearances.length;
+    return;
+  }
+  if (data.type==="shotUpdate") {
+    if (model && data.version===streamVersion) shots.update(data.shots,model.position);
     return;
   }
   if (data.type === "entityScene") {
@@ -1384,7 +1541,10 @@ window.addEventListener("message", ({ data }) => {
       digests:applied && retained ? [...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()] : []});
     if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
       report(!!applied);
-      if (applied && data.version===streamVersion) editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
+      if (applied && data.version===streamVersion) {
+        editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
+        shots.update(data.shots,model.position);
+      }
     });
     else { document.body.classList.remove("loading"); status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;

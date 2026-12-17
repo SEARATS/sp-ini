@@ -66,6 +66,14 @@ To comment out or restore a whole section, including its header, right-click any
 
 ## Screenshots
 
+### Local mods
+
+Press **Ctrl+Shift+P** and choose **Sea Power INI: Open Local Mod…** or **Sea Power INI: Create Local Mod…**.
+
+| Search and open a local mod | Create a mod and optionally initialize Git |
+| --- | --- |
+| [![Sea Power Projects showing the local mod list](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/local-mod-projects.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/local-mod-projects.png) | [![New local mod form with a destination preview and Git option](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/local-mod-create.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/local-mod-create.png) |
+
 ### Kitbash Mesh Browser
 
 | Browse textured hulls | Filter submeshes by part type |
@@ -88,6 +96,16 @@ Hide the original model one piece at a time, then move the complete assembly ont
 
 [![Transforming the assembly in the 3D editor](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/kitbash-editing.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/kitbash-editing.gif)
 
+### Screenshot cameras
+
+Set the camera angle, distance and frame in the INI. **Display options → Show cameras** shows the rig in Visual Preview.
+
+[![The Kidd bow shot and its 16:10 camera frame in Visual Preview](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/screenshot-rig.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/screenshot-rig.png)
+
+The same bow shot captured in Sea Power with **Bake Screenshots in Game**.
+
+[![USS Kidd photographed from the bow in the Sea Power Encyclopedia](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/screenshot-bake.png)](https://raw.githubusercontent.com/SEARATS/sp-media/f24a8facd4dd35393f0cb7c8f4784b1bcf25fdfa/sp-ini/docs/screenshots/screenshot-bake.png)
+
 ### Aircraft previews
 
 Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.
@@ -100,7 +118,7 @@ Scrub through the F-14A's landing gear animation. This demo uses a preview-only 
 
 ### Spruance VLS previews
 
-The examples use the stock Spruance VLS destroyer. Select a screenshot to view it at full size.
+The examples use the stock Spruance VLS destroyer.
 
 | Entity previews and tooltips | INI navigation |
 | --- | --- |

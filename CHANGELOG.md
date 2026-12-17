@@ -2,6 +2,33 @@
 
 ## Unreleased
 
+## 0.20.0 - 2026-12-17
+
+### Visual Preview and kitbashing
+
+- Scrub aircraft and deck animations on one timeline. Select Finish together to synchronize clips of different lengths.
+- Search My kit and the Mesh Browser, place parts or assemblies with a live preview, and snap to surfaces and mounting points. My kit works in editable model INIs in any folder.
+- Browse similar assemblies and new component tags. The browser reuses mesh measurements between sessions.
+- Preview models and materials in one editor. Tint individual parts using mod-owned material INIs that reference supported vanilla textures.
+- Open Unit Card beside the selected unit. Trace inherited missile properties to source files and look up the aircraft and loadouts that carry a weapon.
+
+### Optimization and diagnostics
+
+- Compare equivalent meshes and reuse verified references while preserving submodel placement.
+- Inspect original and fitted collider shapes, compare multi-box fits and replace eligible near-perfect matches with a primitive. Ctrl/Cmd+click opens the collider definition and Shift+click opens the visible mesh.
+- Flag aircraft weapon arcs narrower than 5° with a hint.
+
+### Projects and game integration
+
+- Find or create a local mod in Sea Power Projects, with optional Git initialization. The separate Windows x64 Workshop editor bundles VSCodium, SP.ini and SP Theme and adds INI EDITOR to the main menu with Keel.
+- Match Hotreload results to individual saves and show reload errors in Problems with the Hotreload 0.2.3 companion.
+- Plan named screenshot cameras and preview the framing. Bake batches of in-game PNGs using a compatible Sea Power CLI and Game Bridge.
+- Use read-only MCP tools on saved project INIs. Opt in to a live editor session for loadout selection, PNG views and mesh clearance measurements.
+
+### Distribution
+
+- Add the standalone SP Theme, Open VSX publishing support and AGPL-3.0-only licensing for SP.ini.
+
 ## 0.19.0 - 2026-12-15
 
 ### Build and edit in 3D

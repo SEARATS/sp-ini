@@ -1,0 +1,37 @@
+* {box-sizing:border-box}
+body {color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:0 22px;font:var(--vscode-font-size) var(--vscode-font-family)}
+main {max-width:700px;margin:clamp(28px,9vh,92px) auto 32px}
+header,.line,button {display:flex;align-items:center;gap:10px}
+header {margin-bottom:28px;font-size:15px}
+header img {border-radius:5px}
+h1 {font-size:26px;font-weight:500;letter-spacing:-.5px;margin:0 auto 0 0}
+.line {margin-bottom:16px;flex-wrap:wrap}
+button,input,select {font:inherit;border-radius:4px;min-height:34px;border:1px solid var(--vscode-input-border,transparent);padding:7px 11px;color:var(--vscode-input-foreground);background:var(--vscode-input-background)}
+input,select {width:100%;min-width:0;flex:1 1 165px}
+button {cursor:pointer;justify-content:center;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);border-color:var(--vscode-button-border,transparent)}
+button:hover {background:var(--vscode-button-secondaryHoverBackground)}
+button:disabled {opacity:.5;cursor:default}
+:focus-visible {outline:1px solid var(--vscode-focusBorder);outline-offset:2px}
+.row {display:grid;grid-template-columns:22px minmax(0,1fr) 16px;gap:12px;width:100%;min-height:56px;text-align:left;background:none;color:inherit;padding:14px;border-radius:0;border:0;border-bottom:1px solid var(--vscode-panel-border)}
+.row:hover,#back:hover {background:var(--vscode-list-hoverBackground);color:var(--vscode-list-hoverForeground)}
+.row .codicon:first-child {font-size:20px;color:var(--vscode-symbolIcon-folderForeground,var(--vscode-descriptionForeground))}
+.row strong,.row small {display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+strong,label {font-weight:600}
+small,p {color:var(--vscode-descriptionForeground);font-size:12px;margin:5px 0 0}
+#new {background:color-mix(in srgb,var(--vscode-textLink-foreground) 7%,transparent);border-radius:5px;margin:6px 0;border:1px solid color-mix(in srgb,var(--vscode-textLink-foreground) 25%,transparent)}
+#new:hover {background:color-mix(in srgb,var(--vscode-textLink-foreground) 14%,transparent)}
+#new .codicon-add,#back {color:var(--vscode-textLink-foreground)}
+#back {background:transparent;border-color:transparent;margin:0 0 12px -11px}
+#creation h1 {margin-bottom:28px}
+label {display:block;margin:18px 0 7px}
+.git {display:flex;gap:8px;align-items:center;width:fit-content;cursor:pointer;font-weight:400}
+#git {flex:none;width:16px;height:16px;min-height:0;margin:0;padding:0;cursor:pointer;accent-color:var(--vscode-button-background)}
+#creation .line {margin-bottom:8px}
+.actions {justify-content:flex-end;margin-top:26px}
+#create {background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+#create:enabled:hover {background:var(--vscode-button-hoverBackground)}
+#notice,#error {margin:16px 0}
+#validation,#error {color:var(--vscode-errorForeground);margin-top:6px}
+#destination,#error {overflow-wrap:anywhere;line-height:1.5}
+main[aria-busy] button {cursor:progress}
+[hidden] {display:none!important}

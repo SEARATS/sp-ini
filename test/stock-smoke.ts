@@ -323,6 +323,40 @@ export const run = async () => {
     });
     await editDoc.save(); // Only the test session's copy is writable here.
     outcomes.push("Verified brighter collider pixels and retained the zoom and collider branch across live INI edits");
+    await renderedModel(port,()=>{
+      const open=document.getElementById("open-collider-fit");
+      if (!open || !document.querySelector("canvas[data-orbit]")) return "waiting for preview toolbar";
+      if (document.querySelector("#optimization, #collider-fit")) return "analysis still embedded in preview";
+      open.click();
+      return "verified controls";
+    });
+    await renderedModel(port,()=>{
+      const fit=document.getElementById("collider-fit");
+      if (!fit || !document.getElementById("outline")?.hidden) return "waiting for Collider Fit";
+      if (!fit.querySelector("#fit-target option")) return "waiting for fitted colliders";
+      const filter=fit.querySelector<HTMLInputElement>("#fit-hide-matches");
+      const target=fit.querySelector<HTMLSelectElement>("#fit-target");
+      if (!filter.checked || target.value!=="@qualifying") return "expected all qualifying meshes by default";
+      const filtered=target.options.length;
+      const label=filter.closest("label").textContent;
+      if (fit.querySelector("#fit-note").textContent) return "unexpected batch note";
+      const count=fit.querySelectorAll("#fit-proposals button").length;
+      if (count && count!==fit.querySelector("textarea").value.split("\n\n").length) return "incomplete batch draft";
+      filter.click();
+      if (target.value!=="@qualifying") return "filter changed the default selection";
+      if (!label.endsWith("(1%) ("+(target.options.length-filtered)+")") || filter.closest("label").textContent!==label)
+        return "incorrect near-perfect count";
+      target.selectedIndex=1;
+      target.dispatchEvent(new Event("change"));
+      const draft=fit.querySelector("textarea").value;
+      filter.click();
+      target.value="@qualifying";
+      target.dispatchEvent(new Event("change"));
+      if (fit.querySelectorAll("#fit-proposals button").length!==count) return "failed to restore the qualifying meshes";
+      return !fit.hidden && draft.includes("Collider=") ? "verified controls" : "missing collider draft";
+    });
+    outcomes.push("Opened Collider Fit from the preview and verified a primitive draft in its own editor");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     const aircraft = vscode.Uri.joinPath(ini,"../../aircraft/usn_f-14a_squadrons.ini");
     await vscode.commands.executeCommand("seapower-ini.previewEntity",aircraft);
     await renderedModel(port,()=>{
@@ -353,6 +387,19 @@ export const run = async () => {
       return document.querySelector('canvas[aria-label*="Taskforce1Aircraft1"][aria-label*="Squadron2"]') && /usn_p-3c\.ini · line \d+/i.test(source) ? "verified controls" : "waiting for P-3C source";
     });
     outcomes.push("Selected the Northern Passage P-3C and its declared squadron");
+    await renderedModel(port,()=>{
+      const open=document.getElementById("open-unit-card");
+      if (!open?.offsetWidth || !document.querySelector('canvas[aria-label*="Taskforce1Aircraft1"]')) return "waiting for Unit Card button";
+      open.click();
+      return "verified controls";
+    });
+    await renderedModel(port,()=>{
+      return document.querySelector("article:not([hidden]) h1")?.textContent &&
+        document.querySelector<HTMLSelectElement>("#entity")?.value==="Taskforce1Aircraft1" &&
+        document.querySelector<HTMLSelectElement>("#appearance")?.value==="Squadron2" ? "verified controls" : "waiting for selected unit card";
+    });
+    outcomes.push("Opened the selected mission unit and squadron from Visual Preview");
+    await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await vscode.commands.executeCommand("seapower-ini.previewUnitCard",ini);
     await renderedModel(port,()=>{
       if (!document.querySelector<HTMLImageElement>("#profile")?.naturalWidth ||

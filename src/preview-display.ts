@@ -36,6 +36,7 @@ export function colorEntityMesh(material:MeshPhongMaterial, role:PreviewColor, c
   material.userData.systemTint=tint;
   material.emissive.set(tint ?? 0).multiplyScalar(0.20);
   if (tint) material.color.set(tint);
+  else if (material.userData.baseTint) material.color.set(material.userData.baseTint);
   else material.color.setHex(material.userData.missingDiffuse ? missingTextureColors[missing ?? "grey"] : material.map ? 0xffffff : 0xaaaaaa);
 }
 
@@ -60,7 +61,7 @@ export function applyDisplay(model: Object3D, categories: Map<string, boolean>, 
     return material;
   }
   model.traverse(node => {
-    if (!("geometry" in node)) return;
+    if (!("geometry" in node) || node.userData.placementGhost) return;
     const id = node.userData.partId ?? String((node as Object3D & {ID?: number}).ID);
     if (node.userData.deckZone) {
       if (settings.deckZones && !hidden.has(id)) node.layers.set(previewLayer.zone);

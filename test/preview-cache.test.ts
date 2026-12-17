@@ -1,10 +1,41 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
-import { mkdtemp, readdir, readFile, rm } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
 import { PreviewCache } from "../src/preview-cache";
+import { StockAssets } from "../src/stock-assets";
+
+test("direct texture overrides survive a reader restart and expire on archive changes", async t => {
+  const dir = await mkdtemp(join(tmpdir(), "stock-overrides-"));
+  t.after(() => rm(dir, { recursive: true, force: true }));
+  const archive = join(dir, "resources.assets");
+  await writeFile(archive, "original");
+  let reads = 0;
+  const open = () => {
+    const stock = new StockAssets();
+    stock.directory = dir;
+    stock.previewCache = new PreviewCache(dir, { meshMiB: 0 });
+    Object.assign(stock, { start: () => ({
+      stdin: { write(line: string) {
+        const { id, kind } = JSON.parse(line);
+        stock["pending"].get(id)({ name: kind, png: String(++reads) });
+        stock["pending"].delete(id);
+      } }
+    }) });
+    return stock;
+  };
+  for (const expected of [2, 2, 4]) {
+    if (expected === 4) await writeFile(archive, "new version");
+    const stock = open();
+    for (const kind of ["Texture2D", "ResourceTexture"] as const) {
+      const image = await stock.read(kind, "transparent", "textures/Misc/transparent");
+      assert.equal(image.name, kind);
+    }
+    assert.equal(reads, expected);
+  }
+});
 
 test("mesh and texture eviction use independent budgets and compressed disk sizes", async t => {
   const dir = await mkdtemp(join(tmpdir(), "asset-budgets-"));
