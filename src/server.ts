@@ -75,7 +75,7 @@ process.on('exit', () => stock.close());
 const meshes = new MeshFiles(uri => openModels.get(uriKey(uri)));
 const materials = new Materials(uri => {
   for (const [key, doc] of parsed) if (uriKey(key) === uriKey(uri)) return doc;
-});
+},stock);
 let catalog = new Catalog(), options, folders;
 let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
@@ -500,7 +500,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     if (!token.isCancellationRequested) await connection.sendProgress(progress,request.progressToken,{kind:"resolving",message});
   } : undefined;
   await stage?.("Resolving entity and variant…");
-  const reader=request.render ? materials.forPreview(watch,meshes.previewCache) : materials;
+  const reader=request.render ? materials.forPreview(watch,meshes.previewCache,!!request.progressToken) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
     if (!request.render) return {...choices,modelSources:[]};
