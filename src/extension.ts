@@ -1,5 +1,6 @@
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
+import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
 import {basename} from "node:path";
@@ -145,27 +146,55 @@ function watchCompanion(context:vscode.ExtensionContext) {
 
 function registerGamePreview(context:vscode.ExtensionContext) {
   let busy=false;
-  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.openInGame",async(resource?:vscode.Uri)=>{
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.newScreenshotPlan",async()=>{
+    const source=vscode.window.activeTextEditor?.document.uri.fsPath ?? "";
+    const doc=await vscode.workspace.openTextDocument({content:screenshotTemplate(gameUnit(source),/[\\/]aircraft[\\/]/i.test(source)),language:"seapower-ini"});
+    await vscode.window.showTextDocument(doc);
+  }));
+  async function run(resource:vscode.Uri|undefined,bake:boolean) {
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
-    const unit=uri?.scheme==="file" && gameUnit(uri.fsPath);
-    if (!unit) return vscode.window.showWarningMessage("Select a unit INI in vessels, aircraft or land_units.");
+    if (uri?.scheme!=="file" || !/\.ini$/i.test(uri.fsPath)) return vscode.window.showWarningMessage("Select a saved local INI.");
+    const unit=gameUnit(uri.fsPath);
+    if (!bake && !unit) return vscode.window.showWarningMessage("Select a unit INI in vessels, aircraft or land_units.");
     if (busy) return vscode.window.showInformationMessage("A Sea Power preview is already loading.");
     const cli=gameCliPath(vscode.workspace.getConfiguration("seapowerIni").get<string>("gameCliPath"),
       context.extensionMode===vscode.ExtensionMode.Development ? context.extensionPath : undefined);
     if (!cli) {
-      const choice=await vscode.window.showInformationMessage("Open in Game requires Sea Power CLI and a running Game Bridge.","Configure CLI");
+      const choice=await vscode.window.showInformationMessage("This command requires Sea Power CLI and a running Game Bridge.","Configure CLI");
       if (choice) await vscode.commands.executeCommand("workbench.action.openSettings","seapowerIni.gameCliPath");
       return;
     }
     busy=true;
     try {
+      if (bake) {
+        const dirty=vscode.workspace.textDocuments.find(doc=>doc.uri.toString()===uri.toString() && doc.isDirty);
+        if (dirty) {
+          if (!await vscode.window.showInformationMessage("Save the screenshot INI before baking?","Save and Continue") || !await dirty.save()) return;
+        }
+        const [folder]=await vscode.window.showOpenDialog({title:"Choose output folder for a new screenshot batch",
+          canSelectFiles:false,canSelectFolders:true,canSelectMany:false,openLabel:"Bake in Sea Power"}) ?? [];
+        if (!folder || folder.scheme!=="file") return;
+        const result=await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,
+          title:"Baking screenshots in the Sea Power Encyclopedia…",cancellable:true},async(_,token)=>{
+          const abort=new AbortController();
+          const subscription=token.onCancellationRequested(()=>abort.abort());
+          try { return await bakeScreenshots(cli,uri.fsPath,folder.fsPath,abort.signal); }
+          finally { subscription.dispose(); }
+        });
+        if (result && await vscode.window.showInformationMessage(`Saved ${result.count} screenshot(s) in ${result.output}`,"Open Folder"))
+          await vscode.env.openExternal(vscode.Uri.file(result.output));
+        return;
+      }
       await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Opening "+unit+" in Sea Power…"},
         async()=>openInGame(cli,unit));
       vscode.window.setStatusBarMessage("Opened "+unit+" in Sea Power",5000);
     } catch(error) {
       void vscode.window.showErrorMessage("Sea Power preview failed. "+(error instanceof Error ? error.message : String(error)));
     } finally { busy=false; }
-  }));
+  }
+  context.subscriptions.push(
+    vscode.commands.registerCommand("seapower-ini.openInGame",(resource?:vscode.Uri)=>run(resource,false)),
+    vscode.commands.registerCommand("seapower-ini.bakeScreenshots",(resource?:vscode.Uri)=>run(resource,true)));
 }
 
 async function activate(context) {
