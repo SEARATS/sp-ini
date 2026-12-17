@@ -1,5 +1,6 @@
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
-import {readCompanionStatus} from "./companion-status";
+import {readCompanionStatus,SavedFiles} from "./companion-status";
+import {basename} from "node:path";
 import { precisionSetting } from "./export-precision";
 import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
@@ -85,16 +86,39 @@ declare const __SP_INI_REVISION__: string;
 function watchCompanion(context:vscode.ExtensionContext) {
   const item=vscode.window.createStatusBarItem("seapower-ini.hotreload",vscode.StatusBarAlignment.Left,0);
   item.name="Sea Power Hotreload";
-  let disposed=false;
+  const files=new SavedFiles();
+  let disposed=false, reading=false;
+  let session:string|undefined;
+  let latest:{text:string;tooltip:string;expires:number}|undefined;
+  context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(async doc=>{
+    if (doc.uri.scheme!=="file" || !session) return;
+    const version=doc.version, saved=Date.now(), current=session;
+    const stat=await vscode.workspace.fs.stat(doc.uri).then(s=>s,()=>undefined);
+    if (stat && !disposed && current===session && version===doc.version)
+      files.save(current,doc.uri.fsPath,stat.mtime,saved);
+  }));
   const refresh=async()=>{
-    const state=await readCompanionStatus();
+    if (reading) return;
+    reading=true;
+    const frame=await readCompanionStatus();
+    reading=false;
     if (disposed) return;
-    item.text="$(sync) Hotreload "+state;
-    item.tooltip=state==="stale" ? "No recent heartbeat from Sea Power." : "Hotreload companion status. See Player.log for details.";
+    const {state}=frame;
+    if (session!==frame.session || (latest && latest.expires<Date.now())) latest=undefined;
+    session=frame.session;
+    const results=files.collect(frame);
+    if (results.length) {
+      const failed=results.some(r=>r.outcome==="failed");
+      const label=results.length===1 ? basename(results[0].path) : results.length+" files";
+      latest={text:(failed?"$(warning) Hotreload failed · ":"$(check) Reloaded · ")+label,
+        tooltip:results.map(r=>r.path+" — "+(r.message||r.outcome)).join("\n"),expires:Date.now()+15000};
+    }
+    item.text=latest?.text ?? "$(sync) Hotreload "+state;
+    item.tooltip=latest?.tooltip ?? (state==="stale" ? "No recent heartbeat from Sea Power." : "Hotreload companion status. See Player.log for details.");
     if (state==="offline" && vscode.window.activeTextEditor?.document.languageId!=="seapower-ini") item.hide();
     else item.show();
   };
-  const timer=setInterval(refresh,5000);
+  const timer=setInterval(refresh,1500);
   context.subscriptions.push(item,{dispose(){disposed=true;clearInterval(timer);}});
   void refresh();
 }
