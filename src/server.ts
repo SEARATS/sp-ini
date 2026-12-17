@@ -33,7 +33,8 @@ import { containingGame, roots } from "./roots";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import {KitAssets,stockAssemblyDimensions,type KitAssetRequest} from "./kitbash-assets";
-import {packInventory} from "./kitbash-inventory";
+import {packInventory,packLibrary} from "./kitbash-inventory";
+import {type KitPart} from "./kitbash-library";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
 import { colliderType, type MeshTags } from "./mesh-names";
@@ -359,17 +360,20 @@ connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement}:{id:
   if (painted.image || token.isCancellationRequested) return painted.image;
   return (await assets.get({id:part.id,kind:"thumbnail"})).image ?? null;
 });
-connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{locale:string;vanillaOnly?:boolean},token)=>{
+connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false,saved=[],packed=false}:{locale:string;vanillaOnly?:boolean;saved?:string[];packed?:boolean},token)=>{
   await building;
   const index=catalog;
   ensureKitAssets(index);
-  await expandKitTemplates(index,vanillaOnly,()=>token.isCancellationRequested || index!==catalog);
+  await expandKitTemplates(index,vanillaOnly && !saved.length,()=>token.isCancellationRequested || index!==catalog);
   if (token.isCancellationRequested || index!==catalog) return [];
   const lang=locale?.toLowerCase().split("-")[0] || "en";
   const localeFolder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
-  return [...index.kitParts.values()].filter(part=>!part.origin && (!vanillaOnly || part.source==="Vanilla")).map(part=>{
+  const savedDonors=new Set(saved.map(id=>index.kitParts.get(id)?.uri).filter(Boolean));
+  const labels=new Map<string,Pick<KitPart,"nations"|"hullName"|"hullClass">>();
+  function donorLabels(part:KitPart) {
+    if (labels.has(part.uri)) return labels.get(part.uri);
     const dictionary=({"Vessels":"vessel_names","Aircraft":"aircraft_names","Ammunition":"ammunition_names","Land units":"land_units_names"})[part.family];
-    if (!dictionary) return part;
+    if (!dictionary) return;
     const key=part.donor.toLowerCase();
     const local=index.cardDictionaries.get(localeFolder+"/"+dictionary)?.get(key);
     const fallback=index.cardDictionaries.get("language_en/"+dictionary)?.get(key);
@@ -378,6 +382,15 @@ connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{lo
     const codes=new Set([...(part.nations??[]),...(ref && index.kitNations.get(uriKey(ref.file.uri)) || [])]);
     const nations=[...codes].map(code=>index.cardDictionaries.get(localeFolder+"/nations")?.get("nations")?.get(code.toLowerCase()) ||
       index.cardDictionaries.get("language_en/nations")?.get("nations")?.get(code.toLowerCase()) || code);
+    const result={nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
+      hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
+    labels.set(part.uri,result);
+    return result;
+  }
+  const entries=[...index.kitParts.values()].filter(part=>!part.origin &&
+    (!vanillaOnly || part.source==="Vanilla" || savedDonors.has(part.uri))).map(part=>{
+    const names=donorLabels(part);
+    if (!names) return part;
     const {systems,...entry}=part;
     if (part.source==="Vanilla" && part.assembly?.members[0]?.id===part.id) {
       const members=part.assembly.members.map(m=>index.kitParts.get(m.id));
@@ -387,20 +400,27 @@ connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{lo
     const localized=new Set<string>();
     const systemLabels=systems && systemSearchLabels(systems,index,localeFolder,localized);
     const bindingSections=systems && [...new Set(systems.map(s=>s.names[0]))];
-    return {...entry,systemTags,systemLabels,bindingSections,localizedNames:localized.size?[...localized]:undefined,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
-      hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
+    return {...entry,systemTags,systemLabels,bindingSections,localizedNames:localized.size?[...localized]:undefined,...names};
   });
+  return packed ? packLibrary(entries) : entries;
 });
-connection.onRequest("seapower/kitInventory",async ({page=0}:{page?:number})=>{
+connection.onRequest("seapower/kitInventory",async ({page=0,vanillaOnly,saved=[]}:{page?:number;vanillaOnly?:boolean;saved?:string[]})=>{
   await building;
   if (kitCatalog!==catalog || !kitAssets) return {groups:[],metrics:{}};
   const {entries,metrics,more,progress}=await kitAssets.inventoryPage(page);
+  if (vanillaOnly) {
+    const keep=new Set(saved);
+    const visible=(p:KitPart)=>p?.source==="Vanilla" || keep.has(p?.id);
+    const subset:typeof metrics={};
+    for (const id in metrics) if (visible(kitCatalog.kitParts.get(id))) subset[id]=metrics[id];
+    return {...packInventory(entries.filter(visible),subset),more,progress};
+  }
   return {...packInventory(entries,metrics),more,progress};
 });
 connection.onRequest("seapower/kitMembers",async ({id,hull}:{id:string;hull:boolean},token)=>{
   const part=catalog.kitParts.get(id);
   if (!part || !kitAssets || kitCatalog!==catalog) return [];
-  const owners=hull ? [...catalog.kitParts.values()].filter(p=>!p.origin && p.uri===part.uri) : [part];
+  const owners=hull ? kitAssets.owners(part.uri) : [part];
   return kitAssets.members(owners,()=>token.isCancellationRequested);
 });
 connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;appearance?:string})=>{
@@ -411,7 +431,7 @@ connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;
   const selection=await selectEntity({uri:file.uri,text:doc.lines.join("\n"),appearance},index,materials);
   const overrides:Record<string,{texture:string;opaque:boolean}>={};
   if (selection.appearances.length) {
-    const parts=[...index.kitParts.values()].filter(p=>p.uri===file.uri && !p.origin);
+    const parts=kitCatalog===index && kitAssets ? kitAssets.owners(file.uri) : [];
     const hull=parts.find(p=>p.role==="Body")?.material.toLowerCase();
     for (const p of parts) {
       const opaque=!!hull && p.material.toLowerCase()===hull;

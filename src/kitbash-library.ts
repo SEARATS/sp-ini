@@ -6,9 +6,9 @@ import {field,type parse} from "./ini";
 import type {CatalogFile} from "./catalog";
 import {modelResourcePath} from "./model-resource-path";
 import {entityParts,type EntityPart} from "./entity-model";
-import {hullFittings} from "./kitbash-fittings";
+import {fittingLabel,hullFittings} from "./kitbash-fittings";
 
-type LocalPose=Pick<EntityPart,"position"|"rotation"|"scale">;
+type LocalPose=Pick<EntityPart,"position"|"rotation"|"scale"> & {scaleMember?:number};
 export interface HullAssembly {
   name:string;
   members:{id:string;mesh:string;label:string}[];
@@ -105,19 +105,28 @@ function collectHullAssemblies(parts:KitPart[],doc:ReturnType<typeof parse>) {
       id:part.id,mesh:part.mesh,label:part.section.replaceAll("_"," ")
     }))};
     const origin=rows[0].chain[0].position;
+    const implicit=new Map<string,number>();
+    rows.forEach(({part},i)=>{if (!part.scale) implicit.set(part.section.toLowerCase(),i);});
     for (const {part,chain} of rows) {
       part.assembly=assembly;
-      part.assemblyPose=chain.map(({position,rotation,scale},i)=>i ? {position,rotation,scale} :
-        {position:position.map((x,j)=>x-origin[j]) as LocalPose["position"],rotation:siblings?rotation:[0,0,0],scale});
+      part.assemblyPose=chain.map(({id,position,rotation,scale},i)=>({
+        position:i ? position : position.map((x,j)=>x-origin[j]) as LocalPose["position"],
+        rotation:i || siblings ? rotation : [0,0,0],scale,
+        ...(implicit.has(id) && {scaleMember:implicit.get(id)})
+      }));
     }
   }
-  const free:{part:KitPart;chain:EntityPart[]}[]=[];
-  for (const [anchor,rows] of groups) {
-    if (rows.length===1 && rows[0].chain[0].parent==="models") free.push(rows[0]);
-    else bind(anchor.section.replaceAll("_"," "),rows.sort((a,b)=>a.chain.length-b.chain.length));
+  const roots=[...groups].map(([part,rows])=>({part,rows:rows.sort((a,b)=>a.chain.length-b.chain.length)}))
+    .filter(({rows})=>rows[0].chain[0].parent==="models");
+  // Match only direct siblings, then keep every descendant in its own
+  // root's coordinate frame. Independent root rotations matter here.
+  for (const {name,members} of hullFittings(roots)) {
+    bind(name,members.flatMap(m=>m.rows),true);
   }
-  // Fitted hangar panels are authored as siblings. Proximity alone isn't a connection.
-  for (const {name,members} of hullFittings(free)) bind(name,members,true);
+  for (const [anchor,rows] of groups) {
+    if (!anchor.assembly && rows.length>1) bind(fittingLabel(anchor,rows.slice(1)),rows);
+  }
+  const free=roots.filter(r=>r.rows.length===1).map(r=>r.rows[0]);
   bind("Hangar",free.filter(({part})=>!part.assembly && /^hangar(?:_?(?:interior|door|ceiling|deck|trans|hatch)(?:_\w+)*)?$/i.test(part.section)),true);
 }
 
