@@ -10,6 +10,7 @@ Variant=0
 Distance=${aircraft?45:240}
 Up=${aircraft?0:10}
 Fov=38
+Frame=16:10
 ShowHud=false
 SettleFrames=16
 
