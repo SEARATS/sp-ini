@@ -6,7 +6,9 @@ import { field, expandEntityIni } from "./entity-model";
 
 export interface Choice { id: string; label: string }
 export interface Appearance { general?: IniSection; defaults?: IniSection; selected?: IniSection }
-export interface PreviewRequest {uri: string; text: string; entity?: string; appearance?: string; loadout?:string; render?: boolean; progressToken?:string; streamChoices?:boolean; checkLods?:boolean; knownAssets?:string[]; modelSources?: Record<string,string>; card?: boolean; locale?: string}
+export interface PreviewRequest {uri: string; text: string; entity?: string; appearance?: string; loadout?:string; render?: boolean; progressToken?:string; streamChoices?:boolean; checkLods?:boolean; knownAssets?:string[]; modelSources?: Record<string,string>; card?: boolean; locale?: string;
+  shotUnit?:string; shotVariant?:number;
+}
 
 export async function readEntityDefinition(file:{uri:string}, catalog:Catalog, materials:Materials) {
   const doc = await materials.readIni(file);
@@ -44,8 +46,8 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
   const {uri,text} = request, doc = expandEntityIni(text);
   const patch = doc.modifiers.find(m => /^(extend|prepend)$/.test(m.name));
   const filename = path.basename(patch?.args.trim() || decodeURIComponent(new URL(uri).pathname));
-  const companion = /_(variants|squadrons)\.ini$/i.exec(filename);
-  const baseName = filename.replace(/(?:_(?:variants|squadrons))?\.ini$/i,"");
+  const companion = !request.shotUnit && /_(variants|squadrons)\.ini$/i.exec(filename);
+  const baseName = request.shotUnit || filename.replace(/(?:_(?:variants|squadrons))?\.ini$/i,"");
   const entries = doc.sections.filter(s => unitSection.test(s.name));
   const entities: Choice[] = entries.length ? entries.map(s => ({id:s.name,label:s.name+" · "+(field(s,"type")?.value || "missing Type")})) : [{id:baseName,label:baseName}];
   const entity = entities.find(e=>e.id === request.entity) || entities[0];
@@ -57,10 +59,11 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
     const rel = path.join(path.dirname(current?.rel || "."),name);
     return catalog.paths.get(normalize(rel))?.[0]?.file || catalog.filesByUri.get(uriKey(new URL(encodeURIComponent(name),fileUri).href));
   }
-  const file = companion ? sibling(uri,unit+".ini") || catalog.units.get(unit.toLowerCase())?.[0]?.file :
+  const file = request.shotUnit ? catalog.units.get(unit.toLowerCase())?.[0]?.file :
+    companion ? sibling(uri,unit+".ini") || catalog.units.get(unit.toLowerCase())?.[0]?.file :
     declaration ? catalog.units.get(unit.toLowerCase())?.find(ref=>ref.kinds.includes(kind))?.file : undefined;
   const sourceUri = file?.uri || uri;
-  const definition = file ? await materials.readIni(file) : !declaration && !companion ? doc : undefined;
+  const definition = file ? await materials.readIni(file) : !declaration && !companion && !request.shotUnit ? doc : undefined;
   const unitType = field(definition?.sections.find(s=>/^general$/i.test(s.name)),"unittype")?.value || kind || "";
   const suffix = /aircraft|helicopter|vtol/i.test(unitType) || /\/aircraft\//i.test(sourceUri) ? "_squadrons.ini" : "_variants.ini";
   const appearanceFile = !companion && sibling(sourceUri,unit+suffix);
@@ -75,7 +78,9 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
       header.slice(s.name.length+2).trim().replace(/^(?:#|;|\/\/)\s*/,"").trim() : "";
     return {id:s.name,label:comment ? s.name+" · "+comment : s.name};
   });
-  const wanted = request.appearance || field(declaration,"squadronreference")?.value || field(declaration,"variantreference")?.value;
+  const shotAppearance=request.shotVariant===undefined ? undefined :
+    options.filter(s=>!/^default$/i.test(s.name))[request.shotVariant]?.name;
+  const wanted = request.appearance || shotAppearance || field(declaration,"squadronreference")?.value || field(declaration,"variantreference")?.value;
   const selected = options.find(s=>s.name.toLowerCase() === wanted?.toLowerCase()) ||
     (companion && options.find(s=>!/^default$/i.test(s.name))) || options[0];
   return {entities,entity:entity.id,appearances,appearance:selected?.name,sourceUri,
