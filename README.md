@@ -88,6 +88,16 @@ Hide the original model one piece at a time, then move the complete assembly ont
 
 [![Transforming the assembly in the 3D editor](docs/screenshots/kitbash-editing.gif)](docs/screenshots/kitbash-editing.gif)
 
+### Screenshot cameras
+
+Set the camera angle, distance and frame in the INI. **Display options → Show cameras** shows the rig in Visual Preview.
+
+[![The Kidd bow shot and its 16:10 camera frame in Visual Preview](docs/screenshots/screenshot-rig.png)](docs/screenshots/screenshot-rig.png)
+
+The same bow shot captured in Sea Power with **Bake Screenshots in Game**.
+
+[![USS Kidd photographed from the bow in the Sea Power Encyclopedia](docs/screenshots/screenshot-bake.png)](docs/screenshots/screenshot-bake.png)
+
 ### Aircraft previews
 
 Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.

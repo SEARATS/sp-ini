@@ -635,11 +635,15 @@ const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
 let comparing:string[]=[];
 const comparisonGold=selectionGold.clone().multiplyScalar(6);
 let presenting=false;
-let throughShot=false;
-const shots=document.getElementById("shot-tools") && screenshotControls(
-  name=>vscode.postMessage({type:"selectShot",name}),
-  (extent,direction)=>fitExtent(bounds.clone().union(extent),direction),
-  draw,()=>startPresentation(true));
+let shotName:string;
+const shots=screenshotControls(
+  (extent,direction)=>fitExtent(bounds.clone().union(extent),direction),draw);
+canvas.addEventListener("dblclick",event=>{
+  if (!presenting && active) {
+    const shot=shots.pick(event,camera);
+    if (shot) startPresentation(shot);
+  }
+});
 const contrast=document.querySelector<HTMLInputElement>("#contrast");
 const present=document.querySelector<HTMLButtonElement>("#present");
 const water=document.querySelector<HTMLInputElement>("#water");
@@ -653,13 +657,13 @@ if (water) {
   water.onchange=()=>{document.getElementById("water-inputs").hidden=!water.checked;draw();};
   knots.oninput=sea.oninput=()=>draw();
   contrast.onchange=()=>draw();
-  present.onclick=()=>startPresentation(false);
+  present.onclick=()=>startPresentation();
   window.addEventListener("keydown",event=>{
     if (!presenting) return;
     event.stopImmediatePropagation();
     if (event.key==="Escape") {
       presenting=false;
-      throughShot=false;
+      shotName=undefined;
       canvas.style.pointerEvents="";
       editor?.suspend(false);
       document.body.classList.remove("presenting");
@@ -668,10 +672,10 @@ if (water) {
     }
   },true);
 }
-function startPresentation(shot:boolean) {
+function startPresentation(shot?:string) {
   if (!active) return;
   presenting=true;
-  throughShot=shot;
+  shotName=shot;
   if (shot) canvas.style.pointerEvents="none";
   (document.activeElement as HTMLElement)?.blur();
   editor?.suspend(true);
@@ -923,9 +927,10 @@ function render() {
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
   waterline();
-  if (throughShot && shots?.camera) {
+  const throughShot=shotName && shots.camera(shotName);
+  if (throughShot) {
     const {innerWidth:w,innerHeight:h}=window;
-    const height=Math.min(h,w/shots.camera.aspect),width=height*shots.camera.aspect;
+    const height=Math.min(h,w/throughShot.aspect),width=height*throughShot.aspect;
     const x=(w-width)/2,y=(h-height)/2;
     renderer.setClearAlpha(1);
     renderer.clear();
@@ -934,7 +939,7 @@ function render() {
     renderer.setScissorTest(true);
     renderer.clear();
     renderer.setViewport(x,y,width,height);
-    try {renderDaylight(renderer,scene,shots.camera);}
+    try {renderDaylight(renderer,scene,throughShot);}
     finally {renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);}
     return;
   }
@@ -998,7 +1003,7 @@ function render() {
   camera.layers.set(previewLayer.mesh);
   fitTool?.render(renderer,camera);
   editor?.render(renderer);
-  if (shots?.overlay) {
+  if (shots.overlay) {
     renderer.clearDepth();
     renderer.render(shots.overlay,camera);
   }
@@ -1048,7 +1053,6 @@ function panelInset() {
 function resize() {
   if (!window.innerHeight || !window.innerWidth) return;
   renderer.setSize(window.innerWidth, window.innerHeight, false);
-  shots?.resize();
   const {innerWidth: width, innerHeight: height} = window;
   camera.setViewOffset(width,height,-panelInset()/2,-topInset()/2,width,height);
   draw();
@@ -1330,7 +1334,7 @@ try {
   resize();
   window.addEventListener("resize", resize);
   if (search) outline.addEventListener("toggle", resize);
-  fit.addEventListener("click",()=>frame(true));
+  fit.addEventListener("click",()=>{if (!shots.fit()) frame(true);});
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
 }
@@ -1482,7 +1486,7 @@ window.addEventListener("message", ({ data }) => {
     return;
   }
   if (data.type==="shotUpdate") {
-    if (model && data.version===streamVersion) shots?.update(data.shots,data.shotName,model.position);
+    if (model && data.version===streamVersion) shots.update(data.shots,model.position);
     return;
   }
   if (data.type === "entityScene") {
@@ -1511,7 +1515,7 @@ window.addEventListener("message", ({ data }) => {
       report(!!applied);
       if (applied && data.version===streamVersion) {
         editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
-        shots?.update(data.shots,data.shotName,model.position);
+        shots.update(data.shots,model.position);
       }
     });
     else { document.body.classList.remove("loading"); status.textContent = "The entity preview needs WebGL 2."; report(false); }
