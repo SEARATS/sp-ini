@@ -29,6 +29,7 @@
     "workspaceContains:**/*.[mM][aA][tT]"
   ],
   "contributes": {
+    "mcpServerDefinitionProviders": [{ "id": "seapower-ini.language", "label": "Sea Power INI" }],
     "languages": [
       {
         "id": "seapower-ini",
@@ -250,6 +251,16 @@
         "title": "Open Collider Fit",
         "category": "Sea Power INI",
         "icon": "$(package)"
+      },
+      {
+        "command": "seapower-ini.startPreviewMcp",
+        "title": "Start Preview MCP and Copy Configuration",
+        "category": "Sea Power INI"
+      },
+      {
+        "command": "seapower-ini.stopPreviewMcp",
+        "title": "Stop Preview MCP",
+        "category": "Sea Power INI"
       },
       {
         "command": "seapower-ini.previewEntity",
@@ -1808,6 +1819,12 @@
           "default": 4,
           "description": "Maximum fractional digits for generated INI transforms. Editor hints highlight numeric values exceeding this precision."
         },
+        "seapowerIni.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Offer a local read-only MCP server per trusted workspace folder. An AI client can read saved project INI information, diagnostics and proposed edits. Game and Workshop imports are excluded."
+        },
         "seapowerIni.unitHints.enabled": {
           "type": "boolean",
           "default": true,
@@ -2164,6 +2181,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "2.6.2",
     "@types/node": "^22.20.5",
     "@types/pngjs": "^6.0.5",
@@ -2177,11 +2195,13 @@
     "ovsx": "1.5.0",
     "pngjs": "7.0.0",
     "three": "0.187.0",
+    "three-mesh-bvh": "0.9.8",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   }
 }

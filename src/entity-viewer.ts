@@ -176,6 +176,10 @@ export function entityBounds(model:Group, includeAir = false) {
 }
 
 const decoding = new WeakMap<ReturnType<TextureLoader["load"]>,Promise<boolean>>();
+export async function waitForTextures(textures:ReturnType<TextureLoader["load"]>[]) {
+  await Promise.all(textures.map(texture=>decoding.get(texture)));
+}
+
 export function entityTexture(loader:TextureLoader, data:EntityScene["textures"][number]) {
   let finish:(ok:boolean)=>void;
   const ready=new Promise<boolean>(resolve=>{finish=resolve;});
