@@ -249,7 +249,8 @@ async function activate(context) {
   const indexed = new vscode.EventEmitter<void>();
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();
   context.subscriptions.push(meshIndex);
-  context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event));
+  context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event,
+    (id,token)=>client.sendRequest("seapower/weaponAircraft",{id},token)));
   const requestEntity = async (params,token,onChunk?:(chunk:EntityProgress)=>void) => {
     const progressToken = onChunk && randomUUID();
     const listener = onChunk && client.onProgress(new ProgressType<EntityProgress>(),progressToken,onChunk);

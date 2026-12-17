@@ -1,3 +1,4 @@
+import {carriedStores} from "./aircraft-loadouts";
 import {CardReferences,type CardItem,type CardRow} from "./card-references";
 import {posix as path} from "node:path";
 import {PNG} from "pngjs";
@@ -93,6 +94,10 @@ export async function unitCard(request:PreviewRequest, catalog:Catalog, material
   const mounts=systems("weaponsystem");
   const isDefence=(s:(typeof doc.sections)[number])=>/^(chaff|noisemaker)$/i.test(field(s,"type")?.value);
   group("Weapons",mounts.filter(s=>!isDefence(s)).flatMap(equipment));
+  if (air) {
+    const stores=[...carriedStores(doc).keys()];
+    if (stores.length) group("Loadout stores",stores.map(id=>references.item("ammunition",id,ammoName(id))));
+  }
   group("Sensors",systems("sensorsystem").map(s=>systemItem(s,"sensors")));
   group("Defences",[...mounts.filter(isDefence).flatMap(equipment),...systems("decoysystem").map(s=>systemItem(s,"decoys"))]);
   const mountCounts=new Map<string,{item:CardItem;count:number}>();
