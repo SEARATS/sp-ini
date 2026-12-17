@@ -216,8 +216,10 @@ function highlight(ids:string[]) {
   bright=next;
   if (renderer) render();
 }
-const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],id=>vscode.postMessage({type:"openEntityPart",id}),id=>selectObject(id,true),highlight,
-  id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height));
+const openPart=(id:string)=>vscode.postMessage({type:"openEntityPart",id});
+const fitTool=colliderInspector(draw,frameSelected,openPart);
+const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],openPart,id=>selectObject(id,true),highlight,
+  id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height),fitTool);
 function selectObject(id: string | undefined, reveal: boolean) {
   if (presenting) return;
   const selected = objectLabels.get(id);
@@ -606,7 +608,6 @@ const settings: DisplaySettings = {
 };
 document.getElementById("open-unit-card")?.addEventListener("click",()=>vscode.postMessage({type:"openUnitCard"}));
 document.getElementById("open-collider-fit")?.addEventListener("click",()=>vscode.postMessage({type:"openColliderFit"}));
-const fitTool=colliderInspector(draw,frameSelected);
 if (fitTool || (!saved && document.body.classList.contains("shot-plan"))) {
   Object.assign(settings,{meshes:true,meshColored:false,meshWireframe:false,colliders:false,objects:false,arcs:false,
     deckZones:false,taxiPaths:false,airPaths:false});
