@@ -23,7 +23,7 @@ async function compile() {
   await Promise.all([
     generateIcon(),
     buildFbx(),
-    build({ entryPoints: ["src/extension.ts", "src/server.ts", "src/pspad.ts", "src/generate.ts", "src/lint.ts"], outdir: "dist",
+    build({ entryPoints: ["src/extension.ts", "src/server.ts", "src/preview-stdio.ts", "src/mcp.ts", "src/pspad.ts", "src/generate.ts", "src/lint.ts"], outdir: "dist",
       bundle: true, platform: "node", target: "node18", external: ["vscode"],
       define:{__SP_INI_REVISION__:JSON.stringify(version)} }),
     build({ entryPoints: ["test/fbx-reload-smoke.ts", "test/preview-smoke.ts", "test/stock-smoke.ts", "test/vscode-smoke.ts", "scripts/gallery/capture.ts"],
@@ -31,7 +31,7 @@ async function compile() {
     build({ entryPoints: ["src/local-mod-viewer.ts","src/obj-viewer.ts","src/kitbash-viewer.ts","src/unit-card-viewer.ts","src/export-viewer.ts","src/ini-form-viewer.ts","src/imports-viewer.ts","src/analysis-settings-viewer.ts"], outdir: "dist", bundle: true, minify: true, target: "chrome114" })
   ]);
   const licenses = [];
-  for (const name of ["diff","three","yaml","@vscode/codicons"]) {
+  for (const name of ["diff","three","yaml","@vscode/codicons","@modelcontextprotocol/sdk","zod","three-mesh-bvh"]) {
     const root = path.join("node_modules", name);
     const file = (await fs.readdir(root)).find(f => /^licen[sc]e(?:$|[.-])/i.test(f));
     if (file) licenses.push(name+"\n"+await fs.readFile(path.join(root,file),"utf8"));
