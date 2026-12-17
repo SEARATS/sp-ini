@@ -18,27 +18,32 @@ function content(preview: Preview) {
     (properties ? '<details><summary>Properties</summary><table>'+properties+'</table></details>' : '');
 }
 
-export function registerMaterialPreview(request: (uri:string)=>Promise<Preview>, indexed: vscode.Event<void>) {
-  return vscode.window.registerCustomEditorProvider("seapower-ini.material", {
-    openCustomDocument(uri) { return {uri,dispose(){}}; },
-    resolveCustomEditor({uri},panel) {
-      let revision = 0;
-      async function refresh() {
-        const current = ++revision;
-        try {
-          const preview = await request(uri.toString());
-          if (current === revision) panel.webview.html = content(preview);
-        } catch (e) {
-          if (current === revision) panel.webview.html = html(String(e));
-        }
-      }
-      const saved = vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.joinPath(uri,".."),"*"));
-      const reload = (file:vscode.Uri) => { if (file.toString() === uri.toString()) void refresh(); };
-      saved.onDidChange(reload);
-      saved.onDidCreate(reload);
-      const index = indexed(refresh);
-      panel.onDidDispose(() => { revision++; saved.dispose(); index.dispose(); });
-      void refresh();
+export function showMaterialPreview(document:vscode.TextDocument,panel:vscode.WebviewPanel,indexed:vscode.Event<void>,
+  request:(params:{uri:string;text:string},token:vscode.CancellationToken)=>Promise<Preview>) {
+  panel.webview.options={enableScripts:false,localResourceRoots:[]};
+  let pending:vscode.CancellationTokenSource, timer:NodeJS.Timeout;
+  function cancel() {
+    clearTimeout(timer);
+    pending?.cancel();
+    pending?.dispose();
+    pending=undefined;
+  }
+  async function refresh() {
+    cancel();
+    const token=(pending=new vscode.CancellationTokenSource()).token;
+    try {
+      const preview=await request({uri:document.uri.toString(),text:document.getText()},token);
+      if (!token.isCancellationRequested) panel.webview.html=content(preview);
+    } catch (error) {
+      if (!token.isCancellationRequested) panel.webview.html=html(String(error));
     }
+  }
+  const edits=vscode.workspace.onDidChangeTextDocument(event=>{
+    if (event.document!==document || !event.contentChanges.length) return;
+    cancel();
+    timer=setTimeout(refresh,180);
   });
+  const index=indexed(refresh);
+  panel.onDidDispose(()=>{cancel(); edits.dispose(); index.dispose();});
+  void refresh();
 }

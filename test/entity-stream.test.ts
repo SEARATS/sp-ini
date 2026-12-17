@@ -8,12 +8,54 @@ import { PNG } from "pngjs";
 import { buildCatalog } from "../src/catalog";
 import { entityAssets, reusePreviewAsset } from "../src/entity-assets";
 import { entityResourceSources } from "../src/entity-resources";
-import { expandEntityIni, type EntityChunk } from "../src/entity-model";
+import { expandEntityIni, localColliderParts, type EntityChunk } from "../src/entity-model";
+import {EntityStream} from "../src/entity-stream";
+import {LoadingManager,Mesh,Vector3} from "three";
+import {previewLayer} from "../src/preview-display";
 import { parse } from "../src/ini";
 import { Materials } from "../src/materials";
 import { StockAssets } from "../src/stock-assets";
 import { MeshFiles } from "../src/meshes";
 import { PreviewCache } from "../src/preview-cache";
+
+test("primitive colliders draw before assets with parent transforms and independent lifetimes",()=>{
+  const text="[Models]\nMesh=Body\n[Submodels]\nSubModel1=Deck\n[Deck]\nPosition=0,2,0\n"+
+    "[Colliders]\nCollider1=Box1\nCollider2=Ball\nCollider3=Hull\n[Box1]\nParent=Deck\nPosition=0,1,0\n"+
+    "[Ball]\nCollider=Sphere\n[Hull]\nCollider=Mesh1";
+  assert.equal(localColliderParts("#!copy base.ini\n"+text),undefined);
+  const parts=localColliderParts(text);
+  const stream=new EntityStream(parts,true,new LoadingManager());
+  const settings={meshes:true,colliders:true,meshWireframe:false,colliderWireframe:true};
+  assert.equal(stream.showPrimitives(settings,new Set(["ball"])),1);
+  assert.equal(stream.buffers.length,0);
+  const shapes:Mesh[]=[];
+  stream.group.traverse(o=>{if (o instanceof Mesh) shapes.push(o);});
+  assert.deepEqual(shapes.map(m=>m.geometry.type),["BoxGeometry","OctahedronGeometry"]);
+  assert.equal(shapes[0].getWorldPosition(new Vector3()).y,3);
+  assert.ok(shapes.every(m=>m.layers.isEnabled(previewLayer.collider)));
+  let released=0;
+  for (const mesh of shapes) mesh.geometry.addEventListener("dispose",()=>released++);
+  stream.dispose(true);
+  assert.equal(released,2);
+  const refresh=new EntityStream(parts,false,new LoadingManager());
+  assert.equal(refresh.showPrimitives(settings,new Set()),0);
+});
+
+test("streamed collider geometry follows the base mesh without reordering scene parts",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-stream-order-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"unit.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=body.obj\nResourcesMesh=Body\n[Submodels]\nSubModel1=Door\n[Door]\nMesh=Door\n"+
+    "[Colliders]\nCollider1=Shape\nCollider2=Box1\n[Shape]\nCollider=Frame\n[Box1]\nCollider=Box");
+  await writeFile(join(root,"body.obj"),"o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no Door\nf 1 2 3\no Frame\nf 1 2 3");
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const order:string[]=[];
+  const scene=await entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),undefined,{},sources,
+    new AbortController().signal,async chunk=>{order.push(chunk.kind==="parts"?chunk.kind:chunk.part);});
+  assert.deepEqual(order,["parts","models","shape","door"]);
+  assert.deepEqual(scene.parts.map(p=>p.id),["models","door","shape","box1"]);
+});
 
 test("explicit cutout liveries keep their alpha test without warning about transparency",async t=>{
   const root=await mkdtemp(join(tmpdir(),"sp-livery-"));
@@ -129,4 +171,29 @@ test("entity materials apply solid colors and tint diffuse overrides independent
   const scene=await entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),undefined,{},sources,new AbortController().signal);
   const colors=scene.parts.map(part=>[...PNG.sync.read(Buffer.from(scene.textures[part.texture].png,"base64")).data]);
   assert.deepEqual(colors,[[112,128,144,255],[100,100,0,255]]);
+});
+
+test("a tinted INI resolves a packed texture by resource path on reload",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-tint-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"unit.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=ship.obj\nResourcesMesh=Hull\nResourcesMaterial=tint.ini");
+  await writeFile(join(root,"ship.obj"),"o Hull\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3");
+  await writeFile(join(root,"tint.ini"),"[Textures]\n_MainTex=ships/paint\n[Properties]\n_Color=Color,{*}00FF00");
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const stock=new StockAssets(),bitmap=new PNG({width:1,height:1});
+  bitmap.data.set([200,100,50,255]);
+  stock.read=async(kind,name,scope):Promise<any>=>{
+    assert.deepEqual([kind,name,scope],["ResourceTexture","paint","ships/paint"]);
+    return {name,png:PNG.sync.write(bitmap).toString("base64")};
+  };
+  const meshes=new MeshFiles();
+  for(const separate of [false,true]){
+    const materials=new Materials(()=>undefined,stock).forPreview(()=>{},meshes.previewCache,separate);
+    const scene=await entityAssets(doc,uri,catalog,meshes,materials,stock,{},sources,new AbortController().signal);
+    assert.equal(scene.parts[0].paint?.color,separate ? "#00ff00" : undefined);
+    const pixels=PNG.sync.read(Buffer.from(scene.textures[0].png,"base64")).data;
+    assert.deepEqual([...pixels],separate ? [200,100,50,255] : [0,100,0,255]);
+  }
 });

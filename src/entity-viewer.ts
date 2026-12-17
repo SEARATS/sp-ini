@@ -24,8 +24,12 @@ function sampleModelTrack(node:Group,steps:EntityElevator["raise"],time:number) 
 }
 
 export function poseDoors(nodes:Map<string,Group>,doors:HangarDoors,motion:"open"|"close",time:number) {
+  poseTracks(nodes,doors[motion],time);
+}
+
+export function poseTracks(nodes:Map<string,Group>,tracks:HangarDoors["open"],time:number) {
   // Tracks share a clock. Shorter sequences hold their final local pose.
-  for (const track of doors[motion]) {
+  for (const track of tracks) {
     const node=nodes.get(track.part);
     if (node) sampleModelTrack(node,track.steps,time);
   }
@@ -172,6 +176,10 @@ export function entityBounds(model:Group, includeAir = false) {
 }
 
 const decoding = new WeakMap<ReturnType<TextureLoader["load"]>,Promise<boolean>>();
+export async function waitForTextures(textures:ReturnType<TextureLoader["load"]>[]) {
+  await Promise.all(textures.map(texture=>decoding.get(texture)));
+}
+
 export function entityTexture(loader:TextureLoader, data:EntityScene["textures"][number]) {
   let finish:(ok:boolean)=>void;
   const ready=new Promise<boolean>(resolve=>{finish=resolve;});
@@ -188,7 +196,7 @@ export function applyEntityTexture(material:MeshPhongMaterial, texture:ReturnTyp
     if (material.userData.pendingMap!==texture) return;
     delete material.userData.pendingMap;
     material.map=ok ? texture : null;
-    material.color.set(material.userData.systemTint ?? (ok ? 0xffffff : 0xaaaaaa));
+    material.color.set(material.userData.systemTint ?? material.userData.baseTint ?? (ok ? 0xffffff : 0xaaaaaa));
     material.userData.missingDiffuse=!ok;
     material.alphaTest=ok && data.alpha==="cutout" ? 0.5 : 0;
     material.transparent=ok && data.alpha==="blend";
@@ -206,6 +214,14 @@ export function partNode(part:EntityPart) {
   transform(node,part.position,part.rotation);
   node.scale.fromArray(part.scale);
   return node;
+}
+
+export function primitiveShape(part:EntityPart,node:Group,shapes:Map<number,BufferGeometry>) {
+  if (!part.primitive) return;
+  // The unit sphere has diameter 1. Tessellate from the scaled world diameter.
+  const divisions=part.primitive==="box" ? 0 : MathUtils.clamp(Math.round(node.matrixWorld.getMaxScaleOnAxis()/0.05),1,4);
+  if (!shapes.has(divisions)) shapes.set(divisions,divisions ? new OctahedronGeometry(0.5,divisions-1) : new BoxGeometry());
+  return shapes.get(divisions);
 }
 
 export function assembledEntity(scene: EntityScene, manager: LoadingManager, meshes = scene.geometry.map(entityGeometry),
@@ -246,23 +262,16 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     (rows.get(parent?.id) || branch).children.push(rows.get(part.id));
   }
   model.updateMatrixWorld(true);
-  const spheres = new Map<number,OctahedronGeometry>();
+  const shapes = new Map<number,BufferGeometry>();
   for (const part of scene.parts) {
     const node = nodes.get(part.id);
-    let shape = meshes[part.geometry];
-    if (part.primitive === "box") shape = new BoxGeometry();
-    if (part.primitive === "sphere") {
-      // The unit sphere has diameter 1. Use the scaled diameter in Sea Power model units.
-      const diameter = node.matrixWorld.getMaxScaleOnAxis();
-      const divisions = MathUtils.clamp(Math.round(diameter / 0.05), 1, 4);
-      if (!spheres.has(divisions)) spheres.set(divisions,new OctahedronGeometry(0.5,divisions-1));
-      shape = spheres.get(divisions);
-    }
+    const shape = primitiveShape(part,node,shapes) ?? meshes[part.geometry];
     if (!shape) continue;
     const map = textures[part.texture];
     const surface = new Mesh(shape,part.collider
       ? new MeshBasicMaterial({color:previewColors[rows.get(part.id).colliderStyle]})
       : new MeshPhongMaterial({color:0xaaaaaa}));
+    if (part.paint) surface.material.userData.baseTint=part.paint.color;
     if (map && surface.material instanceof MeshPhongMaterial) applyEntityTexture(surface.material,map,scene.textures[part.texture]);
     if (part.missingDiffuse && !part.collider) surface.material.userData.missingDiffuse = true;
     for (const name of part.referencedBy || []) {

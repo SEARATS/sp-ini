@@ -1,6 +1,6 @@
 import {field,parse,type IniSection} from "./ini";
 import {readEntityDefinition} from "./entity-selection";
-import type {Catalog} from "./catalog";
+import {uriKey,type Catalog,type CatalogFile} from "./catalog";
 import type {Materials} from "./materials";
 
 type Document=ReturnType<typeof parse>;
@@ -18,6 +18,67 @@ export function aircraftLoadouts(doc:Document) {
     if (stations.some(s=>sections.has((s.name+id).toLowerCase()))) names.set(id.toLowerCase(),id);
   }
   return names.size?[{id:"",label:"Aircraft only"},...[...names.values()].map(id=>({id,label:id}))]:[];
+}
+
+// One entry per store and loadout, regardless of rack size or repeated stations.
+// Unlike a single preview pose, compatibility covers every dated alternative.
+export function carriedStores(doc:Document) {
+  const stores=new Map<string,Set<string>>();
+  const sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+  const stations=hardpoints(doc);
+  for (const load of aircraftLoadouts(doc)) {
+    if (!load.id) continue;
+    for (const station of stations) {
+      const variant=sections.get((station.name+load.id).toLowerCase());
+      for (const mount of variant?.keys ?? []) {
+        if (!/^station\d+$/i.test(mount.name)) continue;
+        const alias=mount.value.split("|")[0].trim();
+        const dated=value(sections.get("weaponsystems"),alias);
+        const alternatives=dated ? split(dated,"|").map(item=>item.split(",")[1]?.trim()) : [alias];
+        for (const store of alternatives) {
+          if (!store || /^(none|empty|dummy)$/i.test(store)) continue;
+          const id=store.toLowerCase();
+          if (!stores.has(id)) stores.set(id,new Set());
+          stores.get(id).add(load.label);
+        }
+      }
+    }
+  }
+  return stores;
+}
+
+export interface AircraftMatch {aircraft:string;loads:string[];source:string;patch?:string}
+
+export async function weaponAircraft(catalog:Catalog,materials:Materials,cancelled:()=>boolean) {
+  const index=new Map<string,AircraftMatch[]>();
+  const candidates=new Map<string,{aircraft:string;file:CatalogFile;patch?:string}>();
+  for (const [aircraft,refs] of catalog.units) {
+    const ref=catalog.ordered(refs.filter(r=>r.kinds.some(k=>/^(aircraft|helicopter|vtol)$/i.test(k))))[0];
+    if (ref) candidates.set(ref.file.uri,{aircraft,file:ref.file});
+  }
+  // Extend/prepend files don't register as new units. Keep their provenance
+  // separate from the underlying aircraft and from other mods' patches.
+  for (const file of catalog.kitTemplates) {
+    if (candidates.has(file.uri)) continue;
+    const bases=catalog.symbolFiles.get(uriKey(file.uri))?.bases;
+    if (!bases?.some(b=>/(^|\/)aircraft\/[^/]+\.ini$/i.test(b.path))) continue;
+    if (cancelled()) return;
+    const raw=await materials.readIni(file);
+    const target=raw?.modifiers.find(m=>m.name==="extend" || m.name==="prepend")?.args;
+    const aircraft=target?.replace(/\\/g,"/").match(/(?:^|\/)aircraft\/([^/]+)\.ini$/i)?.[1];
+    if (aircraft) candidates.set(file.uri,{aircraft,file,patch:file.rel});
+  }
+  for (const {aircraft,file,patch} of candidates.values()) {
+    if (cancelled()) return;
+    const doc=await readEntityDefinition(file,catalog,materials);
+    if (!doc) continue;
+    for (const [id,loads] of carriedStores(doc)) {
+      if (!index.has(id)) index.set(id,[]);
+      index.get(id).push({aircraft,loads:[...loads],source:file.source,patch});
+    }
+  }
+  for (const matches of index.values()) matches.sort((a,b)=>a.aircraft.localeCompare(b.aircraft) || a.source.localeCompare(b.source));
+  return index;
 }
 
 // Build preview-only sections so station and rack transforms use the same scene

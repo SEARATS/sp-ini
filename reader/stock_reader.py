@@ -2,6 +2,7 @@
 import base64
 import hashlib
 from collections import defaultdict
+from functools import cached_property
 import io
 import json
 import math
@@ -109,24 +110,21 @@ class StockArchive:
     def __init__(self, data):
         env = UnityPy.load(str(data / "resources.assets"))
         self.env = env
-        self.names = defaultdict(list)
+        self.names = {}
         self.paths = defaultdict(set)
         self.textures = {}
         self.materials = {}
         self.prefabs = {}
-        self.object_names = defaultdict(list)
         self.prefab_paths = defaultdict(list)
         self.children = {}
         for asset in env.objects:
-            if asset.type.name == "GameObject":
+            kind = asset.type.name
+            if kind == "GameObject":
                 self.prefabs[asset.path_id] = asset
-                self.object_names[asset.peek_name()].append(asset)
-            if asset.type.name in ("Mesh", "Material", "Texture2D"):
-                self.names[(asset.type.name, (asset.peek_name() or "").casefold())].append(asset)
-                if asset.type.name == "Texture2D":
-                    self.textures[asset.path_id] = asset
-                elif asset.type.name == "Material":
-                    self.materials[asset.path_id] = asset
+            elif kind == "Texture2D":
+                self.textures[asset.path_id] = asset
+            elif kind == "Material":
+                self.materials[asset.path_id] = asset
         managers = UnityPy.load(str(data / "globalgamemanagers"))
         for obj in managers.objects:
             if obj.type.name != "ResourceManager":
@@ -136,6 +134,42 @@ class StockArchive:
                     self.paths[name.casefold()].add(ptr.m_PathID)
                     if ptr.m_PathID in self.prefabs:
                         self.prefab_paths[ptr.m_PathID].append(name)
+
+    def texture_references(self, material, scope):
+        # A serialized name or an embedded texture isn't a Resources.Load path.
+        ids = self.paths.get(scope.strip("/").casefold(), ())
+        if (any(i in self.prefabs for i in ids) or
+                [i for i in ids if i in self.materials] != [material.object_reader.path_id]):
+            return None
+        if not hasattr(self, "_texture_paths"):
+            self._texture_paths = defaultdict(list)
+            for path, targets in self.paths.items():
+                textures = [i for i in targets if i in self.textures]
+                if len(textures) == 1 and not any(i in self.prefabs for i in targets):
+                    self._texture_paths[textures[0]].append(path)
+        result = {}
+        for slot, value in material.m_SavedProperties.m_TexEnvs:
+            ptr = value.m_Texture
+            if not ptr.m_PathID:
+                continue
+            paths = self._texture_paths.get(ptr.m_PathID, ())
+            if (ptr.m_FileID or len(paths) != 1 or slot in result or
+                    (value.m_Scale.x, value.m_Scale.y, value.m_Offset.x, value.m_Offset.y) != (1, 1, 0, 0)):
+                return None
+            result[slot] = paths[0]
+        return result if "_MainTex" in result else None
+
+    @cached_property
+    def scope_roots(self):
+        result = defaultdict(list)
+        for root, scopes in self.prefab_paths.items():
+            for scope in scopes:
+                result[scope.casefold()].append(root)
+        return result
+
+    def roots_for(self, scope):
+        # Match inventory order when multiple prefabs publish the same resource.
+        return reversed(self.scope_roots.get(scope.strip("/").casefold(), ()))
 
     @staticmethod
     def transform(obj):
@@ -152,7 +186,8 @@ class StockArchive:
         return self.children[obj.path_id].get(name)
 
     def mesh_object(self, scope, name):
-        for pid in self.paths.get(scope.strip("/").casefold(), ()):
+        fallback = None
+        for pid in self.roots_for(scope):
             root = self.prefabs.get(pid)
             if root is None:
                 continue
@@ -161,10 +196,82 @@ class StockArchive:
                 obj = self.child(obj, part)
                 if obj is None:
                     break
+            if obj is None and root.peek_name() == name:
+                obj = root
             if obj is not None:
-                return obj
-            if root.peek_name() == name:
-                return root
+                if len(self.scope_roots[scope.strip("/").casefold()]) == 1 or self.drawable(obj.read()):
+                    return obj
+                if fallback is None:
+                    fallback = obj
+        return fallback
+
+    @staticmethod
+    def drawable(go):
+        return any(c.component.type.name in ("MeshFilter", "SkinnedMeshRenderer")
+                   and c.component.read().m_Mesh.m_PathID for c in go.m_Component)
+
+    # Scoped previews walk prefab IDs directly. Only a reverse lookup needs
+    # to read the serialized name of every object in the archive.
+    @cached_property
+    def object_names(self):
+        names = defaultdict(list)
+        for obj in self.prefabs.values():
+            names[obj.peek_name()].append(obj)
+        return names
+
+    def reuse_metadata(self, scope, names):
+        """Return comparison keys only. A topology match alone is advisory."""
+        result = {}
+        for name in names:
+            obj = self.mesh_object(scope, name)
+            if not obj:
+                continue
+            # Include non-drawable matches to prevent falling through to
+            # another root when the primary prefab shadows a name.
+            result[name] = None
+            go = obj.read()
+            parts = {c.component.type.name: c.component for c in go.m_Component}
+            if "MeshFilter" not in parts or "MeshRenderer" not in parts:
+                continue
+            link = parts["MeshFilter"].read().m_Mesh
+            if not link.m_PathID or link.m_FileID:
+                continue
+            mesh = link.read()
+            count = sum(s.indexCount for s in mesh.m_SubMeshes)
+            if not count or any(s.topology != 0 for s in mesh.m_SubMeshes):
+                continue
+            signature = hashlib.sha256(bytes(mesh.m_IndexBuffer))
+            signature.update(repr(sorted(round(d, 4) for d in xyz(mesh.m_LocalAABB.m_Extent))).encode())
+            topology = signature.hexdigest()
+            info = result[name] = dict(topology=topology, triangles=count // 3)
+            tr = self.transform(obj)
+            if (tr.m_Children or not go.m_IsActive or len(go.m_Component) != 3
+                    or "/" in name or self.mesh_object(scope, name + "_d")
+                    or self.mesh_object(scope + "_d", name + "_d")):
+                continue
+            parent = tr.m_Father
+            if not parent.m_PathID:
+                continue
+            siblings = (self.prefabs[c.read().m_GameObject.m_PathID].peek_name()
+                        for c in parent.read().m_Children)
+            if any(s.lower().startswith((name.lower() + "_lod", name.lower() + "_d_lod")) for s in siblings):
+                continue
+            # Exclude only the serialized mesh name. This retains all vertex
+            # streams, submesh ranges, indices, bounds and streamed data IDs.
+            raw = mesh.object_reader.get_raw_data()
+            length, = struct.unpack_from("<I", raw)
+            if raw[4:4+length] != mesh.m_Name.encode("utf-8"):
+                continue
+            digest = hashlib.sha256(raw[4+((length+3) & ~3):])
+            renderer = parts["MeshRenderer"].read()
+            if not renderer.m_Enabled:
+                continue
+            digest.update(repr([(m.m_FileID, m.m_PathID) for m in renderer.m_Materials]).encode())
+            q = tr.m_LocalRotation
+            digest.update(repr((go.m_Layer, xyz(tr.m_LocalScale), q.x, q.y, q.z, q.w,
+                                renderer.m_CastShadows, renderer.m_ReceiveShadows)).encode())
+            info["exact"] = digest.hexdigest()
+        return result
 
     def mesh_owners(self, name):
         parts = name.split("/")
@@ -277,7 +384,15 @@ class StockArchive:
             scoped = [assets[i] for i in ids if i in assets]
             if len(scoped) == 1:
                 return scoped[0].read()
-        candidates = self.names.get((kind, name.casefold()), [])
+        if kind not in self.names:
+            names = defaultdict(list)
+            assets = {"Material": self.materials, "Texture2D": self.textures}.get(kind)
+            if assets is None:
+                return None
+            for asset in assets.values():
+                names[(asset.peek_name() or "").casefold()].append(asset)
+            self.names[kind] = names
+        candidates = self.names[kind].get(name.casefold(), [])
         if len(candidates) != 1:
             candidates = [a for a in candidates if a.path_id in ids]
         return candidates[0].read() if len(candidates) == 1 else None
@@ -293,9 +408,12 @@ class StockArchive:
 
     def read(self, query):
         kind, name = query["kind"], query["name"]
+        if kind == "MeshReuse":
+            return self.reuse_metadata(query["scope"], json.loads(name))
         if kind == "MeshHierarchy":
             nodes = []
-            for pid in self.paths.get(query["scope"].strip("/").casefold(), ()):
+            for pid in self.roots_for(query["scope"]):
+                nodes = []
                 root = self.prefabs.get(pid)
                 if not root:
                     continue
@@ -306,8 +424,7 @@ class StockArchive:
                     tr = self.transform(obj)
                     q = tr.m_LocalRotation
                     idx = len(nodes)
-                    drawable = any(c.component.type.name in ("MeshFilter", "SkinnedMeshRenderer")
-                                   and c.component.read().m_Mesh.m_PathID for c in go.m_Component)
+                    drawable = self.drawable(go)
                     nodes.append(dict(path=path, name=go.m_Name, parent=parent, drawable=drawable,
                                       position=xyz(tr.m_LocalPosition), scale=xyz(tr.m_LocalScale),
                                       quaternion=[q.x, q.y, q.z, q.w]))
@@ -315,7 +432,8 @@ class StockArchive:
                         child = self.prefabs.get(link.read().m_GameObject.m_PathID)
                         if child:
                             pending.append((child, (path + "/" if path else "") + child.peek_name(), idx))
-                break
+                if any(node["drawable"] for node in nodes):
+                    break
             return nodes
         if kind == "MeshSurface":
             obj = self.mesh_object(query["scope"], name)
@@ -395,8 +513,12 @@ class StockArchive:
                 texture = value.m_Texture.read()
                 if value.m_Texture.type.name == "Texture2D":
                     maps[slot] = self.image(texture, 1024 if slot in color_slots else 384)
-        return {"shader": shader,
-                "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
+        result = {"shader": shader, "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
+        if kind == "MaterialDiffuse":
+            refs = self.texture_references(item, query.get("scope", ""))
+            if refs:
+                result["references"] = refs
+        return result
 
 
 def main():

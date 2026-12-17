@@ -12,6 +12,9 @@ import { isMesh, referenceContext } from "./references";
 import { unityPropertyDiagnostics } from "./material-properties";
 import { diagnostics } from "./features";
 import {meshDiagnostics} from "./mesh-diagnostics";
+import {colliderDiagnostics} from "./collider-diagnostics";
+import {meshReuse} from "./mesh-reuse";
+import {reuseDiagnostics} from "./mesh-reuse-actions";
 import {StockAssets} from "./stock-assets";
 import {looseObjCode,modelResources,resourceFiles} from "./model-resources";
 import {modelResourcePath} from "./model-resource-path";
@@ -88,7 +91,22 @@ async function searchArcDiagnostics(doc:ReturnType<typeof parse>,uri:string,cata
   return issues;
 }
 
-export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,stock?:StockAssets,precision?:number,materials=new Materials(()=>undefined)) {
+// Batch analysis includes geometry. The editor schedules the same checks
+// after normal diagnostics, and discards stale results between stages.
+export async function checkGeometry(doc:ReturnType<typeof parse>,uri:string,index:Indexes,meshes:MeshFiles,
+    stock:StockAssets|undefined,append:(issues:Diagnostic[])=>void,current=()=>true,warn:(message:string)=>void=()=>{}) {
+  if (!doc.sections.some(s=>/^models$/i.test(s.name))) return;
+  const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
+  try {
+    if (current()) append(reuseDiagnostics(uri,doc,await meshReuse(doc,index.checked,meshes,packed)));
+  } catch (error) {warn("Mesh reuse analysis skipped. "+String(error));}
+  try {
+    if (current()) append(await colliderDiagnostics(doc,index.checked,meshes,packed,current));
+  } catch (error) {warn("Collider analysis skipped. "+String(error));}
+}
+
+export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,
+    stock?:StockAssets,precision?:number,materials=new Materials(()=>undefined),geometry:"include"|"defer"="include") {
   const result=diagnostics(doc,index.checked,uri,missing,index.full,precision);
   result.push(...await searchArcDiagnostics(doc,uri,index.checked,materials));
   const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
@@ -97,6 +115,7 @@ export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Ind
   const looseLines=new Set(loose.map(d=>d.range.start.line));
   const looseSections=new Set(doc.entries.filter(k=>looseLines.has(k.line)).map(k=>k.section));
   result.push(...await meshDiagnostics(doc,index.checked,meshes,packed,looseSections));
+  if (geometry==="include") await checkGeometry(doc,uri,index,meshes,stock,extra=>result.push(...extra));
   if (index.checked===index.full) return result;
   const ctx=referenceContext(doc,uri,index.full), allowed=referenceContext(doc,uri,index.checked);
   const models=new Map();
