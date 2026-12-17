@@ -76,9 +76,22 @@ class ResourceLookup(unittest.TestCase):
         self.archive = StockArchive.__new__(StockArchive)
         self.archive.paths = {"models/panel": {1}}
         self.archive.prefabs = {}
-        self.archive.materials = {1: SimpleNamespace(path_id=1, read=lambda: "local")}
+        self.archive.materials = {
+            1: SimpleNamespace(path_id=1, read=lambda: "local", peek_name=lambda: "renamed"),
+            2: SimpleNamespace(path_id=2, read=lambda: "other", peek_name=lambda: "Panel"),
+        }
         self.archive.textures = {}
-        self.archive.names = {("Material", "panel"): [SimpleNamespace(path_id=2, read=lambda: "other")]}
+        self.archive.names = {}
+
+    def test_duplicate_prefab_paths_prefer_last_drawable_match(self):
+        self.archive.prefab_paths = {7: ["Models/Panel"], 4: ["models/panel"]}
+        self.archive.prefabs = {pid: SimpleNamespace(path_id=pid, read=lambda pid=pid: pid)
+                                for pid in self.archive.prefab_paths}
+        self.archive.child = lambda root, name: root
+        self.archive.drawable = lambda pid: True
+        self.assertEqual(self.archive.mesh_object("/models/Panel", "leaf").path_id, 4)
+        self.archive.drawable = lambda pid: pid == 7
+        self.assertEqual(self.archive.mesh_object("models/panel", "leaf").path_id, 7)
 
     def test_paint_requires_standalone_unambiguous_texture_paths(self):
         def refs():
@@ -109,7 +122,9 @@ class ResourceLookup(unittest.TestCase):
 
     def test_resource_path_wins_over_an_unrelated_serialized_name(self):
         self.assertEqual(self.archive.find("Material", "panel", "/Models/Panel"), "local")
+        self.assertEqual(self.archive.names, {})
         self.assertEqual(self.archive.find("Material", "panel", "missing"), "other")
+        self.assertEqual(set(self.archive.names), {"Material"})
 
     def test_embedded_and_ambiguous_assets_are_not_guessed(self):
         self.archive.paths["models/panel"].add(3)

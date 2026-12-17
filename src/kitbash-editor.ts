@@ -1,6 +1,6 @@
 import {kitChanged,savedKey,syncPalette} from "./kit-palette";
 import type {ThumbnailNotice} from "./thumbnail-progress";
-import {inventoryParts,type KitInventory} from "./kitbash-inventory";
+import {inventoryParts,libraryParts,type KitInventory,type KitLibrary} from "./kitbash-inventory";
 import {randomBytes} from "node:crypto";
 import * as vscode from "vscode";
 import {kitSections,type KitPart} from "./kitbash-library";
@@ -30,10 +30,10 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
 
       try {
         if (rebuild) await request("seapower/rebuild",undefined,task.token);
-        const entries=await request<KitPart[]>("seapower/kitLibrary",{locale:vscode.env.language,vanillaOnly:vanillaOnly && !saved.size},task.token);
+        const packed=await request<KitLibrary>("seapower/kitLibrary",{locale:vscode.env.language,vanillaOnly,saved:[...saved],packed:true},task.token);
         if (task.token.isCancellationRequested) return;
-        parts=new Map(entries.map(part=>[part.id,part]));
-        post({type:"library",entries,saved:[...saved]});
+        parts=new Map(libraryParts(packed).map(part=>[part.id,part]));
+        post({type:"library",packed,saved:[...saved],vanillaOnly});
         if (saved.size) await syncPalette(context,saved,parts);
       } catch (error) {
         if (!task.token.isCancellationRequested) post({type:"libraryError",error:String(error.message || error)});
@@ -48,15 +48,15 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       void library();
     });
     const events=web.onDidReceiveMessage(async message=>{
-      if (["ready","reload","scope"].includes(message.type)) {
-        vanillaOnly=message.vanillaOnly===true;
+      if (message.type==="ready" || message.type==="reload") {
+        vanillaOnly=!!message.vanillaOnly;
         await library(message.type==="reload");return;
       }
       if (message.type==="inventory" && load) {
         const task=load;
         try {
           for (let page=0;;page++) {
-            const {groups,metrics,more,progress}=await request<KitInventory & {more:boolean;progress?:number}>("seapower/kitInventory",{page},task.token);
+            const {groups,metrics,more,progress}=await request<KitInventory & {more:boolean;progress?:number}>("seapower/kitInventory",{page,vanillaOnly,saved:[...saved]},task.token);
             if (task!==load || task.token.isCancellationRequested) return;
             for (const part of inventoryParts(groups)) parts.set(part.id,part);
             post({type:"inventory",groups,metrics,more,progress});
