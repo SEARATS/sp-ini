@@ -1,5 +1,5 @@
-import {Catalog} from "./catalog";
-import {readEntityDefinition} from "./entity-selection";
+import {Catalog,uriKey} from "./catalog";
+import {readEntityDefinition,type DefinitionTrace} from "./entity-selection";
 import {field} from "./entity-model";
 import type {IniSection,IniSource,parse} from "./ini";
 import type {Materials} from "./materials";
@@ -8,6 +8,8 @@ export interface CardItem {text:string; topic?:string}
 export interface CardRow {label:string; topic?:string; values:CardItem[]}
 type Domain="ammunition"|"sensors"|"weapons"|"aircraft"|"decoys";
 interface Topic {
+  analysis?:{files:{uri:string;label:string;origin:string;count:number}[];
+    sections:number;properties:number;inherited:number;incomplete:boolean};
   title:string; domain:Domain; id:string; description?:string; source?:IniSource; appearance?:string;
   facts:{label:string;value:string}[];
 }
@@ -25,13 +27,18 @@ export class CardReferences {
 
   async resolve() {
     const docs=new Map<string,Promise<ReturnType<typeof parse>>>();
+    const traces=new Map<string,DefinitionTrace>();
     await Promise.all(Object.entries(this.topics).map(async ([key,topic])=>{
       const {domain,id}=topic;
       const refs=domain==="aircraft" ? this.catalog.units.get(id.toLowerCase())?.filter(r=>r.kinds.some(k=>/^(aircraft|helicopter|vtol)$/i.test(k))) :
         this.catalog.references.get(domain)?.get(id.toLowerCase());
       const ref=this.catalog.ordered(refs || [])[0];
       if (!ref) return;
-      if (!docs.has(ref.file.uri)) docs.set(ref.file.uri,readEntityDefinition(ref.file,this.catalog,this.materials));
+      if (!docs.has(ref.file.uri)) {
+        const trace={uris:[ref.file.uri]};
+        traces.set(ref.file.uri,trace);
+        docs.set(ref.file.uri,readEntityDefinition(ref.file,this.catalog,this.materials,trace));
+      }
       const doc=await docs.get(ref.file.uri);
       if (!doc) return;
       const find=(name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name.toLowerCase());
@@ -41,7 +48,22 @@ export class CardReferences {
         definition.source || {uri:ref.file.uri,line:definition.line,header:definition.name};
       const value=(name:string,section:IniSection=definition)=>field(section,name.toLowerCase())?.value;
       const fact=(label:string,v:string)=>{if(v) topic.facts.push({label,value:v});};
-      fact("Type",value("Type") || value("UnitType") || value("ModuleType"));
+      const type=value("Type") || value("UnitType") || value("ModuleType");
+      fact("Type",type);
+      if (domain==="ammunition" && /^missile$/i.test(type)) {
+        const trace=traces.get(ref.file.uri);
+        const files=trace.uris.map(uri=>{
+          const file=this.catalog.filesByUri.get(uriKey(uri));
+          return {uri,label:file?.rel || uri.split("/").pop(),origin:file?.source || "Unknown",count:0};
+        });
+        const byUri=new Map(files.map(f=>[f.uri,f]));
+        let properties=0;
+        for (const section of doc.sections) for (const key of section.keys) {
+          (byUri.get(key.source?.uri) ?? files[0]).count++;
+          properties++;
+        }
+        topic.analysis={files,sections:doc.sections.length,properties,inherited:properties-files[0].count,incomplete:!!trace.incomplete};
+      }
       const addRange=(label:string,nm:number,sensor=false)=>{
         if (!Number.isFinite(nm) || nm<=0) return;
         const previous=this.ranges.get(label);
