@@ -1,6 +1,6 @@
 {
   "$schema": "vscode://schemas/color-theme",
-  "name": "SP Look",
+  "name": "SP Theme",
   "type": "dark",
   "semanticHighlighting": true,
   "colors": {
