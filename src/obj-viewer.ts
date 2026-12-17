@@ -1,3 +1,5 @@
+import {capturePreview,clearance} from "./preview-measure";
+import {waitForTextures} from "./entity-viewer";
 import {kitDrop} from "./kit-drop";
 import {screenshotControls} from "./screenshot-camera";
 import {colliderInspector} from "./collider-inspector";
@@ -1344,6 +1346,22 @@ const palette=kitDrop(canvas,camera,()=>active?.view.nodes.get("models"),()=>str
   message=>vscode.postMessage(message),draw);
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
+  if(data.type==="previewQuery"){
+    void (async()=>{
+      const respond=(value:object)=>vscode.postMessage({type:"previewResult",id:data.id,...value});
+      try {
+        const current=active,action=data.action;
+        if(!current || !controls || stream || streamVersion!==data.version) throw Error("Preview is loading.");
+        if(action.type==="capture") await waitForTextures(current.view.textures);
+        if(current!==active || streamVersion!==data.version) throw Error("Preview changed. Retry.");
+        const result=action.type==="capture"
+          ? capturePreview(renderer,scene,camera,bounds,current.view.nodes,action,render)
+          : clearance(current.view.nodes,action.first,action.second);
+        respond({result});
+      } catch(error) {respond({error:error.message});}
+    })();
+    return;
+  }
   if (["kitPalette","kitResults","kitThumb","kitPlacement"].includes(data.type)) {palette?.(data);return;}
   if (data.type==="kitSelected") {
     selectObject(data.id,false);

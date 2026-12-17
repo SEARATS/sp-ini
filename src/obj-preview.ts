@@ -1,3 +1,5 @@
+import {registerPreviewMcp} from "./preview-mcp-host";
+import type {LivePreview} from "./preview-mcp";
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
 import {isMaterialPreview} from "./visual-preview";
@@ -45,6 +47,9 @@ function openSourceBeside(document, column) {
 function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>,
   serverRequest:<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
+  const live=new Map<string,LivePreview>();
+  let nextPreview=0;
+  context.subscriptions.push(registerPreviewMcp(context,live));
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
@@ -564,6 +569,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               if (token.isCancellationRequested) return;
               if (chunk.kind==="choices") {
                 const {choices}=chunk;
+                loadoutIds=choices.loadouts?.map(c=>c.id) ?? [];
                 entity=choices.entity; appearance=choices.appearance; loadout=choices.loadout;
                 modelSources=Object.fromEntries(choices.modelSources.filter(c=>c.selected).map(c=>[c.key,c.selected]));
                 const menu=shotPlan.standalone ? {entities:units.map(id=>({id,label:id}))} : {};
@@ -603,8 +609,48 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         const enabled=!document.isClosed && !shotPlan.standalone && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
         void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.length});
       }
+      let loadoutIds:string[]=[];
+      const previewId=String(++nextPreview);
+      let sequence=0;
+      let reply: (message:{id:number;error?:string;result?:unknown})=>void;
+      const ready=()=>panel.visible && !timer && renderedVersion===serial && editVersion===document.version;
+      if(!fitPage) live.set(previewId,{
+        info:()=>({file:vscode.workspace.asRelativePath(document.uri,true),visible:panel.visible,
+          ready:ready(),entity,loadout,loadouts:loadoutIds}),
+        async run(action) {
+          if(!ready()) throw Error("Wait for the preview to finish rendering.");
+          if(action.type==="parts")
+            return resolvedParts.filter(p=>p.geometry!==undefined && !p.collider)
+              .map(({id,name,parent,meshName,position,rotation,scale})=>({id,name,parent,meshName,position,rotation,scale}));
+          if(action.type==="select"){
+            if(!loadoutIds.includes(action.loadout)) throw Error("Unknown loadout. Check list_previews.");
+            if(loadout!==action.loadout) {
+              loadout=action.loadout;
+              void update();
+            }
+            return {loadout,ready:ready()};
+          }
+          if(reply) throw Error("Another preview request is running.");
+          const version=serial,id=++sequence;
+          return new Promise((resolve,reject)=>{
+            const fail=(error:string)=>reply?.({id,error});
+            const timeout=setTimeout(()=>fail("Preview timed out."),15000);
+            reply=message=>{
+              if(message.id!==id) return;
+              clearTimeout(timeout);
+              reply=undefined;
+              if(message.error) reject(Error(message.error));
+              else if(version!==serial || !ready()) reject(Error("Preview changed. Retry."));
+              else resolve(message.result);
+            };
+            void panel.webview.postMessage({type:"previewQuery",action,version,id})
+              .then(ok=>{if(!ok) fail("Preview is hidden.");},()=>fail("Preview closed."));
+          });
+        }
+      });
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(message => {
+        if(message.type==="previewResult") {reply?.(message);return;}
         if (!fitPage && message.type==="openUnitCard") {
           void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
           return;
@@ -765,6 +811,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           if (next.standalone && views.length && views[0].variant===unitCameras(shotPlan.views,entity)[0]?.variant &&
               JSON.stringify(shotUnits(next.views))===JSON.stringify(shotUnits(shotPlan.views))) {
             shotPlan=next;
+            editVersion=document.version;
             void panel.webview.postMessage({type:"shotUpdate",version:serial,shots:views});
             return;
           }
@@ -791,6 +838,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         if (event.affectsConfiguration(lodSetting,document.uri)) void update();
       });
       panel.onDidDispose(()=>{
+        live.delete(previewId);
+        reply?.({id:sequence,error:"Preview closed."});
         search?.cancel();search?.dispose();previews.cancel();previews.dispose();
         placement?.cancel();placement?.dispose();
         lodChanges.dispose();kitSubscription?.dispose();
