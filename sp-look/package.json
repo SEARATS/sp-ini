@@ -1,0 +1,35 @@
+{
+  "name": "sp-look",
+  "displayName": "SP Look",
+  "publisher": "searats",
+  "description": "A dark theme inspired by Sea Power’s charcoal panels, red tabs and amber labels. Includes syntax colors for Sea Power INI files.",
+  "version": "0.1.0",
+  "license": "AGPL-3.0-only",
+  "icon": "icon.png",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/SEARATS/sp-ini.git",
+    "directory": "sp-look"
+  },
+  "engines": {
+    "vscode": "^1.82.0"
+  },
+  "categories": [
+    "Themes"
+  ],
+  "keywords": [
+    "Sea Power",
+    "SP.ini",
+    "dark",
+    "naval"
+  ],
+  "contributes": {
+    "themes": [
+      {
+        "label": "SP Look",
+        "uiTheme": "vs-dark",
+        "path": "./sp-look-color-theme.json"
+      }
+    ]
+  }
+}
