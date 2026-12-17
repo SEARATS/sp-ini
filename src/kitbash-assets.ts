@@ -5,6 +5,7 @@ import {assemblyMembers,assemblyTransform,meshAssembly} from "./kitbash-assembli
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
+import {decode} from "blurhash";
 import {PNG} from "pngjs";
 import {geometryHash,pixelHash,stockPixels} from "./resource-registry";
 import {parse,field} from "./ini";
@@ -36,6 +37,7 @@ export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {dependencies?:string[];maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
 export interface KitMember {
+  blurHash?:string;
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
 export interface KitAsset {blurHash?:string;dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
@@ -277,11 +279,54 @@ export class KitAssets {
     yield flush(false,metrics);
   }
 
+  private placeholder(part:KitPart,override?:string) {
+    if (part.source!=="Vanilla" || usesAirbaseRadarAtlas(part) || !this.stock.placeholder) return;
+    const texture=override || (part.diffuse && path.join(part.materialFolder,part.diffuse));
+    if (texture) {
+      const scope=texture.replace(/\.(png|jpe?g|tga|dds)$/i,"");
+      return this.stock.placeholder("Texture2D",path.basename(scope),scope);
+    }
+    if (part.material) return this.stock.placeholder("MaterialDiffuse",part.material,path.join(part.materialFolder,part.material));
+    return this.stock.placeholder("MeshSurface",part.mesh,this.resource(part).stem);
+  }
+
+  // Geometry cards must not wait for a texture read. The full paint pass
+  // has a separate cache key and replaces these small, opaque UV maps.
+  private hints=new Map<string,SurfacePaint>();
+  private hintPaint(hash?:string):SurfacePaint | undefined {
+    if (!hash) return;
+    if (!this.hints.has(hash)) {
+      let paint:SurfacePaint;
+      try {
+        const data=Buffer.from(decode(hash,16,16));
+        paint={maps:[{data,width:16,height:16}]};
+      } catch { /* Invalid hints fall back to the untextured geometry. */ }
+      if (this.hints.size>=256) this.hints.delete(this.hints.keys().next().value);
+      this.hints.set(hash,paint);
+    }
+    return this.hints.get(hash);
+  }
+
+  private override(part:KitPart,body:KitPart,paint:Appearance) {
+    if (!part.origin) return paintTexture(paint,part.section.toLowerCase(),!!body.material && part.material.toLowerCase()===body.material.toLowerCase());
+  }
+
   async assembly(id:string,load:()=>Promise<Assembly>) {
     const cache=this.meshes.previewCache.meshes,key=this.generation+"/assembly/"+id;
     const existing=cache.recall<Assembly>(key);
     if (existing) return existing;
     const result=await load();
+    const body=this.catalog.kitParts.get(id);
+    if (body && result?.scene.geometry.length) {
+      const sections=new Map(this.owners(body.uri).map(p=>[p.section.toLowerCase(),p]));
+      for (const node of result.scene.parts) {
+        const part=sections.get(node.id);
+        if (part && node.geometry!==undefined) {
+          const hash=this.placeholder(part,this.override(part,body,result.paint));
+          if (hash) node.blurHash=hash;
+        }
+      }
+    }
     if (result?.scene.geometry.length) cache.remember(key,result,4096+result.scene.parts.length*512+
       result.scene.geometry.reduce((n,g)=>n+geometryBytes(g),0));
     return result;
@@ -318,7 +363,7 @@ export class KitAssets {
         if (!data) continue;
         geometry.set(part.id,data);
         this.catalog.kitParts.set(part.id,part);
-        members.push({owner:owner.id,part,geometry:data,chain});
+        members.push({owner:owner.id,part,geometry:data,chain,blurHash:this.placeholder(part)});
       }
       if (!cancelled()) {
         const placed=members.slice(start);
@@ -520,11 +565,11 @@ export class KitAssets {
     const members=await this.members(owners.filter(p=>visible.has(p.section.toLowerCase())),cancelled);
     const total=members.length+scene.parts.filter(p=>p.visible && scene.geometry[p.geometry]).length;
     if (textured) progress?.work(0,total);
-    const append=async (data:KitGeometry,frame:Group,part?:KitPart)=>{
+    const append=async (data:KitGeometry,frame:Group,part?:KitPart,blurHash?:string)=>{
       frame.updateWorldMatrix(true,false);
-      let surface:SurfacePaint;
+      let surface=textured ? undefined : this.hintPaint(blurHash);
       if (textured && part) {
-        const override=part.origin ? undefined : paintTexture(paint,part.section.toLowerCase(),!!body.material && part.material.toLowerCase()===body.material.toLowerCase());
+        const override=this.override(part,body,paint);
         const key=override && JSON.stringify([override,kitMaterialKey(part)]);
         if (key && !appearances.has(key)) {
           const image=await this.appearance(part,override);
@@ -537,13 +582,13 @@ export class KitAssets {
     };
     for (const p of scene.parts) {
       if (cancelled()) return {};
-      if (p.visible && scene.geometry[p.geometry]) await append(scene.geometry[p.geometry],frames.get(p.id),sections.get(p.id));
+      if (p.visible && scene.geometry[p.geometry]) await append(scene.geometry[p.geometry],frames.get(p.id),sections.get(p.id),p.blurHash);
     }
     for (const member of members) {
       if (cancelled()) return {};
       const owner=this.catalog.kitParts.get(member.owner);
       const parent=frames.get(owner.section.toLowerCase());
-      await append(member.geometry,memberFrame(parent,member.chain),member.part);
+      await append(member.geometry,memberFrame(parent,member.chain),member.part,member.blurHash);
     }
     if (cancelled()) return {};
     progress?.render();
@@ -608,7 +653,7 @@ export class KitAssets {
         }
         const geometry=await this.geometry(part);
         if (!geometry) return {error:"Assembly geometry unavailable."};
-        if (request.kind==="subassembly") {placed.push({owner:donor.id,part,geometry,chain});continue;}
+        if (request.kind==="subassembly") {placed.push({owner:donor.id,part,geometry,chain,blurHash:this.placeholder(part)});continue;}
         const frame=memberFrame(new Group(),chain);
         frame.updateWorldMatrix(true,false);
         if (request.kind==="assemblyBounds") {
@@ -617,9 +662,9 @@ export class KitAssets {
             bounds.expandByPoint(point.fromArray(vertices,i).applyMatrix4(frame.matrixWorld));
           continue;
         }
-        const painted=request.kind==="subassemblyThumbnail" && !usesAirbaseRadarAtlas(part);
-        surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,
-          uvs:painted?floats(geometry.uvs):undefined,paint:painted?await this.paint(part):undefined});
+        const paint=request.kind==="subassemblyGeometryThumbnail" ? this.hintPaint(this.placeholder(part)) :
+          usesAirbaseRadarAtlas(part) ? undefined : await this.paint(part);
+        surfaces.push({positions:floats(geometry.positions),world:frame.matrixWorld,uvs:paint && floats(geometry.uvs),paint});
         progress?.work(surfaces.length,members.length);
       }
       if (request.kind==="assemblyBounds") {
@@ -647,26 +692,16 @@ export class KitAssets {
       return {paint:{maps:urls,alpha,groups},error};
     }
     const key=JSON.stringify([part.origin==="loose" ? part.uri : "",part.folder,part.root,part.mesh,part.scale]);
-    const imageKey=request.kind==="texturedThumbnail" ? key+kitMaterialKey(part) : key;
+    const imageKey=JSON.stringify([request.kind,key,kitMaterialKey(part)]);
     if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return this.thumbs.get(imageKey);
     progress?.work(0,1);
-    const paint=request.kind==="texturedThumbnail" && !usesAirbaseRadarAtlas(part) ? await this.paint(part) : undefined;
+    let paint=request.kind==="texturedThumbnail" && !usesAirbaseRadarAtlas(part) ? await this.paint(part) : undefined;
     if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
     const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
     const scale=await this.displayScale(part);
-    if (request.kind==="geometry") {
-      let blurHash:string;
-      if (part.source==="Vanilla" && !usesAirbaseRadarAtlas(part) && this.stock.placeholder) {
-        if (part.diffuse) {
-          const scope=path.join(part.materialFolder,part.diffuse).replace(/\.(png|jpe?g|tga|dds)$/i,"");
-          blurHash=this.stock.placeholder("Texture2D",path.basename(scope),scope);
-        } else if (part.material) {
-          blurHash=this.stock.placeholder("MaterialDiffuse",part.material,path.join(part.materialFolder,part.material));
-        }
-      }
-      return {geometry,scale,blurHash};
-    }
+    if (request.kind==="geometry") return {geometry,scale,blurHash:this.placeholder(part)};
+    if (request.kind==="thumbnail") paint=this.hintPaint(this.placeholder(part));
     progress?.render();
     return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}],paint?.dependencies);
   }

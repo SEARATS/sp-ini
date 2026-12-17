@@ -97,12 +97,14 @@ export class KitStage {
     this.textures.clear();
     this.scene.remove(this.model);this.surfaces=[];
   }
-  private install(group:Group) {
+  private install(group:Group,hints?:Map<string,string>) {
     this.releaseModel();this.model=group;this.scene.add(group);
     group.traverse(node=>{
       if (!(node instanceof Mesh)) return;
       const mesh=node as Surface;
       for (const mat of [mesh.material].flat()) {mat.side=DoubleSide;mat.shininess=24;}
+      const hash=hints?.get(mesh.userData.partId);
+      if (hash) for (const mat of [mesh.material].flat()) mat.userData.diffuse=this.placeholders.get(hash);
       this.surfaces.push(mesh);
     });
     this.applyStyle();this.fit();
@@ -118,6 +120,10 @@ export class KitStage {
     if (!anchor) return;
     const parent=memberFrame(anchor,member.chain);
     const mesh=new Mesh(this.memberShape(member.geometry),new MeshPhongMaterial({side:DoubleSide,shininess:24}));
+    if (member.blurHash) {
+      mesh.material.userData.diffuse=this.placeholders.get(member.blurHash);
+      if (this.showTextures) mesh.material.map=mesh.material.userData.diffuse ?? null;
+    }
     mesh.userData.partId=id;mesh.userData.owner=owner;
     mesh.userData.sourceHidden=this.surfaces.find(s=>s.userData.partId===owner)?.userData.sourceHidden;
     parent.add(mesh);this.surfaces.push(mesh);
@@ -132,25 +138,21 @@ export class KitStage {
       mesh.userData.partId=member.part.id;
       parent.add(mesh);
     }
-    this.selected="";this.solo=false;this.install(group);
+    this.selected="";this.solo=false;this.install(group,new Map(members.map(m=>[m.part.id,m.blurHash])));
     this.shapes=shapes;
   }
   setMesh(data:KitGeometry,scale?:[number,number,number],blurHash?:string) {
     const group=new Group(),surface=new Mesh(entityGeometry(data),new MeshPhongMaterial());
     if (scale) group.scale.fromArray(scale);
     this.anchors=new Map([["mesh",group]]);surface.userData.partId="mesh";group.add(surface);
-    this.selected="";this.solo=false;this.install(group);
+    this.selected="";this.solo=false;this.install(group,new Map([["mesh",blurHash]]));
     if (data.digest) this.shapes.set(data.digest,surface.geometry);
-    if (blurHash) {
-      surface.material.userData.diffuse=this.placeholders.get(blurHash);
-      this.applyStyle();
-    }
   }
   setHull(scene:EntityScene) {
     const view=assembledEntity(scene,new LoadingManager());
     const visible=new Map(scene.parts.map(p=>[p.id,p.visible]));
     view.model.traverse(node=>{if (node instanceof Mesh) node.userData.sourceHidden=visible.get(node.userData.partId)===false;});
-    this.anchors=view.nodes;this.install(view.model);
+    this.anchors=view.nodes;this.install(view.model,new Map(scene.parts.map(p=>[p.id,p.blurHash])));
   }
   select(id:string,solo:boolean) {
     const reframe=solo!==this.solo || (solo && id!==this.selected);
