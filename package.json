@@ -6,6 +6,7 @@
   "icon": "dist/icon.png",
   "publisher": "searats",
   "private": true,
+  "license": "AGPL-3.0-only",
   "repository": {
     "type": "git",
     "url": "https://github.com/SEARATS/sp-ini.git"
@@ -2127,7 +2128,7 @@
     "build": "tsx scripts/build.ts",
     "test:fbx": "tsx scripts/build-fbx.ts && tsx scripts/check-fbx.ts",
     "test": "tsx scripts/build-fbx.ts && pnpm run typecheck && tsx --test test/*.test.ts",
-    "package": "pnpm run build && vsce package --no-dependencies --skip-license",
+    "package": "pnpm run build && vsce package --no-dependencies",
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
@@ -2141,6 +2142,7 @@
     "diff": "8.0.2",
     "esbuild": "0.28.2",
     "jpeg-js": "0.4.4",
+    "ovsx": "1.5.0",
     "pngjs": "7.0.0",
     "three": "0.187.0",
     "tsx": "4.20.6",

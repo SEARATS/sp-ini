@@ -97,3 +97,45 @@ jobs:
           vsix="seapower-ini-$version.vsix"
           gh release download "v$version" --pattern "$vsix" --dir "$RUNNER_TEMP"
           pnpm exec vsce publish --oidc --skip-duplicate --packagePath "$RUNNER_TEMP/$vsix"
+
+  open-vsx:
+    needs: [build, github-release]
+    if: >-
+      github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
+      vars.PUBLISH_OPEN_VSX == 'true' && needs.github-release.outputs.publish == 'true'
+    concurrency: open-vsx-${{ needs.build.outputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.23.0
+      - run: pnpm install --frozen-lockfile --ignore-scripts
+      - name: Download the released VSIX
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          vsix="seapower-ini-${GITHUB_REF_NAME#v}.vsix"
+          gh release download "$GITHUB_REF_NAME" --pattern "$vsix" --dir "$RUNNER_TEMP"
+          echo "VSIX=$RUNNER_TEMP/$vsix" >> "$GITHUB_ENV"
+      - name: Publish to Open VSX
+        env:
+          OVSX_PAT: ${{ secrets.OVSX_PAT }}
+        run: |
+          if [[ -n "$OVSX_PAT" ]]; then
+            status=$(curl -sS -o /dev/null -w '%{http_code}' https://open-vsx.org/api/searats)
+            case "$status" in
+              200) ;;
+              404) pnpm exec ovsx create-namespace searats ;;
+              *) echo "Open VSX namespace lookup returned HTTP $status"; exit 1 ;;
+            esac
+            pnpm exec ovsx publish "$VSIX" --skip-duplicate
+          else
+            pnpm exec ovsx publish "$VSIX" --trusted-publishing --skip-duplicate
+          fi
