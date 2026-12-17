@@ -22,3 +22,7 @@ const namedColors: Record<string, string> = {
   black: "000000", orange: "ffa500", brown: "a52a2a", maroon: "800000", green: "008000", olive: "808000", navy: "000080",
   teal: "008080", aqua: "00ffff", magenta: "ff00ff"
 };
+
+export function rgbHex(color:ReturnType<typeof baseTint>) {
+  return "#"+[color.red,color.green,color.blue].map(n=>Math.round(255*n).toString(16).padStart(2,"0")).join("");
+}

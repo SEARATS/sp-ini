@@ -65,6 +65,10 @@ async function children(dir) {
   }
 }
 
+export function userModsFolder(profile = process.env.USERPROFILE) {
+  return profile && path.join(profile, "AppData/LocalLow/Triassic Games/Sea Power/Mods");
+}
+
 export function workshopTitle(info:string) {
   let section="", fallback="";
   for (const raw of info.split(/\r\n|\n|\r/)) {
@@ -129,8 +133,9 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   }
   if (search.localMods !== false) for (const dir of options.localModDirectories || []) add(dir, "Local " + path.basename(dir),"localMods");
   const addUserMods = async () => {
-    if (search.userMods !== false && process.env.USERPROFILE)
-      await addChildren(path.join(process.env.USERPROFILE, "AppData/LocalLow/Triassic Games/Sea Power/Mods"), "User mod","userMods");
+    const mods=userModsFolder();
+    if (search.userMods !== false && mods)
+      await addChildren(mods, "User mod","userMods");
   };
   if (search.game === false && search.workshop === false && search.installedMods === false) {
     await addUserMods();

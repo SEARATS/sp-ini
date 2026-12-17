@@ -1,4 +1,4 @@
-import { baseTint } from "./material-color";
+import { baseTint, rgbHex } from "./material-color";
 import {decodeDDS} from "./dds";
 import * as fs from "node:fs/promises";
 import { posix as path } from "node:path";
@@ -52,7 +52,7 @@ function resize(source, limit) {
 }
 
 // A color-only material samples white. A broken texture reference must still report a missing map.
-function diffusePreview(image, doc, allowSolid = false) {
+function diffusePreview(image, doc, allowSolid = false, separateTint = false) {
   const tint = baseTint(doc);
   if (!image && tint && allowSolid) image = { width: 1, height: 1, data: Buffer.alloc(4, 255) };
   if (!image) return;
@@ -69,7 +69,7 @@ function diffusePreview(image, doc, allowSolid = false) {
   // Never tint cached source pixels in place. Several parts can share one texture.
   const data = Buffer.from(image.data);
   for (let i = 0; i < data.length; i += 4) {
-    if (tint) {
+    if (tint && !separateTint) {
       data[i] = Math.round(data[i] * tint.red);
       data[i+1] = Math.round(data[i+1] * tint.green);
       data[i+2] = Math.round(data[i+2] * tint.blue);
@@ -77,16 +77,17 @@ function diffusePreview(image, doc, allowSolid = false) {
     const alpha = data[i+3] * (tint?.alpha ?? 1);
     data[i+3] = blend ? Math.round(alpha) : cutout && alpha < cutoff ? 0 : 255;
   }
-  return { width: image.width, height: image.height, data };
+  return { width: image.width, height: image.height, data, ...(separateTint && tint ? {tint:rgbHex(tint)} : {}) };
 }
 
 class Materials {
   constructor(private readonly openIni: (uri: string) => ReturnType<typeof parse>,
+    private readonly stock?:import("./stock-assets").StockAssets,
     private readonly cache=new Map(), private readonly documents=new Map(), private readonly onRead?:(uri:string)=>void,
-    private readonly derived?:PreviewCache) {}
+    private readonly derived?:PreviewCache, readonly separateTint=false) {}
 
-  forPreview(onRead:(uri:string)=>void, derived:PreviewCache) {
-    return new Materials(this.openIni,this.cache,this.documents,onRead,derived);
+  forPreview(onRead:(uri:string)=>void, derived:PreviewCache, separateTint=false) {
+    return new Materials(this.openIni,this.stock,this.cache,this.documents,onRead,derived,separateTint);
   }
 
   private async readDocument<T>(file,decode:(text:string)=>T) {
@@ -174,10 +175,18 @@ class Materials {
     return {doc:asset?.doc,maps,issues:check ? unityPropertyDiagnostics(text) : []};
   }
 
+  private async mapImage(map) {
+    if (!map || map.file) return this.texture(map?.file);
+    const scope=map.key.value;
+    if (!scope || !map.key.section || path.extname(scope) || !this.stock) return;
+    const packed=await this.stock.read("ResourceTexture",path.basename(scope),scope);
+    if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
+  }
+
   async preview(file, catalog, images = true, check = false, sourceText?:string) {
     const {doc,maps,issues} = await this.materialData(file,catalog,check,sourceText);
     const textures = new Map();
-    if (images) for (const map of maps) textures.set(map.key.name.toLowerCase(), await this.texture(map.file));
+    if (images) for (const map of maps) textures.set(map.key.name.toLowerCase(), await this.mapImage(map));
     const preview = this.tiles(file.rel,doc,maps,textures,images);
     if (!doc && /\.mat$/i.test(file.rel)) preview.note = "Preview requires a text-serialized Unity material (.mat).";
     return {...preview,issues:issues.map(d=>"Line "+(d.range.start.line+1)+". "+d.message)};
@@ -226,15 +235,16 @@ class Materials {
     const {doc} = await this.materialData(file,catalog);
     const path=doc?.sections.find(s=>/^shader$/i.test(s.name))?.keys.find(k=>/^path$/i.test(k.name))?.value;
     // A livery replaces the diffuse pixels, not the material's explicit alpha test.
-    if (/cutout/i.test(path ?? "")) return {...diffusePreview(image,doc),cutout:true};
-    return baseTint(doc) ? diffusePreview(image,doc) : image;
+    if (/cutout/i.test(path ?? "")) return {...diffusePreview(image,doc,false,this.separateTint && /\.ini$/i.test(file.rel)),cutout:true};
+    return baseTint(doc) ? diffusePreview(image,doc,false,this.separateTint && /\.ini$/i.test(file.rel)) : image;
   }
 
   async diffuse(file, catalog) {
     const {doc,maps} = await this.materialData(file,catalog);
-    const main = ["_basemap","_basecolormap","_maintex"].map(name => maps.find(m => m.key.name.toLowerCase() === name && m.file)).find(Boolean);
+    const candidates = ["_basemap","_basecolormap","_maintex"].map(name => maps.find(m => m.key.name.toLowerCase() === name && m.key.value));
+    const main = candidates.find(m=>m?.file) ?? candidates.find(Boolean);
     const declared = maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value);
-    return diffusePreview(await this.texture(main?.file), doc, !declared);
+    return diffusePreview(await this.mapImage(main), doc, !declared, this.separateTint && /\.ini$/i.test(file.rel));
   }
 
   async objTextures(file, model, object, catalog) {

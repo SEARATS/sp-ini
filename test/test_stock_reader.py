@@ -76,13 +76,55 @@ class ResourceLookup(unittest.TestCase):
         self.archive = StockArchive.__new__(StockArchive)
         self.archive.paths = {"models/panel": {1}}
         self.archive.prefabs = {}
-        self.archive.materials = {1: SimpleNamespace(path_id=1, read=lambda: "local")}
+        self.archive.materials = {
+            1: SimpleNamespace(path_id=1, read=lambda: "local", peek_name=lambda: "renamed"),
+            2: SimpleNamespace(path_id=2, read=lambda: "other", peek_name=lambda: "Panel"),
+        }
         self.archive.textures = {}
-        self.archive.names = {("Material", "panel"): [SimpleNamespace(path_id=2, read=lambda: "other")]}
+        self.archive.names = {}
+
+    def test_duplicate_prefab_paths_prefer_last_drawable_match(self):
+        self.archive.prefab_paths = {7: ["Models/Panel"], 4: ["models/panel"]}
+        self.archive.prefabs = {pid: SimpleNamespace(path_id=pid, read=lambda pid=pid: pid)
+                                for pid in self.archive.prefab_paths}
+        self.archive.child = lambda root, name: root
+        self.archive.drawable = lambda pid: True
+        self.assertEqual(self.archive.mesh_object("/models/Panel", "leaf").path_id, 4)
+        self.archive.drawable = lambda pid: pid == 7
+        self.assertEqual(self.archive.mesh_object("models/panel", "leaf").path_id, 7)
+
+    def test_paint_requires_standalone_unambiguous_texture_paths(self):
+        def refs():
+            return archive.texture_references(material, "models/panel")
+        archive = self.archive
+        archive.paths.update({"textures/paint": {3}, "models/body": {4, 5}})
+        archive.prefabs[5] = object()
+        archive.textures.update({3: object(), 4: object()})
+        ptr = SimpleNamespace(m_PathID=3, m_FileID=0)
+        slot = SimpleNamespace(m_Texture=ptr, m_Scale=SimpleNamespace(x=1, y=1), m_Offset=SimpleNamespace(x=0, y=0))
+        slots = [("_MainTex", slot)]
+        material = SimpleNamespace(object_reader=SimpleNamespace(path_id=1),
+                                   m_SavedProperties=SimpleNamespace(m_TexEnvs=slots))
+        self.assertEqual(refs(), {"_MainTex": "textures/paint"})
+        self.assertIsNone(archive.texture_references(material, "wrong/path"))
+        ptr.m_FileID = 1
+        self.assertIsNone(refs())
+        ptr.m_FileID = 0
+        slot.m_Scale.y = 2
+        self.assertIsNone(refs())
+        slot.m_Scale.y = 1
+        slots.append(("_BumpMap", SimpleNamespace(m_Texture=SimpleNamespace(m_PathID=4, m_FileID=0))))
+        self.assertIsNone(refs())
+        slots.pop()
+        archive.paths["textures/alias"] = {3}
+        del archive._texture_paths
+        self.assertIsNone(refs())
 
     def test_resource_path_wins_over_an_unrelated_serialized_name(self):
         self.assertEqual(self.archive.find("Material", "panel", "/Models/Panel"), "local")
+        self.assertEqual(self.archive.names, {})
         self.assertEqual(self.archive.find("Material", "panel", "missing"), "other")
+        self.assertEqual(set(self.archive.names), {"Material"})
 
     def test_embedded_and_ambiguous_assets_are_not_guessed(self):
         self.archive.paths["models/panel"].add(3)

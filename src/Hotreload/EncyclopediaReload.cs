@@ -66,14 +66,21 @@ public sealed class EncyclopediaReload : MonoBehaviour
         if (pending.Keys.Any(IsBeingWritten))
         {
             if (now < retryUntil) { reloadAfter = now + DebounceSeconds; return; }
-            status.Publish("failed");
+            status.Begin(pending.Keys);
+            status.Complete("failed", "File still locked. Save again to retry.");
             Debug.LogWarning("[Hotreload] File still locked. Save again to retry.");
             pending.Clear();
             return;
         }
+        status.Begin(pending.Keys);
+        Application.logMessageReceived += status.Observe;
         try { Reload(files, render, unit); }
-        catch (Exception ex) { status.Publish("failed"); Debug.LogWarning($"[Hotreload] Reload failed: {ex}"); }
-        finally { pending.Clear(); }
+        catch (Exception ex) { status.Complete("failed", ex.Message); Debug.LogWarning($"[Hotreload] Reload failed: {ex}"); }
+        finally
+        {
+            Application.logMessageReceived -= status.Observe;
+            pending.Clear();
+        }
     }
 
     private void Reload(FileManager files, RenderPosition render, ObjectBase unit)
@@ -89,7 +96,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
         string name = unit.getObjectIniName();
         if (!files.FileExists($"{unit._obp._objectIniFolder}/{name}.ini"))
         {
-            status.Publish("failed");
+            status.Complete("failed", $"Missing INI for {name}.");
             Debug.LogWarning($"[Hotreload] Missing INI for {name}.");
             return;
         }
@@ -112,12 +119,12 @@ public sealed class EncyclopediaReload : MonoBehaviour
         var replacement = render.SelectedObject;
         if (replacement == null || replacement == unit || replacement.getObjectIniName() != name)
         {
-            status.Publish("failed");
+            status.Complete("failed", $"Could not rebuild {name}. Check the edited assets.");
             Debug.LogWarning($"[Hotreload] Could not rebuild {name}. Check the edited assets.");
             return;
         }
 
-        status.Publish("reloaded");
+        status.Complete("reloaded");
         Debug.Log($"[Hotreload] Reloaded {name} ({replacement._obp._loadoutVariant}) after {changed.Count} file change(s).");
         if (replacement is Aircraft or Helicopter)
             foreach (var station in replacement._obp._weaponSystems.OfType<WeaponSystemHardpoint>())

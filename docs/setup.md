@@ -127,6 +127,14 @@ Hover over `Material=` in a unit INI, or right-click a material `.mat` or `.ini`
 
 The **Properties** list shows saved material values. Problems in typed INI properties and Unity numeric fields appear in the preview and in VS Code. **Analyze INI Files…** also checks saved Unity materials.
 
+### Tint a part in Visual Preview
+
+Open your mod folder and choose **Edit parts** on an editable unit. Select a mesh with a local material assignment. Use the color picker or enter a six-digit hex color. The preview switches to shaded mode so you can see the texture. Use **Reset** to discard the change or **Apply to INI** to create or reuse a separate `tint_*.ini` and update the selected assignment. Save the unit INI. Other uses of the original material keep their color. The root model supports color edits only.
+
+For a material INI in the current mod, the new file keeps the texture references and existing alpha. For vanilla materials, the stock reader checks that each texture has a unique standalone game resource path. The new INI references those paths and sets the shader and tint. It does not contain game assets or duplicate the original shader settings. Lighting can differ in the game.
+
+Stock tinting supports Marmoset Bumped Specular IBL and its Self-Illumin variant with diffuse, normal, specular and optional illumination maps. The picker stays hidden for unsupported stock shaders, embedded maps, ambiguous references or non-default texture transforms. Rebuild the stock reader alongside the extension when developing locally.
+
 ## INI preview model sources
 
 In the entity preview hierarchy, **Model source** lists same-name files in the referenced model folder. **Auto** tries FBX, OBJ, then Blender. Choose a file to pin that model to it. A single available file appears as plain text. Blender files appear when Blender is installed.
