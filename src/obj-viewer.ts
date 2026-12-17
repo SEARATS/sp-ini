@@ -1,4 +1,7 @@
+import {capturePreview,clearance} from "./preview-measure";
+import {waitForTextures} from "./entity-viewer";
 import {kitDrop} from "./kit-drop";
+import {screenshotControls} from "./screenshot-camera";
 import {colliderInspector} from "./collider-inspector";
 import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
 import {hullLift} from "./hull-lift";
@@ -604,7 +607,7 @@ const settings: DisplaySettings = {
 document.getElementById("open-unit-card")?.addEventListener("click",()=>vscode.postMessage({type:"openUnitCard"}));
 document.getElementById("open-collider-fit")?.addEventListener("click",()=>vscode.postMessage({type:"openColliderFit"}));
 const fitTool=colliderInspector(draw,frameSelected);
-if (fitTool) {
+if (fitTool || (!saved && document.body.classList.contains("shot-plan"))) {
   Object.assign(settings,{meshes:true,meshColored:false,meshWireframe:false,colliders:false,objects:false,arcs:false,
     deckZones:false,taxiPaths:false,airPaths:false});
   animationToggle.checked=particleToggle.checked=aircraftToggle.checked=false;
@@ -634,6 +637,15 @@ const selectionGold=new Color(0xffda78).multiplyScalar(0.008);
 let comparing:string[]=[];
 const comparisonGold=selectionGold.clone().multiplyScalar(6);
 let presenting=false;
+let shotName:string;
+const shots=screenshotControls(
+  (extent,direction)=>fitExtent(bounds.clone().union(extent),direction),draw);
+canvas.addEventListener("dblclick",event=>{
+  if (!presenting && active) {
+    const shot=shots.pick(event,camera);
+    if (shot) startPresentation(shot);
+  }
+});
 const contrast=document.querySelector<HTMLInputElement>("#contrast");
 const present=document.querySelector<HTMLButtonElement>("#present");
 const water=document.querySelector<HTMLInputElement>("#water");
@@ -647,26 +659,31 @@ if (water) {
   water.onchange=()=>{document.getElementById("water-inputs").hidden=!water.checked;draw();};
   knots.oninput=sea.oninput=()=>draw();
   contrast.onchange=()=>draw();
-  present.onclick=()=>{
-    if (!active) return;
-    presenting=true;
-    present.blur();
-    editor?.suspend(true);
-    document.body.classList.add("presenting");
-    resize();
-    updateDisplay();
-  };
+  present.onclick=()=>startPresentation();
   window.addEventListener("keydown",event=>{
     if (!presenting) return;
     event.stopImmediatePropagation();
     if (event.key==="Escape") {
       presenting=false;
+      shotName=undefined;
+      canvas.style.pointerEvents="";
       editor?.suspend(false);
       document.body.classList.remove("presenting");
       resize();
       updateDisplay();
     }
   },true);
+}
+function startPresentation(shot?:string) {
+  if (!active) return;
+  presenting=true;
+  shotName=shot;
+  if (shot) canvas.style.pointerEvents="none";
+  (document.activeElement as HTMLElement)?.blur();
+  editor?.suspend(true);
+  document.body.classList.add("presenting");
+  resize();
+  updateDisplay();
 }
 function waterline() {
   const hull=active?.scene.hull;
@@ -903,6 +920,7 @@ function draw() {
   render();
 }
 function render() {
+  editor?.beforeRender();
   if (particles) {
     particles.group.visible=!presenting && !!model?.visible && particleToggle.checked;
     if (model) particles.group.position.copy(model.position);
@@ -912,6 +930,22 @@ function render() {
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
   waterline();
+  const throughShot=shotName && shots.camera(shotName);
+  if (throughShot) {
+    const {innerWidth:w,innerHeight:h}=window;
+    const height=Math.min(h,w/throughShot.aspect),width=height*throughShot.aspect;
+    const x=(w-width)/2,y=(h-height)/2;
+    renderer.setClearAlpha(1);
+    renderer.clear();
+    renderer.setClearAlpha(0);
+    renderer.setScissor(x,y,width,height);
+    renderer.setScissorTest(true);
+    renderer.clear();
+    renderer.setViewport(x,y,width,height);
+    try {renderDaylight(renderer,scene,throughShot);}
+    finally {renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);}
+    return;
+  }
   // Keep the surface's texture, cutout mask and lighting intact.
   const emissions=new Map<Color,Color>();
   if (!presenting && active) for (const id of comparing.length ? comparing : contrast?.checked && pickedObject ? [pickedObject] : []) {
@@ -972,6 +1006,10 @@ function render() {
   camera.layers.set(previewLayer.mesh);
   fitTool?.render(renderer,camera);
   editor?.render(renderer);
+  if (shots.overlay) {
+    renderer.clearDepth();
+    renderer.render(shots.overlay,camera);
+  }
 }
 
 function frame(fitVisibleRoutes=false) {
@@ -1290,7 +1328,15 @@ try {
         changed();
       }
       selectObject(id,false);
-    },frameSelected,message=>vscode.postMessage(message));
+    },frameSelected,message=>vscode.postMessage(message),id=>{
+      // Role colors and wireframes obscure the saved tint after applying the edit.
+      hidden.delete(id);
+      settings.meshes=true;
+      document.querySelector<HTMLInputElement>("#meshes").checked=true;
+      meshSelect.value="shaded";
+      settings.meshColored=settings.meshWireframe=false;
+      changed();
+    });
   controls = new OrbitControls(camera, canvas);
   controls.addEventListener("start",()=>{if (streamFramed) streamMoved=true;});
   controls.addEventListener("change", draw);
@@ -1299,7 +1345,7 @@ try {
   resize();
   window.addEventListener("resize", resize);
   if (search) outline.addEventListener("toggle", resize);
-  fit.addEventListener("click",()=>frame(true));
+  fit.addEventListener("click",()=>{if (!shots.fit()) frame(true);});
 } catch {
   status.textContent = "The model preview needs WebGL 2. Check graphics acceleration in VS Code.";
 }
@@ -1309,6 +1355,22 @@ const palette=kitDrop(canvas,camera,()=>active?.view.nodes.get("models"),()=>str
   message=>vscode.postMessage(message),draw);
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
+  if(data.type==="previewQuery"){
+    void (async()=>{
+      const respond=(value:object)=>vscode.postMessage({type:"previewResult",id:data.id,...value});
+      try {
+        const current=active,action=data.action;
+        if(!current || !controls || stream || streamVersion!==data.version) throw Error("Preview is loading.");
+        if(action.type==="capture") await waitForTextures(current.view.textures);
+        if(current!==active || streamVersion!==data.version) throw Error("Preview changed. Retry.");
+        const result=action.type==="capture"
+          ? capturePreview(renderer,scene,camera,bounds,current.view.nodes,action,render)
+          : clearance(current.view.nodes,action.first,action.second);
+        respond({result});
+      } catch(error) {respond({error:error.message});}
+    })();
+    return;
+  }
   if (["kitPalette","kitResults","kitThumb","kitPlacement"].includes(data.type)) {palette?.(data);return;}
   if (data.type==="kitSelected") {
     selectObject(data.id,false);
@@ -1450,6 +1512,10 @@ window.addEventListener("message", ({ data }) => {
     appearanceLabel.hidden = appearanceSelect.hidden = !data.appearances.length;
     return;
   }
+  if (data.type==="shotUpdate") {
+    if (model && data.version===streamVersion) shots.update(data.shots,model.position);
+    return;
+  }
   if (data.type === "entityScene") {
     if (data.version!==undefined && streamVersion!==undefined && data.version!==streamVersion) return;
     if (stream) Object.assign(data.scene,{geometry:stream.geometry,textures:stream.textures});
@@ -1474,7 +1540,10 @@ window.addEventListener("message", ({ data }) => {
       digests:applied && retained ? [...retained.cachedGeometry.keys(),...retained.cachedTextures.keys()] : []});
     if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
       report(!!applied);
-      if (applied && data.version===streamVersion) editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
+      if (applied && data.version===streamVersion) {
+        editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
+        shots.update(data.shots,model.position);
+      }
     });
     else { document.body.classList.remove("loading"); status.textContent = "The entity preview needs WebGL 2."; report(false); }
     return;

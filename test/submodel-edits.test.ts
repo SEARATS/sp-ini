@@ -72,3 +72,14 @@ test("each gesture is one step and changing direction clears redo",()=>{
   assert.equal(history.step(moved,true),undefined);
   assert.deepEqual(history.step(moved,false).rotation,[0,0,0]);
 });
+
+test("color-only gestures support undo and redo",()=>{
+  const history=new TransformHistory();
+  const draft:Pick<EntityPart,"position"|"rotation"|"scale"> & {color:string}={position:[0,0,0],rotation:[0,0,0],scale:[1,1,1],color:"#ff0000"};
+  history.begin(draft);
+  draft.color="#0044ff";
+  history.finish(draft);
+  const original=history.step(draft,false);
+  assert.equal(original.color,"#ff0000");
+  assert.equal(history.step(original,true).color,draft.color);
+});

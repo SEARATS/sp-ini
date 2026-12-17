@@ -19,6 +19,7 @@
   ],
   "main": "./dist/extension.js",
   "activationEvents": [
+    "workspaceContains:.sp-ini-launch",
     "onWebviewPanel:seapower-ini.adjustImports",
     "onWebviewPanel:seapower-ini.codeMods",
     "onWebviewPanel:seapower-ini.missingRules",
@@ -28,6 +29,7 @@
     "workspaceContains:**/*.[mM][aA][tT]"
   ],
   "contributes": {
+    "mcpServerDefinitionProviders": [{ "id": "seapower-ini.language", "label": "Sea Power INI" }],
     "languages": [
       {
         "id": "seapower-ini",
@@ -215,6 +217,30 @@
         "category": "Sea Power INI"
       },
       {
+        "command": "seapower-ini.openLocalMod",
+        "category": "Sea Power INI",
+        "title": "Open Local Mod…",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
+        "command": "seapower-ini.createLocalMod",
+        "category": "Sea Power INI",
+        "title": "Create Local Mod…",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
+        "command": "seapower-ini.newScreenshotPlan",
+        "category": "Sea Power INI",
+        "title": "New Screenshot INI",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
+        "command": "seapower-ini.bakeScreenshots",
+        "category": "Sea Power INI",
+        "title": "Bake Screenshots in Game…",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
         "command": "seapower-ini.openInGame",
         "category": "Sea Power INI",
         "title": "Open in Game",
@@ -225,6 +251,16 @@
         "title": "Open Collider Fit",
         "category": "Sea Power INI",
         "icon": "$(package)"
+      },
+      {
+        "command": "seapower-ini.startPreviewMcp",
+        "title": "Start Preview MCP and Copy Configuration",
+        "category": "Sea Power INI"
+      },
+      {
+        "command": "seapower-ini.stopPreviewMcp",
+        "title": "Stop Preview MCP",
+        "category": "Sea Power INI"
       },
       {
         "command": "seapower-ini.previewEntity",
@@ -252,6 +288,7 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i","group":"seapower@2"},
         { "command": "seapower-ini.normalizeMeshes", "when": "editorLangId == seapower-ini && !editorReadonly && editorTextFocus", "group": "seapower@1" },
         { "command": "seapower-ini.replaceCollider", "when": "editorLangId == seapower-ini && !editorReadonly && seapowerIni.hasColliderFit", "group": "seapower@1" },
         { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
@@ -292,6 +329,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
@@ -535,11 +573,16 @@
           "default": 256,
           "description": "Disk space in MiB for cached texture previews. Set to 0 to disable this cache."
         },
+        "seapowerIni.showModPicker": {
+          "type": "boolean",
+          "default": true,
+          "description": "Offer to open or create a local mod when SP.ini starts in the Sea Power Mods folder."
+        },
         "seapowerIni.gameCliPath": {
           "type": "string",
           "scope": "machine",
           "default": "",
-          "description": "Absolute path to seapower-cli.exe for Open in Game. Requires a running Sea Power Game Bridge."
+          "description": "Absolute path to seapower-cli.exe for Open in Game and Bake Screenshots in Game. Requires a running Sea Power Game Bridge."
         },
         "seapowerIni.blenderPath": {
           "type": "string",
@@ -1776,6 +1819,12 @@
           "default": 4,
           "description": "Maximum fractional digits for generated INI transforms. Editor hints highlight numeric values exceeding this precision."
         },
+        "seapowerIni.mcp.enabled": {
+          "type": "boolean",
+          "default": true,
+          "scope": "application",
+          "description": "Offer a local read-only MCP server per trusted workspace folder. An AI client can read saved project INI information, diagnostics and proposed edits. Game and Workshop imports are excluded."
+        },
         "seapowerIni.unitHints.enabled": {
           "type": "boolean",
           "default": true,
@@ -2132,6 +2181,7 @@
     "typecheck": "tsc --noEmit"
   },
   "devDependencies": {
+    "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "2.6.2",
     "@types/node": "^22.20.5",
     "@types/pngjs": "^6.0.5",
@@ -2145,11 +2195,13 @@
     "ovsx": "1.5.0",
     "pngjs": "7.0.0",
     "three": "0.187.0",
+    "three-mesh-bvh": "0.9.8",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12",
-    "yaml": "^2.9.1"
+    "yaml": "^2.9.1",
+    "zod": "^4.6.7"
   }
 }

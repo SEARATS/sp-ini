@@ -98,6 +98,8 @@ body.entity {
 .entity #outline > summary::after { content: "\eab6"; font: 16px codicon; margin-left: auto; }
 .entity #outline[open] > summary::after { content: "\eab7"; }
 .entity #entity-pickers:not([hidden]) { gap: 7px 10px; margin: 12px 0 6px; }
+.entity #camera-filter { grid-column:1 / -1; }
+.entity.shot-plan :is(#open-unit-card,#open-collider-fit,#model-tools) { display:none; }
 .entity :is(select,button,input[type=search]) {
   font: inherit;
   box-sizing: border-box;
@@ -262,3 +264,12 @@ canvas.placing { cursor:crosshair; }
   box-shadow:0 0 0 1px #000b,inset 0 0 0 1px #0009;
 }
 body.presenting #my-kit { display:none; }
+
+#edit-color { margin-top: 10px; padding-top: 9px; border-top: 1px solid var(--line); }
+#edit-color > div { display: flex; align-items: center; gap: 7px; }
+#edit-color input { box-sizing: border-box; height: 26px; border: 1px solid var(--input-border); border-radius: var(--control-radius); background: var(--vscode-input-background); color: var(--vscode-input-foreground); }
+#part-tint { padding: 1px; cursor: pointer; flex: 1; }
+#part-hex { width: 9ch; font-family: var(--vscode-editor-font-family); }
+#edit-color input:invalid { border-color: var(--vscode-inputValidation-errorBorder); }
+#edit-color small { display: block; margin-top: 5px; color: var(--muted); }
+#edit-note:empty, #edit-color small:empty { display: none; }

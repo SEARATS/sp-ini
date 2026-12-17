@@ -1,12 +1,14 @@
 import {randomBytes} from "node:crypto";
 import * as vscode from "vscode";
 import type {PreviewRequest} from "./entity-selection";
+import type {AircraftMatch} from "./aircraft-loadouts";
 import type {unitCard} from "./unit-card";
 
 type ResolvedCard=Exclude<Awaited<ReturnType<typeof unitCard>>,{error:string}>;
 type CardSelection=Pick<PreviewRequest,"entity"|"appearance">;
 type RequestCard=(request:PreviewRequest,token:vscode.CancellationToken)=>Promise<Awaited<ReturnType<typeof unitCard>>>;
-export function registerUnitCard(context:vscode.ExtensionContext, request:RequestCard, indexed:vscode.Event<void>) {
+export function registerUnitCard(context:vscode.ExtensionContext, request:RequestCard, indexed:vscode.Event<void>,
+    findAircraft:(id:string,token:vscode.CancellationToken)=>Promise<AircraftMatch[]>) {
   const view="seapower-ini.card", dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const cards=new Map<string,{panel:vscode.WebviewPanel;show:(doc:vscode.TextDocument,selection?:CardSelection)=>void}>();
   const open=vscode.commands.registerCommand("seapower-ini.previewUnitCard",async (resource?:vscode.Uri,selection?:CardSelection)=>{
@@ -24,7 +26,7 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       let entity=selection?.entity,appearance=selection?.appearance,ready=false,timer:NodeJS.Timeout,pending:vscode.CancellationTokenSource;
       let current=document, topics:ResolvedCard["topics"]={}, revision=0;
       const history:{doc:vscode.TextDocument;entity:string;appearance:string;tab:string}[]=[];
-      let restoreTab:string;
+      let restoreTab:string,checkingAircraft=false;
       cards.set(key,{panel,show(doc,next) {
         panel.reveal();
         if (!next && current===doc) return;
@@ -50,6 +52,32 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
         }
       }
       const messages=web.onDidReceiveMessage(async message=>{
+        if (message.type==="compatibility") {
+          if (message.revision!==revision || !Object.hasOwn(topics,message.topic)) return;
+          const topic=topics[message.topic],token=pending?.token;
+          if (!topic.analysis || !token || token.isCancellationRequested) return;
+          checkingAircraft=true;
+          const reply=(result:{matches?:AircraftMatch[];error?:string})=>{
+            if (!token.isCancellationRequested && revision===message.revision)
+              void web.postMessage({type:"compatibility",topic:message.topic,revision,...result});
+          };
+          try {reply({matches:await findAircraft(topic.id,token)});}
+          catch(error) {reply({error:error.message});}
+          return;
+        }
+        if (message.type==="definition") {
+          if (message.revision!==revision || !Object.hasOwn(topics,message.topic) || !Number.isInteger(message.index)) return;
+          const file=topics[message.topic].analysis?.files[message.index];
+          if (!file) return;
+          try {
+            const target=await vscode.workspace.openTextDocument(vscode.Uri.parse(file.uri));
+            if (message.revision!==revision) return;
+            const viewColumn=vscode.window.visibleTextEditors.find(e=>e.document===target)?.viewColumn ||
+              vscode.window.tabGroups.all.find(g=>g.viewColumn!==panel.viewColumn)?.viewColumn || vscode.ViewColumn.Beside;
+            await vscode.window.showTextDocument(target,{viewColumn,preview:true});
+          } catch(error) {void vscode.window.showWarningMessage("Could not open the definition. "+error.message);}
+          return;
+        }
         if (message.type==="source" || message.type==="aircraft") {
           if (message.revision!==revision || !Object.hasOwn(topics,message.topic)) return;
           const topic=topics[message.topic];
@@ -89,7 +117,8 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
         if (!event.contentChanges.length) return;
         const changed=event.document.uri.toString();
         if (current.uri.toString()===changed) current=event.document;
-        else if (!Object.values(topics).some(t=>t.source?.uri===changed)) return;
+        else if (!(checkingAircraft && /\/aircraft\/[^/]+\.ini$/i.test(changed)) &&
+          !Object.values(topics).some(t=>t.source?.uri===changed || t.analysis?.files.some(f=>f.uri===changed))) return;
         cancel(); timer=setTimeout(update,250);
       });
       const index=indexed(()=>void update());
@@ -125,6 +154,12 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       #mount-list{margin-top:12px}#description{margin:10px 0 0;white-space:pre-line}
       .entry-link,.back{appearance:none;font:inherit;text-align:left;background:none;border:0;padding:0;color:var(--vscode-textLink-foreground);cursor:pointer}
       .entry-link{color:#bbd6ea}.entry-link:hover,.entry-link:focus-visible,.back:hover{text-decoration:underline}
+      #entry details{margin-top:14px;border-top:1px solid #53565b;padding-top:10px}
+      #entry summary{font-weight:600;cursor:pointer}
+      #entry ul{list-style:none;margin:8px 0;padding:0}
+      #entry li{margin:6px 0;overflow-wrap:anywhere}
+      #entry li button{display:block;max-width:100%;overflow-wrap:anywhere}
+      #entry li span{display:block;color:#c0c5cc;font-size:12px}
       .back{margin:6px 8px}#entry{background:#2b2d30;padding:10px}#entry p{white-space:pre-line}#entry-facts>div{display:flex;gap:12px;margin:6px 0}#entry-source{margin-top:10px}
       #reach{margin-bottom:14px}#reach small{margin-left:6px;color:#afb3b7;font-size:11px;font-weight:400}.reach-row{display:grid;grid-template-columns:minmax(84px,130px) minmax(50px,280px) auto;align-items:center;gap:8px;margin:4px 0}
       progress{appearance:none;width:100%;height:10px;border:0;background:#1f2022}
@@ -133,7 +168,14 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       @container(max-width:420px){.identity{grid-template-columns:auto minmax(0,1fr)}figure{grid-column:1/-1;grid-row:2}.names{grid-column:2;grid-row:1}}
       @media(forced-colors:active){[role=tab][aria-selected=true]{border-top:2px solid Highlight}}
       </style></head><body><main><nav hidden><label>Unit<select id="entity"></select></label><label><span id="appearance-label"></span><select id="appearance"></select></label></nav>
-      <button class="back" id="back-unit" hidden>Back to unit</button><section id="entry" hidden><button class="back" id="back-entry">Back</button><h2 id="entry-title"></h2><p id="entry-kind"></p><p id="entry-description"></p><dl id="entry-facts"></dl><button class="entry-link" id="entry-source">Open source INI</button></section><p role="status">Loading unit card…</p><article hidden aria-label="Unit Reference"><header>Unit Reference</header>
+      <button class="back" id="back-unit" hidden>Back to unit</button><section id="entry" hidden><button class="back" id="back-entry">Back</button><h2 id="entry-title"></h2><p id="entry-kind"></p><p id="entry-description"></p><dl id="entry-facts"></dl><button class="entry-link" id="entry-source">Open source INI</button>
+        <details id="definition" hidden><summary>Definition analysis</summary>
+          <p id="definition-counts"></p><ul id="definition-files"></ul>
+        </details>
+        <details id="compatibility" hidden><summary>Aircraft and loadouts</summary>
+          <p id="compatibility-note" aria-live="polite"></p><ul id="compatibility-list"></ul>
+        </details>
+      </section><p role="status">Loading unit card…</p><article hidden aria-label="Unit Reference"><header>Unit Reference</header>
       <div class="identity"><div><img id="flag" alt=""><span id="nation" hidden></span></div>
       <figure><img id="profile" alt=""><div id="missing">No profile artwork found.</div></figure>
       <div class="names"><h1></h1><div id="classification"></div><span id="service" hidden></span></div></div><dl id="facts"></dl>

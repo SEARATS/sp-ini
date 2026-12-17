@@ -1,3 +1,4 @@
+import {materialSlot,paintedMaterial,stockPaint,stockTemplate} from "../src/material-paint";
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
@@ -21,4 +22,43 @@ test("per-material tints preserve shared pixels and respect shader alpha",()=>{
   assert.deepEqual(paint("Transparent","_BaseColor=Color,{*}80FFFF80\n_Color=Color,black"),[100,120,60,64]);
   assert.deepEqual(paint("Cutout","_Color=Color,{*}FFF4"),[200,120,60,0]);
   assert.deepEqual([...source.data],[200,120,60,128]);
+});
+
+test("applying RGB preserves texture paths, alpha, comments and line endings",()=>{
+  const source="[Properties]\r\n_BaseColor=Color,{*}FF000080 ; keep\r\n_Color=Color,red\r\n[Textures]\r\n_MainTex=ribs.png\r\n";
+  assert.equal(paintedMaterial(source,"#0044ff"),source.replace("FF000080","0044FF80"));
+  assert.match(paintedMaterial("[Shader]\nPath=Standard","#123456"),/\[Properties\]\n_Color=Color,\{\*\}123456/);
+  assert.throws(()=>paintedMaterial(source,"red"));
+  assert.throws(()=>paintedMaterial("[Properties]\n_Color=Color,red\n_Color=Color,blue","#000000"));
+});
+
+test("paint selects the explicit root or part material and its local folder",()=>{
+  const text="[Models]\nResourcesMaterial=base.ini\nResourcesMaterialFolder=body\n[Cab]\nMaterial=cab.ini\nResourcesMaterialFolder=trim";
+  const root=materialSlot(text,{uri:"",line:0,header:"Models"});
+  const cab=materialSlot(text,{uri:"",line:3,header:"Cab"});
+  assert.deepEqual([root.entry.value,root.folder,cab.entry.value,cab.folder],["base.ini","body","cab.ini","trim"]);
+  assert.throws(()=>materialSlot(text+"\nMaterial=other.ini",{uri:"",line:3,header:"Cab"}));
+});
+
+test("live tint preserves all three source channels for later recoloring",()=>{
+  const source={width:1,height:1,data:Buffer.from([200,120,60,128])};
+  const map=diffusePreview(source,parse("[Properties]\n_Color=Color,red"),true,true);
+  assert.equal(map.tint,"#ff0000");
+  assert.deepEqual([...map.data],[200,120,60,255]);
+  assert.equal(source.data[3],128);
+});
+
+test("vanilla painting writes only a tint, shader and verified texture paths",()=>{
+  const shader="Marmoset/Self-Illumin/Bumped Specular IBL";
+  const references={_MainTex:"aircraft/jet/body",_BumpMap:"aircraft/jet/nm",_SpecTex:"aircraft/jet/spec",_Illum:"aircraft/jet/em"};
+  const material={shader,references,maps:{_MainTex:{png:"private pixels"}},floats:{_SpecInt:2}};
+  const text=paintedMaterial(stockTemplate(stockPaint(material)),"#cc1234");
+  assert.deepEqual(text.trim().split("\n").filter(Boolean),["[Shader]","Path="+shader,"[Textures]",
+    "_MainTex=aircraft/jet/body","_BumpMap=aircraft/jet/nm","_SpecTex=aircraft/jet/spec","_Illum=aircraft/jet/em",
+    "[Properties]","_Color=Color,{*}CC1234"]);
+  assert.equal(stockPaint({shader}),undefined);
+  assert.equal(stockPaint({shader:"unknown",references}),undefined);
+  for(const path of ["../body","body\n[Other]","/absolute","foo;bar",""]) {
+    assert.equal(stockPaint({shader,references:{_MainTex:path}}),undefined);
+  }
 });
