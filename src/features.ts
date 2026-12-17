@@ -1,3 +1,4 @@
+import {bearingRanges} from "./system-arcs";
 import {rootScaleCode} from "./main-mesh";
 import { exportPrecision } from "./export-precision";
 import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscode-languageserver/node";
@@ -200,6 +201,16 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     if (/[{}]/.test(key.value)) continue;
     const report = (code, severity, message, start = key.valueStart, end = start + key.value.length) =>
       result.push({ range: span(key.line, start, end), severity, source: "Sea Power INI", code, message });
+    if (group==="aircraft" && /^FiringArcs$/i.test(key.name) && /^WeaponSystem\d+(?:_.+)?$/i.test(key.section?.name)) {
+      // The preview parser substitutes zero for invalid angles. Skip incomplete edits.
+      const valid=key.value.split("|").every(item=>{
+        const pair=item.split(",");
+        return pair.length===2 && pair.every(part=>part.trim() && Number.isFinite(Number(part)));
+      });
+      if (valid && bearingRanges(key.value).some(([start,end])=>end>start && end-start<5))
+        report("narrow-aircraft-firing-arc", DiagnosticSeverity.Hint,
+          "This aircraft weapon has a firing arc narrower than 5°. Check the intended horizontal coverage.");
+    }
     if (/^models$/i.test(key.section?.name ?? "") && /^scale$/i.test(key.name) &&
         !["ammunition","biologic"].includes(group)) {
       report(rootScaleCode, DiagnosticSeverity.Warning,
