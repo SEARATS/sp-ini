@@ -1,12 +1,14 @@
 import {randomBytes} from "node:crypto";
 import * as vscode from "vscode";
 import type {PreviewRequest} from "./entity-selection";
+import type {AircraftMatch} from "./aircraft-loadouts";
 import type {unitCard} from "./unit-card";
 
 type ResolvedCard=Exclude<Awaited<ReturnType<typeof unitCard>>,{error:string}>;
 type CardSelection=Pick<PreviewRequest,"entity"|"appearance">;
 type RequestCard=(request:PreviewRequest,token:vscode.CancellationToken)=>Promise<Awaited<ReturnType<typeof unitCard>>>;
-export function registerUnitCard(context:vscode.ExtensionContext, request:RequestCard, indexed:vscode.Event<void>) {
+export function registerUnitCard(context:vscode.ExtensionContext, request:RequestCard, indexed:vscode.Event<void>,
+    findAircraft:(id:string,token:vscode.CancellationToken)=>Promise<AircraftMatch[]>) {
   const view="seapower-ini.card", dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const cards=new Map<string,{panel:vscode.WebviewPanel;show:(doc:vscode.TextDocument,selection?:CardSelection)=>void}>();
   const open=vscode.commands.registerCommand("seapower-ini.previewUnitCard",async (resource?:vscode.Uri,selection?:CardSelection)=>{
@@ -24,7 +26,7 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       let entity=selection?.entity,appearance=selection?.appearance,ready=false,timer:NodeJS.Timeout,pending:vscode.CancellationTokenSource;
       let current=document, topics:ResolvedCard["topics"]={}, revision=0;
       const history:{doc:vscode.TextDocument;entity:string;appearance:string;tab:string}[]=[];
-      let restoreTab:string;
+      let restoreTab:string,checkingAircraft=false;
       cards.set(key,{panel,show(doc,next) {
         panel.reveal();
         if (!next && current===doc) return;
@@ -50,6 +52,19 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
         }
       }
       const messages=web.onDidReceiveMessage(async message=>{
+        if (message.type==="compatibility") {
+          if (message.revision!==revision || !Object.hasOwn(topics,message.topic)) return;
+          const topic=topics[message.topic],token=pending?.token;
+          if (!topic.analysis || !token || token.isCancellationRequested) return;
+          checkingAircraft=true;
+          const reply=(result:{matches?:AircraftMatch[];error?:string})=>{
+            if (!token.isCancellationRequested && revision===message.revision)
+              void web.postMessage({type:"compatibility",topic:message.topic,revision,...result});
+          };
+          try {reply({matches:await findAircraft(topic.id,token)});}
+          catch(error) {reply({error:error.message});}
+          return;
+        }
         if (message.type==="definition") {
           if (message.revision!==revision || !Object.hasOwn(topics,message.topic) || !Number.isInteger(message.index)) return;
           const file=topics[message.topic].analysis?.files[message.index];
@@ -102,7 +117,8 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
         if (!event.contentChanges.length) return;
         const changed=event.document.uri.toString();
         if (current.uri.toString()===changed) current=event.document;
-        else if (!Object.values(topics).some(t=>t.source?.uri===changed || t.analysis?.files.some(f=>f.uri===changed))) return;
+        else if (!(checkingAircraft && /\/aircraft\/[^/]+\.ini$/i.test(changed)) &&
+          !Object.values(topics).some(t=>t.source?.uri===changed || t.analysis?.files.some(f=>f.uri===changed))) return;
         cancel(); timer=setTimeout(update,250);
       });
       const index=indexed(()=>void update());
@@ -155,6 +171,9 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       <button class="back" id="back-unit" hidden>Back to unit</button><section id="entry" hidden><button class="back" id="back-entry">Back</button><h2 id="entry-title"></h2><p id="entry-kind"></p><p id="entry-description"></p><dl id="entry-facts"></dl><button class="entry-link" id="entry-source">Open source INI</button>
         <details id="definition" hidden><summary>Definition analysis</summary>
           <p id="definition-counts"></p><ul id="definition-files"></ul>
+        </details>
+        <details id="compatibility" hidden><summary>Aircraft and loadouts</summary>
+          <p id="compatibility-note" aria-live="polite"></p><ul id="compatibility-list"></ul>
         </details>
       </section><p role="status">Loading unit card…</p><article hidden aria-label="Unit Reference"><header>Unit Reference</header>
       <div class="identity"><div><img id="flag" alt=""><span id="nation" hidden></span></div>
