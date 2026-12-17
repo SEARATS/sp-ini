@@ -47,6 +47,7 @@ export interface EntityPart {
   collider: boolean; primitive?: "box" | "sphere"; visible: boolean;
   position: Vector; rotation: Vector; scale: Vector;
   source?: IniSource; meshName?: string; materialName?: string;
+  paint?: {color:string; uri?:string; stock?:{shader:string; references:Record<string,string>}};
   missingDiffuse?: boolean;
   inheritedKeys?:boolean;
   castShadows?:boolean;
@@ -76,7 +77,7 @@ export type EntityChunk =
   | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
 export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving";message?:string} |
-  {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;modelSources:import("./entity-resources").ModelSourceChoice[]}};
+  {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;loadouts?:{id:string;label:string}[];modelSources:import("./entity-resources").ModelSourceChoice[]}};
 export {field};
 export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
 

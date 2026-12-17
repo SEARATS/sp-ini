@@ -9,13 +9,18 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 export type StockReuse=Record<string,{topology:string;triangles:number;exact?:string}|null>;
-type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
+type StockMaterial = { shader: string, references?:Record<string,string>, floats: Record<string,number>, maps: Record<string, StockImage> };
 export interface StockMeshNode {
   path:string; name:string; parent:number; drawable:boolean;
   position:[number,number,number]; scale:[number,number,number]; quaternion:[number,number,number,number];
 }
 export function stockMeshNode(nodes:StockMeshNode[],name:string) {
   return nodes.find(node=>node.path===name) ?? (nodes[0]?.name===name ? nodes[0] : undefined);
+}
+// Instantiated meshes keep their world scale when parented. An explicit
+// INI Scale is local and bypasses this conversion.
+export function localMeshScale(scale:StockMeshNode["scale"],parent:StockMeshNode["scale"]) {
+  return scale.map((v,i)=>parent[i] ? v/parent[i] : v) as StockMeshNode["scale"];
 }
 // Keep a hierarchy for the duration of a build, even if geometry reads evict it
 // from the stock reader's small request cache.
@@ -27,6 +32,12 @@ export function stockHierarchies(stock:StockAssets) {
   };
 }
 type StockTypes = { MeshReuse:StockReuse, MeshInventoryPage:{models:StockTypes["MeshInventory"];total:number;next:number|null}, MeshGeometry:{positions:string;uvs:string;normals?:string}, MaterialDiffuse:StockMaterial, MeshHierarchy:StockMeshNode[], MeshInventory:Record<string,{root:string;sizes:Record<string,number|null>;simple?:Record<string,true|string>;shapes?:Record<string,[string,number[],number?,string?]>}>, MeshSurface:{shaders?:Pick<StockMaterial,"shader"|"floats">[];images:(StockImage|null)[];counts:number[]}, MeshExists:boolean, MeshOwners:string[], Mesh: {obj: string}, Material: StockMaterial, Texture2D: StockImage, ResourceTexture: StockImage, ParticlePrefab:ParticleSystemData[] };
+
+const previewVersions:Partial<Record<keyof StockTypes,string>>={
+  MeshInventoryPage:"stock-inventory-page-v3",MeshInventory:"stock-inventory-v5",
+  MeshSurface:"stock-surface-v3",MaterialDiffuse:"stock-material-v3",
+  MeshHierarchy:"stock-preview-v2",MeshGeometry:"stock-preview-v2"
+};
 
 export class StockAssets {
   directory?: string;
@@ -87,8 +98,13 @@ export class StockAssets {
           child.stdin.write(JSON.stringify({id,kind,name,scope})+"\n");
         });
       };
-      const persist=this.previewCache && ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
-      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventoryPage"?"stock-inventory-page-v3":kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":kind==="MaterialDiffuse"?"stock-material-v2":"stock-preview-v1",stamp,key],read) : read();
+      // Direct texture overrides otherwise start the archive reader even
+      // when every mesh and material on the page is already cached.
+      const cache=["MaterialDiffuse","MeshSurface","Texture2D","ResourceTexture"].includes(kind)
+        ? this.previewCache?.textures
+        : ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MeshExists"].includes(kind)
+          ? this.previewCache?.meshes : undefined;
+      const result=cache ? cache.get([previewVersions[kind]??"stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
       if (kind==="MeshInventoryPage") void result.then(value=>{

@@ -1,6 +1,10 @@
+import {addMaterialEdit} from "./material-paint-ui";
+import {registerPreviewMcp} from "./preview-mcp-host";
+import type {LivePreview} from "./preview-mcp";
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
 import {isMaterialPreview} from "./visual-preview";
+import {screenshotViews,shotUnits,unitCameras,type ShotView} from "./screenshot-views";
 import {kitInsertion} from "./kit-insert";
 import type {KitHit} from "./kit-assembly-search";
 import type {PlacedMember} from "./kit-assembly-placement";
@@ -44,6 +48,9 @@ function openSourceBeside(document, column) {
 function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIndexChanged: vscode.Event<void>, resolveMaterials, reloadModels: vscode.Event<void>,
   serverRequest:<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>) {
   const dist = vscode.Uri.joinPath(context.extensionUri, "dist");
+  const live=new Map<string,LivePreview>();
+  let nextPreview=0;
+  context.subscriptions.push(registerPreviewMcp(context,live));
   const looseColorChanged = new vscode.EventEmitter<void>();
   context.subscriptions.push(looseColorChanged);
   let looseColor: MissingTextureColor;
@@ -90,7 +97,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
     const updateModelTags = showViewer(panel, document.uri);
     pair();
   }
-  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening model…", fitPage = false) {
+  function showViewer(panel: vscode.WebviewPanel, uri: vscode.Uri, loading = "Opening model…", fitPage = false, shotPlan = false) {
     const colorKey = "seapowerIni.missingTextureColor";
     const hasProject = () => !!(vscode.workspace.workspaceFolders?.length || vscode.workspace.workspaceFile);
     const sendColor = () => panel.webview.postMessage({type:"missingTextureColor", project:hasProject(),
@@ -228,7 +235,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       ${Object.entries(previewColors).map(([name,color])=>`.row.${name} { color:${color}; }`).join("\n")}
       select { color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background); }
       button { color:var(--vscode-button-foreground); background:var(--vscode-button-background); border:0; padding:5px 10px; cursor:pointer; }
-      </style><link nonce="${nonce}" rel="stylesheet" href="${theme}"></head><body class="${entityView ? "entity loading" : ""}">
+      </style><link nonce="${nonce}" rel="stylesheet" href="${theme}"></head><body class="${entityView ? "entity loading" : ""}${shotPlan ? " shot-plan" : ""}">
       <canvas aria-label="3D model"></canvas><aside><div id="arc-values" hidden></div><div id="flight-activity" hidden></div><button hidden><i class="codicon codicon-screen-full" aria-hidden="true"></i>Fit model</button>${entityView && !fitPage ? '<button id="open-collider-fit"><i class="codicon codicon-package" aria-hidden="true"></i>Collider fit</button> <button id="open-unit-card"><i class="codicon codicon-book" aria-hidden="true"></i>Unit Card</button>' : ""} <span role="status">${loading}</span></aside>
       ${fitPage ? `<section id="collider-fit" aria-label="Collider fit">
           <h2>Collider fit</h2>
@@ -260,7 +267,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           </div>
       </section>` : ""}
       ${entityView && !fitPage ? `<div id="model-tools"><section id="transform" hidden aria-label="Transform editor">
-        <button id="edit-part" aria-pressed="false"><i class="codicon codicon-edit"></i>Edit transforms</button>
+        <button id="edit-part" aria-pressed="false"><i class="codicon codicon-edit"></i>Edit parts</button>
         <div id="edit-panel" hidden>
           <select id="edit-target" aria-label="Submodel or collider"></select>
           <div id="edit-camera">
@@ -273,6 +280,10 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             <button data-tool="scale" aria-pressed="false" aria-keyshortcuts="R">Scale <kbd>R</kbd></button>
           </div>
           <div id="edit-values"></div>
+          <div id="edit-color" hidden>
+            <div><label for="part-tint">Color</label><input type="color" id="part-tint"><input type="text" id="part-hex" aria-label="Hex color" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required spellcheck="false"></div>
+            <small></small>
+          </div>
           <div id="mirror-controls"><select id="mirror-axis" aria-label="Mirror across parent-local plane">
             <option value="">Mirror preview…</option><option value="0">X · YZ plane</option>
             <option value="1">Y · XZ plane</option><option value="2">Z · XY plane</option>
@@ -322,6 +333,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select></div>
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
       <div class="render-controls" hidden><label><input id="objects" type="checkbox" aria-label="Show object markers" checked>Object markers</label></div>
+      <div id="camera-filter" hidden><label><input id="show-cameras" type="checkbox" checked>Show cameras</label></div>
       <div id="arc-filter" hidden><label><input id="arcs" type="checkbox" checked>System arcs</label></div>
       <div id="deckZones-filter" hidden><label><input id="deckZones" type="checkbox" checked>Deck zones</label></div>
       <div id="taxiPaths-filter" hidden><label><input id="taxiPaths" type="checkbox" checked>Deck taxi paths</label></div>
@@ -487,6 +499,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       const panels=fitPage ? fitPagePanels : renderedPanels;
       let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string;
       let modelSources:Record<string,string> = {};
+      let shotPlan:{views:ShotView[];standalone:boolean}={views:[],standalone:false};
       let historyBusy=false;
       let resolvedParts:EntityScene["parts"]=[];
       let editVersion=-1, editable=new Map<string,IniSource>();
@@ -510,7 +523,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         watched.set(uri,()=>unwatchFile(file,change));
       }
       const stagedSources=new Map<number,Map<string,IniSource>>();
-      function cancel() { pending?.cancel(); pending?.dispose(); pending = undefined; clearTimeout(timer); }
+      function cancel() { pending?.cancel(); pending?.dispose(); pending = undefined; clearTimeout(timer); timer=undefined; }
       async function reveal(id: string) {
         const source=sources.get(id);
         if (!source) return;
@@ -528,6 +541,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         await vscode.window.showTextDocument(doc,{selection,viewColumn:column,preview:true});
       }
       async function update() {
+        awaitingMaterialIndex=false;
         quickEdit=undefined;
         cancel();
         const source = pending = new vscode.CancellationTokenSource();
@@ -535,13 +549,23 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         const version=++serial, documentVersion=document.version;
         editable.clear();
         const checkLods=vscode.workspace.getConfiguration(undefined,document.uri).get<boolean>(lodSetting,false);
-        const request = {uri:document.uri.toString(),text:document.getText(),entity,appearance,loadout,modelSources,
+        const text=document.getText();
+        const previous=unitCameras(shotPlan.views,entity)[0];
+        shotPlan=screenshotViews(fitPage ? "" : text);
+        const units=shotUnits(shotPlan.views);
+        const unit=units.find(id=>id===entity) ?? units[0];
+        const views=shotPlan.standalone ? unitCameras(shotPlan.views,unit) : shotPlan.views;
+        const shot=views[0];
+        if (shotPlan.standalone && previous && (previous.unit!==shot?.unit || previous.variant!==shot?.variant)) appearance=undefined;
+        const request = {uri:document.uri.toString(),text,entity,appearance,loadout,modelSources,
+          shotUnit:shotPlan.standalone ? shot?.unit : undefined,shotVariant:shot?.variant,
           render:true,streamChoices:true,knownAssets,checkLods};
         // Only an acknowledged render can supply assets for the next request.
         knownAssets=[];
         try {
           const parts=!resolvedParts.length ? localColliderParts(request.text) : undefined;
           await panel.webview.postMessage({type:"entityLoading",version,parts});
+          if (shotPlan.standalone && !shot) throw Error("Set Unit and valid camera values in a [Screenshot.name] section.");
           if (token.isCancellationRequested) return;
           let posted = Promise.resolve();
           const scene: EntityScene = await entityRequest(request,token,(chunk:import("./entity-model").EntityProgress)=>{
@@ -551,9 +575,11 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               if (token.isCancellationRequested) return;
               if (chunk.kind==="choices") {
                 const {choices}=chunk;
+                loadoutIds=choices.loadouts?.map(c=>c.id) ?? [];
                 entity=choices.entity; appearance=choices.appearance; loadout=choices.loadout;
                 modelSources=Object.fromEntries(choices.modelSources.filter(c=>c.selected).map(c=>[c.key,c.selected]));
-                await panel.webview.postMessage({type:"entityChoices",...choices,version});
+                const menu=shotPlan.standalone ? {entities:units.map(id=>({id,label:id}))} : {};
+                await panel.webview.postMessage({type:"entityChoices",...choices,...menu,version});
               } else if (chunk.kind==="resolving") {
                 await panel.webview.postMessage({type:"entityResolving",version,message:chunk.message});
               } else await panel.webview.postMessage({type:"entityChunk",version,entity,chunk});
@@ -566,12 +592,16 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           for (const part of [...scene.parts,...(scene.objects || []),...(scene.particles || [])]) if (part.source) next.set(part.id,part.source);
           scene.notes?.forEach((note,i)=>note.links.forEach((link,j)=>next.set("note:"+i+":"+j,link.source)));
           stagedSources.set(version,next);
-          const parsed=fitPage || referenceLocked(document.uri) ? undefined : parse(request.text);
+          const parsed=fitPage || shotPlan.standalone || referenceLocked(document.uri) ? undefined : parse(request.text);
           editable=parsed ? editableSections(parsed,request.uri,scene.parts) : new Map();
+          const root=scene.parts.find(p=>p.id==="models" && p.paint && p.source?.uri===request.uri);
+          if (parsed && root && root.source.header.toLowerCase()==="models" &&
+              parsed.sections.filter(s=>/^models$/i.test(s.name)).length===1) editable.set(root.id,root.source);
           if (parsed && editable.size && !loadout && !checkLods) quickEdit=transformLines(parsed,scene,editable);
           resolvedParts=scene.parts;
           editVersion=documentVersion;
-          if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,editable:[...editable.keys()]})) stagedSources.delete(version);
+          if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,
+            shots:views,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
           if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",version,message:error.message});
         }
@@ -585,11 +615,51 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       const partById=(id:string)=>kitPalette(context).find(p=>p.id===id) ?? libraryMatches.get(id);
       function sendPalette() {
         const items=kitPalette(context).map(({id,mesh,donor})=>({id,mesh,donor}));
-        const enabled=!document.isClosed && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
+        const enabled=!document.isClosed && !shotPlan.standalone && !referenceLocked(document.uri) && /[\\/]vessels[\\/]/i.test(document.uri.fsPath);
         void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.length});
       }
+      let loadoutIds:string[]=[];
+      const previewId=String(++nextPreview);
+      let sequence=0;
+      let reply: (message:{id:number;error?:string;result?:unknown})=>void;
+      const ready=()=>panel.visible && !timer && renderedVersion===serial && editVersion===document.version;
+      if(!fitPage) live.set(previewId,{
+        info:()=>({file:vscode.workspace.asRelativePath(document.uri,true),visible:panel.visible,
+          ready:ready(),entity,loadout,loadouts:loadoutIds}),
+        async run(action) {
+          if(!ready()) throw Error("Wait for the preview to finish rendering.");
+          if(action.type==="parts")
+            return resolvedParts.filter(p=>p.geometry!==undefined && !p.collider)
+              .map(({id,name,parent,meshName,position,rotation,scale})=>({id,name,parent,meshName,position,rotation,scale}));
+          if(action.type==="select"){
+            if(!loadoutIds.includes(action.loadout)) throw Error("Unknown loadout. Check list_previews.");
+            if(loadout!==action.loadout) {
+              loadout=action.loadout;
+              void update();
+            }
+            return {loadout,ready:ready()};
+          }
+          if(reply) throw Error("Another preview request is running.");
+          const version=serial,id=++sequence;
+          return new Promise((resolve,reject)=>{
+            const fail=(error:string)=>reply?.({id,error});
+            const timeout=setTimeout(()=>fail("Preview timed out."),15000);
+            reply=message=>{
+              if(message.id!==id) return;
+              clearTimeout(timeout);
+              reply=undefined;
+              if(message.error) reject(Error(message.error));
+              else if(version!==serial || !ready()) reject(Error("Preview changed. Retry."));
+              else resolve(message.result);
+            };
+            void panel.webview.postMessage({type:"previewQuery",action,version,id})
+              .then(ok=>{if(!ok) fail("Preview is hidden.");},()=>fail("Preview closed."));
+          });
+        }
+      });
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
-      const messages = panel.webview.onDidReceiveMessage(message => {
+      const messages = panel.webview.onDidReceiveMessage(async message => {
+        if(message.type==="previewResult") {reply?.(message);return;}
         if (!fitPage && message.type==="openUnitCard") {
           void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
           return;
@@ -649,7 +719,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           const fail=(message:string)=>{inserted=undefined;sendPalette();void vscode.window.showWarningMessage(message);};
           const hit=partById(message.id);
           const part=!hit ? undefined : "count" in hit ? (prepared?.id===hit.id ? prepared.references : undefined) : hit;
-          if (!part || !panel.active || document.isClosed || referenceLocked(document.uri) ||
+          if (!part || !panel.active || shotPlan.standalone || document.isClosed || referenceLocked(document.uri) ||
               !/[\\/]vessels[\\/]/i.test(document.uri.fsPath) || message.version!==serial ||
               renderedVersion!==serial || editVersion!==document.version) {
             fail("Wait for the current writable vessel preview to finish loading.");return;
@@ -693,10 +763,21 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           }
           try {
             const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+            if (message.id==="models" && (message.mirrorAxis!==undefined || Object.keys(message.patch).length))
+              throw Error("The root model only supports color edits.");
             const changes=message.mirrorAxis===undefined ? transformEdits(document.getText(),source,message.patch,eol) :
               mirrorEdits(document.getText(),source,resolvedParts.find(p=>p.id===message.id),message.mirrorAxis,eol,resolvedParts.map(p=>p.id));
-            if (!changes.length) { void update(); return; }
+            if (!changes.length && !message.color) { void update(); return; }
             const edit=new vscode.WorkspaceEdit();
+            if (message.color) {
+              const part=resolvedParts.find(p=>p.id===message.id);
+              if (!part?.paint || part.collider || message.mirrorAxis!==undefined || typeof message.color!=="string")
+                throw Error("No editable material for this part.");
+              const created=await addMaterialEdit(edit,document,part,message.color);
+              if (message.version!==serial || document.version!==editVersion || document.isClosed || !editable.has(message.id))
+                throw Error("The preview changed. Select the part again.");
+              awaitingMaterialIndex=created;
+            }
             for (const change of changes) edit.replace(document.uri,
               new vscode.Range(change.line,change.start,change.line,change.start+change.length),change.text);
             editVersion=-1;
@@ -741,8 +822,21 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         entity = message.entity; appearance = message.appearance; loadout=message.loadout; modelSources = message.modelSources ?? {};
         void update();
       });
+      let awaitingMaterialIndex=false;
       const edits = vscode.workspace.onDidChangeTextDocument(event=>{
         if (event.document !== document || !event.contentChanges.length) return;
+        // A camera edit in a standalone plan doesn't change the model or its textures.
+        if (shotPlan.standalone && renderedVersion===serial && !timer) {
+          const next=screenshotViews(document.getText());
+          const views=unitCameras(next.views,entity);
+          if (next.standalone && views.length && views[0].variant===unitCameras(shotPlan.views,entity)[0]?.variant &&
+              JSON.stringify(shotUnits(next.views))===JSON.stringify(shotUnits(shotPlan.views))) {
+            shotPlan=next;
+            editVersion=document.version;
+            void panel.webview.postMessage({type:"shotUpdate",version:serial,shots:views});
+            return;
+          }
+        }
         cancel();
         if (quickEdit && renderedVersion===serial && !referenceLocked(document.uri)) {
           const changes=quickEdit(document.getText());
@@ -758,13 +852,17 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             return;
           }
         }
-        timer=setTimeout(update,350);
+        // Let the new material enter the index before replacing the live tint.
+        timer=setTimeout(update,awaitingMaterialIndex ? 5000 : 350);
+        awaitingMaterialIndex=false;
       });
       const indexed = onIndexChanged(()=>void update());
       const lodChanges=vscode.workspace.onDidChangeConfiguration(event=>{
         if (event.affectsConfiguration(lodSetting,document.uri)) void update();
       });
       panel.onDidDispose(()=>{
+        live.delete(previewId);
+        reply?.({id:sequence,error:"Preview closed."});
         search?.cancel();search?.dispose();previews.cancel();previews.dispose();
         placement?.cancel();placement?.dispose();
         lodChanges.dispose();kitSubscription?.dispose();
@@ -773,7 +871,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         if (fitPage) fitTargets.delete(key);
         else {flightTarget.delete(key);compareTarget.delete(key);}
         cancel();watched.forEach(stop=>stop());messages.dispose();edits.dispose();indexed.dispose();});
-      showViewer(panel, document.uri, undefined, fitPage);
+      showViewer(panel, document.uri, undefined, fitPage, !fitPage && screenshotViews(document.getText()).standalone);
     }
   });
   return vscode.Disposable.from(command, openSource, openBlend, modelProvider(false), modelProvider(true), openEntity, openFlight,

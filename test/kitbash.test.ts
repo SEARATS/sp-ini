@@ -246,3 +246,29 @@ test("standalone child models borrow collection textures only for matching UVs",
   match=true;
   assert.ok((await preview()).paint.maps[0]);
 });
+
+test("inventory measurements survive restarts and invalidate on changed vertex data",async t=>{
+  const {PreviewCache}=await import("../src/preview-cache");
+  const {mkdtemp,rm}=await import("node:fs/promises");
+  const {join}=await import("node:path");
+  const {tmpdir}=await import("node:os");
+  const dir=await mkdtemp(join(tmpdir(),"shape-measurements-"));
+  t.after(()=>rm(dir,{recursive:true,force:true}));
+  async function load(span:number) {
+    const stock=new StockAssets();
+    stock.directory="fixture";
+    stock.previewCache=new PreviewCache(dir);
+    const sample=Buffer.from(new Float32Array([0,0,0,span,0,0,0,1,0]).buffer).toString("base64");
+    t.mock.method(stock,"read",async()=>({next:null,models:{
+      "ships/unit":{root:"frame",sizes:{panel:span},simple:{panel:sample},shapes:{panel:["1",[1,1,1],1]}}
+    }}));
+    const assets=new KitAssets(new Catalog(),new MeshFiles(),new Materials(()=>undefined),stock);
+    return (await assets.modelInventory()).entries[0];
+  }
+  const first=await load(2);
+  assert.deepEqual(await load(2),first);
+  assert.ok(first.shapeTags.includes("Triangle"));
+  const changed=await load(3);
+  assert.notEqual(first.profile.geometryId,changed.profile.geometryId);
+  assert.equal(changed.profile.dimensions[0],3);
+});
