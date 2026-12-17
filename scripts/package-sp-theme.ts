@@ -4,8 +4,8 @@ import { createVSIX } from "@vscode/vsce";
 import { generateIcon } from "./icon";
 
 async function buildTheme() {
-  const cwd = resolve(__dirname, "../sp-look");
-  const output = resolve(__dirname, "../dist/dev/sp-look.vsix");
+  const cwd = resolve(__dirname, "../sp-theme");
+  const output = resolve(__dirname, "../dist/dev/sp-theme.vsix");
   await mkdir(resolve(__dirname, "../dist/dev"), { recursive: true });
   await generateIcon(true);
   await copyFile(resolve(__dirname, "../LICENSE"), resolve(cwd, "LICENSE"));
