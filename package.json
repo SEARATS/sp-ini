@@ -222,6 +222,18 @@
         "enablement": "isWindows && !remoteName"
       },
       {
+        "command": "seapower-ini.newScreenshotPlan",
+        "category": "Sea Power INI",
+        "title": "New Screenshot INI",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
+        "command": "seapower-ini.bakeScreenshots",
+        "category": "Sea Power INI",
+        "title": "Bake Screenshots in Game…",
+        "enablement": "isWindows && !remoteName"
+      },
+      {
         "command": "seapower-ini.openInGame",
         "category": "Sea Power INI",
         "title": "Open in Game",
@@ -259,6 +271,7 @@
         {"command":"seapower-ini.promoteHeader","when":"editorLangId == seapower-ini && !editorReadonly && editorLineNumber in seapowerIni.promotableLines","group":"seapower@0"}
       ],
       "editor/context": [
+        {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i","group":"seapower@2"},
         { "command": "seapower-ini.normalizeMeshes", "when": "editorLangId == seapower-ini && !editorReadonly && editorTextFocus", "group": "seapower@1" },
         { "command": "seapower-ini.replaceCollider", "when": "editorLangId == seapower-ini && !editorReadonly && seapowerIni.hasColliderFit", "group": "seapower@1" },
         { "command": "seapower-ini.fixMaterialAlignment", "when": "seapowerIni.hasMaterialMismatch", "group": "seapower@1" },
@@ -299,6 +312,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
         { "command": "seapower-ini.exportIniData", "when": "resourceScheme == file && resourceExtname =~ /[.](obj|fbx|blend)$/i", "group": "seapower@0" },
@@ -551,7 +565,7 @@
           "type": "string",
           "scope": "machine",
           "default": "",
-          "description": "Absolute path to seapower-cli.exe for Open in Game. Requires a running Sea Power Game Bridge."
+          "description": "Absolute path to seapower-cli.exe for Open in Game and Bake Screenshots in Game. Requires a running Sea Power Game Bridge."
         },
         "seapowerIni.blenderPath": {
           "type": "string",
