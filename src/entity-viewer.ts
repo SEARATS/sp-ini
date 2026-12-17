@@ -176,6 +176,10 @@ export function entityBounds(model:Group, includeAir = false) {
 }
 
 const decoding = new WeakMap<ReturnType<TextureLoader["load"]>,Promise<boolean>>();
+export async function waitForTextures(textures:ReturnType<TextureLoader["load"]>[]) {
+  await Promise.all(textures.map(texture=>decoding.get(texture)));
+}
+
 export function entityTexture(loader:TextureLoader, data:EntityScene["textures"][number]) {
   let finish:(ok:boolean)=>void;
   const ready=new Promise<boolean>(resolve=>{finish=resolve;});
@@ -192,7 +196,7 @@ export function applyEntityTexture(material:MeshPhongMaterial, texture:ReturnTyp
     if (material.userData.pendingMap!==texture) return;
     delete material.userData.pendingMap;
     material.map=ok ? texture : null;
-    material.color.set(material.userData.systemTint ?? (ok ? 0xffffff : 0xaaaaaa));
+    material.color.set(material.userData.systemTint ?? material.userData.baseTint ?? (ok ? 0xffffff : 0xaaaaaa));
     material.userData.missingDiffuse=!ok;
     material.alphaTest=ok && data.alpha==="cutout" ? 0.5 : 0;
     material.transparent=ok && data.alpha==="blend";
@@ -267,6 +271,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
     const surface = new Mesh(shape,part.collider
       ? new MeshBasicMaterial({color:previewColors[rows.get(part.id).colliderStyle]})
       : new MeshPhongMaterial({color:0xaaaaaa}));
+    if (part.paint) surface.material.userData.baseTint=part.paint.color;
     if (map && surface.material instanceof MeshPhongMaterial) applyEntityTexture(surface.material,map,scene.textures[part.texture]);
     if (part.missingDiffuse && !part.collider) surface.material.userData.missingDiffuse = true;
     for (const name of part.referencedBy || []) {
