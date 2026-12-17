@@ -44,17 +44,32 @@ class StockPreviewUVs(unittest.TestCase):
         self.assertEqual(hint.getpixel((2, 5)), (255, 0, 0, 255))
         self.assertEqual(image.tobytes(), original)
 
-    def test_only_preview_changes_for_the_same_pixels_with_different_uvs(self):
+    @classmethod
+    def setUpClass(cls):
         scripts = Path(__file__).resolve().parents[1] / "scripts"
         with patch.object(sys, "path", [str(scripts), *sys.path]):
-            baker = runpy.run_path(str(scripts / "stock-preview-index.py"))
+            cls.baker = runpy.run_path(str(scripts / "stock-preview-index.py"))
+
+    def test_percent_tokens_in_a_hash_are_literal(self):
+        # This synthetic pattern encodes a %O token. Passing the hash as a
+        # console format string would substitute the second hash inside it.
+        pixels = bytes(255 if i % 4 == 3 else (i*6 + i//16) % 256 for i in range(16*16*4))
+        image = Image.frombytes("RGBA", (16, 16), pixels)
+        texture = SimpleNamespace(image=image, m_Name="pattern", m_Width=16, m_Height=16, m_TextureFormat=4)
+        archive = SimpleNamespace(textures={1: SimpleNamespace(read=lambda: texture)})
+        rows, _ = self.baker["texture_index"](archive, {1: ["pattern"]}, {}, {})
+        _, preview, _, _, collision = rows["pattern"]
+        self.assertIn("%O", preview)
+        self.assertEqual((len(preview), len(collision)), (166, 28))
+
+    def test_only_preview_changes_for_the_same_pixels_with_different_uvs(self):
         image = Image.new("RGBA", (512, 256), "blue")
         image.paste("red", (0, 0, 256, 256))
         texture = SimpleNamespace(image=image, m_Name="paint", m_Width=512, m_Height=256, m_TextureFormat=4)
         archive = SimpleNamespace(textures={i: SimpleNamespace(read=lambda: texture) for i in (1, 2, 3)})
         paths = {1: ["left"], 2: ["right"], 3: ["unmapped"]}
         masks = {1: coverage([(0, 0, .49, 0, .49, 1)]), 2: coverage([(.51, 0, 1, 0, 1, 1)])}
-        rows, materials = baker["texture_index"](archive, paths, {1: ["paint"]}, masks)
+        rows, materials = self.baker["texture_index"](archive, paths, {1: ["paint"]}, masks)
         self.assertEqual(len({row[1] for row in rows.values()}), 3)
         self.assertEqual(len({tuple(row[2:]) for row in rows.values()}), 1)
         name, preview, large, small, collision = rows["left"]
