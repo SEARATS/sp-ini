@@ -36,6 +36,7 @@ export function colorEntityMesh(material:MeshPhongMaterial, role:PreviewColor, c
   material.userData.systemTint=tint;
   material.emissive.set(tint ?? 0).multiplyScalar(0.20);
   if (tint) material.color.set(tint);
+  else if (material.userData.baseTint) material.color.set(material.userData.baseTint);
   else material.color.setHex(material.userData.missingDiffuse ? missingTextureColors[missing ?? "grey"] : material.map ? 0xffffff : 0xaaaaaa);
 }
 

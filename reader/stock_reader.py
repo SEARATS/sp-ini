@@ -137,6 +137,30 @@ class StockArchive:
                     if ptr.m_PathID in self.prefabs:
                         self.prefab_paths[ptr.m_PathID].append(name)
 
+    def texture_references(self, material, scope):
+        # A serialized name or an embedded texture isn't a Resources.Load path.
+        ids = self.paths.get(scope.strip("/").casefold(), ())
+        if (any(i in self.prefabs for i in ids) or
+                [i for i in ids if i in self.materials] != [material.object_reader.path_id]):
+            return None
+        if not hasattr(self, "_texture_paths"):
+            self._texture_paths = defaultdict(list)
+            for path, targets in self.paths.items():
+                textures = [i for i in targets if i in self.textures]
+                if len(textures) == 1 and not any(i in self.prefabs for i in targets):
+                    self._texture_paths[textures[0]].append(path)
+        result = {}
+        for slot, value in material.m_SavedProperties.m_TexEnvs:
+            ptr = value.m_Texture
+            if not ptr.m_PathID:
+                continue
+            paths = self._texture_paths.get(ptr.m_PathID, ())
+            if (ptr.m_FileID or len(paths) != 1 or slot in result or
+                    (value.m_Scale.x, value.m_Scale.y, value.m_Offset.x, value.m_Offset.y) != (1, 1, 0, 0)):
+                return None
+            result[slot] = paths[0]
+        return result if "_MainTex" in result else None
+
     @staticmethod
     def transform(obj):
         return next(c.component.read() for c in obj.read().m_Component
@@ -451,8 +475,12 @@ class StockArchive:
                 texture = value.m_Texture.read()
                 if value.m_Texture.type.name == "Texture2D":
                     maps[slot] = self.image(texture, 1024 if slot in color_slots else 384)
-        return {"shader": shader,
-                "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
+        result = {"shader": shader, "floats": dict(item.m_SavedProperties.m_Floats), "maps": maps}
+        if kind == "MaterialDiffuse":
+            refs = self.texture_references(item, query.get("scope", ""))
+            if refs:
+                result["references"] = refs
+        return result
 
 
 def main():

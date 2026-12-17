@@ -1,3 +1,4 @@
+import {addMaterialEdit} from "./material-paint-ui";
 import {registerPreviewMcp} from "./preview-mcp-host";
 import type {LivePreview} from "./preview-mcp";
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
@@ -266,7 +267,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           </div>
       </section>` : ""}
       ${entityView && !fitPage ? `<div id="model-tools"><section id="transform" hidden aria-label="Transform editor">
-        <button id="edit-part" aria-pressed="false"><i class="codicon codicon-edit"></i>Edit transforms</button>
+        <button id="edit-part" aria-pressed="false"><i class="codicon codicon-edit"></i>Edit parts</button>
         <div id="edit-panel" hidden>
           <select id="edit-target" aria-label="Submodel or collider"></select>
           <div id="edit-camera">
@@ -279,6 +280,10 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             <button data-tool="scale" aria-pressed="false" aria-keyshortcuts="R">Scale <kbd>R</kbd></button>
           </div>
           <div id="edit-values"></div>
+          <div id="edit-color" hidden>
+            <div><label for="part-tint">Color</label><input type="color" id="part-tint"><input type="text" id="part-hex" aria-label="Hex color" maxlength="7" pattern="#?[0-9a-fA-F]{6}" required spellcheck="false"></div>
+            <small></small>
+          </div>
           <div id="mirror-controls"><select id="mirror-axis" aria-label="Mirror across parent-local plane">
             <option value="">Mirror preview…</option><option value="0">X · YZ plane</option>
             <option value="1">Y · XZ plane</option><option value="2">Z · XY plane</option>
@@ -536,6 +541,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         await vscode.window.showTextDocument(doc,{selection,viewColumn:column,preview:true});
       }
       async function update() {
+        awaitingMaterialIndex=false;
         quickEdit=undefined;
         cancel();
         const source = pending = new vscode.CancellationTokenSource();
@@ -588,6 +594,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           stagedSources.set(version,next);
           const parsed=fitPage || shotPlan.standalone || referenceLocked(document.uri) ? undefined : parse(request.text);
           editable=parsed ? editableSections(parsed,request.uri,scene.parts) : new Map();
+          const root=scene.parts.find(p=>p.id==="models" && p.paint && p.source?.uri===request.uri);
+          if (parsed && root && root.source.header.toLowerCase()==="models" &&
+              parsed.sections.filter(s=>/^models$/i.test(s.name)).length===1) editable.set(root.id,root.source);
           if (parsed && editable.size && !loadout && !checkLods) quickEdit=transformLines(parsed,scene,editable);
           resolvedParts=scene.parts;
           editVersion=documentVersion;
@@ -649,7 +658,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         }
       });
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
-      const messages = panel.webview.onDidReceiveMessage(message => {
+      const messages = panel.webview.onDidReceiveMessage(async message => {
         if(message.type==="previewResult") {reply?.(message);return;}
         if (!fitPage && message.type==="openUnitCard") {
           void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
@@ -754,10 +763,21 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           }
           try {
             const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+            if (message.id==="models" && (message.mirrorAxis!==undefined || Object.keys(message.patch).length))
+              throw Error("The root model only supports color edits.");
             const changes=message.mirrorAxis===undefined ? transformEdits(document.getText(),source,message.patch,eol) :
               mirrorEdits(document.getText(),source,resolvedParts.find(p=>p.id===message.id),message.mirrorAxis,eol,resolvedParts.map(p=>p.id));
-            if (!changes.length) { void update(); return; }
+            if (!changes.length && !message.color) { void update(); return; }
             const edit=new vscode.WorkspaceEdit();
+            if (message.color) {
+              const part=resolvedParts.find(p=>p.id===message.id);
+              if (!part?.paint || part.collider || message.mirrorAxis!==undefined || typeof message.color!=="string")
+                throw Error("No editable material for this part.");
+              const created=await addMaterialEdit(edit,document,part,message.color);
+              if (message.version!==serial || document.version!==editVersion || document.isClosed || !editable.has(message.id))
+                throw Error("The preview changed. Select the part again.");
+              awaitingMaterialIndex=created;
+            }
             for (const change of changes) edit.replace(document.uri,
               new vscode.Range(change.line,change.start,change.line,change.start+change.length),change.text);
             editVersion=-1;
@@ -802,6 +822,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         entity = message.entity; appearance = message.appearance; loadout=message.loadout; modelSources = message.modelSources ?? {};
         void update();
       });
+      let awaitingMaterialIndex=false;
       const edits = vscode.workspace.onDidChangeTextDocument(event=>{
         if (event.document !== document || !event.contentChanges.length) return;
         // A camera edit in a standalone plan doesn't change the model or its textures.
@@ -831,7 +852,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             return;
           }
         }
-        timer=setTimeout(update,350);
+        // Let the new material enter the index before replacing the live tint.
+        timer=setTimeout(update,awaitingMaterialIndex ? 5000 : 350);
+        awaitingMaterialIndex=false;
       });
       const indexed = onIndexChanged(()=>void update());
       const lodChanges=vscode.workspace.onDidChangeConfiguration(event=>{
