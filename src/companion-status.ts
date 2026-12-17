@@ -9,7 +9,7 @@ export function companionStatus(text:string, now=Date.now()) {
   return match[1]+" · "+match[3];
 }
 
-export type Receipt = {path:string;modified:number;completed:number;outcome:"failed"|"reloaded";message:string};
+export type Receipt = {path:string;modified:number;completed:number;outcome:"failed"|"reloaded";message:string;errors?:string[]};
 export type Snapshot = {state:string;session?:string;recent?:Receipt[]};
 
 export function snapshot(heartbeat:string, data:string, now=Date.now()):Snapshot {
@@ -22,7 +22,9 @@ export function snapshot(heartbeat:string, data:string, now=Date.now()):Snapshot
       || !Array.isArray(recent) || recent.length>64) return {state};
     return {state,session,recent:recent.filter(r=>r && typeof r.path==="string"
       && Number.isSafeInteger(r.modified) && Number.isSafeInteger(r.completed) && r.completed<=timestamp
-      && ["failed","reloaded"].includes(r.outcome) && typeof r.message==="string" && r.message.length<=500)};
+      && ["failed","reloaded"].includes(r.outcome) && typeof r.message==="string" && r.message.length<=500
+      && (r.errors===undefined || (Array.isArray(r.errors) && r.errors.length<=12
+        && r.errors.every(e=>typeof e==="string" && e.length<=500))))};
   } catch { return {state}; }
 }
 
