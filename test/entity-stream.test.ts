@@ -172,3 +172,28 @@ test("entity materials apply solid colors and tint diffuse overrides independent
   const colors=scene.parts.map(part=>[...PNG.sync.read(Buffer.from(scene.textures[part.texture].png,"base64")).data]);
   assert.deepEqual(colors,[[112,128,144,255],[100,100,0,255]]);
 });
+
+test("a tinted INI resolves a packed texture by resource path on reload",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-tint-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"unit.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=ship.obj\nResourcesMesh=Hull\nResourcesMaterial=tint.ini");
+  await writeFile(join(root,"ship.obj"),"o Hull\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3");
+  await writeFile(join(root,"tint.ini"),"[Textures]\n_MainTex=ships/paint\n[Properties]\n_Color=Color,{*}00FF00");
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const stock=new StockAssets(),bitmap=new PNG({width:1,height:1});
+  bitmap.data.set([200,100,50,255]);
+  stock.read=async(kind,name,scope):Promise<any>=>{
+    assert.deepEqual([kind,name,scope],["ResourceTexture","paint","ships/paint"]);
+    return {name,png:PNG.sync.write(bitmap).toString("base64")};
+  };
+  const meshes=new MeshFiles();
+  for(const separate of [false,true]){
+    const materials=new Materials(()=>undefined,stock).forPreview(()=>{},meshes.previewCache,separate);
+    const scene=await entityAssets(doc,uri,catalog,meshes,materials,stock,{},sources,new AbortController().signal);
+    assert.equal(scene.parts[0].paint?.color,separate ? "#00ff00" : undefined);
+    const pixels=PNG.sync.read(Buffer.from(scene.textures[0].png,"base64")).data;
+    assert.deepEqual([...pixels],separate ? [200,100,50,255] : [0,100,0,255]);
+  }
+});

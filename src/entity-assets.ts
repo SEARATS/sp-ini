@@ -7,7 +7,8 @@ import { usesAirbaseRadarAtlas } from "./kitbash-material-key";
 import {modelResources,type ModelResource} from "./model-resources";
 import { Materials } from "./materials";
 import { MeshFiles } from "./meshes";
-import { referenceContext } from "./references";
+import {stockPaint} from "./material-paint";
+import { materialFolder } from "./references";
 import { appearanceTexture, partDiffuse } from "./part-material";
 import { StockAssets, stockHierarchies, stockMeshNode } from "./stock-assets";
 import {flightSection,type SectionTargets} from "./section-targets";
@@ -71,7 +72,7 @@ import {extent,levels,note,sizeMismatch,worldMatrix} from "./preview-notes";
 
 export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
   const hover=typeof mode==="object" ? mode : undefined;
-  const ctx = referenceContext(doc,uri,catalog), warnings = new Set<string>();
+  const warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
   const scene: EntityScene = {parts:[],geometry:[],textures:[],warnings:[]};
   const physics=doc.sections.find(s=>/^physics$/i.test(s.name));
@@ -105,6 +106,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
   }
   if (flightHover) scene.elevators=await elevatorTravel(doc,parts,catalog,materials,warnings);
+  const paints=new Map<string,EntityScene["parts"][number]["paint"]>();
   const geometry = new Map<string,number | undefined>(), textures = new Map<string,number | undefined>();
   if (resources.needsBlender) warnings.add("Install Blender or set Sea Power INI: Blender Path to preview .blend sources.");
   async function chooseModel(key:string) {
@@ -182,7 +184,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
   }
   async function loadTexture({part,mesh,material}:typeof definitions[number]) {
-    const matScope = path.join(field(mesh.section,"resourcesmaterialfolder")?.value || ctx.resources || "",material.value);
+    const matScope = path.join(materialFolder(mesh.section,models),material.value);
     part.materialName = material.value;
     const usesHullMaterial = material.value.toLowerCase() === definitions[0].material?.value.toLowerCase();
     const override = paintTexture(paint,part.id,usesHullMaterial);
@@ -217,6 +219,13 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
           missingDiffuse.add(textureKey);
         }
       }
+      if (materials.separateTint && image) {
+        if (file && /\.ini$/i.test(file.rel)) paints.set(textureKey,{uri:file.uri,color:image.tint ?? "#ffffff"});
+        else if (!file && stock && !/\.(ini|mat)$/i.test(material.value)) {
+          const refs=stockPaint(await stock.read("MaterialDiffuse",material.value,matScope));
+          if (refs) paints.set(textureKey,{color:"#ffffff",stock:refs});
+        }
+      }
       let texture:EntityScene["textures"][number];
       if (image) {
         const opaque = !!override && usesHullMaterial && !image.cutout;
@@ -227,6 +236,7 @@ export async function entityAssets(doc: ReturnType<typeof parse>, uri: string, c
     }
     for (const message of textureNotes.get(textureKey) ?? [])
       note(scene,message,part,(message.startsWith("Missing diffuse") && field(mesh.section,"materialtexturediffuse")?.source) || material.source || part.source);
+    if (paints.has(textureKey)) part.paint=paints.get(textureKey);
     part.texture = textures.get(textureKey);
     if (!stopped && !signal.aborted && part.texture!==undefined) await emit?.({kind:"texture",part:part.id,index:part.texture,data:newTexture ? scene.textures[part.texture] : undefined});
     if (missingDiffuse.has(textureKey)) part.missingDiffuse = true;

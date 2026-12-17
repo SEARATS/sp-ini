@@ -23,7 +23,7 @@ export async function partDiffuse(entry:IniEntry, doc:ReturnType<typeof parse>, 
         return packed && materialDoc(packed);
       });
       const decal=field(shader?.sections.find(s=>/^shader$/i.test(s.name)),"path")?.value==="Nils/Terrain/Terrain Decal";
-      return {image:decal ? image : diffusePreview(image,shader)};
+      return {image:decal ? image : diffusePreview(image,shader,false,materials.separateTint && /\.ini$/i.test(file?.rel ?? ""))};
     }
     missing = texture;
   }
