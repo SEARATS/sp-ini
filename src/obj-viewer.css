@@ -98,6 +98,17 @@ body.entity {
 .entity #outline > summary::after { content: "\eab6"; font: 16px codicon; margin-left: auto; }
 .entity #outline[open] > summary::after { content: "\eab7"; }
 .entity #entity-pickers:not([hidden]) { gap: 7px 10px; margin: 12px 0 6px; }
+.entity #shot-tools { border-block: 1px solid var(--line); padding: 6px 0; }
+.entity.shot-plan :is(#open-unit-card,#open-collider-fit,#model-tools) { display:none; }
+.entity #shot-tools > label { display: flex; align-items: center; gap: 6px; }
+.entity .shot-options, .entity .shot-actions {
+  display: grid;
+  grid-template-columns: auto minmax(0,1fr);
+  align-items: center;
+  gap: 6px 10px;
+  margin: 8px 0;
+}
+.entity .shot-actions { grid-template-columns: 1fr 1fr; margin-bottom: 2px; }
 .entity :is(select,button,input[type=search]) {
   font: inherit;
   box-sizing: border-box;
