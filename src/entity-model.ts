@@ -47,12 +47,15 @@ export interface EntityPart {
   collider: boolean; primitive?: "box" | "sphere"; visible: boolean;
   position: Vector; rotation: Vector; scale: Vector;
   source?: IniSource; meshName?: string; materialName?: string;
+  paint?: {color:string; uri?:string; stock?:{shader:string; references:Record<string,string>}};
   missingDiffuse?: boolean;
   inheritedKeys?:boolean;
   castShadows?:boolean;
   meshRole?: PreviewColor;
   referencedBy?: string[];
   hullCollider?: boolean;
+  meshCollider?: boolean;
+  kinematic?: boolean;
 }
 export interface EntityScene {
   hull?:ReturnType<typeof import("./hull-lift").hullPhysics>;
@@ -61,6 +64,7 @@ export interface EntityScene {
   flightDeck?:FlightDeckLayout;
   parts: EntityPart[];
   elevators?: EntityElevator[];
+  aircraftClips?: {label:string;tracks:DoorTrack[]}[];
   spins?: EntitySpin[];
   objects?: EntityObject[];
   geometry: {positions: string; uvs: string; normals?:string}[];
@@ -72,8 +76,8 @@ export type EntityChunk =
   | {kind:"parts"; parts:EntityPart[]}
   | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
-export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving"} |
-  {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;modelSources:import("./entity-resources").ModelSourceChoice[]}};
+export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving";message?:string} |
+  {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;loadouts?:{id:string;label:string}[];modelSources:import("./entity-resources").ModelSourceChoice[]}};
 export {field};
 export const deckPointSection = /^(elevator|launchpoint|recoverypoint|taxipoint)\d+$/i;
 
@@ -260,6 +264,16 @@ export function expandEntityIni(text: string, uri?: string) {
 
 export const systemMeshKey=/^(?:mount|containerbase|(?:gun|container)\d+)$/i;
 
+// A direct INI can draw its own primitive colliders before the game index is ready.
+// Inherited definitions need the server to resolve their parents first.
+export function localColliderParts(text:string) {
+  if (!/^\s*\[colliders\]/im.test(text)) return;
+  const doc=parse(text);
+  if (doc.modifiers.length || !doc.sections.some(s=>/^models$/i.test(s.name))) return;
+  const parts=entityParts(doc,new Set()).map(d=>d.part);
+  if (parts.some(p=>p.primitive)) return parts;
+}
+
 export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>) {
   const sections = new Map(doc.sections.map(s => [s.name.toLowerCase(),s]));
   const models = sections.get("models");
@@ -267,7 +281,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
   const hull = field(models,"resourcesmesh") || field(models,"mesh") || field(models,"assetbundlemesh");
   const hullColliders = new Set(models.keys.filter(key=>/^(resources|assetbundle)meshhullcollider$/i.test(key.name))
     .map(key=>key.value.toLowerCase()));
-  const list = [{section: models, root: true, collider: false}];
+  const list = [{section: models, root: true, collider: false,meshCollider:false}];
   const seen = new Set([models.name.toLowerCase()]);
   for (const [section, keys, collider] of [
     [sections.get("submodels") || models, sections.has("submodels") ? /./ : /^submodel(?:\d|_)/i, false],
@@ -278,11 +292,11 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     if (seen.has(id)) continue;
     seen.add(id);
     const target = sections.get(id);
-    if (target) list.push({section:target, root:false, collider});
+    if (target) list.push({section:target, root:false, collider,meshCollider:collider && /^meshcollider\d+$/i.test(entry.name)});
     else warnings.add("Missing section ["+entry.value+"]");
   }
   const {late}=submodelOrder(doc);
-  const parts = list.map(({section,root,collider}) => {
+  const parts = list.map(({section,root,collider,meshCollider}) => {
     const mesh = root ? hull : field(section,collider ? "collider" : "mesh");
     const shape = collider && (mesh?.value || "Box").toLowerCase();
     const parent = field(section,"parent")?.value.toLowerCase();
@@ -305,6 +319,10 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     };
     if (section.source && section.keys.some(k=>k.source && k.source.uri!==section.source.uri)) part.inheritedKeys=true;
     if (/^false$/i.test(field(section,"castshadows")?.value || "")) part.castShadows = false;
+    if (meshCollider) {
+      part.meshCollider=true;
+      if (/^true$/i.test(field(section,"kinematic")?.value ?? "")) part.kinematic=true;
+    }
     if (collider) part.hullCollider = [section.name,mesh?.value].some(name => name &&
       (hullColliders.has(name.toLowerCase()) || /(?:^|[^a-z]|collider|coll|col)hull(?:$|[^a-z]|col)/i.test(name)));
     return {part, mesh, material:field(section,root ? "resourcesmaterial" : "material") || (root && field(section,"assetbundlematerial")) || undefined};

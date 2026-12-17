@@ -1,14 +1,14 @@
 import {transform} from "./entity-viewer";
 import {mirrorPose} from "./mirror";
-import {Mesh,MathUtils,Scene,type Group,type PerspectiveCamera,type WebGLRenderer} from "three";
+import {Mesh,MeshPhongMaterial,MathUtils,Scene,type Group,type PerspectiveCamera,type WebGLRenderer} from "three";
 import {TransformControls,type TransformControlsMode} from "three/examples/jsm/controls/TransformControls.js";
 import type {EntityPart} from "./entity-model";
 import type {TransformPatch} from "./submodel-edits";
 
 const names={translate:"Position",rotate:"Rotation",scale:"Scale"} as const;
-type Pose=Pick<EntityPart,"position"|"rotation"|"scale">;
+type Pose=Pick<EntityPart,"position"|"rotation"|"scale"> & {color?:string;paint?:EntityPart["paint"]};
 function pose(part:Pose):Pose {
-  return {position:[...part.position],rotation:[...part.rotation],scale:[...part.scale]};
+  return {color:part.color ?? part.paint?.color,position:[...part.position],rotation:[...part.rotation],scale:[...part.scale]};
 }
 // Store one snapshot per gesture, never one per pointer movement.
 export class TransformHistory {
@@ -19,7 +19,7 @@ export class TransformHistory {
   finish(value:Pose) {
     const start=this.start;
     this.start=undefined;
-    if (!start || (["position","rotation","scale"] as const).every(k=>start[k].every((v,i)=>v===value[k][i]))) return;
+    if (!start || start.color===value.color && (["position","rotation","scale"] as const).every(k=>start[k].every((v,i)=>v===value[k][i]))) return;
     this.past.push(start);
     if (this.past.length>100) this.past.shift();
     this.future=[];
@@ -46,7 +46,7 @@ export function localValues(node:Pick<Group,"position"|"rotation"|"scale">,mode:
 
 export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement,
   render:()=>void,orbit:(enabled:boolean)=>void,playback:()=>void,
-  select:(id:string)=>void,frame:(node:Group)=>void,send:(message:unknown)=>void) {
+  select:(id:string)=>void,frame:(node:Group)=>void,send:(message:unknown)=>void,showTexture:(id:string)=>void) {
   const panel=document.getElementById("transform");
   if (!panel) return;
   const toggle=document.querySelector<HTMLButtonElement>("#edit-part");
@@ -104,16 +104,54 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     }
     return changes;
   }
+  const colorRow=document.getElementById("edit-color");
+  const picker=document.querySelector<HTMLInputElement>("#part-tint");
+  const hex=document.querySelector<HTMLInputElement>("#part-hex");
+  const tinted=()=>current?.paint && draft.color!==current.paint.color;
+  let preview:MeshPhongMaterial, original:MeshPhongMaterial, surface:Mesh;
+  function restorePaint() {
+    if (surface) surface.material=original;
+    preview?.dispose();
+    surface=undefined;preview=undefined;original=undefined;
+  }
+  function paint() {
+    if (!tinted()) {restorePaint();return;}
+    if (!preview) {
+      surface=nodes.get(current.id).children.find(c=>c instanceof Mesh && c.material instanceof MeshPhongMaterial && c.userData.partId===current.id) as Mesh;
+      if (!surface) return;
+      original=surface.material as MeshPhongMaterial;
+      preview=original.clone();
+      surface.material=preview;
+    }
+    preview.color.set(draft.color);
+    preview.emissive.setHex(0);
+    preview.wireframe=false;
+  }
+  for (const control of [picker,hex]) {
+    control.oninput=()=>{
+      if (!current?.paint || waiting) return;
+      if (control.validity.valid) {
+        history.begin(draft);
+        draft.color="#"+control.value.replace(/^#/,"").toLowerCase();
+        if (control===hex) picker.value=draft.color;
+        else hex.value=draft.color.toUpperCase();
+        if (!preview && tinted()) showTexture(current.id);
+        paint();render();
+      }
+      refresh();
+    };
+    control.onchange=control.onblur=()=>{if (current) history.finish(draft);};
+  }
   function refresh() {
-    const dirty=Object.keys(patch()).length>0;
-    const valid=inputs.every(input=>input.validity.valid);
-    mirror.disabled=!current || !!current.inheritedKeys || current.collider || !current.meshName || dirty || !valid || waiting;
+    const dirty=!!tinted() || Object.keys(patch()).length>0;
+    const valid=inputs.every(input=>input.validity.valid) && (colorRow.hidden || hex.validity.valid);
+    mirror.disabled=!current || current.id==="models" || !!current.inheritedKeys || current.collider || !current.meshName || dirty || !valid || waiting;
     if (mirror.disabled) clearMirror();
     mirror.title=current?.inheritedKeys ? "Mirroring requires a complete local section" : mirror.disabled ? "Apply or reset edits and select a mesh first" : "Reflect across the parent origin";
     apply.disabled=!dirty || !valid || waiting;
     reset.disabled=(!dirty && valid) || waiting;
     target.disabled=dirty || waiting || !valid;
-    note.textContent=waiting?"Updating preview…":!valid?"Enter a number for each axis.":
+    note.textContent=waiting?"Updating preview…":!valid?(!colorRow.hidden && !hex.validity.valid?"Enter a six-digit hex color.":"Enter a number for each axis."):current?.id==="models"?"Root material · color only":
       navigating?"Drag to orbit · Scroll to zoom":mode==="translate"?"Position in parent coordinates":mode==="rotate"?"Local rotation in degrees":current.collider?"Collider size in model units":"Local scale · 1 = original size";
   }
   const inputs=["X","Y","Z"].map((axis,i)=>{
@@ -136,6 +174,14 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     return input;
   });
   function sync() {
+    colorRow.hidden=!current.paint;
+    if (current.paint) {
+      hex.value=draft.color.toUpperCase();
+      picker.value=draft.color;
+      colorRow.querySelector("small").textContent=current.paint.stock
+        ? "Uses the original game textures. Apply creates a material INI." : "Apply creates a separate material INI.";
+      paint();
+    }
     inputs.forEach((input,i)=>{
       input.value=String(draft[key()][i]);
       input.setAttribute("aria-label",names[mode]+" "+"XYZ"[i]);
@@ -144,6 +190,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   }
   function detach() {
     clearMirror();
+    restorePaint();
     if (gizmo.dragging) {gizmo.reset();gizmo.dragging=false;}
     gizmo.detach();
     gizmo.enabled=false;
@@ -160,9 +207,16 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     draft=pose(current);
     const node=nodes.get(id);
     show(node,draft);
-    gizmo.enabled=!navigating;
-    gizmo.attach(node);
-    gizmo.getHelper().visible=!navigating;
+    const root=id==="models";
+    document.getElementById("edit-tools").hidden=root;
+    document.getElementById("mirror-controls").hidden=root;
+    document.getElementById("edit-values").hidden=root || navigating;
+    viewButton.hidden=root;
+    if (!root) {
+      gizmo.enabled=!navigating;
+      gizmo.attach(node);
+      gizmo.getHelper().visible=!navigating;
+    }
     sync();
     render();
   }
@@ -185,7 +239,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   const viewButton=document.getElementById("edit-view");
   const frameButton=document.getElementById("edit-frame");
   function setTool(tool:TransformControlsMode | "view") {
-    if (!current || waiting || gizmo.dragging) return;
+    if (!current || current.id==="models" || waiting || gizmo.dragging) return;
     navigating=tool==="view";
     if (tool!=="view") {
       mode=tool;
@@ -205,7 +259,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   frameButton.onclick=()=>{
     if (current && !waiting && !gizmo.dragging) frame(nodes.get(current.id));
   };
-  const shortcuts=new Map(Array.from(panel.querySelectorAll<HTMLButtonElement>("[aria-keyshortcuts]"),
+  const shortcuts=new Map(Array.from(document.querySelectorAll<HTMLButtonElement>("#transform [aria-keyshortcuts], #edit-frame"),
     button=>[button.getAttribute("aria-keyshortcuts").toLowerCase(),button] as const));
   document.addEventListener("keydown",event=>{
     if (!enabled || panel.hidden || !current || waiting || gizmo.dragging || event.defaultPrevented ||
@@ -225,15 +279,15 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
       draft=next;
       show(nodes.get(current.id),draft);
       sync();render();
-    } else if (!inputs.every(i=>i.validity.valid)) sync();
-    else if (Object.keys(patch()).length) note.textContent=redo?"No further changes to redo.":"No earlier changes to undo.";
+    } else if (!inputs.every(i=>i.validity.valid) || (!colorRow.hidden && !hex.validity.valid)) sync();
+    else if (tinted() || Object.keys(patch()).length) note.textContent=redo?"No further changes to redo.":"No earlier changes to undo.";
     else send({type:"transformHistory",version,redo});
   }
   document.getElementById("undo-part").onclick=()=>historyStep(false);
   document.getElementById("redo-part").onclick=()=>historyStep(true);
   document.addEventListener("keydown",event=>{
     if (!enabled || panel.hidden || !(event.ctrlKey || event.metaKey) || event.altKey) return;
-    if (event.target instanceof HTMLInputElement && !inputs.includes(event.target)) return;
+    if (event.target instanceof HTMLInputElement && !panel.contains(event.target)) return;
     const key=event.key.toLowerCase();
     if (key!=="z" && key!=="y") return;
     event.stopImmediatePropagation();
@@ -251,13 +305,13 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     if (!current || apply.disabled) return;
     waiting=true;
     refresh();
-    send({type:"editTransform",id:current.id,version,patch:patch()});
+    send({type:"editTransform",id:current.id,version,patch:patch(),color:tinted()?draft.color:undefined});
   };
   panel.addEventListener("keydown",event=>{
     if (event.key==="Enter" && event.target instanceof HTMLInputElement) apply.click();
   });
   document.addEventListener("keydown",event=>{
-    if (!enabled || panel.hidden || event.key!=="Escape" || event.target instanceof HTMLInputElement && !inputs.includes(event.target)) return;
+    if (!enabled || panel.hidden || event.key!=="Escape" || event.target instanceof HTMLInputElement && !panel.contains(event.target)) return;
     event.stopImmediatePropagation();
     if (waiting) return;
     if (gizmo.dragging) gizmo.reset();
@@ -282,7 +336,8 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   canvas.addEventListener("pointercancel",()=>{if (gizmo.dragging) {gizmo.reset();gizmo.dragging=false;}});
   return {
     get editing(){return enabled;},
-    suspend(on:boolean) {if (ghost) ghost.visible=!on;gizmo.enabled=!on && enabled && !!current && !navigating;},
+    suspend(on:boolean) {if (ghost) ghost.visible=!on;gizmo.enabled=!on && enabled && !!current && current.id!=="models" && !navigating;},
+    beforeRender(){ if (preview) paint(); },
     render(renderer:WebGLRenderer) {
       if (!enabled || !current) return;
       renderer.clearDepth();
@@ -309,14 +364,14 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
       target.replaceChildren();
       for (const collider of [false,true]) {
         const group=document.createElement("optgroup");
-        group.label=collider?"Colliders":"Submodels";
+        group.label=collider?"Colliders":"Meshes";
         for (const part of parts.values()) if (!!part.collider===collider)
-          group.append(new Option(part.name+(collider ? " · "+(part.primitive==="box"?"Box":"Sphere") : ""),part.id));
+          group.append(new Option(part.name+(part.id==="models"?" · Root":collider ? " · "+(part.primitive==="box"?"Box":"Sphere") : ""),part.id));
         if (group.childElementCount) target.append(group);
       }
       panel.hidden=!parts.size;
       if (!parts.size) {if (enabled) activate(false);return;}
-      target.value=parts.has(selected)?selected:parts.has(last)?last:target.options[0].value;
+      target.value=parts.has(selected)?selected:parts.has(last)?last:Array.from(parts.values()).find(p=>p.id!=="models" && !p.collider)?.id ?? target.options[0].value;
       if (enabled) {choose(target.value);select(target.value);}
     }
   };

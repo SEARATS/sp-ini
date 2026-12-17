@@ -12,6 +12,7 @@ export function transformLines(doc:ReturnType<typeof parse>, scene:EntityScene, 
   const parents=new Set(scene.parts.map(p=>p.parent));
   const anchors=new Set(scene.objects?.map(o=>o.anchor));
   const animated=new Set([...(scene.spins ?? []).map(s=>s.part),...(scene.elevators ?? []).map(e=>e.part)]);
+  for (const clip of scene.aircraftClips ?? []) for (const track of clip.tracks) animated.add(track.part);
   for (const {doors} of scene.elevators ?? []) {
     if (doors) for (const track of [...doors.open,...doors.close]) animated.add(track.part);
   }

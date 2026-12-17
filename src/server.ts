@@ -1,9 +1,16 @@
 import {moveMainMesh} from "./main-mesh";
+import {meshReuse,reuseCode} from "./mesh-reuse";
+import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
+import {reuseActions,reuseKind} from "./mesh-reuse-actions";
 import {KitTemplates} from "./kit-templates";
+import {kitTarget} from "./kit-insert";
+import {kitMatches} from "./kit-search";
+import {assemblyIndex} from "./kit-assembly-search";
+import {assemblyPlacement} from "./kit-assembly-placement";
 import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
-import {aircraftLoadouts,applyAircraftLoadout} from "./aircraft-loadouts";
+import {aircraftLoadouts,applyAircraftLoadout,weaponAircraft} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
 import { partDiffuse, stockHover } from "./part-material";
@@ -15,11 +22,11 @@ import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
-import {stat} from "node:fs/promises";
+import {stat,realpath} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
-import { analyze, analysisIndexes, checkIni } from "./analysis";
+import { analyze, analysisIndexes, checkGeometry, checkIni } from "./analysis";
 import { importData, importUsage } from "./import-usage";
 import { isReferenceLocked } from "./previews";
 import { StockAssets } from "./stock-assets";
@@ -27,7 +34,8 @@ import { containingGame, roots } from "./roots";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { MeshFiles, objectHeader } from "./meshes";
 import {KitAssets,stockAssemblyDimensions,type KitAssetRequest} from "./kitbash-assets";
-import {packInventory} from "./kitbash-inventory";
+import {packInventory,packLibrary} from "./kitbash-inventory";
+import {type KitPart} from "./kitbash-library";
 import { isMesh, meshColliderSections, referenceContext } from "./references";
 import { meshHover } from "./mesh-hover";
 import { colliderType, type MeshTags } from "./mesh-names";
@@ -69,7 +77,7 @@ process.on('exit', () => stock.close());
 const meshes = new MeshFiles(uri => openModels.get(uriKey(uri)));
 const materials = new Materials(uri => {
   for (const [key, doc] of parsed) if (uriKey(key) === uriKey(uri)) return doc;
-});
+},stock);
 let catalog = new Catalog(), options, folders;
 let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
@@ -80,7 +88,10 @@ let missing=defaultMissingEntries;
 let versionedEdits = false;
 let canRefreshHints=false,canRefreshLenses=false;
 let lensTimer:ReturnType<typeof setTimeout>;
+let compatibility:ReturnType<typeof weaponAircraft>,compatibilityVersion=0;
 function invalidateNavigation() {
+  compatibilityVersion++;
+  compatibility=undefined;
   navigation=undefined;
   if (canRefreshLenses) {
     clearTimeout(lensTimer);
@@ -104,18 +115,48 @@ connection.onNotification("seapower/referenceAccess",(exceptions:Record<string,b
 connection.onNotification("seapower/previewCache", settings => meshes.previewCache.setBudgets(settings));
 connection.onNotification("seapower/gameSettings",settings=>{options.gameSettings=settings;});
 
+const geometryPending=new Map<string,NodeJS.Timeout>();
+function cancelGeometryCheck(uri:string) {
+  clearTimeout(geometryPending.get(uri));
+  geometryPending.delete(uri);
+}
+connection.onRequest("seapower/indexReady",async()=>{await building;return true;});
+connection.onRequest("seapower/iniDiagnostics",async ({textDocument})=>{
+  await building;
+  const uri=textDocument.uri,doc=parsed.get(uri);
+  if(!doc || !documents.get(uri) || indexes.excludes(fileURLToPath(uri))) return [];
+  return checkIni(doc,uri,indexes,missing,meshes,stock,options.exportPrecision,materials);
+});
+
 async function publish(uri:string) {
+  if(options?.pullDiagnostics) return;
+  cancelGeometryCheck(uri);
   const document=documents.get(uri);
   if (!document) return;
   const index=indexes, rules=missing, doc=parsed.get(uri), version=document.version, precision=options?.exportPrecision;
   let issues=[];
-  if (!(uri.startsWith("file:") && index.excludes(fileURLToPath(uri)))) {
-    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials);
+  const excluded=uri.startsWith("file:") && index.excludes(fileURLToPath(uri));
+  if (!excluded) {
+    if (doc) issues=await checkIni(doc,uri,index,rules,meshes,stock,precision,materials,"defer");
     else if (/\.mat$/i.test(uri)) issues=unityPropertyDiagnostics(document.getText());
     else return;
   }
-  if (precision===options?.exportPrecision && index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri))
-    connection.sendDiagnostics({uri,version,diagnostics:issues});
+  const current=()=>precision===options?.exportPrecision && index===indexes && rules===missing && documents.get(uri)?.version===version && doc===parsed.get(uri);
+  if (!current()) return;
+  connection.sendDiagnostics({uri,version,diagnostics:issues});
+  if (excluded || !doc?.sections.some(s=>/^models$/i.test(s.name))) return;
+  // Do not block typing, basic diagnostics, or the first preview on geometry.
+  const timer=setTimeout(async ()=>{
+    const live=()=>current() && geometryPending.get(uri)===timer;
+    try {
+      await checkGeometry(doc,uri,index,meshes,stock,extra=>{
+        if (!extra.length || !live()) return;
+        issues=[...issues,...extra];
+        connection.sendDiagnostics({uri,version,diagnostics:issues});
+      },live,message=>connection.console.warn(message));
+    } finally { if (geometryPending.get(uri)===timer) geometryPending.delete(uri); }
+  },450);
+  geometryPending.set(uri,timer);
 }
 
 function refresh(paths?:string[]) {
@@ -126,6 +167,16 @@ function refresh(paths?:string[]) {
       catalogCache.useChanges(changes.take());
       const content = await roots(options, folders, [...documentGames]);
       const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
+      // Additional search roots such as Assets/Resources may be junctions outside the project.
+      if (options.pullDiagnostics) {
+        for (const {dir} of content) {
+          const resolved=await realpath(dir).catch(()=>undefined);
+          if (!resolved) continue;
+          const relative=path.relative(local[0],resolved);
+          if (relative===".." || relative.startsWith(".."+path.sep) || path.isAbsolute(relative))
+            throw Error("A project search root resolves outside the MCP workspace.");
+        }
+      }
       const nextIndexes=await analysisIndexes(content,options,local[0],local,catalogCache);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (changes.pending) continue;
@@ -202,13 +253,28 @@ connection.onNotification("seapower/unitHints", async (enabled: boolean) => {
   options.unitHints = enabled;
   if (canRefreshHints) await connection.languages.inlayHint.refresh();
 });
-connection.onCodeAction(({ textDocument, context, range }) => {
+connection.onCodeAction(async ({ textDocument, context, range }) => {
   if (textDocument.uri.startsWith("file:") && isReferenceLocked(fileURLToPath(textDocument.uri),options.workshopDirectories,options.referenceExceptions)) return [];
   const document = documents.get(textDocument.uri), doc = parsed.get(textDocument.uri);
   if (!document || !doc) return [];
   const rewrite=!context.only || context.only.some(k=>k==="refactor" || k==="refactor.rewrite");
   const move=rewrite && moveMainMesh(document,doc,range.start.line,versionedEdits);
-  if (context.only && !context.only.includes("quickfix")) return move ? [move] : [];
+  const reuseOnly=context.only?.includes(reuseKind);
+  const replaceOnly=context.only?.includes(replaceKind);
+  if (context.only && !context.only.includes("quickfix") && !reuseOnly && !replaceOnly) return move ? [move] : [];
+  const lines=new Set(context.diagnostics.filter(d=>d.code===reuseCode).map(d=>d.range.start.line));
+  if (reuseOnly) lines.add(range.start.line);
+  const version=document.version, index=indexes;
+  const excluded=textDocument.uri.startsWith("file:") && index.excludes(fileURLToPath(textDocument.uri));
+  const reuse=lines.size && !excluded && !replaceOnly ?
+    reuseActions(document,doc,await meshReuse(doc,index.checked,meshes,stock),lines,versionedEdits) : [];
+  const review=colliderActions(context.diagnostics,doc,textDocument.uri,version);
+  const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
+  const replacement=!reuseOnly && !excluded && (replaceOnly || review.length) && range.start.line===range.end.line ?
+    await replaceCollider(document,doc,range.start.line,index.checked,meshes,packed,versionedEdits) : undefined;
+  if (index!==indexes || version!==document.version || doc!==parsed.get(textDocument.uri)) return [];
+  if (reuseOnly) return reuse;
+  if (replaceOnly) return replacement ? [replacement] : [];
   const start=document.offsetAt(range.start),end=document.offsetAt(range.end);
   const actions=context.diagnostics.filter(d=>{
     if (d.code!=="missing-reference") return true;
@@ -216,7 +282,7 @@ connection.onCodeAction(({ textDocument, context, range }) => {
     return start===end ? from<=start && start<=to : from<end && start<to;
   }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
   if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
-  return actions;
+  return [...reuse,...(replacement ? [replacement] : []),...review,...actions];
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -228,24 +294,90 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
   parsed.forEach((_,uri)=>publish(uri));
 });
 let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:KitTemplates;
-connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{locale:string;vanillaOnly?:boolean},token)=>{
-  await building;
-  const index=catalog;
+function ensureKitAssets(index:Catalog) {
   if (kitCatalog!==index) {
     kitCatalog=index;
+    quickAssemblies=undefined;
     kitAssets=new KitAssets(index,meshes,materials,stock);
     kitInherited=new KitTemplates(index,materials);
   }
-  const before=index.kitParts.size;
-  await kitInherited.expand(vanillaOnly,()=>token.isCancellationRequested || index!==catalog);
-  if (token.isCancellationRequested || index!==catalog) return [];
+  return kitAssets;
+}
+async function expandKitTemplates(index:Catalog,vanillaOnly:boolean,cancelled:()=>boolean) {
+  const added=await kitInherited.expand(vanillaOnly,cancelled);
   // Inventory pages depend on the set of declared meshes at scan start.
-  if (index.kitParts.size!==before) kitAssets=new KitAssets(index,meshes,materials,stock);
+  if (index===kitCatalog && added) kitAssets=new KitAssets(index,meshes,materials,stock);
+}
+let quickAssemblies:{assets:KitAssets;size:number;locale:string;find:ReturnType<typeof assemblyIndex>};
+connection.onRequest("seapower/kitSearch",async ({query,saved,inventory,locale}:{query:string;saved:string[];inventory:boolean;locale?:string},token)=>{
+  await building;
+  const index=catalog;
+  let assets=ensureKitAssets(index);
+  const excluded=new Set(saved);
+  const matches=()=>{
+    const parts=index.kitParts;
+    const lang=locale?.toLowerCase().split("-")[0] || "en";
+    const folder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
+    if (quickAssemblies?.assets!==assets || quickAssemblies.size!==parts.size || quickAssemblies.locale!==folder) {
+      quickAssemblies={assets,size:parts.size,locale:folder,find:assemblyIndex(parts,p=>
+        p.systems ? systemSearchLabels(p.systems,index,folder) : p.systemLabels??[])};
+    }
+    const groups=quickAssemblies.find(query);
+    return [...groups,...kitMatches(parts,query,excluded,12-groups.length)];
+  };
+  if (!inventory || query.length<2) return matches();
+  const cancelled=()=>token.isCancellationRequested || index!==catalog;
+  await expandKitTemplates(index,false,cancelled);
+  if (cancelled()) return [];
+  assets=kitAssets;
+  // Share the browser's incremental inventory. Never start a scan for an empty palette.
+  for (let page=0;!token.isCancellationRequested && index===catalog && assets===kitAssets;page++) {
+    const chunk=await assets.inventoryPage(page);
+    if (!chunk.more) break;
+  }
+  return token.isCancellationRequested || index!==catalog ? [] : matches();
+});
+connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement}:{id:string;mesh:string;donor:string;placement?:boolean},token)=>{
+  await building;
+  const index=catalog,assets=ensureKitAssets(index);
+  if (id.startsWith("assembly:")) {
+    const anchor=id.slice("assembly:".length);
+    if (token.isCancellationRequested || !index.kitParts.has(anchor)) return null;
+    if (placement) {
+      const result=await assets.get({id:anchor,kind:"subassembly"});
+      return !token.isCancellationRequested && index===catalog ? assemblyPlacement(result.members) ?? null : null;
+    }
+    const thumb=await assets.get({id:anchor,kind:"subassemblyThumbnail"});
+    if (thumb.image || token.isCancellationRequested) return thumb.image;
+    return (await assets.get({id:anchor,kind:"subassemblyGeometryThumbnail"})).image ?? null;
+  }
+  let part=index.kitParts.get(id);
+  if (!part) part=[...index.kitParts.values()].find(p=>p.mesh===mesh && p.donor===donor);
+  for (let page=0;!part && !token.isCancellationRequested && assets===kitAssets && index===catalog;page++) {
+    const chunk=await assets.inventoryPage(page);
+    part=index.kitParts.get(id);
+    if (!chunk.more) break;
+  }
+  if (!part || token.isCancellationRequested || index!==catalog) return null;
+  if (placement) return assets.get({id:part.id,kind:"geometry"});
+  const painted=await assets.get({id:part.id,kind:"texturedThumbnail"});
+  if (painted.image || token.isCancellationRequested) return painted.image;
+  return (await assets.get({id:part.id,kind:"thumbnail"})).image ?? null;
+});
+connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false,saved=[],packed=false}:{locale:string;vanillaOnly?:boolean;saved?:string[];packed?:boolean},token)=>{
+  await building;
+  const index=catalog;
+  ensureKitAssets(index);
+  await expandKitTemplates(index,vanillaOnly && !saved.length,()=>token.isCancellationRequested || index!==catalog);
+  if (token.isCancellationRequested || index!==catalog) return [];
   const lang=locale?.toLowerCase().split("-")[0] || "en";
   const localeFolder="language_"+({zh:"cn",vi:"vn"}[lang] || lang);
-  return [...index.kitParts.values()].filter(part=>!part.origin && (!vanillaOnly || part.source==="Vanilla")).map(part=>{
+  const savedDonors=new Set(saved.map(id=>index.kitParts.get(id)?.uri).filter(Boolean));
+  const labels=new Map<string,Pick<KitPart,"nations"|"hullName"|"hullClass">>();
+  function donorLabels(part:KitPart) {
+    if (labels.has(part.uri)) return labels.get(part.uri);
     const dictionary=({"Vessels":"vessel_names","Aircraft":"aircraft_names","Ammunition":"ammunition_names","Land units":"land_units_names"})[part.family];
-    if (!dictionary) return part;
+    if (!dictionary) return;
     const key=part.donor.toLowerCase();
     const local=index.cardDictionaries.get(localeFolder+"/"+dictionary)?.get(key);
     const fallback=index.cardDictionaries.get("language_en/"+dictionary)?.get(key);
@@ -254,6 +386,15 @@ connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{lo
     const codes=new Set([...(part.nations??[]),...(ref && index.kitNations.get(uriKey(ref.file.uri)) || [])]);
     const nations=[...codes].map(code=>index.cardDictionaries.get(localeFolder+"/nations")?.get("nations")?.get(code.toLowerCase()) ||
       index.cardDictionaries.get("language_en/nations")?.get("nations")?.get(code.toLowerCase()) || code);
+    const result={nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
+      hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
+    labels.set(part.uri,result);
+    return result;
+  }
+  const entries=[...index.kitParts.values()].filter(part=>!part.origin &&
+    (!vanillaOnly || part.source==="Vanilla" || savedDonors.has(part.uri))).map(part=>{
+    const names=donorLabels(part);
+    if (!names) return part;
     const {systems,...entry}=part;
     if (part.source==="Vanilla" && part.assembly?.members[0]?.id===part.id) {
       const members=part.assembly.members.map(m=>index.kitParts.get(m.id));
@@ -263,20 +404,27 @@ connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false}:{lo
     const localized=new Set<string>();
     const systemLabels=systems && systemSearchLabels(systems,index,localeFolder,localized);
     const bindingSections=systems && [...new Set(systems.map(s=>s.names[0]))];
-    return {...entry,systemTags,systemLabels,bindingSections,localizedNames:localized.size?[...localized]:undefined,nations,hullName:(local?.get("default") || fallback?.get("default"))?.split(",")[0],
-      hullClass:(local?.get("type") || fallback?.get("type"))?.split(",").at(-1)?.trim()};
+    return {...entry,systemTags,systemLabels,bindingSections,localizedNames:localized.size?[...localized]:undefined,...names};
   });
+  return packed ? packLibrary(entries) : entries;
 });
-connection.onRequest("seapower/kitInventory",async ({page=0}:{page?:number})=>{
+connection.onRequest("seapower/kitInventory",async ({page=0,vanillaOnly,saved=[]}:{page?:number;vanillaOnly?:boolean;saved?:string[]})=>{
   await building;
   if (kitCatalog!==catalog || !kitAssets) return {groups:[],metrics:{}};
   const {entries,metrics,more,progress}=await kitAssets.inventoryPage(page);
+  if (vanillaOnly) {
+    const keep=new Set(saved);
+    const visible=(p:KitPart)=>p?.source==="Vanilla" || keep.has(p?.id);
+    const subset:typeof metrics={};
+    for (const id in metrics) if (visible(kitCatalog.kitParts.get(id))) subset[id]=metrics[id];
+    return {...packInventory(entries.filter(visible),subset),more,progress};
+  }
   return {...packInventory(entries,metrics),more,progress};
 });
 connection.onRequest("seapower/kitMembers",async ({id,hull}:{id:string;hull:boolean},token)=>{
   const part=catalog.kitParts.get(id);
   if (!part || !kitAssets || kitCatalog!==catalog) return [];
-  const owners=hull ? [...catalog.kitParts.values()].filter(p=>!p.origin && p.uri===part.uri) : [part];
+  const owners=hull ? kitAssets.owners(part.uri) : [part];
   return kitAssets.members(owners,()=>token.isCancellationRequested);
 });
 connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;appearance?:string})=>{
@@ -287,7 +435,7 @@ connection.onRequest("seapower/kitAppearance",async ({id,appearance}:{id:string;
   const selection=await selectEntity({uri:file.uri,text:doc.lines.join("\n"),appearance},index,materials);
   const overrides:Record<string,{texture:string;opaque:boolean}>={};
   if (selection.appearances.length) {
-    const parts=[...index.kitParts.values()].filter(p=>p.uri===file.uri && !p.origin);
+    const parts=kitCatalog===index && kitAssets ? kitAssets.owners(file.uri) : [];
     const hull=parts.find(p=>p.role==="Body")?.material.toLowerCase();
     for (const p of parts) {
       const opaque=!!hull && p.material.toLowerCase()===hull;
@@ -352,11 +500,27 @@ connection.onRequest("seapower/meshMaterials", async ({uri,entries}:{uri:string;
     return [name,await images.get(key)];
   }));
 });
-connection.onRequest("seapower/materialPreview", async ({uri}: {uri:string}) => {
+connection.onRequest("seapower/materialPreview", async ({uri,text}: {uri:string;text?:string}) => {
+  await discoverDocumentGame(uri);
   await building;
   const full = fileURLToPath(uri);
   const file = catalog.filesByUri.get(uriKey(uri)) ?? {uri,full,rel:path.basename(full)};
-  return materials.preview(file,catalog,true,true);
+  return materials.preview(file,catalog,true,true,text);
+});
+// Share one lazy reverse index across cards for the current catalog and open buffers.
+connection.onRequest("seapower/weaponAircraft",async ({id}:{id:string},token)=>{
+  await building;
+  const version=compatibilityVersion;
+  const request=compatibility ??= weaponAircraft(catalog,materials,()=>version!==compatibilityVersion);
+  try {
+    const matches=await request;
+    if (token.isCancellationRequested) return [];
+    if (!matches || request!==compatibility) throw Error("Aircraft definitions changed. Reopen the list to refresh.");
+    return matches.get(id.toLowerCase()) ?? [];
+  } catch(error) {
+    if (request===compatibility) compatibility=undefined;
+    throw error;
+  }
 });
 connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, token) => {
   await discoverDocumentGame(request.uri);
@@ -371,9 +535,11 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       void connection.sendProgress(progress,request.progressToken,{kind:"watch",uri}).catch(error=>connection.console.warn(String(error)));
   };
   const selecting=request.streamChoices && request.render && request.progressToken;
-  if (selecting && !token.isCancellationRequested)
-    await connection.sendProgress(progress,request.progressToken,{kind:"resolving"});
-  const reader=request.render ? materials.forPreview(watch,meshes.previewCache) : materials;
+  const stage=selecting ? async (message:string)=>{
+    if (!token.isCancellationRequested) await connection.sendProgress(progress,request.progressToken,{kind:"resolving",message});
+  } : undefined;
+  await stage?.("Resolving entity and variant…");
+  const reader=request.render ? materials.forPreview(watch,meshes.previewCache,!!request.progressToken) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
     if (!request.render) return {...choices,modelSources:[]};
@@ -382,9 +548,11 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
     throw Error("Missing model definition for "+choices.entities.find(e=>e.id === choices.entity)?.label);
   }
   const doc = await entityDocument(sourceText,sourceUri,catalog,reader);
+  const target=request.render && kitTarget(doc,sourceUri,request.uri);
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
+  await stage?.("Resolving model sources…");
   const sources = await entityResourceSources(doc,sourceUri,catalog,request.modelSources,options.blenderPath);
   const menu={...choices,loadout,loadouts,modelSources:sources.choices};
   if (!request.render) return menu;
@@ -399,9 +567,10 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       abort.signal.throwIfAborted();
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
-    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods);
+    await stage?.("Reading model hierarchy…");
+    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods,stage);
     scene.warnings.push(...loadoutWarnings);
-    return send ? {...scene,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
+    return send ? {...scene,kitTarget:target,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }
   finally { listener.dispose(); }
 });
@@ -449,6 +618,8 @@ async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) 
     next.set(uriKey(uri),{uri,diagnostics});
   }, cancelled,indexes,stock);
   if (cancelled()) return;
+  if (options.pullDiagnostics) return {summary,issues:[...next.values()].flatMap(({uri,diagnostics})=>
+    diagnostics.map(({range,severity,code,message})=>({uri,range,severity,code,message})))};
   const opened = new Set(documents.all().map(doc=>uriKey(doc.uri)));
   for (const [key,{uri}] of scanned) if (!next.has(key) && !opened.has(key)) connection.sendDiagnostics({uri,diagnostics:[]});
   for (const [key,result] of next) if (!opened.has(key)) connection.sendDiagnostics(result);
@@ -459,6 +630,13 @@ documents.onDidOpen(({document}) => {
   void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
 documents.onDidSave(({document}) => scanned.delete(uriKey(document.uri)));
+function refreshObjUsers(key:string) {
+  for (const [uri,doc] of parsed) {
+    const models=doc.sections.find(s=>/^models$/i.test(s.name));
+    if (models && doc.sections.some(s=>modelResources(s,models).some(r=>r.ext===".obj" &&
+      resourceFiles(indexes.checked,r).some(ref=>uriKey(ref.file.uri)===key)))) void publish(uri);
+  }
+}
 documents.onDidChangeContent(({ document }) => {
   if (/\.mat$/i.test(document.uri)) {
     void publish(document.uri);
@@ -466,6 +644,7 @@ documents.onDidChangeContent(({ document }) => {
   }
   if (document.languageId === "wavefront-obj") {
     openModels.set(uriKey(document.uri), document);
+    refreshObjUsers(uriKey(document.uri));
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
@@ -473,9 +652,11 @@ documents.onDidChangeContent(({ document }) => {
   publish(document.uri);
 });
 documents.onDidClose(({ document }) => {
+  cancelGeometryCheck(document.uri);
   if (document.languageId === "wavefront-obj") {
     const key = uriKey(document.uri);
     if (openModels.get(key) === document) openModels.delete(key);
+    refreshObjUsers(key);
     return;
   }
   parsed.delete(document.uri);

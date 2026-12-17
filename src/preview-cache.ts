@@ -66,8 +66,12 @@ class AssetCache {
         return { file, size: stat?.size ?? 0, time: stat?.mtimeMs ?? 0 };
       }));
       let total = files.reduce((sum, item) => sum + item.size, 0);
+      // A full cache otherwise re-stats every file for each small new mesh.
+      // Evict in batches, leaving room for writes on the rest of the page.
+      const target = !force && total > this.budget
+        ? Math.min(this.budget, Math.max(size, this.budget * 0.95)) : this.budget;
       for (const item of files.sort((a,b) => a.time - b.time)) {
-        if (total <= this.budget) break;
+        if (total <= target) break;
         if (await fs.unlink(item.file).then(() => true, () => false)) total -= item.size;
       }
       this.free = Math.max(0, this.budget - total);
@@ -87,7 +91,7 @@ class AssetCache {
       const value = deserialize(raw) as T;
       this.remember(name, value, raw.length);
       const now = new Date();
-      await fs.utimes(file, now, now).catch(() => {});
+      void fs.utimes(file, now, now).catch(() => {});
       return value;
     } catch { /* Missing or damaged entries are regenerated. */ }
     const result = await build();

@@ -23,7 +23,7 @@ import {paintTexture,type Appearance} from "./entity-selection";
 import {meshLibraryThumbnail,type ThumbnailSurface} from "./section-preview";
 import {appearanceTexture,partDiffuse} from "./part-material";
 import {diffusePreview,resize,type Materials} from "./materials";
-import {materialDoc,stockDiffuse,stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
+import {localMeshScale,materialDoc,stockDiffuse,stockHierarchies,stockMeshNode,type StockAssets,type StockMeshNode} from "./stock-assets";
 import {kitSections,rawMesh,resourceMeshKey,type KitPart} from "./kitbash-library";
 import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 
@@ -54,6 +54,12 @@ const floats=(encoded:string)=>{
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
 };
 
+function analyzeSample(sample:string) {
+  const positions=floats(sample);
+  const dimensions=orientedDimensions(positions);
+  return {tags:simpleShapeTags(positions,dimensions),dimensions,geometryId:"triangles:"+createHash("sha256").update(sample).digest("hex")};
+}
+
 const stackByFingerprint=new Map(baked.groups.flatMap((keys,i)=>keys.map(key=>[key,i] as const)));
 
 type InventoryChunk={entries:KitPart[];metrics:Record<string,{assemblyDimensions?:number[];meshSize?:number;pickCount:number;shapeTags?:string[];profile?:MeshProfile}>;more:boolean;progress?:number};
@@ -67,6 +73,35 @@ export class KitAssets {
   private scan?:AsyncGenerator<InventoryChunk>;
   constructor(private catalog:Catalog,private meshes:MeshFiles,private materials:Materials,private stock:StockAssets) {}
 
+  // INI owners are fixed once template expansion finishes. Inventory pages
+  // append packed/loose entries only, so they don't invalidate these lookups.
+  private ownersByUri?:Map<string,KitPart[]>;
+  owners(uri:string) {
+    if (!this.ownersByUri) {
+      this.ownersByUri=new Map();
+      for (const p of this.catalog.kitParts.values()) {
+        if (p.origin) continue;
+        if (!this.ownersByUri.has(p.uri)) this.ownersByUri.set(p.uri,[]);
+        this.ownersByUri.get(p.uri).push(p);
+      }
+    }
+    return this.ownersByUri.get(uri) ?? [];
+  }
+
+  private declaredMeshes?:Map<string,string[]>;
+  private meshOwners() {
+    if (!this.declaredMeshes) {
+      this.declaredMeshes=new Map();
+      for (const p of this.catalog.kitParts.values()) {
+        if (p.origin) continue;
+        const key=resourceMeshKey(p);
+        if (!this.declaredMeshes.has(key)) this.declaredMeshes.set(key,[]);
+        this.declaredMeshes.get(key).push(p.id);
+      }
+    }
+    return this.declaredMeshes;
+  }
+
   private resource(part:KitPart) {
     return modelResources(undefined,parse("[Models]\nResourcesFolder="+part.folder+"\nResourcesRoot="+part.root).sections[0])[0];
   }
@@ -77,7 +112,7 @@ export class KitAssets {
       await this.stock.read("MeshExists",part.mesh,scope.stem);
     return present ? primary : part;
   }
-  private async displayScale(part:KitPart) {
+  private async displayScale(part:KitPart,hierarchy=stockHierarchies(this.stock)) {
     if (part.scale) {
       const values=part.scale.split(",").map(Number);
       if (values.length===3 && values.every(Number.isFinite)) return values as StockMeshNode["scale"];
@@ -86,7 +121,7 @@ export class KitAssets {
     if (part.origin==="loose" || !this.stock.directory) return;
     const scope=this.resource(part);
     if (resourceFiles(this.catalog,scope).length) return;
-    return stockMeshNode(await this.stock.read("MeshHierarchy","*",scope.stem) ?? [],part.mesh)?.scale;
+    return stockMeshNode(await hierarchy(scope.stem),part.mesh)?.scale;
   }
 
   // One producer per catalog. Consumers can replay completed pages and a
@@ -115,12 +150,7 @@ export class KitAssets {
   }
   private async *scanInventory():AsyncGenerator<InventoryChunk> {
     const declared=[...this.catalog.kitParts.values()].filter(p=>!p.origin);
-    const known=new Map<string,string[]>();
-    for (const p of declared) {
-      const key=resourceMeshKey(p);
-      if (!known.has(key)) known.set(key,[]);
-      known.get(key).push(p.id);
-    }
+    const known=this.meshOwners();
     let updates:InventoryChunk["metrics"]=Object.create(null);
     let parts:KitPart[]=[],lastFlush=Date.now(),progress:number;
     const flush=(more:boolean,metrics:InventoryChunk["metrics"]=updates):InventoryChunk=>{
@@ -144,13 +174,27 @@ export class KitAssets {
       if (!known.has(key) || part.mesh.includes("/")) parts.push(part);
     }
     if (this.stock.directory) {
-      const shapeCache=new Map<string,{tags:string[];dimensions:number[];geometryId:string}>();
+      const shapeCache=new Map<string,ReturnType<typeof analyzeSample>>();
       let offset:number|null=0;
       while (offset!==null) {
         const page=await this.stock.read("MeshInventoryPage",String(offset),"");
         if (!page || (page.next!==null && !(page.next>offset))) throw Error("The stock reader could not list packed model meshes.");
         offset=page.next;
         progress=page.total ? (offset??page.total)/page.total : undefined;
+        // Cache one batch per archive page. The ordered geometry samples alone
+        // determine the result, even if model names or donor metadata change.
+        const unique=new Set<string>();
+        for (const {simple} of Object.values(page.models)) {
+          for (const sample of Object.values(simple??{})) if (typeof sample==="string") unique.add(sample);
+        }
+        if (unique.size) {
+          const samples=[...unique],digest=createHash("sha256");
+          for (const sample of samples) digest.update(sample).update("\0");
+          const build=async()=>samples.map(sample=>shapeCache.get(sample)??analyzeSample(sample));
+          const cache=this.stock.previewCache?.meshes;
+          const results=cache ? await cache.get(["shape-analysis-v1",digest.digest("hex")],build) : await build();
+          samples.forEach((sample,i)=>shapeCache.set(sample,results[i]));
+        }
         for (const [scope,{sizes,root,simple,shapes}] of Object.entries(page.models)) {
           const names=Object.keys(sizes),children=new Map<string,number>();
           for (const name of names) {
@@ -166,11 +210,6 @@ export class KitAssets {
           measurements.set(resourceMeshKey(rawMesh(scope,root)),{pickCount:1+names.length});
           for (const mesh of names) {
             const sample=simple?.[mesh];
-            if (typeof sample==="string" && !shapeCache.has(sample)) {
-              const positions=floats(sample);
-              const dimensions=orientedDimensions(positions);
-              shapeCache.set(sample,{tags:simpleShapeTags(positions,dimensions),dimensions,geometryId:"triangles:"+createHash("sha256").update(sample).digest("hex")});
-            }
             const analyzed=typeof sample==="string" ? shapeCache.get(sample) : undefined;
             const shape=shapes?.[mesh];
             const profile=shape && {stackId:stackByFingerprint.get(shape[3]),triangles:shape[2],geometryId:analyzed?.geometryId ?? "stock:"+shape[0],dimensions:analyzed?.dimensions || shape[1].slice().sort((a,b)=>b-a)};
@@ -325,8 +364,8 @@ export class KitAssets {
     if (!part.origin || !/_lod\d+$/i.test(part.mesh)) return;
     const key=resourceMeshKey({...part,mesh:part.mesh.replace(/_lod\d+$/i,"")});
     let donor:KitPart;
-    for (const candidate of this.catalog.kitParts.values()) {
-      if (candidate.origin || resourceMeshKey(candidate)!==key) continue;
+    for (const id of this.meshOwners().get(key)??[]) {
+      const candidate=this.catalog.kitParts.get(id);
       if (!candidate.material || donor && (candidate.material!==donor.material ||
         candidate.materialFolder!==donor.materialFolder || candidate.diffuse!==donor.diffuse)) return;
       donor=candidate;
@@ -462,7 +501,7 @@ export class KitAssets {
     const result=await this.assembly(body.id,load);
     if (!result || cancelled()) return {};
     const {scene,paint}=result;
-    const owners=[...this.catalog.kitParts.values()].filter(p=>!p.origin && p.uri===body.uri);
+    const owners=this.owners(body.uri);
     const sections=new Map(owners.map(p=>[p.section.toLowerCase(),p]));
     const frames=new Map(scene.parts.map(p=>[p.id,partNode(p)]));
     for (const p of scene.parts) frames.get(p.parent)?.add(frames.get(p.id));
@@ -513,16 +552,28 @@ export class KitAssets {
       progress?.work(0,members.length);
       const placed:KitMember[]=[];
       const bounds=new Box3(),point=new Vector3();
-      const nodes=donor.assembly ? [] : await this.stock.read("MeshHierarchy","*",this.resource(donor).stem) ?? [];
+      const hierarchy=stockHierarchies(this.stock);
+      const nodes=donor.assembly ? [] : await hierarchy(this.resource(donor).stem);
       const surfaces:ThumbnailSurface[]=[];
       const placements=new Map<string,string[]>();
       const exportParts:KitPart[]=[];
+      const scales:StockMeshNode["scale"][]=[];
       let anchor:Vector3;
       for (const member of members) {
         const part=await this.resolvedDonor(member.part);
         const chain:KitMember["chain"]=[];
         if (part.assemblyPose) {
-          chain.push(...part.assemblyPose.map(assemblyTransform));
+          // Members are parent-first. Resolve each prefab once and reuse its
+          // scale in descendant chains, including non-drawable helper nodes.
+          scales.push(part.scale ? undefined : await this.displayScale(part,hierarchy));
+          const world:StockMeshNode["scale"]=[1,1,1];
+          for (const pose of part.assemblyPose) {
+            const transform=assemblyTransform(pose);
+            const scale=pose.scaleMember==null ? undefined : scales[pose.scaleMember];
+            if (scale) transform.scale=localMeshScale(scale,world);
+            for (let i=0;i<3;i++) world[i]*=transform.scale[i];
+            chain.push(transform);
+          }
         } else {
           let node=stockMeshNode(nodes,part.mesh);
           if (!node) return {error:"Assembly placement unavailable."};

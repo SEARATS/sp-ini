@@ -9,9 +9,56 @@ export function companionStatus(text:string, now=Date.now()) {
   return match[1]+" · "+match[3];
 }
 
-export async function readCompanionStatus() {
-  if (!process.env.LOCALAPPDATA) return "offline";
+export type Receipt = {path:string;modified:number;completed:number;outcome:"failed"|"reloaded";message:string;errors?:string[]};
+export type Snapshot = {state:string;session?:string;recent?:Receipt[]};
+
+export function snapshot(heartbeat:string, data:string, now=Date.now()):Snapshot {
+  const state=companionStatus(heartbeat,now);
+  if (state==="offline" || state==="stale" || state.endsWith(" · idle")) return {state};
   try {
-    return companionStatus(await readFile(join(process.env.LOCALAPPDATA,"SeaPowerHotreload","status.tsv"),"utf8"));
-  } catch { return "offline"; }
+    const {timestamp,session,recent}=JSON.parse(data);
+    // Two atomic file replacements can straddle a poll. Never pair different writes.
+    if (timestamp!==Number(heartbeat.split("\t")[2]) || typeof session!=="string" || !/^[0-9a-f]{32}$/.test(session)
+      || !Array.isArray(recent) || recent.length>64) return {state};
+    return {state,session,recent:recent.filter(r=>r && typeof r.path==="string"
+      && Number.isSafeInteger(r.modified) && Number.isSafeInteger(r.completed) && r.completed<=timestamp
+      && ["failed","reloaded"].includes(r.outcome) && typeof r.message==="string" && r.message.length<=500
+      && (r.errors===undefined || (Array.isArray(r.errors) && r.errors.length<=12
+        && r.errors.every(e=>typeof e==="string" && e.length<=500))))};
+  } catch { return {state}; }
+}
+
+export async function readCompanionStatus():Promise<Snapshot> {
+  if (!process.env.LOCALAPPDATA) return {state:"offline"};
+  const dir=join(process.env.LOCALAPPDATA,"SeaPowerHotreload");
+  try {
+    const [heartbeat,data]=await Promise.all([readFile(join(dir,"status.tsv"),"utf8"),
+      readFile(join(dir,"results.json"),"utf8").catch(()=>"")]);
+    return snapshot(heartbeat,data);
+  } catch { return {state:"offline"}; }
+}
+
+const key=(path:string)=>path.replaceAll("/","\\").toLowerCase();
+export class SavedFiles {
+  private pending=new Map<string,{session:string;path:string;modified:number;saved:number}>();
+  save(session:string,path:string,modified:number,saved=Date.now()) {
+    this.pending.set(key(path),{session,path,modified:Math.floor(modified),saved});
+  }
+  collect(frame:Snapshot,now=Date.now()) {
+    const matches:Receipt[]=[];
+    for (const [id,save] of this.pending) {
+      if (now-save.saved>60000 || (frame.session && frame.session!==save.session)
+        || frame.state==="offline" || frame.state==="stale" || frame.state.endsWith(" · idle")) {
+        this.pending.delete(id);
+        continue;
+      }
+      const receipt=frame.recent?.find(r=>key(r.path)===id && r.modified===save.modified && r.completed>=save.saved);
+      if (receipt && frame.session===save.session) {
+        // Use the path from VS Code, never open a path supplied by the companion.
+        matches.push({...receipt,path:save.path});
+        this.pending.delete(id);
+      }
+    }
+    return matches;
+  }
 }

@@ -6,6 +6,7 @@ import type {AreaValues} from "./silhouette";
 import {formEdits,type FormAction} from "./ini-form";
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import {registerHeaderActions} from "./header-actions";
+import {replacementRegistration} from "./ini-form-colliders";
 import { suppression, suppressProperty, sectionEdit } from "./ini-edits";
 
 function workspaceEdit(document, edits) {
@@ -79,6 +80,38 @@ async function missingFixes(doc:vscode.TextDocument,range:vscode.Range,diagnosti
   return actions;
 }
 
+function registerColliderReplacement() {
+  let lines=new Set<number>(),available=false;
+  function updateMenu() {
+    const selection=vscode.window.activeTextEditor?.selection;
+    const show=!!selection?.isSingleLine && lines.has(selection.active.line);
+    if (show===available) return;
+    available=show;
+    void vscode.commands.executeCommand("setContext","seapowerIni.hasColliderFit",show);
+  }
+  function refresh() {
+    lines.clear();
+    const document=vscode.window.activeTextEditor?.document;
+    if (document?.languageId==="seapower-ini" && !referenceLocked(document.uri)) {
+      const matches=vscode.languages.getDiagnostics(document.uri).filter(d=>d.code==="primitive-collider-fit");
+      if (matches.length) {
+        const doc=parse(document.getText());
+        const candidates=new Set(matches.map(d=>d.range.start.line));
+        for (const k of doc.entries) if (candidates.has(k.line) && replacementRegistration(doc,k,"\n")) lines.add(k.line);
+      }
+    }
+    updateMenu();
+  }
+  refresh();
+  return vscode.Disposable.from(vscode.window.onDidChangeActiveTextEditor(refresh),
+    vscode.window.onDidChangeTextEditorSelection(updateMenu),
+    vscode.languages.onDidChangeDiagnostics(e=>{
+      if (e.uris.some(uri=>uri.toString()===vscode.window.activeTextEditor?.document.uri.toString())) refresh();
+    }),
+    vscode.commands.registerCommand("seapower-ini.replaceCollider",()=>
+      vscode.commands.executeCommand("editor.action.codeAction",{kind:"quickfix.seapower.replaceCollider",apply:"first"})));
+}
+
 function registerIniActions(estimate:EstimateAreas) {
   const applyMissing=vscode.commands.registerCommand("seapower-ini.applyMissingEntry",async (uri:vscode.Uri,version:number,fix:FormAction)=>{
     if (referenceLocked(uri)) return;
@@ -117,7 +150,7 @@ function registerIniActions(estimate:EstimateAreas) {
     provideCodeActions: async (doc, range, context, token) => referenceLocked(doc.uri) ? [] : [
       ...await missingFixes(doc,range,context.diagnostics,estimate,token),...fixes(doc,range,context.diagnostics)]
   }, { providedCodeActionKinds: [vscode.CodeActionKind.QuickFix] });
-  return vscode.Disposable.from(applyMissing, registerHeaderActions(), suppress, toggle, provider);
+  return vscode.Disposable.from(applyMissing, registerHeaderActions(), registerColliderReplacement(), suppress, toggle, provider);
 }
 
 export { registerIniActions };

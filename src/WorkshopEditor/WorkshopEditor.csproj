@@ -1,0 +1,17 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <Import Project="../../external/crimean-tom/src/Directory.Build.props" />
+  <PropertyGroup>
+    <Version>0.1.0</Version>
+    <AssemblyName>SeaPower.WorkshopEditor</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../external/sp-controls/src/UI/MainMenuAction.cs" Link="UI/MainMenuAction.cs" />
+    <Compile Include="../../external/sp-cli/src/Shared/PortableEditor.cs" Link="Shared/PortableEditor.cs" />
+    <Reference Include="AnchorChain" HintPath="$(AnchorChainDll)" Private="false" />
+    <Reference Include="Noesis.NoesisGUI" HintPath="$(GameManaged)/Noesis.NoesisGUI.dll" Private="false" />
+    <Reference Include="Seapower-Scripts" HintPath="$(GameManaged)/Seapower-Scripts.dll" Private="false" />
+    <Reference Include="UnityEngine.CoreModule" HintPath="$(GameManaged)/UnityEngine.CoreModule.dll" Private="false" />
+    <AssemblyMetadata Include="EditorSHA256" Value="$(EditorSHA256)" />
+    <None Update="_info.ini" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+</Project>
