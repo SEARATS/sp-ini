@@ -3,7 +3,7 @@
   "displayName": "SP Theme",
   "publisher": "searats",
   "description": "A dark theme inspired by Sea Power’s charcoal panels, red tabs and amber labels. Includes syntax colors for Sea Power INI files.",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "license": "AGPL-3.0-only",
   "icon": "icon.png",
   "repository": {
