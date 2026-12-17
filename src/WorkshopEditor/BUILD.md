@@ -1,6 +1,6 @@
 # SP.ini Text Editor for Sea Power
 
-The Windows x64 plugin registers **Text Editor** in the main menu. SP Controls owns the button and its pending and retry states. The SP CLI repository supplies the archive builder, icon packaging and portable launcher. Both helpers compile into the plugin. Players need the game’s mod loader and the Workshop package. There is no dependency on a running Game Bridge, Node, the CLI executable or an existing editor installation.
+The Windows x64 plugin registers **INI EDITOR** in the main menu. SP Controls owns the button and its pending and retry states. The SP CLI repository supplies the archive builder, icon packaging and portable launcher. Both helpers compile into the plugin. Players need the game’s mod loader and the Workshop package. There is no dependency on a running Game Bridge, Node, the CLI executable or an existing editor installation.
 
 ## Build a local package
 
