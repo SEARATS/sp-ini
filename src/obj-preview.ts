@@ -260,6 +260,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               <label><input id="fit-source" type="checkbox" checked>Original</label>
               <label><input id="fit-result" type="checkbox" checked>Fit</label>
               <button id="fit-frame">Frame</button>
+              <button id="fit-open">Open INI</button>
             </div>
             <textarea readonly rows="5" aria-label="Primitive collider INI draft"></textarea>
             <button id="fit-copy">Copy draft</button>
