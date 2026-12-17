@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- License the Sea Power INI extension under AGPL-3.0-only and add optional Open VSX publishing to tagged releases.
+
 ## 0.19.0 - 2026-12-15
 
 ### Build and edit in 3D
