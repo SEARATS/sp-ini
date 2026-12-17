@@ -1,11 +1,12 @@
 # Hotreload changelog
 
-## Unreleased (0.2.3)
+## 0.2.3, December 17, 2026
+
+- Renamed the Workshop item to Hotreload and removed the bundled preview mission.
 
 - Show errors from the current preview reload in VS Code Problems. Save again to update the diagnostics.
 - Report reload outcomes for individual saves in SP.ini. The companion keeps the most recent 64 file results in the local user profile and clears them when the preview session ends.
 - Publish connection and reload status for SP.ini through a local heartbeat. No network connection or additional plugin is required.
-
 - Hotreload now builds from SP.ini. Deployment requires an explicit DeployToGame=true. The plugin ID, Workshop item and reload behavior are unchanged.
 
 ## 0.2.1, December 11, 2026
