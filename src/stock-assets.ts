@@ -9,7 +9,7 @@ import type {ParticleSystemData} from "./entity-particles";
 
 type StockImage = { name: string, png: string };
 export type StockReuse=Record<string,{topology:string;triangles:number;exact?:string}|null>;
-type StockMaterial = { shader: string, floats: Record<string,number>, maps: Record<string, StockImage> };
+type StockMaterial = { shader: string, references?:Record<string,string>, floats: Record<string,number>, maps: Record<string, StockImage> };
 export interface StockMeshNode {
   path:string; name:string; parent:number; drawable:boolean;
   position:[number,number,number]; scale:[number,number,number]; quaternion:[number,number,number,number];
@@ -88,7 +88,7 @@ export class StockAssets {
         });
       };
       const persist=this.previewCache && ["MeshGeometry","MeshInventoryPage","MeshInventory","MeshHierarchy","MaterialDiffuse","MeshSurface"].includes(kind);
-      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventoryPage"?"stock-inventory-page-v3":kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":kind==="MaterialDiffuse"?"stock-material-v2":"stock-preview-v1",stamp,key],read) : read();
+      const result=persist ? (kind === "MaterialDiffuse" || kind === "MeshSurface" ? this.previewCache.textures : this.previewCache.meshes).get([kind==="MeshInventoryPage"?"stock-inventory-page-v3":kind==="MeshInventory"?"stock-inventory-v5":kind==="MeshSurface"?"stock-surface-v2":kind==="MaterialDiffuse"?"stock-material-v3":"stock-preview-v1",stamp,key],read) : read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
       if (kind==="MeshInventoryPage") void result.then(value=>{

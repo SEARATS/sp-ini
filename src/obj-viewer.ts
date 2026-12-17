@@ -920,6 +920,7 @@ function draw() {
   render();
 }
 function render() {
+  editor?.beforeRender();
   if (particles) {
     particles.group.visible=!presenting && !!model?.visible && particleToggle.checked;
     if (model) particles.group.position.copy(model.position);
@@ -1327,7 +1328,15 @@ try {
         changed();
       }
       selectObject(id,false);
-    },frameSelected,message=>vscode.postMessage(message));
+    },frameSelected,message=>vscode.postMessage(message),id=>{
+      // Role colors and wireframes obscure the saved tint after applying the edit.
+      hidden.delete(id);
+      settings.meshes=true;
+      document.querySelector<HTMLInputElement>("#meshes").checked=true;
+      meshSelect.value="shaded";
+      settings.meshColored=settings.meshWireframe=false;
+      changed();
+    });
   controls = new OrbitControls(camera, canvas);
   controls.addEventListener("start",()=>{if (streamFramed) streamMoved=true;});
   controls.addEventListener("change", draw);
