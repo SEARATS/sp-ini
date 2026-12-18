@@ -1,4 +1,5 @@
 import {encodePreview} from "@searats/lodhash";
+import {previewRanker} from "./preview-score";
 import type {MeshHint} from "../src/lodhash";
 
 function floats(text:string) {
@@ -30,6 +31,9 @@ export function meshHint(data:{positions:string;uvs:string},references=1):MeshHi
   const uvs=floats(data.uvs);
   // Never use encode(), which can embed small meshes verbatim.
   const maxChars=previewBudget(span,positions.length/9,references);
-  const lod=encodePreview(positions,{maxChars,uvs:uvs.length===positions.length/3*2 ? uvs : undefined});
+  const rankPreview=previewRanker(positions,[x,y,z],span);
+  const lod=encodePreview(positions,{
+    maxChars,rankPreview,uvs:uvs.length===positions.length/3*2 ? uvs : undefined
+  });
   return [lod,x,y,z,span];
 }
