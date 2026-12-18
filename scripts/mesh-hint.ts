@@ -6,12 +6,12 @@ function floats(text:string) {
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
 }
 
-// Reserve up to 24 extra characters each for extent and triangle count,
-// and up to 16 for reuse. The encoder may finish early on simple shapes.
+// Reserve up to 72 extra characters each for extent and triangle count,
+// and up to 48 for reuse. The encoder may finish early on simple shapes.
 export function previewBudget(span:number,triangles:number,references:number) {
-  const size=Math.min(24,4*Math.log2(Math.max(1,span)));
-  const complexity=Math.min(24,4*Math.log2(Math.max(1,triangles/16)));
-  const reuse=Math.min(16,4*Math.log2(Math.max(1,references)));
+  const size=Math.min(72,12*Math.log2(Math.max(1,span)));
+  const complexity=Math.min(72,12*Math.log2(Math.max(1,triangles/16)));
+  const reuse=Math.min(48,12*Math.log2(Math.max(1,references)));
   return 64+Math.round(size+complexity+reuse);
 }
 

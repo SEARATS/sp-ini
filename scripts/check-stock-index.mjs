@@ -24,7 +24,7 @@ assert.ok(hints.length,"Missing LodHash previews");
 for (const [key,entry] of hints) {
   assert.ok(unique.has(key) && Array.isArray(entry) && entry.length===5 && entry.slice(1).every(Number.isFinite) && entry[4]>0);
   const [lod]=entry;
-  assert.ok(lod.length<=128 && !/^L2(?:-[\w-]{5})?[M-Q_]/.test(lod));
+  assert.ok(lod.length<=256 && !/^L2(?:-[\w-]{5})?[M-Q_]/.test(lod));
   assert.ok(decodePreview(lod,{detail:8}).indices.length);
 }
 for (const model of Object.values(data.scales)) for (const scale of Object.values(model))
