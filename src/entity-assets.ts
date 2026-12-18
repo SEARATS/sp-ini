@@ -70,7 +70,7 @@ export async function entityAssets(...args:Parameters<typeof buildEntity>) {
   finally {finish();}
 }
 
-async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
+async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number,scene:EntityScene)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
   const hover=typeof mode==="object" ? mode : undefined;
   const warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
@@ -265,14 +265,14 @@ async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: 
     const drawable=({mesh,part}:typeof definitions[number])=>!part.collider && !part.primitive && mesh && !/^dummy$/i.test(mesh.value);
     const total=onGeometry ? definitions.filter(drawable).length : 0;
     let done=0;
-    onGeometry?.(done,total);
-    // Only change delivery order. The final hierarchy keeps the authored order.
     scene.parts=parts;
+    onGeometry?.(done,total,scene);
+    // Only change delivery order. The final hierarchy keeps the authored order.
     const queue=emit && !mode ? [definitions[0],...definitions.filter(d=>d.part.collider),
       ...definitions.slice(1).filter(d=>!d.part.collider)] : definitions;
     for (const definition of queue) {
       await loadGeometry(definition);
-      if (onGeometry && drawable(definition)) onGeometry(++done,total);
+      if (onGeometry && drawable(definition)) onGeometry(++done,total,scene);
     }
     if (mode==="kitbash") {
       scene.parts=scene.parts.filter(part=>!part.collider);

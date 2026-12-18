@@ -133,12 +133,24 @@ class MeshFiles {
     return sides.get(mirror);
   }
 
+  private async previewKey(file) {
+    if (!this.previewCache.directory || this.openDocument(file.uri)) return;
+    const stat=await fs.stat(file.full).catch(()=>undefined);
+    if (!stat) return;
+    const key=[file.uri,stat.size,stat.mtimeMs,stat.ctimeMs];
+    if (/\.obj$/i.test(file.full)) key.push("merged-obj-v1");
+    return key;
+  }
+
+  async previewDigest(file,name:string,mirror:boolean) {
+    const key=await this.previewKey(file);
+    if (key) return this.previewCache.resources.meshDigest(JSON.stringify(["triangles",file.uri,name,!!mirror]),
+      JSON.stringify(key.slice(1)));
+  }
+
   async previewSource(file, blend?: {blender:string;signal:AbortSignal}) {
     // A Blender file can link external assets. Open documents can contain unsaved geometry.
-    const persistent = this.previewCache.directory && !blend && !this.openDocument(file.uri);
-    const stat = persistent && await fs.stat(file.full).catch(()=>undefined);
-    const key = stat && [file.uri,stat.size,stat.mtimeMs,stat.ctimeMs];
-    if (key && /\.obj$/i.test(file.full)) key.push("merged-obj-v1");
+    const key = !blend && await this.previewKey(file);
     let loading:Promise<ReturnType<typeof parseObj>>;
     const model = () => loading ??= this.model(file,blend);
     const names = async () => (await model())?.objects.filter(o=>o.faces.length).map(o=>o.name);

@@ -30,22 +30,24 @@ export class ThumbnailQueue {
     this.evict(id);
   }
 
-  // Each tier completes its geometry and paint passes before preloading the next.
   pump(visible:string[],page:string[],next:string[]) {
     for (const ids of [visible,page,next]) {
       const limit=ids===next?1:2;
       for (const id of ids) {
-        if (this.inFlight.size>=limit) break;
-        if (this.inFlight.has(id) || this.images.has(id) || this.failures.has(id)) continue;
-        this.inFlight.add(id);
-        void this.load(id,false);
+        if (this.images.has(id) || this.failures.has(id)) continue;
+        if (this.inFlight.size<limit && !this.inFlight.has(id)) {
+          this.inFlight.add(id);
+          void this.load(id,false);
+        }
+      }
+      if (!this.painting) {
+        const id=ids.find(id=>this.images.has(id) && !this.painted.has(id));
+        if (id) {
+          this.painting=id;
+          void this.load(id,true);
+        }
       }
       if (this.inFlight.size || this.painting) return;
-      const id=ids.find(id=>this.images.has(id) && !this.painted.has(id));
-      if (!id) continue;
-      this.painting=id;
-      void this.load(id,true);
-      return;
     }
   }
 

@@ -15,6 +15,25 @@ test("color-only materials render on kitbash thumbnails without UVs",()=>{
   assert.equal(diffusePreview(undefined,parse("[Properties]\n_Color=Color,invalid"),true),undefined);
 });
 
+test("library cards use the original isometric heading without lifting dark paint",()=>{
+  const map={width:1,height:1,data:Buffer.from([64,64,64,255])};
+  // A horizontal square seen along the X/Z diagonal has a symmetric diamond footprint.
+  const positions=new Float32Array([0,0,0,1,0,0,1,0,1, 0,0,0,1,0,1,0,0,1]);
+  const {data,width,height}=meshLibraryThumbnail([{positions,paint:{maps:[map]}}],2);
+  assert.deepEqual([width,height],[476,308]);
+  let top=height,bottom=0,left=width,right=0,peak=0;
+  for (let y=0;y<height;y++) for (let x=0;x<width;x++) {
+    const i=4*(y*width+x);
+    if (!data[i+3]) continue;
+    peak=Math.max(peak,data[i]);
+    left=Math.min(left,x);right=Math.max(right,x);
+    top=Math.min(top,y);bottom=Math.max(bottom,y);
+  }
+  assert.ok(peak>0 && peak<=64);
+  const elevation=.85/Math.hypot(1,.85,1);
+  assert.ok(Math.abs((bottom-top)/(right-left)-elevation)<.01);
+});
+
 test("per-material tints preserve shared pixels and respect shader alpha",()=>{
   const source={width:1,height:1,data:Buffer.from([200,120,60,128])};
   const paint=(shader:string,properties:string)=>[...diffusePreview(source,parse("[Shader]\nPath="+shader+"\n[Properties]\n"+properties)).data];

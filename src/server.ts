@@ -364,8 +364,30 @@ connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement}:{id:
   if (painted.image || token.isCancellationRequested) return painted.image;
   return (await assets.get({id:part.id,kind:"thumbnail"})).image ?? null;
 });
+// Resolve only the game path. This can finish while analysis builds the
+// catalog and before stock.directory is available for ordinary requests.
+connection.onRequest("seapower/kitStarter",async ()=>{
+  const vanilla=(await roots(options,folders,[...documentGames])).find(r=>r.source==="Vanilla");
+  if (!vanilla) return;
+  const reader=new StockAssets();
+  reader.directory=path.resolve(vanilla.dir,"../..");
+  return reader.starterLists();
+});
 connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false,saved=[],packed=false}:{locale:string;vanillaOnly?:boolean;saved?:string[];packed?:boolean},token)=>{
-  await building;
+  // Cached cards can appear well before the first catalog is ready.
+  // Only send progress while a browser is waiting for this pass.
+  if (building && packed) {
+    let last=0;
+    const timer=setInterval(()=>{
+      const done=catalogCache.hits+catalogCache.misses;
+      if (token.isCancellationRequested || done===last) return;
+      last=done;
+      void connection.sendNotification("seapower/kitIndexProgress",done);
+    },500);
+    try { await building; } finally { clearInterval(timer); }
+    if (token.isCancellationRequested) return [];
+    void connection.sendNotification("seapower/kitIndexProgress",null);
+  } else await building;
   const index=catalog;
   ensureKitAssets(index);
   await expandKitTemplates(index,vanillaOnly && !saved.length,()=>token.isCancellationRequested || index!==catalog);
@@ -457,7 +479,8 @@ async function kitAssembly(id:string,token:import("vscode-languageserver").Cance
   try {
     const sources=await entityResourceSources(doc,part.uri,index,{},options.blenderPath);
     const {paint}=await selectEntity({uri:part.uri,text:source.lines.join("\n")},index,materials);
-    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash",progress?.work);
+    const onGeometry=progress && kitAssets.geometryProgress(part,paint,progress);
+    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash",onGeometry);
     return {scene,paint};
   } finally {cancel.dispose();}
 }
