@@ -19,3 +19,25 @@ export function submodelOrder(doc:ReturnType<typeof parse>) {
   }
   return {late,registered,list};
 }
+
+// A root attachment is valid by itself. Only suggest checking it for two
+// registered meshes from the same donor used together on a moving mount.
+export function detachedMounts(doc:ReturnType<typeof parse>,registered:Map<string,IniEntry>) {
+  const parts=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+  const result=new Map<IniEntry,string>();
+  for (const system of doc.sections) {
+    const radar=/^SensorSystem\d+$/i.test(system.name) && /^radar$/i.test(field(system,"type")?.value);
+    if (!radar && (!/^WeaponSystem\d+$/i.test(system.name) || !/^true$/i.test(field(system,"ismountrotatable")?.value))) continue;
+    const key=radar ? "radar" : "containerbase";
+    if (field(system,key+"parent")) continue;
+    const base=field(system,"mount")?.value.toLowerCase(), child=field(system,key)?.value.toLowerCase();
+    if (!base || !child || base===child || !registered.has(base) || !registered.has(child)) continue;
+    const mount=parts.get(base), part=parts.get(child), parent=field(part,"parent");
+    if (!parent || !/^rootobject$/i.test(parent.value)) continue;
+    if (![mount,part].every(s=>field(s,"mesh")?.value && !/^dummy$/i.test(field(s,"mesh").value))) continue;
+    if (!["rootmesh","resourcesmeshfolder"].every(k=>field(mount,k)?.value &&
+        field(mount,k).value.toLowerCase()===field(part,k)?.value.toLowerCase())) continue;
+    result.set(parent,mount.name);
+  }
+  return result;
+}

@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Keep copied launchers, guns and radars attached to their moving mounts. A hint flags detached kitbash parts without editing your INI.
+- Browse cached vanilla lists in all seven Mesh Browser tabs. Cards fill the window and keep their preview visible until the model appears.
 - Share identical mesh buffers and texture previews across resource paths. The editor remembers local matches and rechecks predicted duplicates after loading.
 - Show small BlurHash previews on vanilla meshes while the full textures load in Visual Preview and the Mesh Browser.
 
