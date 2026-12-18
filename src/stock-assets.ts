@@ -54,10 +54,10 @@ export class StockAssets {
     const key=stockScope(scope);
     if (kind==="MaterialDiffuse") {
       const row=this.index?.materials[key];
-      if (Array.isArray(row)) return {blur:row[0],collision:row[1],hash:row[2]};
+      if (row?.length===2) return {blur:row[0],hash:row[1]};
     } else if (kind==="Texture2D" || kind==="ResourceTexture") {
       const row=this.index?.textures[key];
-      if (row?.[4]) return {name:row[0],blur:row[1],collision:row[4],hash:row[kind==="Texture2D"?3:2]};
+      if (row?.length===4) return {name:row[0],blur:row[1],hash:row[kind==="Texture2D"?3:2]};
     }
   }
 
@@ -100,9 +100,10 @@ export class StockAssets {
     return child;
   }
 
-  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
+  // The first card can arrive before any archive request starts the reader.
+  async prepare(useIndex=false) {
     const directory = this.directory;
-    if (!directory || !name || /[\r\n]/.test(name)) return;
+    if (!directory) return;
     const stamps = await Promise.all(["resources.assets", "resources.assets.resS", "globalgamemanagers"].map(async file => {
       const s = await stat(path.join(directory,file)).catch(() => undefined);
       return s && [s.mtimeMs,s.size].join("/");
@@ -110,11 +111,23 @@ export class StockAssets {
     if (!stamps[0] || this.directory !== directory) return;
     const stamp = [directory,...stamps].join("|");
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
-    if (this.previewCache?.directory && !this.index) {
+    if ((useIndex || this.previewCache?.directory) && !this.index) {
       const index=await stockIndex(stamps.map(s=>Number(s?.split("/")[1])));
       if (this.stamp!==stamp) return;
       this.index=index;
     }
+    return {stamp,stamps,directory};
+  }
+
+  async starterLists() {
+    if (await this.prepare(true)) return this.index?.gallery;
+  }
+
+  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
+    if (!name || /[\r\n]/.test(name)) return;
+    const ready=await this.prepare();
+    if (!ready || ready.stamp!==this.stamp) return;
+    const {directory,stamp,stamps}=ready;
     const key = JSON.stringify([kind,name,scope]);
     if (!this.cache.has(key)) {
       const read=()=>{

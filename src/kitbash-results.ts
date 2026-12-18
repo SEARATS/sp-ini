@@ -5,7 +5,7 @@ import {meshPartTags} from "./kitbash-category";
 
 export type Rules={include:string[];exclude:string[]};
 export const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
-function meshRole(part:KitPart) {
+export function meshRole(part:KitPart) {
   const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
   if (/^_?cargo_volume(?:_|$)/i.test(name) || /^cargo_volumes(?:\.\w+)?$/i.test(part.root)) return meshRoles[2];
   if (/(?:^|[/_. -])helper(?:$|[/_. -])/i.test(path) ||
@@ -18,6 +18,15 @@ export function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 export const compare=new Intl.Collator(undefined,{numeric:true}).compare;
+// VS Code IDs include the absolute install path. Baked cards must match
+// across installations and languages, including identically named variants.
+export function stockCardKey(p:KitPart,assembly=false) {
+  if (p.source!=="Vanilla") return;
+  if (assembly || p.role==="Body")
+    return JSON.stringify([assembly?"assembly":"unit",p.rel.replaceAll("\\","/"),p.section,p.mesh]);
+  return JSON.stringify([p.folder,p.root,p.mesh,p.materialFolder,p.material,p.diffuse]);
+}
+
 export const title=(p:KitPart)=>p.role==="Body" ? p.hullName || p.donor : p.mesh.split("/").at(-1);
 export function shuffleRank(id:string,seed:number) {
   let x=parseInt(id.slice(0,8),16)^seed;
@@ -82,6 +91,12 @@ export function stackCards(filteredParts:KitPart[],state:{tab:string;order:strin
   const groups=new Map(stacks.map(rows=>[rows[0].id,rows]));
   const cards=state.tab==="parts"?stacks.map(rows=>rows[0]):filteredParts;
   return {cards,groups,duplicateCounts};
+}
+
+// Keep at least 24 cards and include the last partially visible row.
+export function gridCapacity(columns:number,height:number,cardHeight:number,gap:number) {
+  const rows=Math.ceil((height+gap)/(cardHeight+gap));
+  return columns*Math.max(Math.ceil(24/columns),rows);
 }
 
 export function cardPage<T>(cards:T[],requested:number,size=24) {

@@ -2,6 +2,28 @@ import {decode} from "blurhash";
 
 export const hintSize=16;
 
+// Display-only frame around a 9x9 card hash. Texture hashes stay unframed.
+export type CardBlur=[hash:string,degrees:number,cx:number,cy:number,width:number,height:number];
+
+export function drawCardPreview(canvas:HTMLCanvasElement,card:CardBlur) {
+  const [hash,degrees,cx,cy,w,h]=card;
+  const tile=document.createElement("canvas");
+  tile.width=tile.height=hintSize;
+  const source=tile.getContext("2d"),pixels=source.createImageData(hintSize,hintSize);
+  pixels.data.set(cardPixels(hash));
+  source.putImageData(pixels,0,0);
+
+  // Match the thumbnail camera frame. Rotate in image pixels, not the
+  // square hash grid, so the browser can fit and clip both images alike.
+  canvas.width=238;canvas.height=154;
+  const ctx=canvas.getContext("2d");
+  const width=w*canvas.width/1000,height=h*canvas.height/1000;
+  ctx.translate(cx*canvas.width/1000,cy*canvas.height/1000);
+  ctx.rotate(degrees*Math.PI/180);
+  ctx.drawImage(tile,-width/2,-height/2,width,height);
+}
+
+
 // The gallery decodes hundreds of 16px maps. For 9×9, evaluate the two
 // cosine axes separately and share the basis table across maps. Other
 // sizes, including old journals, go through the reference decoder.
@@ -72,6 +94,20 @@ export function decodePreview(hash:string) {
     }
     const out=(y*hintSize+x)*4;
     pixels[out]=srgb(r);pixels[out+1]=srgb(g);pixels[out+2]=srgb(b);pixels[out+3]=255;
+  }
+  return pixels;
+}
+
+// Recover soft coverage from cardBlur's black backdrop. Fade low-amplitude
+// ringing to transparent so the editor theme shows through at the edges.
+export function cardPixels(hash:string) {
+  const pixels=decodePreview(hash);
+  for (let y=0;y<hintSize;y++) for (let x=0;x<hintSize;x++) {
+    const i=(y*hintSize+x)*4;
+    // The thumbnail renderer leaves roughly a texel of padding on all sides.
+    const border=x===0 || y===0 || x===hintSize-1 || y===hintSize-1;
+    const peak=Math.max(pixels[i],pixels[i+1],pixels[i+2]);
+    pixels[i+3]=border ? 0 : (peak-56)*6;
   }
   return pixels;
 }
