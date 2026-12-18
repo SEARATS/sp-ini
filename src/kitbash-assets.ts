@@ -684,15 +684,18 @@ export class KitAssets {
           while (node) {chain.unshift(node);node=nodes[node.parent];}
         }
         if (request.kind==="assemblyIni") {
+          // Export each transform in the same frame as its Parent entry.
+          const parent=donor.assembly?.members[exportParts.length].parent;
+          const local=parent==null ? chain : chain.slice(exportParts[parent].assemblyPose.length);
           exportParts.push(part);
           const matrix=new Matrix4();
-          for (const n of chain) matrix.multiply(new Matrix4().compose(new Vector3(...n.position),new Quaternion(...n.quaternion),new Vector3(...n.scale)));
+          for (const n of local) matrix.multiply(new Matrix4().compose(new Vector3(...n.position),new Quaternion(...n.quaternion),new Vector3(...n.scale)));
           const pos=new Vector3(),q=new Quaternion(),scale=new Vector3();
           matrix.decompose(pos,q,scale);
-          anchor ??= pos.clone();
+          if (parent==null) {anchor ??= pos.clone();pos.sub(anchor);}
           const rot=new Euler().setFromQuaternion(q,"YXZ");
           const vector=(values:number[])=>values.map(v=>Number(v.toFixed(8))).join(",");
-          placements.set(part.id,["Position="+vector(pos.sub(anchor).toArray()),"Rotation="+vector([rot.x,rot.y,rot.z].map(r=>r*180/Math.PI)),"Scale="+vector(scale.toArray())]);
+          placements.set(part.id,["Position="+vector(pos.toArray()),"Rotation="+vector([rot.x,rot.y,rot.z].map(r=>r*180/Math.PI)),"Scale="+vector(scale.toArray())]);
           continue;
         }
         const geometry=await this.geometry(part);
@@ -715,7 +718,7 @@ export class KitAssets {
         const dimensions=bounds.getSize(point).toArray();
         return !bounds.isEmpty() && dimensions.every(Number.isFinite) ? {dimensions} : {error:"Assembly bounds unavailable."};
       }
-      if (request.kind==="assemblyIni") return {ini:kitSections(exportParts,true,placements)};
+      if (request.kind==="assemblyIni") return {ini:kitSections(exportParts,true,placements,donor.assembly)};
       progress?.render();
       return request.kind==="subassembly" ? {members:placed} : this.thumbnail(key,surfaces);
     }
