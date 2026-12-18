@@ -493,7 +493,7 @@ connection.onRequest("seapower/kitAsset",async (request:KitAssetRequest,token)=>
   const body=part?.role==="Body" && ["thumbnail","texturedThumbnail"].includes(kind);
   const paint=kind==="texturedThumbnail" || kind==="subassemblyThumbnail";
   const family=body?"body":kind.startsWith("subassembly")?"assembly":"mesh";
-  const progress=panel && Number.isSafeInteger(ticket) && kind!=="lodThumbnail" && /thumbnail$/i.test(kind) ?
+  const progress=panel && Number.isSafeInteger(ticket) && /thumbnail$/i.test(kind) ?
     thumbnailTimings.start(family,paint,update=>{
       if (!token.isCancellationRequested) void connection.sendNotification("seapower/thumbnailProgress",{panel,ticket,...update});
     }) : undefined;

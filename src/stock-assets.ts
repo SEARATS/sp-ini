@@ -123,17 +123,6 @@ export class StockAssets {
     if (await this.prepare(true)) return this.index?.gallery;
   }
 
-  bakedPreview(digest:string | undefined) {
-    return digest ? this.index?.previews?.[digest] : undefined;
-  }
-
-  meshPreview(name:string,scope:string) {
-    const key=stockScope(scope);
-    const known=this.previewCache?.resources.meshDigest(this.resourcePath("MeshGeometry",name,scope));
-    const hint=this.bakedPreview(known ?? this.index?.meshes[key]?.[name]);
-    if (hint) return {hint,scale:this.index?.scales?.[key]?.[name] ?? [1,1,1] as StockMeshNode["scale"]};
-  }
-
   async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
     if (!name || /[\r\n]/.test(name)) return;
     const ready=await this.prepare();

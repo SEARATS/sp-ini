@@ -32,7 +32,7 @@ async function compile() {
   ]);
   // The published blurhash package omits the MIT notice from woltapp/blurhash/License.md.
   const licenses = ["blurhash\n"+await fs.readFile("scripts/blurhash-LICENSE.txt","utf8")];
-  for (const name of ["@searats/lodhash","diff","three","yaml","@vscode/codicons","@modelcontextprotocol/sdk","zod","three-mesh-bvh"]) {
+  for (const name of ["diff","three","yaml","@vscode/codicons","@modelcontextprotocol/sdk","zod","three-mesh-bvh"]) {
     const root = path.join("node_modules", name);
     const file = (await fs.readdir(root)).find(f => /^licen[sc]e(?:$|[.-])/i.test(f));
     if (file) licenses.push(name+"\n"+await fs.readFile(path.join(root,file),"utf8"));
