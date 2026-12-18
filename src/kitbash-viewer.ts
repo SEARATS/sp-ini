@@ -1,4 +1,4 @@
-import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage,gridCapacity} from "./kitbash-results";
+import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage,gridCapacity,stockCardKey} from "./kitbash-results";
 import {cardPixels,hintSize} from "./preview-blur";
 import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
@@ -61,6 +61,14 @@ let cardHashes=new Map<string,string>();
 // Only the inventory is stale when refreshing raw meshes. Unit tabs can
 // start exact loads as soon as the live INI catalog arrives.
 function cached() {return snapshot==="library" || snapshot==="inventory" && !collection();}
+const bakedCards=new Map<string,string>();
+function placeholder(img:HTMLImageElement) {
+  if (img.src) return;
+  const id=img.dataset.thumb,assembly=id.startsWith("assembly:");
+  const part=byId.get(assembly?id.slice(9):id);
+  const hash=cardHashes.get(id) ?? (part && bakedCards.get(stockCardKey(part,assembly)));
+  if (hash) showCachedCard(img,hash);
+}
 function showCachedCard(img:HTMLImageElement,hash:string) {
   try {
     const canvas=document.createElement("canvas");
@@ -95,8 +103,7 @@ let tracked=false;
 const nodeFor=(p:KitPart)=>tracked?p.id:assembly?p.section.toLowerCase():"mesh";
 let stage:KitStage,assemblyLoaded=false,epoch=0,ticket=0,noticeTimer:number;
 const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number;id:string}>();
-const queue=new ThumbnailQueue(fetchThumbnail,thumbResult,id=>estimates.delete(id),pump,
-  id=>id.startsWith("assembly:") ? fetchAsset(id.slice(9),"lodAssembly",0,{},id) : fetchAsset(id,"lodThumbnail",0));
+const queue=new ThumbnailQueue(fetchThumbnail,thumbResult,id=>estimates.delete(id),pump);
 const {images:thumbs,painted:paintedThumbs,failures:thumbFailures}=queue;
 let observer:IntersectionObserver;
 function notify(text:string) {
@@ -170,8 +177,6 @@ function fetchThumbnail(key:string,paint:boolean) {
 }
 function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   const plate=img.parentElement,bar=plate.querySelector<HTMLElement>(".thumb-bar");
-  const preview=queue.previews.get(id)?.lod;
-  img.title=preview ? "LodHash · "+preview.count+" meshes · "+preview.chars+" characters" : "";
   plate.classList.toggle("unavailable",!image);
   if (!image) plate.classList.remove("ready");
   else {
@@ -183,7 +188,7 @@ function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   else if (bar) {
     const previous=estimates.get(id);
     if (previous) showEstimate(bar,previous);
-    if (!preview && queue.painting!==id) {
+    if (queue.painting!==id) {
       bar.querySelector(".load-label").textContent="Textures";
       bar.setAttribute("aria-label","Loading textures");
       bar.removeAttribute("aria-valuetext");
@@ -228,9 +233,8 @@ function observeThumbs(next:string[]) {
   for (const img of images) {
     const id=img.dataset.thumb;
     if (thumbs.has(id) || thumbFailures.has(id)) showThumbnail(img,id,thumbs.get(id));
-    else if (queue.previews.get(id)?.image) showThumbnail(img,id,queue.previews.get(id).image);
     else if (estimates.has(id)) showEstimate(img.parentElement.querySelector(".thumb-bar"),estimates.get(id));
-    if (!img.src && !thumbFailures.has(id) && cardHashes.has(id)) showCachedCard(img,cardHashes.get(id));
+    if (!thumbFailures.has(id)) placeholder(img);
     observer.observe(img);
   }
 }
@@ -947,7 +951,7 @@ window.addEventListener("message",e=>{
   if (m.type==="asset") {
     const p=pending.get(m.ticket);
     pending.delete(m.ticket);
-    if (p && m.data?.cardBlur && (!m.data.lod || !cardHashes.has(p.id))) {
+    if (p && m.data?.cardBlur) {
       if (cardHashes.size>=8192) cardHashes.delete(cardHashes.keys().next().value);
       cardHashes.set(p.id,m.data.cardBlur);
     }
@@ -965,7 +969,16 @@ window.addEventListener("message",e=>{
     if (progress) progress.textContent=indexLabel;
     return;
   }
-  if (m.type==="starter" && !loaded) {starter=m.lists;drawStarter();return;}
+  if (m.type==="starter") {
+    const lists:import("./stock-index").StarterLists=m.lists;
+    bakedCards.clear();
+    for (const rows of Object.values(lists)) {
+      for (const [,,hash,key] of rows) if (key && hash) bakedCards.set(key,hash);
+    }
+    if (!loaded) {starter=lists;drawStarter();}
+    else for (const img of app.querySelectorAll<HTMLImageElement>("img[data-thumb]")) placeholder(img);
+    return;
+  }
   if (m.type==="libraryError" || m.type==="library") starter=undefined;
   if (m.type==="libraryError") {loading(m.error,false);return;}
   if (m.type==="library") {

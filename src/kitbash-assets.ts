@@ -5,11 +5,11 @@ import {assemblyMembers,assemblyTransform,meshAssembly} from "./kitbash-assembli
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
-import {hintSize,previewPixels,proxyPixels} from "./preview-blur";
+import {hintSize,previewPixels} from "./preview-blur";
 import {PNG} from "pngjs";
 import {geometryHash,pixelHash,previewBlur,stockPixels} from "./resource-registry";
 import {parse,field} from "./ini";
-import {type Catalog,type CatalogFile,normalize,uriKey} from "./catalog";
+import {type Catalog,normalize,uriKey} from "./catalog";
 import {posix as path} from "node:path";
 import * as jpeg from "jpeg-js";
 import {readFile} from "node:fs/promises";
@@ -18,9 +18,7 @@ import {type MeshFiles} from "./meshes";
 import {modelResources,resourceFiles} from "./model-resources";
 import {siblingModels} from "./entity-resources";
 import {partNode} from "./entity-viewer";
-import {entityParts,type EntityScene} from "./entity-model";
-import {entityDocument} from "./entity-selection";
-import {hintSurface,type MeshHint} from "./lodhash";
+import {type EntityScene} from "./entity-model";
 import {Box3,Euler,Group,Matrix4,Quaternion,Vector3} from "three";
 import {memberFrame} from "./kitbash-frame";
 import {paintTexture,type Appearance} from "./entity-selection";
@@ -34,7 +32,7 @@ import {kitMaterialKey,usesAirbaseRadarAtlas} from "./kitbash-material-key";
 export type KitGeometry=EntityScene["geometry"][number] & {digest?:string};
 type Assembly={scene:EntityScene;paint:Appearance};
 const geometryBytes=(data:KitGeometry)=>data.positions.length+data.uvs.length+(data.normals?.length??0);
-export interface KitAssetRequest {id:string;panel?:string;ticket?:number;appearanceTexture?:string;opaque?:boolean;kind:"lodAssembly"|"lodThumbnail"|"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyGeometryThumbnail"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
+export interface KitAssetRequest {id:string;panel?:string;ticket?:number;appearanceTexture?:string;opaque?:boolean;kind:"assemblyBounds"|"assemblyIni"|"subassembly"|"subassemblyGeometryThumbnail"|"subassemblyThumbnail"|"thumbnail"|"texturedThumbnail"|"geometry"|"texture"}
 export interface KitGroup {start:number;count:number;slot:number}
 export interface KitPaint {maps:(string|null)[];alpha:("opaque"|"cutout"|"blend")[];groups?:KitGroup[]}
 interface SurfacePaint {dependencies?:string[];maps:Pick<PNG,"width"|"height"|"data">[];groups?:KitGroup[];error?:string}
@@ -42,7 +40,7 @@ export interface KitMember {
   blurHash?:string;
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {lod?:{count:number;chars:number};cardBlur?:string;blurHash?:string;dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+export interface KitAsset {cardBlur?:string;blurHash?:string;dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 
 export function assemblyBoundsKey(parts:KitPart[],geometry=true) {
   const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,geometry?p.profile?.geometryId:undefined]);
@@ -306,19 +304,18 @@ export class KitAssets {
   // Geometry cards must not wait for a texture read. The full paint pass
   // has a separate cache key and replaces these small, opaque UV maps.
   private hints=new Map<string,SurfacePaint>();
-  private hintPaint(hash?:string,proxy=false):SurfacePaint | undefined {
+  private hintPaint(hash?:string):SurfacePaint | undefined {
     if (!hash) return;
-    const key=proxy?"proxy:"+hash:hash;
-    if (!this.hints.has(key)) {
+    if (!this.hints.has(hash)) {
       let paint:SurfacePaint;
       try {
-        const data=Buffer.from(proxy ? proxyPixels(hash) : previewPixels(hash));
+        const data=Buffer.from(previewPixels(hash));
         paint={maps:[{data,width:hintSize,height:hintSize}]};
       } catch { /* Invalid hints fall back to the untextured geometry. */ }
       if (this.hints.size>=256) this.hints.delete(this.hints.keys().next().value);
-      this.hints.set(key,paint);
+      this.hints.set(hash,paint);
     }
-    return this.hints.get(key);
+    return this.hints.get(hash);
   }
 
   private override(part:KitPart,body:KitPart,paint:Appearance) {
@@ -615,104 +612,9 @@ export class KitAssets {
     finally {done();}
   }
 
-  // This path only reads the INI and preview metadata. Exact geometry, pick
-  // targets, bounds and exports always use the normal loader.
-  private async lodSurfaces(donor:KitPart,assembly:boolean) {
-    const surfaces:ThumbnailSurface[]=[];
-    let chars=0;
-    const append=(part:KitPart,hint:MeshHint,world:Matrix4)=>{
-      const mesh=hintSurface(hint);
-      if (!mesh) return;
-      chars+=hint[0].length;
-      surfaces.push({...mesh,world,paint:this.hintPaint(this.placeholder(part),true)});
-    };
-    const local=async (file:CatalogFile,mesh:string,mirror:boolean):Promise<{hint:MeshHint;scale?:StockMeshNode["scale"]} | undefined>=>{
-      const hash=await this.meshes.previewDigest(file,mesh,mirror);
-      const hint=this.stock.bakedPreview(hash);
-      if (hint) return {hint};
-    };
-    const lookup=async (part:KitPart)=>{
-      if (part.origin==="loose") {
-        const file=this.catalog.filesByUri.get(uriKey(part.uri));
-        return file && local(file,part.mesh,/\.obj$/i.test(file.rel));
-      }
-      for (const p of part.primary ? [{...part,...part.primary},part] : [part]) {
-        const resource=this.resource(p);
-        const files=resourceFiles(this.catalog,resource);
-        if (files.length) {
-          const {file}=files[0];
-          return local(file,p.mesh,resource.mirrorObjX && /\.obj$/i.test(file.rel));
-        }
-        const preview=this.stock.meshPreview(p.mesh,resource.stem);
-        if (preview) return preview;
-      }
-    };
-    if (assembly) {
-      if (!donor.assembly) return;
-      const scales:StockMeshNode["scale"][]=[];
-      for (const {part} of assemblyMembers(donor,this.catalog.kitParts)) {
-        const preview=await lookup(part);
-        scales.push(part.scale ? undefined : preview?.scale);
-        if (!preview || !part.assemblyPose) continue;
-        const chain=assemblyChain(part,scales);
-        const frame=memberFrame(new Group(),chain);
-        frame.updateWorldMatrix(true,false);
-        append(part,preview.hint,frame.matrixWorld);
-      }
-    } else if (donor.role==="Body") {
-      const file=this.catalog.filesByUri.get(uriKey(donor.uri));
-      const source=file && await this.materials.readIni(file);
-      if (!source) return;
-      const doc=await entityDocument(source.lines.join("\n"),file.uri,this.catalog,this.materials);
-      const sections=new Map(this.owners(donor.uri).map(p=>[p.section.toLowerCase(),p]));
-      const frames=new Map<string,Group>();
-      const scales=new Map<string,StockMeshNode["scale"]>();
-      for (const {part} of entityParts(doc,new Set())) {
-        if (part.collider) continue;
-        const owner=sections.get(part.id);
-        const preview=owner && await lookup(owner);
-        // Keep placed children when the root of a port or airfield is not drawable.
-        const parent=scales.get(part.parent) ?? [1,1,1];
-        if (preview?.scale && (part.id==="models" || !owner.scale)) part.scale=localMeshScale(preview.scale,parent);
-        scales.set(part.id,part.scale.map((v,i)=>v*parent[i]) as StockMeshNode["scale"]);
-        const frame=partNode(part);
-        frames.set(part.id,frame);
-        frames.get(part.parent)?.add(frame);
-        if (!part.visible || !preview) continue;
-        frame.updateWorldMatrix(true,false);
-        append(owner,preview.hint,frame.matrixWorld);
-      }
-    } else {
-      const preview=await lookup(donor);
-      if (!preview) return;
-      const scale=donor.scale ? await this.displayScale(donor) : preview.scale;
-      append(donor,preview.hint,scale && new Matrix4().makeScale(...scale));
-    }
-    if (surfaces.length) return {surfaces,chars};
-  }
-
-  async cardHint(part:KitPart,assembly=false) {
-    const preview=await this.lodSurfaces(part,assembly);
-    const png=preview && meshLibraryThumbnail(preview.surfaces);
-    return png ? cardBlur(png) : null;
-  }
-
-  private async lodThumbnail(donor:KitPart,assembly:boolean):Promise<KitAsset> {
-    const key=(assembly?"lodAssembly:":"lod:")+donor.id;
-    if (this.thumbs.has(key)) return this.thumbs.get(key);
-    await Promise.all([this.stock.prepare(true),this.meshes.previewCache.resources.ready]);
-    const preview=await this.lodSurfaces(donor,assembly);
-    if (!preview) return {};
-    const {surfaces,chars}=preview;
-    const result=this.thumbnail(key,surfaces,undefined,1);
-    result.lod={count:surfaces.length,chars};
-    return result;
-  }
-
   private async loadAsset(request:KitAssetRequest,progress?:ThumbnailProgress):Promise<KitAsset> {
     const donor=this.catalog.kitParts.get(request.id);
     if (!donor) return {error:"This part is no longer in the library."};
-    if (request.kind==="lodThumbnail" || request.kind==="lodAssembly") return this.lodThumbnail(donor,request.kind==="lodAssembly");
     if (["assemblyBounds","assemblyIni","subassemblyGeometryThumbnail","subassemblyThumbnail","subassembly"].includes(request.kind)) {
       const members=assemblyMembers(donor,this.catalog.kitParts);
       if (!members.length || members.length!==meshAssembly(donor)?.members.length) return {error:"Assembly members unavailable."};
@@ -808,8 +710,8 @@ export class KitAssets {
     return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}],paint?.dependencies);
   }
 
-  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[],dependencies?:string[],resolution:1|2=2):KitAsset {
-    const png=meshLibraryThumbnail(surfaces,resolution);
+  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[],dependencies?:string[]):KitAsset {
+    const png=meshLibraryThumbnail(surfaces,2);
     if (!png) return {error:"The mesh has no drawable faces."};
     const image="data:image/png;base64,"+PNG.sync.write(png,{deflateLevel:3}).toString("base64");
     if (this.thumbs.size>=384) this.thumbs.delete(this.thumbs.keys().next().value);

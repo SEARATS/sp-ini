@@ -14,9 +14,6 @@ importers:
       '@resvg/resvg-js':
         specifier: 2.6.2
         version: 2.6.2
-      '@searats/lodhash':
-        specifier: https://codeload.github.com/SEARATS/lodhash/tar.gz/e340ac52fea380fe4e671d28d4419c43f477a123
-        version: https://codeload.github.com/SEARATS/lodhash/tar.gz/e340ac52fea380fe4e671d28d4419c43f477a123
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -842,10 +839,6 @@ packages:
   '@resvg/resvg-js@2.6.2':
     resolution: {integrity: sha512-xBaJish5OeGmniDj9cW5PRa/PtmuVU3ziqrbr5xJj901ZDN4TosrVaNZpEiLZAxdfnhAe7uQ7QFWfjPe9d9K2Q==}
     engines: {node: '>= 10'}
-
-  '@searats/lodhash@https://codeload.github.com/SEARATS/lodhash/tar.gz/e340ac52fea380fe4e671d28d4419c43f477a123':
-    resolution: {gitHosted: true, integrity: sha512-P3TtpgUeZENUN9A5xPoLgMgZf23E2hxq2hRwrV0EqKHlBbKlfuYEFEbB+Ge9G5M1lvB4G67tUDCsTRxXtSRC4w==, tarball: https://codeload.github.com/SEARATS/lodhash/tar.gz/e340ac52fea380fe4e671d28d4419c43f477a123}
-    version: 0.3.0
 
   '@secretlint/core@10.2.2':
     resolution: {integrity: sha512-6rdwBwLP9+TO3rRjMVW1tX+lQeo5gBbxl1I5F8nh8bgGtKwdlCMhMKsBWzWg1ostxx/tIG7OjZI0/BxsP8bUgw==}
@@ -2330,8 +2323,6 @@ snapshots:
       '@resvg/resvg-js-win32-arm64-msvc': 2.6.2
       '@resvg/resvg-js-win32-ia32-msvc': 2.6.2
       '@resvg/resvg-js-win32-x64-msvc': 2.6.2
-
-  '@searats/lodhash@https://codeload.github.com/SEARATS/lodhash/tar.gz/e340ac52fea380fe4e671d28d4419c43f477a123': {}
 
   '@secretlint/core@10.2.2':
     dependencies:
