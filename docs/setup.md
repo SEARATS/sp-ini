@@ -105,7 +105,7 @@ Each OBJ contains the mesh's geometry, normals and UVs where supplied. Materials
 
 ## Regenerate the feature screenshots
 
-The [public gallery](https://github.com/SEARATS/binaries/tree/main/sp-ini) lives in the SEARATS binaries repository.
+The feature screenshots live in [SEARATS/sp-media](https://github.com/SEARATS/sp-media/tree/main/sp-ini/docs/screenshots).
 
 On Windows, install the project dependencies with `pnpm install --frozen-lockfile`. The capture script uses VS Code's `code` command and either `uv` or Python 3.12 with UnityPy 1.25.4 and PyInstaller 6.16.0.
 
