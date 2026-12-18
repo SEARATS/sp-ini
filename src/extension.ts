@@ -291,7 +291,8 @@ async function activate(context) {
       } });
   await client.start();
   registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),meshIndex.event,
-    listener=>client.onNotification("seapower/thumbnailProgress",listener));
+    listener=>client.onNotification("seapower/thumbnailProgress",listener),
+    listener=>client.onNotification("seapower/kitIndexProgress",listener));
   const sendGameSettings=()=>void client.sendNotification("seapower/gameSettings",gameSettings.value);
   context.subscriptions.push(gameSettings.onChange(sendGameSettings));
   sendGameSettings();

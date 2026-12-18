@@ -11,7 +11,8 @@ import type {EntityScene} from "./entity-model";
 type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Promise<T>;
 
 
-export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<string[] | undefined>,progress:vscode.Event<ThumbnailNotice>) {
+export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<string[] | undefined>,progress:vscode.Event<ThumbnailNotice>,
+  indexProgress:vscode.Event<number|null>) {
   let panel:vscode.WebviewPanel;
   const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",()=>{
     if (panel) {panel.reveal();return;}
@@ -66,6 +67,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     const updates=progress(update=>{
       if (update.panel===progressId && pending.has(update.ticket)) post({type:"thumbnailProgress",...update});
     });
+    const indexing=indexProgress(done=>post({type:"indexProgress",done}));
     const changes=indexed(changed=>{
       post({type:"invalidate",changed});
       void library();
@@ -194,7 +196,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     });
     current.onDidDispose(()=>{
       void cache?.flush();
-      panel=undefined;load?.cancel();load?.dispose();changes.dispose();updates.dispose();events.dispose();
+      panel=undefined;load?.cancel();load?.dispose();changes.dispose();indexing.dispose();updates.dispose();events.dispose();
       for (const task of pending.values()) task.cancel();
     });
     const nonce=randomBytes(16).toString("hex");
