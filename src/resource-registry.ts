@@ -13,8 +13,8 @@ type Surface = {images:(Image|null)[]};
 type Material = {maps:Record<string,Image>};
 type StockTexture = Image | Surface | Material;
 type Format = "geometry" | "png";
-export type TextureHint = {hash:string; blur:string; collision:string};
-type Ref = {hash:string; lod?:MeshHint; blur?:string; collision?:string};
+export type TextureHint = {hash:string; blur:string};
+type Ref = {hash:string; lod?:MeshHint; blur?:string};
 type RecordEntry = {stamp:string; refs:Ref[]; shape?:StockTexture; alias?:boolean};
 type Chunk = Ref & {value?:unknown; pixels?:Pixels};
 type Parts = {chunks:Chunk[]; shape?:StockTexture};
@@ -64,17 +64,14 @@ export function previewBlur(image:Pixels) {
   return encode(textureSample(image),16,16,9,9);
 }
 
-// Local textures use the whole image. A short hash only identifies possible
-// matches. Even alpha-only differences must keep distinct payloads.
+// Only exact RGBA matches share payloads. BlurHash is for display.
 function textureHint(image:Pixels,cache:AssetCache,baked?:TextureHint):TextureHint {
   const hash=pixelHash(image);
-  if (baked?.hash===hash) return {hash,blur:baked.blur,collision:baked.collision};
-  const sample=textureSample(image);
-  const collision=encode(sample,16,16,4,3);
-  const key="candidate:"+collision;
-  const candidate=cache.recall<TextureHint>(key);
-  if (candidate?.hash===hash) return candidate;
-  const ref={hash,collision,blur:encode(sample,16,16,9,9)};
+  if (baked?.hash===hash) return {hash,blur:baked.blur};
+  const key="hint:"+hash;
+  const cached=cache.recall<TextureHint>(key);
+  if (cached) return cached;
+  const ref={hash,blur:previewBlur(image)};
   cache.remember(key,ref,640);
   return ref;
 }
@@ -152,7 +149,7 @@ export class ResourceRegistry {
   private writes=new Map<string,Promise<unknown>>();
   private verified=new Map<string,string>();
   private latest=new Map<string,string>();
-  private predictions=new Map<string,Map<string,Promise<unknown>>>();
+  private predictions=new Map<string,Promise<unknown>>();
   private queued=new Map<string,()=>Promise<void>>();
   private active=0;
   private timer?:NodeJS.Timeout;
@@ -287,7 +284,7 @@ export class ResourceRegistry {
     return this.load<StockTexture>({path,stamp,format:"png",read,invalidate,split:value=>splitImages(value,this.textures,seed),
       restore:(values,entry)=>restoreImages(this.textures,values as string[],entry),
       // A material still needs its own shader, map slots and values.
-      seed:seed?.name==null ? undefined : {stamp,refs:[{hash:seed.hash,blur:seed.blur,collision:seed.collision}],shape:{name:seed.name,png:""}}});
+      seed:seed?.name==null ? undefined : {stamp,refs:[{hash:seed.hash,blur:seed.blur}],shape:{name:seed.name,png:""}}});
   }
 
   private async load<T>(request:Request<T>) {
@@ -314,21 +311,14 @@ export class ResourceRegistry {
     // decode finish. A wrong prediction falls through to the real source.
     const ref=entry?.refs.length===1 ? entry.refs[0] : undefined;
     if (ref) {
-      // Distinct content within a 4×3 bucket must neither wait on nor alias
-      // the first request. Older journals and meshes have just an exact key.
-      const key=format+":"+(ref.collision ?? ref.hash);
-      const group=this.predictions.get(key) ?? new Map<string,Promise<unknown>>();
-      const pending=group.get(ref.hash);
+      const key=format+":"+ref.hash;
+      const pending=this.predictions.get(key);
       if (pending) await pending.catch(()=>{});
       else {
         const work=this.lookup(cache,request,previous,entry);
-        group.set(ref.hash,work);
-        this.predictions.set(key,group);
+        this.predictions.set(key,work);
         try {return await work;}
-        finally {
-          group.delete(ref.hash);
-          if (!group.size) this.predictions.delete(key);
-        }
+        finally {this.predictions.delete(key);}
       }
     }
     return this.lookup(cache,request,previous,entry);
@@ -386,7 +376,7 @@ export class ResourceRegistry {
       }
       values.push(await write);
     }
-    const refs=chunks.map(({hash,blur,collision})=>({hash,blur,collision}));
+    const refs=chunks.map(({hash,blur})=>({hash,blur}));
     const sameContent=prediction?.refs.length===refs.length && refs.every((ref,i)=>ref.hash===prediction.refs[i].hash);
     if (sameContent && format==="geometry" && prediction.refs[0]?.lod) Object.assign(refs[0],{lod:prediction.refs[0].lod});
     const entry={stamp,refs,shape,alias:alias || !!sameContent};
