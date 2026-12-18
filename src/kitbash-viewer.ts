@@ -658,7 +658,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
           try {await stage.applyPaint(nodes,data.paint);for (const node of nodes) paintedNodes.add(node);applied++;}
           catch { /* Keep the mesh interactive if a donor image cannot be decoded. */ }
         }
-        else if (look.appearances?.length) {
+        else {
           await stage.applyPaint(nodes,{maps:[null],alpha:["opaque"]});
           for (const node of nodes) paintedNodes.delete(node);
         }
@@ -688,7 +688,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
   const loadSingle=()=>fetchAsset(p.id,"geometry",rev).then(async data=>{
     if (rev!==epoch || assemblyLoaded) return;
     if (data.geometry) {
-      stage.setMesh(data.geometry,data.scale);stage.setWire(wire);stage.setTextured(textured);stats();note(assembly?"Loading assembled parts…":"");
+      stage.setMesh(data.geometry,data.scale,data.blurHash);stage.setWire(wire);stage.setTextured(textured);stats();note(assembly?"Loading assembled parts…":"");
       if (!assembly) {const members=await addMembers();if (rev===epoch) void loadPaint([{part:p,node:"mesh"},...(members??[])]);}
     }
     else note(assembly?"Loading assembled parts…":data.error || "Geometry unavailable.");
