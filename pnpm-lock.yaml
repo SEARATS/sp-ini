@@ -15,8 +15,8 @@ importers:
         specifier: 2.6.2
         version: 2.6.2
       '@searats/lodhash':
-        specifier: https://codeload.github.com/SEARATS/lodhash/tar.gz/f75e4b7c760985f0432b2a506ddc32102d58ab38
-        version: https://codeload.github.com/SEARATS/lodhash/tar.gz/f75e4b7c760985f0432b2a506ddc32102d58ab38
+        specifier: https://codeload.github.com/SEARATS/lodhash/tar.gz/09946827be3c9f50dae6ece41a1dabbff6ccf099
+        version: https://codeload.github.com/SEARATS/lodhash/tar.gz/09946827be3c9f50dae6ece41a1dabbff6ccf099
       '@types/node':
         specifier: ^22.20.5
         version: 22.20.5
@@ -843,8 +843,8 @@ packages:
     resolution: {integrity: sha512-xBaJish5OeGmniDj9cW5PRa/PtmuVU3ziqrbr5xJj901ZDN4TosrVaNZpEiLZAxdfnhAe7uQ7QFWfjPe9d9K2Q==}
     engines: {node: '>= 10'}
 
-  '@searats/lodhash@https://codeload.github.com/SEARATS/lodhash/tar.gz/f75e4b7c760985f0432b2a506ddc32102d58ab38':
-    resolution: {gitHosted: true, integrity: sha512-CsVERPJ1UqX4oPKZW5k99icpVE4yOVs3cGGxN4ByQQ5xIi4oP9ZsL6FYBkzglo0RB0vYLN3OiNcGp3MjSgOySQ==, tarball: https://codeload.github.com/SEARATS/lodhash/tar.gz/f75e4b7c760985f0432b2a506ddc32102d58ab38}
+  '@searats/lodhash@https://codeload.github.com/SEARATS/lodhash/tar.gz/09946827be3c9f50dae6ece41a1dabbff6ccf099':
+    resolution: {gitHosted: true, integrity: sha512-DVqO0j5O5N60v4YGl0srysPbOPbUmHtYbgweXjVOEK/rC408m41djcJbU1lGFU7EBFL85LskvvBrNAloBjsZFw==, tarball: https://codeload.github.com/SEARATS/lodhash/tar.gz/09946827be3c9f50dae6ece41a1dabbff6ccf099}
     version: 0.3.0
 
   '@secretlint/core@10.2.2':
@@ -2331,7 +2331,7 @@ snapshots:
       '@resvg/resvg-js-win32-ia32-msvc': 2.6.2
       '@resvg/resvg-js-win32-x64-msvc': 2.6.2
 
-  '@searats/lodhash@https://codeload.github.com/SEARATS/lodhash/tar.gz/f75e4b7c760985f0432b2a506ddc32102d58ab38': {}
+  '@searats/lodhash@https://codeload.github.com/SEARATS/lodhash/tar.gz/09946827be3c9f50dae6ece41a1dabbff6ccf099': {}
 
   '@secretlint/core@10.2.2':
     dependencies:
