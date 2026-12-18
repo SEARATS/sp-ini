@@ -6,7 +6,7 @@ export type MeshHint = [lod:string,x:number,y:number,z:number,span:number];
 export function hintSurface(hint:MeshHint) {
   if (!Array.isArray(hint) || hint.length!==5 || !hint.slice(1).every(Number.isFinite) || hint[4]<=0) return;
   const [hash,x,y,z,span]=hint;
-  if (typeof hash!=="string" || hash.length>128 || /^L2(?:-[\w-]{5})?[M-Q_]/.test(hash)) return;
+  if (typeof hash!=="string" || hash.length>256 || /^L2(?:-[\w-]{5})?[M-Q_]/.test(hash)) return;
   try {
     const mesh=decodePreview(hash,{detail:12});
     const positions=new Float32Array(mesh.indices.length*3);
