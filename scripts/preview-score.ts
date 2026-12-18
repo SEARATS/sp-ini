@@ -2,7 +2,8 @@ import {BufferAttribute,BufferGeometry,Triangle,Vector3} from "three";
 import {MeshBVH} from "three-mesh-bvh";
 import {hintSurface} from "../src/lodhash";
 
-const count=4096;
+// Stratification keeps the offline fit pass cheap. The evaluation gallery uses 4,096.
+const count=128;
 // Measure the outermost point in each face, edge and corner direction.
 // A narrow mast can change an extent without receiving any area samples.
 const directions:Vector3[]=[];
