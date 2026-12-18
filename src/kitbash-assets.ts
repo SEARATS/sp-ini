@@ -5,9 +5,10 @@ import {assemblyMembers,assemblyTransform,meshAssembly} from "./kitbash-assembli
 import {proportions,type MeshProfile} from "./kitbash-profile";
 import {orientedDimensions,simpleShapeTags,simpleTags} from "./mesh-shape";
 import {randomUUID,createHash} from "node:crypto";
-import {hintSize,previewPixels} from "./preview-blur";
+import {cardBlur} from "./card-blur";
+import {hintSize,previewPixels,type CardBlur} from "./preview-blur";
 import {PNG} from "pngjs";
-import {geometryHash,pixelHash,previewBlur,stockPixels} from "./resource-registry";
+import {geometryHash,pixelHash,stockPixels} from "./resource-registry";
 import {parse,field} from "./ini";
 import {type Catalog,normalize,uriKey} from "./catalog";
 import {posix as path} from "node:path";
@@ -40,7 +41,7 @@ export interface KitMember {
   blurHash?:string;
   owner:string; part:KitPart; chain:Pick<StockMeshNode,"position"|"quaternion"|"scale">[]; geometry:KitGeometry;
 }
-export interface KitAsset {cardBlur?:string;blurHash?:string;dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
+export interface KitAsset {cardBlur?:CardBlur;blurHash?:string;dependencies?:string[];dimensions?:number[];ini?:string;members?:KitMember[];image?:string;geometry?:KitGeometry;scale?:StockMeshNode["scale"];paint?:KitPaint;error?:string}
 
 export function assemblyBoundsKey(parts:KitPart[],geometry=true) {
   const signature=parts.map(p=>[p.folder,p.root,p.mesh,p.assemblyPose,geometry?p.profile?.geometryId:undefined]);
@@ -719,16 +720,4 @@ export class KitAssets {
     this.thumbs.set(imageKey,result);
     return result;
   }
-}
-
-// BlurHash has no alpha. Keep the empty raster black and reserve the
-// upper half of the brightness range for the silhouette, even on dark hulls.
-// This is a temporary raster. The full PNG was already encoded above.
-function cardBlur(png:PNG) {
-  const p=png.data;
-  for (let i=0;i<p.length;i+=4) if (p[i+3]) {
-    const lift=Math.max(0,128-Math.max(p[i],p[i+1],p[i+2]));
-    p[i]+=lift;p[i+1]+=lift;p[i+2]+=lift;
-  }
-  return previewBlur(png);
 }

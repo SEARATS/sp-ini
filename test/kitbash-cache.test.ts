@@ -32,12 +32,13 @@ test("only exact mesh digests persist with their stamp, and tab caches are scope
   const list={donors:[],assemblies:[],rows:[]};
   await cache.write("library",list);
   await cache.write("inventory",{groups:[],metrics:{}});
-  cache.remember("id","a".repeat(166),false);
-  cache.remember("id","b".repeat(166),true);
+  const preview:import("../src/preview-blur").CardBlur=["a".repeat(166),-24,501,432,1130,501];
+  cache.remember("id",preview,false);
+  cache.remember("id",["b".repeat(166),0,500,500,999,999],true);
   await cache.flush();
   const fresh=new BrowserCache(root,["en",true]);
   await fresh.ready;
-  assert.deepEqual(fresh.hashes(),[["id","a".repeat(166)]]);
+  assert.deepEqual(fresh.hashes(),[["id",preview]]);
   assert.deepEqual(await fresh.read("library"),list);
   assert.deepEqual(await fresh.read("inventory"),{groups:[],metrics:{}});
   assert.equal(await new BrowserCache(root,["en",false]).read("library"),undefined);
