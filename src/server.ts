@@ -364,6 +364,15 @@ connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement}:{id:
   if (painted.image || token.isCancellationRequested) return painted.image;
   return (await assets.get({id:part.id,kind:"thumbnail"})).image ?? null;
 });
+// Resolve only the game path. This can finish while analysis builds the
+// catalog and before stock.directory is available for ordinary requests.
+connection.onRequest("seapower/kitStarter",async ()=>{
+  const vanilla=(await roots(options,folders,[...documentGames])).find(r=>r.source==="Vanilla");
+  if (!vanilla) return;
+  const reader=new StockAssets();
+  reader.directory=path.resolve(vanilla.dir,"../..");
+  return reader.starterLists();
+});
 connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false,saved=[],packed=false}:{locale:string;vanillaOnly?:boolean;saved?:string[];packed?:boolean},token)=>{
   await building;
   const index=catalog;
@@ -471,7 +480,7 @@ connection.onRequest("seapower/kitAsset",async (request:KitAssetRequest,token)=>
   const body=part?.role==="Body" && ["thumbnail","texturedThumbnail"].includes(kind);
   const paint=kind==="texturedThumbnail" || kind==="subassemblyThumbnail";
   const family=body?"body":kind.startsWith("subassembly")?"assembly":"mesh";
-  const progress=panel && Number.isSafeInteger(ticket) && /thumbnail$/i.test(kind) ?
+  const progress=panel && Number.isSafeInteger(ticket) && kind!=="lodThumbnail" && /thumbnail$/i.test(kind) ?
     thumbnailTimings.start(family,paint,update=>{
       if (!token.isCancellationRequested) void connection.sendNotification("seapower/thumbnailProgress",{panel,ticket,...update});
     }) : undefined;
