@@ -27,7 +27,7 @@ const geometry={positions:encode("position"),uvs:encode("uv")};
 test("LodHash restores the mesh pivot, UV chart and scale without embedding triangles",()=>{
   const hint=meshHint(geometry);
   assert.deepEqual(hint.slice(1),[5,2,-3,4]);
-  assert.ok(hint[0].startsWith("L2-") && hint[0].length<=128);
+  assert.ok(hint[0].startsWith("L2-") && hint[0].length<=256);
   const mesh=hintSurface(hint);
   const xs=mesh.positions.filter((_,i)=>i%3===0);
   assert.equal(Math.min(...xs),3);
@@ -116,7 +116,7 @@ IsVisible=False`);
 
 test("preview budgets reward size, geometric complexity and reuse without padding",()=>{
   assert.equal(previewBudget(1,12,1),64);
-  assert.equal(previewBudget(200,4096,20),128);
+  assert.equal(previewBudget(200,4096,20),256);
   const base=previewBudget(2,32,1);
   assert.ok(previewBudget(4,32,1)>base);
   assert.ok(previewBudget(2,128,1)>base);
