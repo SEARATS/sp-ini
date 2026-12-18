@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+- Share identical mesh buffers and texture previews across resource paths. The editor remembers local matches and rechecks predicted duplicates after loading.
+- Show small BlurHash previews on vanilla meshes while the full textures load in Visual Preview and the Mesh Browser.
+
 ## 1.0.0 - 2026-12-17
 
 - Launch [SP.ini INI Editor](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) straight from the Sea Power Workshop folder. Subscribe to the editor and Keel, then choose **INI EDITOR** from the main menu.

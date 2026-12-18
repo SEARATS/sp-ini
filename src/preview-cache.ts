@@ -1,3 +1,4 @@
+import { ResourceRegistry } from "./resource-registry";
 import { createHash, randomUUID } from "node:crypto";
 import * as fs from "node:fs/promises";
 import { join } from "node:path";
@@ -15,7 +16,8 @@ function bytes(value?: number) {
   return (Number.isSafeInteger(value) && value >= 0 ? value : 256) * MiB;
 }
 
-class AssetCache {
+export class AssetCache {
+  get enabled() { return !!this.directory && this.budget>0; }
   private memory = new Map<string, { value: unknown; size: number }>();
   private memorySize = 0;
   private free = 0;
@@ -116,9 +118,11 @@ class AssetCache {
 export class PreviewCache {
   readonly meshes: AssetCache;
   readonly textures: AssetCache;
+  readonly resources: ResourceRegistry;
   constructor(readonly directory?: string, settings: PreviewCacheSettings = {}) {
     this.meshes = new AssetCache(directory && join(directory, "meshes"), bytes(settings.meshMiB));
     this.textures = new AssetCache(directory && join(directory, "textures"), bytes(settings.textureMiB));
+    this.resources = new ResourceRegistry(directory,this.meshes,this.textures);
     if (directory) {
       void this.setBudgets(settings);
       // The original flat cache stored only a digest, without its asset type.

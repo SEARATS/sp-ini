@@ -22,6 +22,18 @@ from PIL import Image
 from UnityPy.helpers.MeshHelper import MeshHandler
 
 
+def preview_rgba(texture):
+    width, height = texture.m_Width, texture.m_Height
+    if not width or not height:
+        raise ValueError("Empty texture")
+    if texture.m_TextureFormat == 9:  # Unity R16, little-endian on the Windows player
+        # Pillow does not support UnityPy's RGB raw decoder for R;16.
+        red = Image.frombytes("L", (width, height), bytes(texture.get_image_data()[1:width * height * 2:2]))
+        empty = Image.new("L", red.size)
+        return Image.merge("RGBA", (red, empty, empty, Image.new("L", red.size, 255))).transpose(Image.Transpose.FLIP_TOP_BOTTOM)
+    return texture.image.convert("RGBA")
+
+
 def xyz(vector):
     return [vector.x, vector.y, vector.z]
 
@@ -399,7 +411,7 @@ class StockArchive:
 
     @staticmethod
     def image(texture, size=384):
-        image = texture.image.convert("RGBA")
+        image = preview_rgba(texture)
         if size:
             image.thumbnail((size, size), Image.Resampling.LANCZOS)
         encoded = io.BytesIO()

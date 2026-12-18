@@ -46,7 +46,7 @@ export interface EntityPart {
   id: string; name: string; parent?: string; geometry?: number; texture?: number;
   collider: boolean; primitive?: "box" | "sphere"; visible: boolean;
   position: Vector; rotation: Vector; scale: Vector;
-  source?: IniSource; meshName?: string; materialName?: string;
+  source?: IniSource; meshName?: string; materialName?: string; blurHash?: string;
   paint?: {color:string; uri?:string; stock?:{shader:string; references:Record<string,string>}};
   missingDiffuse?: boolean;
   inheritedKeys?:boolean;
@@ -74,7 +74,7 @@ export interface EntityScene {
 }
 export type EntityChunk =
   | {kind:"parts"; parts:EntityPart[]}
-  | {kind:"geometry"; part:string; index:number; digest?:string; data?:EntityScene["geometry"][number]}
+  | {kind:"geometry"; part:string; index:number; blurHash?:string; digest?:string; data?:EntityScene["geometry"][number]}
   | {kind:"texture"; part:string; index:number; digest?:string; data?:EntityScene["textures"][number]};
 export type EntityProgress = EntityChunk | {kind:"watch";uri:string} | {kind:"resolving";message?:string} |
   {kind:"choices";choices:{entity:string;appearance?:string;loadout?:string;loadouts?:{id:string;label:string}[];modelSources:import("./entity-resources").ModelSourceChoice[]}};
