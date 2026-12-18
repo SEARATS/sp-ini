@@ -3,6 +3,7 @@ import {test} from "node:test";
 import {parse} from "../src/ini";
 import {donorMeshes,kitSections,rawMesh,resourceMeshKey} from "../src/kitbash-library";
 import {Catalog} from "../src/catalog";
+import {ThumbnailTimings,type ThumbnailUpdate} from "../src/thumbnail-progress";
 import {KitAssets} from "../src/kitbash-assets";
 import {Materials} from "../src/materials";
 import {MeshFiles} from "../src/meshes";
@@ -103,6 +104,44 @@ test("geometry is available before materials; shared geometry keeps each diffuse
   const switched=await assets.get({kind:"texture",id:red.id,appearanceTexture:"liveries/blue.png",opaque:true});
   assert.equal(switched.paint.maps[0],s.paint.maps[0]);
   assert.deepEqual((await assets.get({kind:"texture",id:red.id})).paint,r.paint);
+});
+
+test("show the first visible mesh immediately and throttle only later partial frames",async()=>{
+  const catalog=new Catalog(),stock=new StockAssets();
+  const [body]=donorMeshes(file,parse(ini));
+  catalog.kitParts.set(body.id,body);
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
+  const geometry={positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:""};
+  const scene:import("../src/entity-model").EntityScene={geometry:[geometry],textures:[],warnings:[],parts:[
+    {id:"models",name:"Hull",visible:true,collider:false,position:[0,0,0],rotation:[0,0,0],scale:[1,1,1]},
+    {id:"fitting",name:"Fitting",parent:"models",visible:true,collider:false,position:[2,0,0],rotation:[0,0,0],scale:[1,1,1]}
+  ]};
+  let time=0;
+  const events:ThumbnailUpdate[]=[];
+  const now=()=>time;
+  const progress=new ThumbnailTimings(now).start("body",false,event=>events.push(event));
+  const advance=assets.geometryProgress(body,{},progress,now);
+  advance(0,5,scene);
+  advance(1,5,scene); // Missing mesh
+  scene.parts[0].geometry=0;
+  advance(2,5,scene); // Same clock tick as the initial progress message
+  const first=events.at(-1);
+  assert.equal(first.done,2);
+  assert.match(first.preview,/^data:image\/png;base64,/);
+  time=100;
+  scene.parts[1].geometry=0;
+  advance(3,5,scene);
+  assert.equal(events.at(-1).preview,undefined);
+  time=500;
+  advance(4,5,scene);
+  const partial=events.at(-1).preview;
+  assert.ok(partial && partial!==first.preview);
+  advance(5,5,scene);
+  assert.equal(events.at(-1).preview,undefined);
+  const final=await assets.assemblyThumbnail(body,false,async()=>({scene,paint:{}}),()=>false);
+  assert.ok(final.image && final.cardBlur);
+  assert.notEqual(final.image,partial);
+  assert.equal(PNG.sync.read(Buffer.from(final.image.split(",")[1],"base64")).width,476);
 });
 
 test("stock cards and hulls use per-material BlurHash before any texture reads",async t=>{
