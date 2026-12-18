@@ -6,12 +6,14 @@ import assert from "node:assert/strict";
 const data=JSON.parse(gunzipSync(readFileSync("dist/stock-preview-index.json.gz"),{maxOutputLength:64*1024*1024}));
 const hash=value=>typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
 const blur=value=>typeof value==="string" && value[0]==="|" && isBlurhashValid(value).result;
+const card=value=>Array.isArray(value) && value.length===6 && blur(value[0]) && value.slice(1).every(Number.isFinite) &&
+  Math.abs(value[1])<=90 && value[4]>0 && value[5]>0;
 assert.deepEqual(Object.keys(data).sort(),["gallery","materials","meshes","sizes","textures"]);
 assert.ok(data.sizes.length===3 && data.sizes.every(n=>Number.isSafeInteger(n) && n>0));
 for (const tab of ["hulls","aircraft","ground","statics","munitions","parts","assemblies"]) {
   const rows=data.gallery[tab];
   assert.ok(rows.length && rows.some(row=>row[2]) && rows.every(row=>row.length===4 && typeof row[3]==="string" && row[3].length>0 &&
-    typeof row[0]==="string" && typeof row[1]==="string" && (row[2]===null || blur(row[2]))),tab);
+    typeof row[0]==="string" && typeof row[1]==="string" && (row[2]===null || card(row[2]))),tab);
 }
 const meshes=Object.values(data.meshes).flatMap(model=>Object.values(model));
 const textures=Object.values(data.textures);
