@@ -1,7 +1,9 @@
 import {thumbnailAffected} from "./thumbnail-dependencies";
-type Result={image?:string;dependencies?:string[]};
+type Result={image?:string;dependencies?:string[];lod?:{count:number;chars:number}};
 
 export class ThumbnailQueue {
+  readonly previews=new Map<string,Result>();
+  previewOnly=false;
   readonly images=new Map<string,string>();
   readonly painted=new Map<string,boolean>();
   readonly failures=new Set<string>();
@@ -13,11 +15,13 @@ export class ThumbnailQueue {
   constructor(private fetch:(id:string,paint:boolean)=>Promise<Result|undefined>,
     private render:(id:string,image?:string)=>void,
     private evict:(id:string)=>void,
-    private resume:()=>void) {}
+    private resume:()=>void,
+    private preview?:(id:string)=>Promise<Result|undefined>) {}
 
   invalidate(changed?:string[]) {
     this.revision++;
     this.failures.clear();
+    this.previews.clear();
     this.inFlight.clear();
     this.painting="";
     for (const id of this.images.keys()) if (thumbnailAffected(this.files.get(id),changed)) this.remove(id);
@@ -34,6 +38,16 @@ export class ThumbnailQueue {
   pump(visible:string[],page:string[],next:string[]) {
     for (const ids of [visible,page,next]) {
       const limit=ids===next?1:2;
+      if (this.preview) {
+        for (const id of ids) {
+          if (this.inFlight.size>=limit) break;
+          if (this.inFlight.has(id) || this.previews.has(id) || this.images.has(id) || this.failures.has(id)) continue;
+          this.inFlight.add(id);
+          void this.load(id,false,true);
+        }
+        if (this.inFlight.size) return;
+        if (this.previewOnly) continue;
+      }
       for (const id of ids) {
         if (this.inFlight.size>=limit) break;
         if (this.inFlight.has(id) || this.images.has(id) || this.failures.has(id)) continue;
@@ -49,11 +63,18 @@ export class ThumbnailQueue {
     }
   }
 
-  private async load(id:string,paint:boolean) {
+  private async load(id:string,paint:boolean,preview=false) {
     const revision=this.revision;
     try {
-      const result=await this.fetch(id,paint).catch(()=>({} as Result));
+      const result=await (preview ? this.preview(id) : this.fetch(id,paint)).catch(()=>({} as Result));
       if (!result || revision!==this.revision) return;
+      if (preview) {
+        if (this.previews.size>=384) this.previews.delete(this.previews.keys().next().value);
+        this.previews.set(id,result);
+        if (result.image || this.previewOnly) this.render(id,result.image);
+        return;
+      }
+      this.previews.delete(id);
       if (paint) this.painted.set(id,!!result.image);
       if (result.image) {
         if (!this.images.has(id) && this.images.size>=384) this.remove(this.images.keys().next().value);
