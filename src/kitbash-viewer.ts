@@ -593,17 +593,24 @@ function tagEvidence(p:KitPart) {
   return rows.length?'<details class="tag-evidence"><summary>'+icon("chevron-right")+'Why this matched</summary><dl>'+rows.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl></details>':"";
 }
 function updatePart() {
-  if (!selected) return;
-  if (selected.role==="Submodel" && inventory==="idle") {
+  const copyAssembly=(tracked?btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+detail.id+'"'):"");
+  $<HTMLButtonElement>("solo").disabled=!selectedNode;
+  if (!selected && (assembly || memberRows.length)) {
+    $("pick").innerHTML='<p class="muted">Select a part in the model or list to inspect it.</p>'+copyAssembly;
+    return;
+  }
+  // A standalone mesh still has file actions, even without a part selection.
+  const part=selected??detail;
+  if (part.role==="Submodel" && inventory==="idle") {
     inventory="loading";
     api.postMessage({type:"inventory",withSizes:false});
   }
   const member=memberRows.find(m=>m.node===selectedNode);
-  const children=memberRows.filter(m=>m.owner.id===selected.id);
-  $("pick").innerHTML='<span class="section-label">'+(member?"NAMED MESH":children.length?"MESH GROUP":assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(member?title(selected):assembly?selected.section:title(selected))+'</h3>'+
+  const children=memberRows.filter(m=>m.owner.id===part.id);
+  $("pick").innerHTML='<span class="section-label">'+(member?"NAMED MESH":children.length?"MESH GROUP":assembly?"SELECTED PART":"MESH REFERENCE")+'</span><h3>'+esc(member?title(part):assembly?part.section:title(part))+'</h3>'+
     (member?'<p class="membership">Part of '+esc(member.owner.section)+'</p>':children.length?'<p class="membership">'+num(children.length)+' named '+(children.length===1?'child':'children')+'</p>':'')+
-    '<div class="actions">'+savedButton(selected)+btn("copy","Copy INI","copy","secondary")+'</div>'+
-    (tracked?btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+detail.id+'"'):"")+metadata(selected)+tagEvidence(selected)+(selected.profile?btn("similar","Find similar","search","secondary",'data-id="'+selected.id+'"'):"")+(usesAirbaseRadarAtlas(selected)?'<p>The stock INI assigns a ship-parts atlas. Open this submesh individually and enable Textures to inspect the mapping.</p>':'')+'<div class="text-tools">'+(selected.origin==="packed"?"":btn("source",selected.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
+    '<div class="actions">'+savedButton(part)+btn("copy","Copy INI","copy","secondary")+'</div>'+
+    copyAssembly+metadata(part)+tagEvidence(part)+(part.profile?btn("similar","Find similar","search","secondary",'data-id="'+part.id+'"'):"")+(usesAirbaseRadarAtlas(part)?'<p>The stock INI assigns a ship-parts atlas. Open this submesh individually and enable Textures to inspect the mapping.</p>':'')+'<div class="text-tools">'+(part.origin==="packed"?"":btn("source",part.origin==="loose"?"Open model":"Open donor INI","go-to-file"))+btn("name","Copy mesh name","symbol-field")+(detail.airfield?btn("airfieldPreview","Open airfield INI preview","open-preview"):"")+'</div>';
   if (assembly || memberRows.length) {
     stage?.select(selectedNode,solo);
     $("solo")?.setAttribute("aria-pressed",String(solo));
@@ -638,8 +645,8 @@ function updateMeshStats(suffix=$("stats").dataset.materialStatus ?? "") {
 }
 async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassembly=false) {
   cancelDetail();stopThumbnails();
-  const rev=epoch;tracked=subassembly;detail=p;selected=initial??p;assembly=whole;assemblyLoaded=false;solo=wire=false;textured=whole || !usesAirbaseRadarAtlas(p);searchPart="";
-  memberRows=[];selectedNode=nodeFor(selected);
+  const rev=epoch;tracked=subassembly;detail=p;selected=initial;assembly=whole;assemblyLoaded=false;solo=wire=false;textured=whole || !usesAirbaseRadarAtlas(p);searchPart="";
+  memberRows=[];selectedNode=initial?nodeFor(initial):"";
   header();
   const inspectorOpen=window.innerWidth>680;
   $("workspace").innerHTML='<div class="detail-title"><div class="crumb">'+btn("back",tabLabel(),"arrow-left")+'<span>/</span><span>'+esc(p.donor)+'</span></div>'+
@@ -660,8 +667,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
     stage=new KitStage($("stage"),id=>{
       if (!assembly && !memberRows.length) return;
       const hit=memberRows.find(m=>m.node===id)?.part ?? (tracked?byId.get(id):assembly?donors.get(detail.uri)?.find(x=>nodeFor(x)===id):detail);
-      selectedNode=id;
-      if (hit) {selected=hit;updatePart();$("partlist").querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});}
+      if (hit) {selectedNode=id;selected=hit;updatePart();$("partlist").querySelector('[aria-selected="true"]')?.scrollIntoView({block:"nearest"});}
     });
   } catch {
     $("stage-note").textContent="3D rendering unavailable. You can still browse and save parts.";
@@ -756,7 +762,7 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
     if (data.scene?.geometry.length) {
       const length=data.scene.geometry.reduce((n,g)=>n+g.positions.length+g.uvs.length+(g.normals?.length??0),0);
       lastAssembly=length<=32*1024*1024 ? {id:p.id,scene:data.scene} : undefined;
-      assemblyLoaded=true;stage.setHull(data.scene);stage.select(selected.section.toLowerCase(),solo);stage.setTextured(textured);stats();
+      assemblyLoaded=true;stage.setHull(data.scene);stage.select(selectedNode,solo);stage.setTextured(textured);stats();
       const missing=data.scene.warnings.filter(w=>w.startsWith("Missing mesh ")).length;
       note(missing?num(missing)+" referenced meshes unavailable":"");
       const parts=new Map(donors.get(p.uri).map(part=>[part.section.toLowerCase(),part]));
@@ -829,7 +835,7 @@ app.addEventListener("change",e=>{
 app.addEventListener("click",async e=>{
   const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
   if (!b || b.disabled) return;
-  const a=b.dataset.act,p=byId.get(b.dataset.id)??selected;
+  const a=b.dataset.act,p=byId.get(b.dataset.id)??selected??detail;
   if (cached() && !["next","prev","tab","reload"].includes(a)) return;
   if (starter) {
     if (a==="tab") {state.tab=b.dataset.tab as Tab;state.page=0;drawStarter();}
@@ -905,7 +911,7 @@ app.addEventListener("click",async e=>{
 document.addEventListener("keydown",e=>{
   if (detail && stage && e.key.toLowerCase()==="f" && !e.ctrlKey && !e.metaKey && !e.altKey &&
       !(e.target as HTMLElement).closest("input,textarea,select,[contenteditable=true]")) {
-    stage.fit(assemblyLoaded || memberRows.length ? selectedNode : "mesh");e.preventDefault();return;
+    stage.fit(selectedNode || undefined);e.preventDefault();return;
   }
   if ((e.key==="ArrowDown" || e.key==="ArrowUp") && (e.target as HTMLElement).closest("#partlist")) {
     const rows=Array.from($("partlist").querySelectorAll<HTMLButtonElement>("button"));
