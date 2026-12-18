@@ -142,10 +142,10 @@ class MeshFiles {
     return key;
   }
 
-  async previewHint(file,name:string,mirror:boolean) {
+  async previewDigest(file,name:string,mirror:boolean) {
     const key=await this.previewKey(file);
-    if (key) return this.previewCache.resources.meshPreview(JSON.stringify(["triangles",file.uri,name,!!mirror]),
-      undefined,undefined,JSON.stringify(key.slice(1)));
+    if (key) return this.previewCache.resources.meshDigest(JSON.stringify(["triangles",file.uri,name,!!mirror]),
+      JSON.stringify(key.slice(1)));
   }
 
   async previewSource(file, blend?: {blender:string;signal:AbortSignal}) {

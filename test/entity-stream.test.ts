@@ -136,7 +136,7 @@ test("a slow texture lets later meshes through; reloads reuse unchanged assets",
       chunks.push(reusePreviewAsset(chunk,known));
       if (chunk.kind==="geometry" && chunk.part==="mount") release();
     },uri=>watched.add(uri));
-    // Finish deferred preview writes before reopening or removing this cache.
+    // Finish deferred verification before reopening or removing this cache.
     await cache.resources.verify();
     return {parses,chunks,scene};
   }
