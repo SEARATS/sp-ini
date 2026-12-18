@@ -1,8 +1,8 @@
-import {parseObj} from "./meshes";
+import type {EntityScene} from "./entity-model";
 import {meshHover} from "./mesh-hover";
 import {materialFolder} from "./references";
 import { posix as path } from "node:path";
-import { PNG } from "pngjs";
+import {stockPixels as decode} from "./resource-registry";
 import { normalize, type Catalog } from "./catalog";
 import { field, parse, type IniEntry } from "./ini";
 import { diffusePreview,imageMarkdown,type Materials } from "./materials";
@@ -36,11 +36,27 @@ export async function appearanceTexture(override:string, catalog:Catalog, materi
   const loose = catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
   return catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
     const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g|tga|dds)$/i,""));
-    if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
+    if (packed) return decode(packed);
   });
 }
 
-const decode=(image:{png:string})=>PNG.sync.read(Buffer.from(image.png,"base64"));
+
+// Hover and the scene use the same immutable triangle buffers. Keep the display
+// label on this reference, outside the content-addressed geometry.
+function hoverModel(data:EntityScene["geometry"][number],name:string) {
+  const vectors=(encoded:string,width:number)=>{
+    const bytes=Buffer.from(encoded,"base64");
+    const floats=new Float32Array(bytes.buffer,bytes.byteOffset,bytes.byteLength/4);
+    return Array.from({length:floats.length/width},(_,i)=>floats.subarray(i*width,(i+1)*width));
+  };
+  const vertices=vectors(data.positions,3),uvs=vectors(data.uvs,2);
+  const faces=Array.from({length:vertices.length/3},(_,i)=>{
+    const indices=[3*i,3*i+1,3*i+2];
+    return {indices,texcoords:indices};
+  });
+  return {vertices,uvs,object:{name,faces}};
+}
+
 export async function stockHover(stock: StockAssets, materials: Materials, doc: ReturnType<typeof parse>, uri: string,
     entry: IniEntry, catalog, images: boolean, meshScope?:string) {
   if (!entry?.value || /\.(ini|obj|fbx|png|jpe?g)$/i.test(entry.value)) return;
@@ -50,11 +66,10 @@ export async function stockHover(stock: StockAssets, materials: Materials, doc: 
   const matName = matEntry?.value;
   const matScope = path.posix.join(materialFolder(entry.section,models), matName || "");
   if (meshScope) {
-    const asset=await stock.read("Mesh",entry.value,meshScope);
-    if (!asset) return;
-    const model = parseObj(asset.obj), obj = model.objects[0];
-    if (!obj) return;
-    if (!images) return {contents:{kind:"plaintext" as const,value:obj.name + " · " + obj.faces.length + " faces"}};
+    const asset=await stock.read("MeshGeometry",entry.value,meshScope);
+    if (!asset?.positions) return;
+    if (!images) return {contents:{kind:"plaintext" as const,value:entry.value+" · "+Buffer.byteLength(asset.positions,"base64")/36+" faces"}};
+    const model=hoverModel(asset,entry.value),obj=model.object;
     const textures = new Map();
     const image = matEntry && (await partDiffuse(matEntry,doc,uri,catalog,materials,stock)).image;
     if (image) textures.set("",image);

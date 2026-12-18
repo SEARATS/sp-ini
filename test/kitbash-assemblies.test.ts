@@ -113,8 +113,8 @@ test("a fitted hangar interior includes its paired doors but excludes loose carg
   assert.deepEqual(group.members.map(m=>m.part.mesh),["interior","left","right"]);
 });
 
-test("nested assemblies preserve helper transforms, donor identity and relative INI placement",async()=>{
-  const sections={Frame:"Mesh=frame\nPosition=12,0,0",Pivot:"Parent=Frame\nPosition=0,3,0",
+test("nested assemblies preserve helper transforms, donor identity and relative INI placement",async t=>{
+  const sections={Frame:"Mesh=frame\nMaterial=base\nPosition=12,0,0",Pivot:"Parent=Frame\nPosition=0,3,0",
     Door:"Mesh=door\nParent=Pivot\nPosition=0,0,2"};
   const parts=[...hull("one",sections),...hull("two",sections)];
   const catalog=new Catalog();
@@ -127,7 +127,9 @@ test("nested assemblies preserve helper transforms, donor identity and relative 
   assert.equal(groups[0].stack,groups[1].stack);
   const child=groups[0].members[1].part;
   assert.deepEqual(assemblyMembers(child,catalog.kitParts).map(m=>m.part.donor),["one","one"]);
-  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),new StockAssets());
+  const stock=new StockAssets(),hash="LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+  t.mock.method(stock,"placeholder",()=>hash);
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
   const {ini}=await assets.get({kind:"assemblyIni",id:child.id});
   assert.match(ini,/NumberOfSubmodels=2/);
   assert.match(ini,/Position=0,3,2/);
@@ -140,6 +142,8 @@ test("nested assemblies preserve helper transforms, donor identity and relative 
   Object.assign(assets,{paint:async()=>{paints++;return {maps:[]};}});
   const preview=await assets.get({kind:"subassemblyGeometryThumbnail",id:child.id});
   assert.ok(preview.image);
+  const detail=await assets.get({kind:"subassembly",id:child.id});
+  assert.equal(detail.members.find(m=>m.part.mesh==="frame").blurHash,hash);
   assert.equal(paints,0);
   const textured=await assets.get({kind:"subassemblyThumbnail",id:child.id});
   assert.ok(textured.image);
