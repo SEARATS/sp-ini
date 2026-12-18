@@ -4,7 +4,7 @@ import {mkdtemp,rm} from "node:fs/promises";
 import {join} from "node:path";
 import {tmpdir} from "node:os";
 import {encode as blur,isBlurhashValid} from "blurhash";
-import {proxyPixels,previewPixels} from "../src/preview-blur";
+import {cardPixels,hintSize,proxyPixels,previewPixels} from "../src/preview-blur";
 import {BoxGeometry} from "three";
 import {meshHint,hintSurface} from "../src/lodhash";
 import {BrowserCache} from "../src/kitbash-cache";
@@ -58,6 +58,10 @@ test("a preview card avoids all reader requests and never satisfies a geometry r
   assert.ok(card.image?.startsWith("data:image/png"));
   assert.ok(isBlurhashValid(card.cardBlur).result);
   assert.equal(card.cardBlur.length,166);
+  const alpha=cardPixels(card.cardBlur).filter((_,i)=>i%4===3);
+  assert.ok(alpha.every((a,i)=>i>=hintSize && i<alpha.length-hintSize && i%hintSize!==0 &&
+    i%hintSize!==hintSize-1 || a===0),"the editor background shows through the padding");
+  assert.equal(alpha[(hintSize+1)*(hintSize/2)],255,"the solid center stays visible");
   const dimensions=(image:string)=>{
     const png=Buffer.from(image.split(",")[1],"base64");
     return [png.readUInt32BE(16),png.readUInt32BE(20)];
