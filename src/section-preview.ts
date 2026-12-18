@@ -101,9 +101,7 @@ export interface ThumbnailSurface {positions:Float32Array;uvs?:Float32Array;worl
 }}
 
 export function meshLibraryThumbnail(surfaces:ThumbnailSurface[],resolution:1|2=1) {
-  const eye=new Vector3(1,.63,.88).normalize();
-  const right=new Vector3(eye.z,0,-eye.x).normalize();
-  const camera={eye,right,down:new Vector3().crossVectors(right,eye)};
+  const camera=hoverCamera(new Vector3(1,1,1),false);
   const bounds=new Box2(),faces:Face[]=[];
   const point=new Vector3(),xy=new Vector2(),edge=new Vector3(),normal=new Vector3();
   for (const {positions,world} of surfaces) for (let i=0;i+2<positions.length;i+=3) {
@@ -141,15 +139,8 @@ export function meshLibraryThumbnail(surfaces:ThumbnailSurface[],resolution:1|2=
     }
   }
   flush();
-  // Lift shadows on dark paint without changing the source material or
-  // the exposure of the INI hover renderer.
-  const pixels=target.image.data;
-  for (let i=0;i<pixels.length;i+=4) if (pixels[i+3]) {
-    for (let c=i;c<i+3;c++) pixels[c]=thumbnailTone[pixels[c]];
-  }
   return target.image;
 }
-const thumbnailTone=Uint8Array.from({length:256},(_,v)=>Math.round(255*(v/255)**.77));
 const thumbnailLight=new Vector3(-.32,-.72,.62).normalize();
 
 export function sectionImage(scene:EntityScene,{id,roles}:SectionTargets) {
