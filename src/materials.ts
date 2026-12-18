@@ -11,6 +11,7 @@ import { reference, referenceContext } from "./references";
 import { materialProperties, unityPropertyDiagnostics } from "./material-properties";
 import { unityMaterial } from "./unity-material";
 import { materialSwatch } from "./material-swatch";
+import {stockPixels} from "./resource-registry";
 import type { PreviewCache } from "./preview-cache";
 
 const escape = text => text.replace(/[^\p{L}\p{N} _-]/gu, ch => "\\" + ch);
@@ -139,7 +140,9 @@ class Materials {
       const image=await decode();
       if (image) return {width:image.width,height:image.height,data:image.data};
     };
-    const image=await (this.derived ? this.derived.textures.get(["pixels",key,stamp],pixels) : pixels()).catch(()=>undefined);
+    const image=await (this.derived ? this.derived.resources.pixels(JSON.stringify(["pixels",file.uri,maxSize]),stamp,pixels,()=>{
+      if (this.cache.get(key)?.stamp===stamp) this.cache.delete(key);
+    }) : pixels()).catch(()=>undefined);
     if (this.cache.size >= 24) this.cache.delete(this.cache.keys().next().value);
     this.cache.set(key, {stamp,image});
     return image;
@@ -180,7 +183,7 @@ class Materials {
     const scope=map.key.value;
     if (!scope || !map.key.section || path.extname(scope) || !this.stock) return;
     const packed=await this.stock.read("ResourceTexture",path.basename(scope),scope);
-    if (packed) return PNG.sync.read(Buffer.from(packed.png,"base64"));
+    if (packed) return stockPixels(packed);
   }
 
   async preview(file, catalog, images = true, check = false, sourceText?:string) {

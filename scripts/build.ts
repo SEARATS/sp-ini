@@ -30,7 +30,8 @@ async function compile() {
       outdir: "dist/dev", entryNames: "[name]", bundle: true, platform: "node", target: "node18", external: ["vscode"] }),
     build({ entryPoints: ["src/local-mod-viewer.ts","src/obj-viewer.ts","src/kitbash-viewer.ts","src/unit-card-viewer.ts","src/export-viewer.ts","src/ini-form-viewer.ts","src/imports-viewer.ts","src/analysis-settings-viewer.ts"], outdir: "dist", bundle: true, minify: true, target: "chrome114" })
   ]);
-  const licenses = [];
+  // The published blurhash package omits the MIT notice from woltapp/blurhash/License.md.
+  const licenses = ["blurhash\n"+await fs.readFile("scripts/blurhash-LICENSE.txt","utf8")];
   for (const name of ["diff","three","yaml","@vscode/codicons","@modelcontextprotocol/sdk","zod","three-mesh-bvh"]) {
     const root = path.join("node_modules", name);
     const file = (await fs.readdir(root)).find(f => /^licen[sc]e(?:$|[.-])/i.test(f));
