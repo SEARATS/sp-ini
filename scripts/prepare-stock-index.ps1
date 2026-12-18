@@ -23,6 +23,7 @@ try {
     }
     # Always rebuild from game resources. Never publish the editor's local discovery cache.
     & $Python scripts/stock-preview-index.py $data
+    & node --import tsx scripts/stock-card-index.ts $data
     & node scripts/check-stock-index.mjs
     if ($StageRelease) {
         if ((git rev-parse HEAD) -ne $commit -or (git status --porcelain)) { throw 'Checkout changed while indexing.' }
