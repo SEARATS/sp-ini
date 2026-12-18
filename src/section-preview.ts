@@ -21,6 +21,7 @@ export function hoverCamera(offset:Vector3,plan:boolean) {
 
 // Clip before sampling. A long hull edge may span many viewport widths in a close-up.
 function segment(image:PNG,a:Vector3,b:Vector3,color:number) {
+  const {width,height}=image;
   const dx=b.x-a.x,dy=b.y-a.y;
   let start=0,end=1;
   for (const [p,q] of [[-dx,a.x],[dx,width-1-a.x],[-dy,a.y],[dy,height-1-a.y]]) {
@@ -36,12 +37,15 @@ function segment(image:PNG,a:Vector3,b:Vector3,color:number) {
   }
 }
 
-function rasterTarget() {
-  return {image:new PNG({width,height}),depth:new Float64Array(width*height).fill(-Infinity),layers:new Int8Array(width*height).fill(-1)};
+function rasterTarget(resolution=1) {
+  const image=new PNG({width:width*resolution,height:height*resolution});
+  const size=image.width*image.height;
+  return {image,depth:new Float64Array(size).fill(-Infinity),layers:new Int8Array(size).fill(-1)};
 }
 
 function render(faces:Face[],center:Vector2,scale:number,path:Vector3[],marks:WidgetMark[],ring?:{center:Vector2;radius:number},target=rasterTarget()) {
   const {image,depth,layers}=target;
+  const {width,height}=image;
   const project=(p:Vector3)=>new Vector3(width/2+(p.x-center.x)*scale,height/2+(p.y-center.y)*scale,p.z);
   for (const face of faces) {
     const a=project(face.a),b=project(face.b),c=project(face.c);
@@ -96,8 +100,9 @@ export interface ThumbnailSurface {positions:Float32Array;uvs?:Float32Array;worl
   maps:Pick<PNG,"width"|"height"|"data">[];groups?:{start:number;count:number;slot:number}[]
 }}
 
-export function meshLibraryThumbnail(surfaces:ThumbnailSurface[]) {
-  const camera=hoverCamera(new Vector3(1,1,1),false),bounds=new Box2(),faces:Face[]=[];
+export function meshLibraryThumbnail(surfaces:ThumbnailSurface[],resolution:1|2=1) {
+  const camera=hoverCamera(new Vector3(1,1,1),false);
+  const bounds=new Box2(),faces:Face[]=[];
   const point=new Vector3(),xy=new Vector2(),edge=new Vector3(),normal=new Vector3();
   for (const {positions,world} of surfaces) for (let i=0;i+2<positions.length;i+=3) {
     point.fromArray(positions,i);
@@ -105,8 +110,8 @@ export function meshLibraryThumbnail(surfaces:ThumbnailSurface[]) {
     bounds.expandByPoint(xy.set(point.dot(camera.right),point.dot(camera.down)));
   }
   if (bounds.isEmpty()) return;
-  const center=bounds.getCenter(new Vector2()),target=rasterTarget();
-  const scale=Math.min((width-30)/Math.max(1e-9,bounds.max.x-bounds.min.x),(height-24)/Math.max(1e-9,bounds.max.y-bounds.min.y));
+  const center=bounds.getCenter(new Vector2()),target=rasterTarget(resolution);
+  const scale=resolution*Math.min((width-23)/Math.max(1e-9,bounds.max.x-bounds.min.x),(height-22)/Math.max(1e-9,bounds.max.y-bounds.min.y));
   function flush() {
     render(faces,center,scale,[],[],undefined,target);
     faces.length=0;
