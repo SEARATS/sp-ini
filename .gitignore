@@ -4,6 +4,9 @@ dist/
 release/
 *.vsix
 
+# Generated locally from the installed game, never tracked
+stock-preview-index*.json.gz
+
 # Generated image assets
 *.[pP][nN][gG]
 *.[jJ][pP][gG]

@@ -3,7 +3,18 @@ from math import cos, sin
 from reader.scan_kitbash import local_frame
 from types import SimpleNamespace
 
-from reader.stock_reader import StockArchive
+from reader.stock_reader import StockArchive, preview_rgba
+
+
+class PreviewTextures(unittest.TestCase):
+    def test_r16_top_mip_and_orientation(self):
+        texture = SimpleNamespace(m_Width=1, m_Height=2, m_TextureFormat=9,
+                                  get_image_data=lambda: bytes([0, 32, 0, 210, 0, 1]))
+        self.assertEqual(preview_rgba(texture).tobytes(), bytes([210, 0, 0, 255, 32, 0, 0, 255]))
+
+    def test_empty_font_atlas_has_no_image(self):
+        with self.assertRaisesRegex(ValueError, "Empty texture"):
+            preview_rgba(SimpleNamespace(m_Width=0, m_Height=0))
 
 
 class RotationMatching(unittest.TestCase):
