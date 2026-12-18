@@ -58,6 +58,21 @@ const floats=(encoded:string)=>{
   return new Float32Array(bytes.buffer,bytes.byteOffset,bytes.length/4);
 };
 
+function assemblyFrames(scene:EntityScene) {
+  const frames=new Map(scene.parts.filter(p=>!p.collider).map(p=>[p.id,partNode(p)]));
+  for (const p of scene.parts) if (!p.collider) frames.get(p.parent)?.add(frames.get(p.id));
+  return frames;
+}
+
+function thumbnailSurface(data:KitGeometry,frame:Group,paint?:SurfacePaint):ThumbnailSurface {
+  frame.updateWorldMatrix(true,false);
+  return {positions:floats(data.positions),world:frame.matrixWorld,uvs:paint && floats(data.uvs),paint};
+}
+
+function thumbnailUrl(png:PNG) {
+  return "data:image/png;base64,"+PNG.sync.write(png,{deflateLevel:3}).toString("base64");
+}
+
 function analyzeSample(sample:string) {
   const positions=floats(sample);
   const dimensions=orientedDimensions(positions);
@@ -555,6 +570,32 @@ export class KitAssets {
     return this.paints.get(key);
   }
 
+  // Only send transient PNGs while building an assembly. Never admit a
+  // partial result into the thumbnail, geometry or card hash caches.
+  geometryProgress(body:KitPart,paint:Appearance,progress:ThumbnailProgress,now=()=>performance.now()) {
+    let next=0,frames:Map<string,Group>;
+    const sections=new Map(this.owners(body.uri).map(p=>[p.section.toLowerCase(),p]));
+    return (done:number,total:number,scene:EntityScene)=>{
+      let preview:string;
+      if (done>0 && done<total && now()>=next) {
+        frames??=assemblyFrames(scene);
+        const surfaces:ThumbnailSurface[]=[];
+        for (const node of scene.parts) {
+          if (!node.visible || node.collider || node.geometry===undefined) continue;
+          const part=sections.get(node.id);
+          const hash=part && this.placeholder(part,this.override(part,body,paint));
+          surfaces.push(thumbnailSurface(scene.geometry[node.geometry],frames.get(node.id),this.hintPaint(hash)));
+        }
+        if (surfaces.length) {
+          const image=meshLibraryThumbnail(surfaces);
+          if (image) preview=thumbnailUrl(image);
+          next=now()+400;
+        }
+      }
+      progress.work(done,total,preview);
+    };
+  }
+
   async assemblyThumbnail(body:KitPart,textured:boolean,load:()=>Promise<{scene:EntityScene;paint:Appearance}>,cancelled:()=>boolean,progress?:ThumbnailProgress):Promise<KitAsset> {
     const done=this.meshes.previewCache.resources.begin();
     try { return await this.renderAssembly(body,textured,load,cancelled,progress); }
@@ -569,8 +610,7 @@ export class KitAssets {
     const {scene,paint}=result;
     const owners=this.owners(body.uri);
     const sections=new Map(owners.map(p=>[p.section.toLowerCase(),p]));
-    const frames=new Map(scene.parts.map(p=>[p.id,partNode(p)]));
-    for (const p of scene.parts) frames.get(p.parent)?.add(frames.get(p.id));
+    const frames=assemblyFrames(scene);
     const surfaces:ThumbnailSurface[]=[];
     const appearances=new Map<string,SurfacePaint>();
     const visible=new Set(scene.parts.filter(p=>p.visible).map(p=>p.id));
@@ -578,7 +618,6 @@ export class KitAssets {
     const total=members.length+scene.parts.filter(p=>p.visible && scene.geometry[p.geometry]).length;
     if (textured) progress?.work(0,total);
     const append=async (data:KitGeometry,frame:Group,part?:KitPart,blurHash?:string)=>{
-      frame.updateWorldMatrix(true,false);
       let surface=textured ? undefined : this.hintPaint(blurHash);
       if (textured && part) {
         const override=this.override(part,body,paint);
@@ -589,7 +628,7 @@ export class KitAssets {
         }
         surface=appearances.get(key) ?? (usesAirbaseRadarAtlas(part) ? undefined : await this.paint(await this.resolvedDonor(part)));
       }
-      surfaces.push({positions:floats(data.positions),world:frame.matrixWorld,uvs:surface && floats(data.uvs),paint:surface});
+      surfaces.push(thumbnailSurface(data,frame,surface));
       if (textured) progress?.work(surfaces.length,total);
     };
     for (const p of scene.parts) {
@@ -714,7 +753,7 @@ export class KitAssets {
   private thumbnail(imageKey:string,surfaces:ThumbnailSurface[],dependencies?:string[]):KitAsset {
     const png=meshLibraryThumbnail(surfaces,2);
     if (!png) return {error:"The mesh has no drawable faces."};
-    const image="data:image/png;base64,"+PNG.sync.write(png,{deflateLevel:3}).toString("base64");
+    const image=thumbnailUrl(png);
     if (this.thumbs.size>=384) this.thumbs.delete(this.thumbs.keys().next().value);
     const result={image,dependencies,cardBlur:cardBlur(png)};
     this.thumbs.set(imageKey,result);
