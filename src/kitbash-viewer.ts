@@ -1,4 +1,5 @@
 import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage} from "./kitbash-results";
+import {decodePreview,hintSize} from "./preview-blur";
 import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
 import type {ThumbnailUpdate} from "./thumbnail-progress";
@@ -54,6 +55,19 @@ const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button ty
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
 let entries:KitPart[]=[],saved=new Set<string>(),loaded=false,stockOnly=false;
 
+let cached=false,cardHashes=new Map<string,string>();
+function showCachedCard(img:HTMLImageElement,hash:string) {
+  try {
+    const canvas=document.createElement("canvas");
+    canvas.width=canvas.height=hintSize;
+    const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(hintSize,hintSize);
+    pixels.data.set(decodePreview(hash));
+    ctx.putImageData(pixels,0,0);
+    img.src=canvas.toDataURL();
+    img.parentElement.classList.add("ready");
+    img.dataset.blur="true";
+  } catch { /* The live image replaces missing or invalid hashes. */ }
+}
 let inventoryProgress:number|undefined;
 function ring(label:string,fraction?:number) {
   const percent=Number.isFinite(fraction)?Math.floor(Math.max(0,Math.min(1,fraction))*100):undefined;
@@ -76,7 +90,9 @@ let tracked=false;
 const nodeFor=(p:KitPart)=>tracked?p.id:assembly?p.section.toLowerCase():"mesh";
 let stage:KitStage,assemblyLoaded=false,epoch=0,ticket=0,noticeTimer:number;
 const pending=new Map<number,{resolve:(r:Reply)=>void;owner:number;id:string}>();
-const queue=new ThumbnailQueue(fetchThumbnail,thumbResult,id=>estimates.delete(id),pump);
+const queue=new ThumbnailQueue(fetchThumbnail,thumbResult,id=>estimates.delete(id),pump,
+  id=>id.startsWith("assembly:") ? fetchAsset(id.slice(9),"lodAssembly",0,{},id) : fetchAsset(id,"lodThumbnail",0));
+let lodOnly=app.dataset.lodOnly==="true";
 const {images:thumbs,painted:paintedThumbs,failures:thumbFailures}=queue;
 let observer:IntersectionObserver;
 function notify(text:string) {
@@ -147,17 +163,20 @@ function fetchThumbnail(key:string,paint:boolean) {
 }
 function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   const plate=img.parentElement,bar=plate.querySelector<HTMLElement>(".thumb-bar");
+  const preview=queue.previews.get(id)?.lod;
+  img.title=preview ? "LodHash · "+preview.count+" meshes · "+preview.chars+" characters" : "";
   if (!image) plate.classList.add("unavailable");
   else {
+    delete img.dataset.blur;
     img.src=image;plate.classList.add("ready");
     img.dataset.textured=String(paintedThumbs.get(id)===true);
   }
-  if (!image || paintedThumbs.has(id)) bar?.remove();
+  if (!image || paintedThumbs.has(id) || queue.previewOnly) bar?.remove();
   else if (bar) {
     const previous=estimates.get(id);
     if (previous) showEstimate(bar,previous);
     if (queue.painting!==id) {
-      bar.setAttribute("aria-label","Loading textures");
+      bar.setAttribute("aria-label",preview?"Loading geometry":"Loading textures");
       bar.removeAttribute("aria-valuetext");
     }
   }
@@ -173,7 +192,7 @@ function thumbResult(id:string,image?:string) {
 let pageIds:string[]=[],nextIds:string[]=[];
 const onScreen=new Set<string>();
 function pump() {
-  if (detail || document.hidden || !observer) return;
+  if (cached || detail || document.hidden || !observer) return;
   const defer=(!collection() || needsMetrics()) && inventory==="loading" || $("measure-progress");
   queue.pump(pageIds.filter(id=>onScreen.has(id)),pageIds,defer?[]:nextIds);
 }
@@ -185,6 +204,11 @@ function stopThumbnails() {
 function observeThumbs(next:string[]) {
   observer?.disconnect();onScreen.clear();
   const images=Array.from(app.querySelectorAll<HTMLImageElement>("img[data-thumb]"));
+  for (const node of app.querySelectorAll<HTMLElement>(".cards,.library-title .actions,.unavailable-kit")) node.inert=cached;
+  const only=lodOnly;
+  if (queue.previewOnly!==only) {
+    cancelOldThumbnails(new Set());queue.invalidate();queue.previewOnly=only;
+  }
   pageIds=images.map(img=>img.dataset.thumb);
   nextIds=next;
   cancelOldThumbnails(new Set([...pageIds,...nextIds]));
@@ -199,7 +223,9 @@ function observeThumbs(next:string[]) {
   for (const img of images) {
     const id=img.dataset.thumb;
     if (thumbs.has(id) || thumbFailures.has(id)) showThumbnail(img,id,thumbs.get(id));
+    else if (queue.previews.get(id)?.image || only && queue.previews.has(id)) showThumbnail(img,id,queue.previews.get(id).image);
     else if (estimates.has(id)) showEstimate(img.parentElement.querySelector(".thumb-bar"),estimates.get(id));
+    if (!img.src && (cached || !only) && cardHashes.has(id)) showCachedCard(img,cardHashes.get(id));
     observer.observe(img);
   }
 }
@@ -302,16 +328,17 @@ function library() {
   }
   cancelDetail();detail=selected=undefined;facetChoices.clear();header();
   const units=collection(),kit=state.tab==="kit";
-  if ((!units || needsMetrics()) && inventory==="idle") {inventory="loading";api.postMessage({type:"inventory"});}
+  if (!cached && (!units || needsMetrics()) && inventory==="idle") {inventory="loading";api.postMessage({type:"inventory"});}
   const sets=state.tab==="assemblies",stackable=sets || state.tab==="parts";
   assemblyGroups=sets ? (assemblyIndex??=indexAssemblies(entries)) : [];
   const pool=sets ? assemblyGroups.flatMap(g=>g.members.map(m=>m.part)) :
     entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
   const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
-  $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+'</h2></div>'+
+  $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+(cached?' <small class="count-summary">Cached · Refreshing…</small>':'')+'</h2></div>'+
     (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
     '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(sets?"Search subassemblies, members or tags…":units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
+    '<label title="Show only approximate mesh previews. Open any card to load its full model."><input id="lod-only" type="checkbox" '+(lodOnly?"checked":"")+'> LodHash only</label>'+
     (stackable ? '<label><input id="stack-near" type="checkbox" '+(state.stackNear?"checked":"")+'> Stack near duplicates</label>' : "")+
     sortControls(stackable?{...orders,duplicates:"Near duplicates"}:orders)+
     '</div>'+(similar?'<div class="similar-bar">Similar to '+esc(title(similar))+' '+(similar.systemTags?.length?'<label><input id="match-system" type="checkbox" '+(matchSubsystem?'checked':'')+'> Match subsystem</label>':'')+btn("endSimilar","Clear similarity","close")+'</div>':'')+'<details id="advanced" '+(state.advanced?"open":"")+'><summary>'+icon("chevron-right")+'Advanced filters <span id="filter-count"></span></summary><div class="advanced-fields">'+
@@ -357,6 +384,21 @@ const gridSize=new ResizeObserver(([entry])=>{
   pageSize=next;
   drawCards();
 });
+// Portable first-run cards have no file locations or actionable references.
+let starter:import("./stock-index").StarterLists;
+function drawStarter() {
+  const rows=state.tab==="kit" ? [] : starter[state.tab];
+  const {visible,page,pages}=cardPage(rows,state.page,pageSize);
+  state.page=page;
+  header();
+  $("workspace").innerHTML='<div class="library-title"><h2>'+tabLabel()+'</h2></div>'+
+    '<div class="result-bar"><span>'+ring("Indexing")+' Indexing · Vanilla previews</span>'+pageControls(pages)+'</div>'+
+    '<div class="cards">'+visible.map(([name,caption])=>'<article class="card"><div class="plate"><img alt=""></div>'+
+      '<div class="card-text"><strong>'+esc(name)+'</strong><span>'+esc(caption)+'</span></div></article>').join("")+'</div>';
+  $("workspace").querySelectorAll<HTMLImageElement>(".plate img").forEach((img,i)=>{
+    if (visible[i][2]) showCachedCard(img,visible[i][2]);
+  });
+}
 function pageControls(pages:number) {
   return '<div class="pages"><button data-act="prev" aria-label="Previous page" '+(!state.page?"disabled":"")+'>'+icon("chevron-left")+'</button><span>'+num(state.page+1)+' / '+num(pages)+'</span><button data-act="next" aria-label="Next page" '+(state.page+1===pages?"disabled":"")+'>'+icon("chevron-right")+'</button></div>';
 }
@@ -404,7 +446,7 @@ function drawCards() {
       const p=g.members[0].part;
       return !p.assemblyDimensions && !unavailableBounds.has(p.id);
     }) : [];
-    if (missing.length) void measureAssemblies(missing,run);
+    if (!cached && missing.length) void measureAssemblies(missing,run);
     const totals=new Map<string,number>();
     const cardKey=(g:typeof groups[number])=>state.stackNear && g.stack ? g.stack : g.members[0].part.id;
     const cards=new Map<string,typeof groups>();
@@ -764,6 +806,7 @@ app.addEventListener("change",e=>{
     state.vanillaOnly=(input as unknown as HTMLInputElement).checked;
     state.page=0;library();$("vanilla-only")?.focus();return;
   }
+  if (input.id==="lod-only") {lodOnly=(input as unknown as HTMLInputElement).checked;drawCards();return;}
   if (input.id==="stack-near") {state.stackNear=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
   if (input.id==="match-system") {matchSubsystem=(input as unknown as HTMLInputElement).checked;state.page=0;drawCards();return;}
   if (input.id==="angle") {stage?.view(input.value as KitAngle);return;}
@@ -783,6 +826,12 @@ app.addEventListener("click",async e=>{
   const b=(e.target as HTMLElement).closest<HTMLButtonElement>("button[data-act]");
   if (!b || b.disabled) return;
   const a=b.dataset.act,p=byId.get(b.dataset.id)??selected;
+  if (cached && !["next","prev","tab","reload"].includes(a)) return;
+  if (starter) {
+    if (a==="tab") {state.tab=b.dataset.tab as Tab;state.page=0;drawStarter();}
+    if (a==="next" || a==="prev") {state.page+=a==="next"?1:-1;drawStarter();}
+    return;
+  }
   switch(a) {
     case "similar":findSimilar(p);break;
     case "endSimilar":similar=undefined;Object.assign(state,previousSearch);library();break;
@@ -868,19 +917,40 @@ window.addEventListener("message",e=>{
   const m=e.data;
   if (m.type==="similar") {findSimilar(byId.get(m.id));return;}
   if (m.type==="thumbnailProgress") {thumbnailProgress(m.ticket,m);return;}
-  if (m.type==="asset") {const p=pending.get(m.ticket);pending.delete(m.ticket);p?.resolve(m.data??{});return;}
+  if (m.type==="asset") {
+    const p=pending.get(m.ticket);
+    pending.delete(m.ticket);
+    if (p && m.data?.cardBlur && (!m.data.lod || !cardHashes.has(p.id))) {
+      if (cardHashes.size>=8192) cardHashes.delete(cardHashes.keys().next().value);
+      cardHashes.set(p.id,m.data.cardBlur);
+    }
+    p?.resolve(m.data??{});return;
+  }
   if (m.type==="notice") {notify(m.text);return;}
   if (m.type==="invalidate") {
     stopThumbnails();
     queue.invalidate(m.changed);estimates.clear();lastAssembly=undefined;
     return;
   }
+  if (m.type==="starter" && !loaded && !lodOnly) {starter=m.lists;drawStarter();return;}
+  if (m.type==="libraryError" || m.type==="library") starter=undefined;
   if (m.type==="libraryError") {loading(m.error,false);return;}
   if (m.type==="library") {
+    cached=!!m.cached;
+    app.classList.toggle("cached",cached);
+    cardHashes=new Map(m.hashes);
     clearTimeout(inventoryRedraw);inventoryRedraw=undefined;
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly,wasTracked=tracked;
     sortedKey="";searchFields=new WeakMap();assemblyIndex=undefined;
     unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventoryProgress=undefined;entries=libraryParts(m.packed);saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
+    if (m.inventory) {
+      inventory="ready";
+      for (const [id,metric] of Object.entries(m.inventory.metrics)) if (byId.has(id)) Object.assign(byId.get(id),metric);
+      for (const p of inventoryParts(m.inventory.groups)) {
+        if (byId.has(p.id)) Object.assign(byId.get(p.id),p);
+        else {entries.push(p);byId.set(p.id,p);}
+      }
+    }
     for (const p of entries) {if (!donors.has(p.uri)) donors.set(p.uri,[]);donors.get(p.uri).push(p);}
     loaded=true;stockOnly=!!m.vanillaOnly;
     if (byId.has(focus)) void inspect(byId.get(focus),wasAssembly,byId.get(pick),wasTracked);else library();
