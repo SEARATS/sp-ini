@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {cardPage,compareParts,filterParts,stackCards} from "../src/kitbash-results";
+import {gridCapacity,cardPage,compareParts,filterParts,stackCards} from "../src/kitbash-results";
 import {ThumbnailQueue} from "../src/thumbnail-queue";
 import type {KitPart} from "../src/kitbash-library";
 
@@ -37,4 +37,12 @@ test("late thumbnail jobs cannot overwrite a replacement or unblock preloading e
   await complete(2,"painted");
   assert.equal(queue.images.get("a"),"painted");
   assert.equal(jobs[3].id,"b");
+});
+
+test("kitbash pages cover the viewport in complete rows",()=>{
+  assert.equal(gridCapacity(8,1098,282,16),32);
+  assert.equal(gridCapacity(8,878,282,16),24);
+  assert.equal(gridCapacity(8,879,282,16),32);
+  assert.equal(gridCapacity(7,1440,200,12),49);
+  assert.equal(gridCapacity(3,390,170,12),24);
 });
