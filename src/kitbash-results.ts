@@ -18,6 +18,15 @@ export function meshDetail(name:string) {
   return level ? "LOD"+Number(level[1]) : baseMesh;
 }
 export const compare=new Intl.Collator(undefined,{numeric:true}).compare;
+// VS Code IDs include the absolute install path. Baked cards must match
+// across installations and languages, including identically named variants.
+export function stockCardKey(p:KitPart,assembly=false) {
+  if (p.source!=="Vanilla") return;
+  if (assembly || p.role==="Body")
+    return JSON.stringify([assembly?"assembly":"unit",p.rel.replaceAll("\\","/"),p.section,p.mesh]);
+  return JSON.stringify([p.folder,p.root,p.mesh,p.materialFolder,p.material,p.diffuse]);
+}
+
 export const title=(p:KitPart)=>p.role==="Body" ? p.hullName || p.donor : p.mesh.split("/").at(-1);
 export function shuffleRank(id:string,seed:number) {
   let x=parseInt(id.slice(0,8),16)^seed;

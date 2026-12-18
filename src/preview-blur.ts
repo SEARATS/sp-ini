@@ -90,19 +90,6 @@ export function cardPixels(hash:string) {
   return pixels;
 }
 
-// LodHash projects a single UV chart. On a multi-island atlas that chart
-// can cross unrelated markings. Retain the material's median color and
-// soften local variation until the exact UVs replace the approximation.
-export function proxyPixels(hash:string) {
-  const pixels=decodePreview(hash);
-  for (let c=0;c<3;c++) {
-    const values=pixels.filter((_,i)=>i%4===c).sort();
-    const median=values[values.length>>1];
-    for (let i=c;i<pixels.length;i+=4) pixels[i]=median+Math.max(-16,Math.min(16,(pixels[i]-median)*.18));
-  }
-  return pixels;
-}
-
 // BlurHash averages atlas colors. Restore a little contrast around each
 // map's own midpoint so black hulls and white aircraft keep their exposure.
 // Apply only when displaying a hint, never to a decoded source or its hash.
