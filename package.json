@@ -2189,7 +2189,7 @@
     "@types/vscode": "1.82.0",
     "@vscode/codicons": "0.0.36",
     "@vscode/vsce": "4.1.1",
-    "@searats/lodhash": "https://codeload.github.com/SEARATS/lodhash/tar.gz/09946827be3c9f50dae6ece41a1dabbff6ccf099",
+    "@searats/lodhash": "https://codeload.github.com/SEARATS/lodhash/tar.gz/e340ac52fea380fe4e671d28d4419c43f477a123",
     "blurhash": "2.0.5",
     "diff": "8.0.2",
     "esbuild": "0.28.2",
