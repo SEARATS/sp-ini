@@ -38,9 +38,9 @@ Use `-GameDirectory` to select a non-default Sea Power install and `-Python` for
 
 For a local build omit `-StageRelease` to generate `dist/stock-preview-index.json.gz` without contacting GitHub. Ordinary development and PR builds also work without it and learn hashes as resources load.
 
-The baker resolves vanilla materials and livery overrides from the game INIs and renderer slots. It combines triangle coverage across all meshes that share a texture. A 9×9 BlurHash favors mapped regions for display. Missing or unusable UVs fall back to the whole texture. The local cache uses whole-image samples without inspecting meshes.
+The release baker and local cache use a single unweighted 9×9 BlurHash of each whole texture. The mesh browser also uses 9×9 BlurHashes of rendered cards. Only the SHA-256 digest of dimensions and RGBA bytes determines whether two textures share a payload.
 
-A separate, unweighted 4×3 BlurHash groups possible matches. The cache also verifies the SHA-256 digest of the dimensions and RGBA bytes before sharing a payload. This keeps different alpha masks distinct. UV coverage affects only the temporary preview.
+The release index includes LodHash mesh approximations, local placement data and seven vanilla tab lists. Refresh it using the script above whenever the preview format changes. Generated indexes stay out of version control.
 
 Run `pnpm exec tsx scripts/bench-preview-blur.ts` after a local bake to measure uncached 16×16 decoding over every texture path. It compares the optimized output with the reference decoder byte for byte, reports median and p95 timings, and times color adjustment separately from raw decoding. Index I/O, GPU uploads and full texture loads are outside the timed region.
 

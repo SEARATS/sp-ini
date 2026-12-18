@@ -11,8 +11,8 @@ export type StockIndex = {
   previews?:Record<string,import("./lodhash").MeshHint>;
   scales?:Record<string,Record<string,[number,number,number]>>;
   meshes:Record<string,Record<string,string>>;
-  textures:Record<string,[name:string,preview:string,largeHash:string,smallHash:string,collision:string]>;
-  materials:Record<string,[preview:string,collision:string,largeHash:string]>;
+  textures:Record<string,[name:string,preview:string,largeHash:string,smallHash:string]>;
+  materials:Record<string,[preview:string,largeHash:string]>;
 };
 
 let index:Promise<StockIndex>;

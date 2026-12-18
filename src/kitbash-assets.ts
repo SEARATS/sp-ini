@@ -702,7 +702,7 @@ export class KitAssets {
     const preview=await this.lodSurfaces(donor,assembly);
     if (!preview) return {};
     const {surfaces,chars}=preview;
-    const result=this.thumbnail(key,surfaces);
+    const result=this.thumbnail(key,surfaces,undefined,1);
     result.lod={count:surfaces.length,chars};
     return result;
   }
@@ -806,10 +806,10 @@ export class KitAssets {
     return this.thumbnail(imageKey,[{positions:floats(geometry.positions),world:scale && new Matrix4().makeScale(...scale),uvs:paint && floats(geometry.uvs),paint}],paint?.dependencies);
   }
 
-  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[],dependencies?:string[]):KitAsset {
-    const png=meshLibraryThumbnail(surfaces);
+  private thumbnail(imageKey:string,surfaces:ThumbnailSurface[],dependencies?:string[],resolution:1|2=2):KitAsset {
+    const png=meshLibraryThumbnail(surfaces,resolution);
     if (!png) return {error:"The mesh has no drawable faces."};
-    const image="data:image/png;base64,"+PNG.sync.write(png).toString("base64");
+    const image="data:image/png;base64,"+PNG.sync.write(png,{deflateLevel:3}).toString("base64");
     if (this.thumbs.size>=384) this.thumbs.delete(this.thumbs.keys().next().value);
     const result={image,dependencies,cardBlur:cardBlur(png)};
     this.thumbs.set(imageKey,result);
