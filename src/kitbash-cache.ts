@@ -6,7 +6,7 @@ import {gzip,gunzip} from "node:zlib";
 import type {KitLibrary,KitInventory} from "./kitbash-inventory";
 import type {CardBlur} from "./preview-blur";
 
-type Snapshots={library:KitLibrary;inventory:KitInventory;"cards-v3":[string,CardBlur][]};
+type Snapshots={library:KitLibrary;inventory:KitInventory;"cards-v4":[string,CardBlur][]};
 const compress=promisify(gzip),decompress=promisify(gunzip);
 
 // Unit tabs share the packed INI list. The much larger raw inventory is
@@ -21,7 +21,7 @@ export class BrowserCache {
 
   constructor(root:string,scope:unknown[]) {
     this.directory=join(root,"kitbash-v1",createHash("sha256").update(JSON.stringify(scope)).digest("hex"));
-    this.ready=this.read("cards-v3").then(rows=>{
+    this.ready=this.read("cards-v4").then(rows=>{
       if (Array.isArray(rows)) for (const row of rows) {
         if (Array.isArray(row) && typeof row[0]==="string" && Array.isArray(row[1]) &&
           row[1].length===6 && typeof row[1][0]==="string" && row[1][0].length===166 && row[1].slice(1).every(Number.isFinite))
@@ -72,6 +72,6 @@ export class BrowserCache {
     this.timer=undefined;
     if (!this.dirty) return;
     this.dirty=false;
-    await this.write("cards-v3",this.hashes());
+    await this.write("cards-v4",this.hashes());
   }
 }
