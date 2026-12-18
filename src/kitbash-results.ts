@@ -5,7 +5,7 @@ import {meshPartTags} from "./kitbash-category";
 
 export type Rules={include:string[];exclude:string[]};
 export const meshRoles=["Model meshes","Helper meshes","Cargo volumes"] as const;
-function meshRole(part:KitPart) {
+export function meshRole(part:KitPart) {
   const path=part.mesh.replaceAll("\\","/"),name=path.split("/").at(-1);
   if (/^_?cargo_volume(?:_|$)/i.test(name) || /^cargo_volumes(?:\.\w+)?$/i.test(part.root)) return meshRoles[2];
   if (/(?:^|[/_. -])helper(?:$|[/_. -])/i.test(path) ||

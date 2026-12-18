@@ -34,7 +34,7 @@ select{min-width:0;max-width:185px;background:var(--vscode-dropdown-background);
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,203px),1fr));gap:12px}.card{position:relative;min-width:0;border:1px solid var(--line);border-radius:4px;overflow:hidden;background:var(--panel);transition:border-color .12s}.card:hover,.card:focus-within{border-color:var(--focus)}
 .card-main{display:block;text-align:left;width:100%;padding:0}.card-main:focus-visible{outline-offset:-3px}.plate,.stage{background:var(--plate)}
 .plate{position:relative;height:144px;display:flex;align-items:center;justify-content:center}
-.plate img{width:94%;height:89%;object-fit:contain;visibility:hidden}.plate.ready img{visibility:visible}
+.plate img{width:94%;height:89%;object-fit:contain;visibility:hidden}.plate.ready img{visibility:visible}.plate img[data-blur]{object-fit:fill;opacity:.85}.cached .thumb-bar{display:none}
 .plate-fallback{display:none;position:absolute;inset:0;align-items:center;justify-content:center;flex-direction:column;gap:7px;color:var(--muted)}.plate.unavailable .plate-fallback{display:flex}.plate-fallback .codicon{font-size:23px}.plate-fallback small{font-size:11px}
 .card-text{padding:11px 13px 13px;display:grid;gap:3px}.card-text strong{font-size:13px;font-weight:600}.card-text span{color:var(--muted);font-size:12px}.card-text>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .pin{position:absolute;right:7px;top:7px;width:26px;height:26px;color:var(--muted);background:var(--vscode-editorWidget-background);border:1px solid var(--line);border-radius:4px}@media(hover:hover) and (pointer:fine){.card:not(:hover):not(:focus-within) .pin[aria-pressed=false]{opacity:0}}

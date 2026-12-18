@@ -1,3 +1,4 @@
+import {BrowserCache} from "./kitbash-cache";
 import {kitChanged,savedKey,syncPalette} from "./kit-palette";
 import type {ThumbnailNotice} from "./thumbnail-progress";
 import {inventoryParts,libraryParts,type KitInventory,type KitLibrary} from "./kitbash-inventory";
@@ -12,7 +13,7 @@ type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Pr
 
 export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<string[] | undefined>,progress:vscode.Event<ThumbnailNotice>) {
   let panel:vscode.WebviewPanel;
-  const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",()=>{
+  const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",(options?:{lodOnly?:boolean})=>{
     if (panel) {panel.reveal();return;}
     const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
     panel=vscode.window.createWebviewPanel("seapower-ini.kitbash","Kitbash Mesh Browser",vscode.ViewColumn.Active,
@@ -23,19 +24,41 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     const pending=new Map<number,vscode.CancellationTokenSource>();
     let parts=new Map<string,KitPart>(),load:vscode.CancellationTokenSource;
     function post(message:object) {if (panel===current) void web.postMessage(message);}
-    let vanillaOnly=true;
+    let vanillaOnly=true,cache:BrowserCache,base:KitLibrary;
+    function snapshot(packed:KitLibrary,cached:boolean,inventory?:KitInventory) {
+      post({type:"library",packed,saved:[...saved],vanillaOnly,cached,inventory,hashes:cache.hashes()});
+    }
     async function library(rebuild=false) {
       load?.cancel();load?.dispose();
       const task=load=new vscode.CancellationTokenSource();
-
+      const config=vscode.workspace.getConfiguration("seapowerIni");
+      const previous=cache;
+      void previous?.flush();
+      cache=new BrowserCache((context.storageUri??context.globalStorageUri).fsPath,
+        [vscode.env.language,vanillaOnly,config.get("gameDirectory"),config.get("localModDirectories"),
+          config.get("workshopDirectories"),config.get("searchPaths"),config.get("imports")]);
+      const currentCache=cache;
+      let fresh=false;
+      if (!rebuild && !base) void Promise.all([cache.read("library"),cache.ready]).then(([packed])=>{
+        if (fresh || task!==load) return;
+        if (packed) snapshot(packed,true);
+        else if (vanillaOnly) void request("seapower/kitStarter",{},task.token).then(lists=>{
+          if (lists && !fresh && task===load) post({type:"starter",lists});
+        }).catch(()=>{});
+      });
       try {
         if (rebuild) await request("seapower/rebuild",undefined,task.token);
         const packed=await request<KitLibrary>("seapower/kitLibrary",{locale:vscode.env.language,vanillaOnly,saved:[...saved],packed:true},task.token);
+        await currentCache.ready;
         if (task.token.isCancellationRequested) return;
+        fresh=true;
+        base=packed;
+        void cache.write("library",packed);
         parts=new Map(libraryParts(packed).map(part=>[part.id,part]));
-        post({type:"library",packed,saved:[...saved],vanillaOnly});
+        snapshot(packed,false);
         if (saved.size) await syncPalette(context,saved,parts);
       } catch (error) {
+        fresh=true;
         if (!task.token.isCancellationRequested) post({type:"libraryError",error:String(error.message || error)});
       }
     }
@@ -54,15 +77,37 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       }
       if (message.type==="inventory" && load) {
         const task=load;
+        const all:KitInventory={groups:[],metrics:{}};
+        let started=false,shown=false;
+        void cache.read("inventory").then(inventory=>{
+          if (inventory && task===load && !started) {
+            shown=true;
+            snapshot(base,true,inventory);
+          }
+        });
         try {
           for (let page=0;;page++) {
             const {groups,metrics,more,progress}=await request<KitInventory & {more:boolean;progress?:number}>("seapower/kitInventory",{page,vanillaOnly,saved:[...saved]},task.token);
             if (task!==load || task.token.isCancellationRequested) return;
             for (const part of inventoryParts(groups)) parts.set(part.id,part);
-            post({type:"inventory",groups,metrics,more,progress});
-            if (!more) {if (saved.size) await syncPalette(context,saved,parts);break;}
+            started=true;
+            all.groups.push(...groups);
+            Object.assign(all.metrics,metrics);
+            if (!shown) post({type:"inventory",groups,metrics,more,progress});
+            if (!more) {
+              if (shown) snapshot(base,false,all);
+              void cache.write("inventory",all);
+              if (saved.size) await syncPalette(context,saved,parts);
+              break;
+            }
           }
-        } catch(error) {if (task===load) post({type:"inventoryError",text:error.message});}
+        } catch(error) {
+          started=true;
+          if (task===load) {
+            if (shown) snapshot(base,false,all);
+            post({type:"inventoryError",text:error.message});
+          }
+        }
         return;
       }
       if (message.type==="cancel") {pending.get(message.ticket)?.cancel();return;}
@@ -128,7 +173,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
         post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
       }
-      if (message.type!=="asset" || !["appearance","geometry","assemblyBounds","subassembly","subassemblyGeometryThumbnail","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
+      if (message.type!=="asset" || !["appearance","geometry","lodAssembly","lodThumbnail","assemblyBounds","subassembly","subassemblyGeometryThumbnail","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
           !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
       const task=new vscode.CancellationTokenSource();
       pending.set(message.ticket,task);
@@ -138,12 +183,17 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
           await request<KitAsset>("seapower/kitAsset",{id:part.id,kind:message.kind,panel:progressId,ticket:message.ticket,appearanceTexture:message.appearanceTexture,opaque:message.opaque},task.token);
         if (!task.token.isCancellationRequested) {
           if ("members" in data) for (const child of data.members) parts.set(child.part.id,child.part);
+          if (data && "cardBlur" in data && data.cardBlur) {
+            const id=(message.kind==="lodAssembly" || message.kind.startsWith("subassembly")?"assembly:":"")+part.id;
+            cache.remember(id,data.cardBlur,!!data.lod || !/^(texturedThumbnail|subassemblyThumbnail)$/.test(message.kind));
+          }
           post({type:"asset",ticket:message.ticket,data});
         }
       } catch(error) {if (!task.token.isCancellationRequested) post({type:"asset",ticket:message.ticket,data:{error:error.message}});}
       finally {pending.delete(message.ticket);task.dispose();}
     });
     current.onDidDispose(()=>{
+      void cache?.flush();
       panel=undefined;load?.cancel();load?.dispose();changes.dispose();updates.dispose();events.dispose();
       for (const task of pending.values()) task.cancel();
     });
@@ -153,7 +203,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src ${web.cspSource}; style-src ${web.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("kitbash-viewer.css")}"></head>
-    <body><main id="app" aria-label="Kitbash mesh browser"></main><div id="notice" role="status" aria-live="polite"></div>
+    <body><main id="app" data-lod-only="${options?.lodOnly===true}" aria-label="Kitbash mesh browser"></main><div id="notice" role="status" aria-live="polite"></div>
     <script nonce="${nonce}" src="${asset("kitbash-viewer.js")}"></script></body></html>`;
   });
   const similar=vscode.commands.registerCommand("seapower-ini.findSimilarMesh",args=>{

@@ -56,8 +56,21 @@ def texture_bindings(archive):
     return paths, materials, diffuse
 
 
-def mesh_index(archive, data, paths, materials, diffuse):
+mesh_codec = """
+import codec from './src/lodhash.ts';
+const {meshHint}=codec;
+import {createInterface} from 'node:readline';
+for await (const row of createInterface({input:process.stdin})) {
+  const [positions,uvs]=row.split(" ");
+  console.log(JSON.stringify(meshHint({positions,uvs}) ?? null));
+}
+"""
+
+
+def mesh_index(archive, data, paths, materials, diffuse, encoder):
     mesh_ids = {}
+    scales = {}
+    previews = {}
     pointers = {}
     surfaces = defaultdict(set)
     for count, scope in enumerate(sorted(archive.scope_roots)):
@@ -76,6 +89,8 @@ def mesh_index(archive, data, paths, materials, diffuse):
             if not mesh.m_PathID or mesh.m_FileID:
                 continue
             mesh_ids[scope, name] = mesh.m_PathID
+            if node["scale"] != [1, 1, 1]:
+                scales.setdefault(scope, {})[name] = node["scale"]
             pointers[mesh.m_PathID] = mesh
             renderer = components.get("MeshRenderer") or components.get("SkinnedMeshRenderer")
             if renderer:
@@ -97,6 +112,10 @@ def mesh_index(archive, data, paths, materials, diffuse):
             continue
         value = "|".join(geo.get(k, "") for k in ("positions", "uvs", "normals"))
         fingerprints[pid] = hashlib.sha256(("geometry|" + value).encode()).hexdigest()
+        key = fingerprints[pid]
+        if key not in previews:
+            print(geo["positions"], geo["uvs"], file=encoder.stdin, flush=True)
+            previews[key] = json.loads(encoder.stdout.readline())
         if pid in overrides or pid in surfaces:
             add_coverage(masks, base64.b64decode(geo["uvs"]), mesh.m_SubMeshes,
                          surfaces[pid], overrides[pid])
@@ -107,7 +126,7 @@ def mesh_index(archive, data, paths, materials, diffuse):
         if pid in fingerprints:
             meshes.setdefault(scope, {})[name] = fingerprints[pid]
     print(sum(mask.getextrema() == (0, 255) for mask in masks.values()), "partial UV masks", flush=True)
-    return meshes, masks
+    return meshes, masks, {k: v for k, v in previews.items() if v}, scales
 
 
 def digest(image):
@@ -163,9 +182,16 @@ def generate(data, output):
              ("resources.assets", "resources.assets.resS", "globalgamemanagers")]
     print(len(archive.scope_roots), "models,", len(archive.textures), "textures", flush=True)
     paths, materials, diffuse = texture_bindings(archive)
-    meshes, masks = mesh_index(archive, data, paths, materials, diffuse)
+    with subprocess.Popen(["node", "--import", "tsx", "--input-type=module", "-e", mesh_codec],
+                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as encoder:
+        meshes, masks, previews, scales = mesh_index(archive, data, paths, materials, diffuse, encoder)
+        encoder.stdin.close()
+        if encoder.wait():
+            raise RuntimeError("LodHash encoder exited unsuccessfully")
+    print(len(previews), "LodHash previews", flush=True)
     textures, hints = texture_index(archive, paths, materials, masks)
-    result = {"sizes": sizes, "meshes": meshes, "textures": textures, "materials": hints}
+    result = {"sizes": sizes, "meshes": meshes, "previews": previews, "scales": scales,
+              "textures": textures, "materials": hints}
     temp = output.with_suffix(".tmp")
     temp.write_bytes(gzip.compress(json.dumps(result, separators=(",", ":"), sort_keys=True).encode(), mtime=0))
     temp.replace(output)

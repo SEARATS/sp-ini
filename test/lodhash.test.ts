@@ -1,0 +1,152 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,rm} from "node:fs/promises";
+import {join} from "node:path";
+import {tmpdir} from "node:os";
+import {encode as blur,isBlurhashValid} from "blurhash";
+import {proxyPixels,previewPixels} from "../src/preview-blur";
+import {BoxGeometry} from "three";
+import {meshHint,hintSurface} from "../src/lodhash";
+import {BrowserCache} from "../src/kitbash-cache";
+import {KitAssets} from "../src/kitbash-assets";
+import {Materials} from "../src/materials";
+import {parse} from "../src/ini";
+import {donorMeshes,rawMesh} from "../src/kitbash-library";
+import {Catalog,uriKey} from "../src/catalog";
+import {MeshFiles} from "../src/meshes";
+import {StockAssets} from "../src/stock-assets";
+import {PreviewCache} from "../src/preview-cache";
+import {ThumbnailQueue} from "../src/thumbnail-queue";
+
+const box=new BoxGeometry(4,2,1).translate(5,2,-3).toNonIndexed();
+const encode=(key:string)=>Buffer.from(box.getAttribute(key).array.buffer as ArrayBuffer).toString("base64");
+const geometry={positions:encode("position"),uvs:encode("uv")};
+
+test("LodHash restores the mesh pivot, UV chart and scale without embedding triangles",()=>{
+  const hint=meshHint(geometry);
+  assert.deepEqual(hint.slice(1),[5,2,-3,4]);
+  assert.ok(hint[0].startsWith("L2-") && hint[0].length<=36);
+  const mesh=hintSurface(hint);
+  const xs=mesh.positions.filter((_,i)=>i%3===0);
+  assert.equal(Math.min(...xs),3);
+  assert.equal(Math.max(...xs),7);
+  assert.equal(mesh.uvs.length*3,mesh.positions.length*2);
+  assert.ok(mesh.uvs.every(Number.isFinite));
+  assert.equal(hintSurface(["invalid",0,0,0,1]),undefined);
+  assert.equal(hintSurface([hint[0],Infinity,0,0,1]),undefined);
+  assert.equal(meshHint({positions:"",uvs:""}),undefined);
+});
+
+test("the projected chart softens atlas boundaries without changing the exact UV pass",()=>{
+  const data=Uint8ClampedArray.from({length:16*16*4},(_,i)=>i%4===3 || i%64<32 ? 255 : 0);
+  const hash=blur(data,16,16,9,9);
+  const range=(pixels:Uint8ClampedArray)=>{
+    const red=pixels.filter((_,i)=>i%4===0);
+    return Math.max(...red)-Math.min(...red);
+  };
+  assert.ok(range(proxyPixels(hash))<=32);
+  assert.ok(range(previewPixels(hash))>128);
+});
+
+test("a preview card avoids all reader requests and never satisfies a geometry request",async t=>{
+  const stock=new StockAssets(),catalog=new Catalog(),part=rawMesh("planes/test","wing");
+  catalog.kitParts.set(part.id,part);
+  t.mock.method(stock,"meshPreview",()=>({hint:meshHint(geometry),scale:[1,1,1]}));
+  const reader=t.mock.method(stock,"read",async()=>geometry);
+  const assets=new KitAssets(catalog,new MeshFiles(),undefined,stock);
+  const card=await assets.get({id:part.id,kind:"lodThumbnail"});
+  assert.ok(card.image?.startsWith("data:image/png"));
+  assert.ok(isBlurhashValid(card.cardBlur).result);
+  assert.equal(card.lod.count,1);
+  assert.equal(reader.mock.callCount(),0);
+  const exact=await assets.get({id:part.id,kind:"geometry"});
+  assert.equal(exact.geometry.positions,geometry.positions);
+  assert.equal(reader.mock.callCount(),1);
+});
+
+test("unit and subassembly cards place visible INI parts from hints alone",async t=>{
+  const catalog=new Catalog(),stock=new StockAssets(),materials=new Materials(()=>undefined);
+  const file={uri:"file:///vessels/demo.ini",rel:"vessels/demo.ini",source:"Vanilla"};
+  const doc=parse(`[Models]
+ResourcesFolder=ships/
+ResourcesRoot=ship
+ResourcesMesh=hull
+[Submodels]
+SubModel1=Hangar_Door_A
+SubModel2=Hangar_Door_B
+SubModel3=Hidden
+[Hangar_Door_A]
+Mesh=left
+[Hangar_Door_B]
+Mesh=right
+Position=2,0,0
+[Hidden]
+Mesh=extra
+IsVisible=False`);
+  const parts=donorMeshes(file,doc);
+  for (const p of parts) catalog.kitParts.set(p.id,p);
+  catalog.filesByUri.set(uriKey(file.uri),file);
+  t.mock.method(materials,"readIni",async()=>doc);
+  t.mock.method(stock,"meshPreview",()=>({hint:meshHint(geometry),scale:[.5,.5,.5]}));
+  t.mock.method(stock,"read",()=>assert.fail("Unexpected archive request"));
+  const assets=new KitAssets(catalog,new MeshFiles(),materials,stock);
+  const body=parts.find(p=>p.role==="Body"),door=parts.find(p=>p.mesh==="left");
+  const card=await assets.get({id:body.id,kind:"lodThumbnail"});
+  assert.equal(card.lod?.count,3);
+  assert.equal(card.cardBlur,await assets.cardHint(body));
+  const group=await assets.get({id:door.id,kind:"lodAssembly"});
+  assert.equal(group.lod?.count,2);
+  assert.equal(group.cardBlur,await assets.cardHint(door,true));
+  assert.notEqual(group.image,card.image);
+});
+
+test("deferred hints persist with their stamp, and packed tab caches are scoped",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-lod-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const {resources}=new PreviewCache(root);
+  const release=resources.begin();
+  await resources.geometry("a","v1",async()=>geometry);
+  assert.equal(resources.meshPreview("a"),undefined);
+  release();
+  await resources.verify();
+  const restored=new PreviewCache(root).resources;
+  await restored.ready;
+  assert.deepEqual(restored.meshPreview("a"),meshHint(geometry));
+  assert.equal(restored.meshPreview("a",undefined,undefined,"v2"),undefined);
+
+  const cache=new BrowserCache(root,["en",true]);
+  await cache.ready;
+  const list={donors:[],assemblies:[],rows:[]};
+  await cache.write("library",list);
+  await cache.write("inventory",{groups:[],metrics:{}});
+  cache.remember("id","a".repeat(166),false);
+  cache.remember("id","b".repeat(166),true);
+  await cache.flush();
+  const fresh=new BrowserCache(root,["en",true]);
+  await fresh.ready;
+  assert.deepEqual(fresh.hashes(),[["id","a".repeat(166)]]);
+  assert.deepEqual(await fresh.read("library"),list);
+  assert.deepEqual(await fresh.read("inventory"),{groups:[],metrics:{}});
+  assert.equal(await new BrowserCache(root,["en",false]).read("library"),undefined);
+});
+
+test("missing previews fall through to exact geometry and paint, and preview-only stops early",async()=>{
+  const calls:string[]=[];
+  const queue=new ThumbnailQueue(async(id,paint)=>{
+    calls.push((paint?"paint":"mesh")+id);
+    return {image:"exact"};
+  },()=>{},()=>{},pump,async id=>{
+    calls.push("lod"+id);
+    return id==="1" ? {image:"preview"} : {};
+  });
+  function pump(){queue.pump(["1","2"],["1","2"],[]);}
+  queue.previewOnly=true;
+  pump();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,["lod1","lod2"]);
+  queue.previewOnly=false;
+  pump();
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.deepEqual(calls,["lod1","lod2","mesh1","mesh2","paint1","paint2"]);
+  assert.equal(queue.images.get("1"),"exact");
+});

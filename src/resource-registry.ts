@@ -3,6 +3,7 @@ import { appendFile, mkdir, readFile, rename, stat, unlink, writeFile } from "no
 import { join } from "node:path";
 import { encode } from "blurhash";
 import { PNG } from "pngjs";
+import {meshHint,type MeshHint} from "./lodhash";
 import type { AssetCache } from "./preview-cache";
 
 type Geometry = {positions:string; uvs:string; normals?:string};
@@ -13,7 +14,7 @@ type Material = {maps:Record<string,Image>};
 type StockTexture = Image | Surface | Material;
 type Format = "geometry" | "png";
 export type TextureHint = {hash:string; blur:string; collision:string};
-type Ref = {hash:string; blur?:string; collision?:string};
+type Ref = {hash:string; lod?:MeshHint; blur?:string; collision?:string};
 type RecordEntry = {stamp:string; refs:Ref[]; shape?:StockTexture; alias?:boolean};
 type Chunk = Ref & {value?:unknown; pixels?:Pixels};
 type Parts = {chunks:Chunk[]; shape?:StockTexture};
@@ -244,9 +245,32 @@ export class ResourceRegistry {
     return hint(entry?.refs[0]);
   }
 
-  geometry<T extends Geometry>(path:string,stamp:string,read:()=>Promise<T>,seed?:string,invalidate?:()=>void) {
-    return this.load<T>({path,stamp,format:"geometry",read,invalidate,seed:seed && {stamp,refs:[{hash:seed}]},
+  meshPreview(path:string,seed?:string,baked?:MeshHint,stamp?:string) {
+    const entry=this.entries.get(path);
+    if (stamp && entry?.stamp!==stamp) return;
+    const ref=entry?.refs[0];
+    if (!ref || ref.hash===seed && baked) return baked;
+    return ref.lod;
+  }
+
+  async geometry<T extends Geometry>(path:string,stamp:string,read:()=>Promise<T>,seed?:string,invalidate?:()=>void,
+    previews?:Record<string,MeshHint>) {
+    const value=await this.load<T>({path,stamp,format:"geometry",read,invalidate,seed:seed && {stamp,refs:[{hash:seed}]},
       split:async value=>({chunks:[{value,hash:geometryHash(value)}]}),restore:values=>values[0] as T});
+    const entry=this.entries.get(path),ref=entry?.refs[0];
+    if (value && ref && entry.stamp===stamp && !ref.lod && !previews?.[ref.hash] && this.meshes.enabled) {
+      // Fit only after the scene settles. Do not retain an entire scene for this.
+      const weak=new WeakRef(value);
+      this.queued.set("lod:"+path,async()=>{
+        if (this.entries.get(path)!==entry || !this.meshes.enabled) return;
+        const data=weak.deref() ?? await this.meshes.get<Geometry>(["geometry",ref.hash],async()=>undefined);
+        if (!data || this.entries.get(path)!==entry || !this.meshes.enabled) return;
+        const lod=meshHint(data);
+        if (lod) await this.save(path,{...entry,refs:[{hash:ref.hash,lod}]});
+      });
+      this.schedule();
+    }
+    return value;
   }
 
   pixels<T extends Pixels>(path:string,stamp:string,read:()=>Promise<T>,invalidate?:()=>void) {
@@ -364,6 +388,7 @@ export class ResourceRegistry {
     }
     const refs=chunks.map(({hash,blur,collision})=>({hash,blur,collision}));
     const sameContent=prediction?.refs.length===refs.length && refs.every((ref,i)=>ref.hash===prediction.refs[i].hash);
+    if (sameContent && format==="geometry" && prediction.refs[0]?.lod) Object.assign(refs[0],{lod:prediction.refs[0].lod});
     const entry={stamp,refs,shape,alias:alias || !!sameContent};
     if (cache.enabled && this.latest.get(path)===stamp && this.entries.get(path)===previous) {
       if (prediction && (JSON.stringify(prediction.refs)!==JSON.stringify(refs) ||
