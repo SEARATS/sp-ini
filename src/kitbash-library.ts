@@ -11,7 +11,7 @@ import {fittingLabel,hullFittings} from "./kitbash-fittings";
 type LocalPose=Pick<EntityPart,"position"|"rotation"|"scale"> & {scaleMember?:number};
 export interface HullAssembly {
   name:string;
-  members:{id:string;mesh:string;label:string}[];
+  members:{id:string;mesh:string;label:string;parent?:number}[];
 }
 
 export interface KitPart {
@@ -101,9 +101,15 @@ function collectHullAssemblies(parts:KitPart[],doc:ReturnType<typeof parse>) {
   }
   function bind(name:string,rows:{part:KitPart;chain:EntityPart[]}[],siblings=false) {
     if (rows.length<2) return;
-    const assembly:HullAssembly={name,members:rows.map(({part})=>({
-      id:part.id,mesh:part.mesh,label:part.section.replaceAll("_"," ")
-    }))};
+    // Parent indices survive renaming on export. Skip non-rendering helpers,
+    // whose local transforms will be folded into the next drawable member.
+    const indices=new Map<string,number>();
+    const assembly:HullAssembly={name,members:rows.map(({part,chain},index)=>{
+      let parent:number|undefined;
+      for (let i=chain.length-2;i>=0 && parent===undefined;i--) parent=indices.get(chain[i].id);
+      indices.set(part.section.toLowerCase(),index);
+      return {id:part.id,mesh:part.mesh,label:part.section.replaceAll("_"," "),parent};
+    })};
     const origin=rows[0].chain[0].position;
     const implicit=new Map<string,number>();
     rows.forEach(({part},i)=>{if (!part.scale) implicit.set(part.section.toLowerCase(),i);});
@@ -143,15 +149,16 @@ export function rawMesh(scope:string,mesh:string,file?:CatalogFile):KitPart {
     folder,root,mesh,material:"",materialFolder:"",diffuse:"",scale:"",family,role:"Submodel",origin:file?"loose":"packed"};
 }
 
-export function kitSections(parts:KitPart[],includeList=false,placements?:Map<string,string[]>) {
+export function kitSections(parts:KitPart[],includeList=false,placements?:Map<string,string[]>,assembly?:HullAssembly) {
   const used=new Set<string>(["models","submodels","colliders"]),names:string[]=[];
-  const sections=parts.map(part=>{
+  const sections=parts.map((part,i)=>{
     const base=part.mesh.split(/[\\/]/).at(-1).replace(/[^\p{L}\p{N}_.-]+/gu,"_") || "Mesh";
     let name=base, suffix=2;
     while (used.has(name.toLowerCase())) name=base+"_"+suffix++;
     used.add(name.toLowerCase());
+    const parent=assembly?.members[i].parent;
     names.push(name);
-    return ["["+name+"]","Parent=RootObject","ResourcesMeshFolder="+part.folder,"RootMesh="+part.root,"Mesh="+part.mesh,
+    return ["["+name+"]","Parent="+(parent==null ? "RootObject" : names[parent]),"ResourcesMeshFolder="+part.folder,"RootMesh="+part.root,"Mesh="+part.mesh,
       ...(part.material ? ["ResourcesMaterialFolder="+part.materialFolder,"Material="+part.material] : []),
       ...(part.diffuse ? ["MaterialTextureDiffuse="+part.diffuse] : []),
       ...(part.specular ? ["MaterialTextureSpecular="+part.specular] : []),...(part.normal ? ["MaterialTextureNormal="+part.normal] : []),

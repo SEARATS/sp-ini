@@ -7,7 +7,7 @@ import { misplacedKey, placementCode } from "./section-placement";
 import {deckZoneTypes} from "./entity-model";
 import { directives, isPlacementField, sectionDetail, sectionGroup, unitSection } from "./ini";
 import { materialProperties } from "./material-properties";
-import { submodelOrder } from "./submodel-order";
+import { detachedMounts, submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
 import { vesselLocalization } from "./vessel-localization";
@@ -139,10 +139,16 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
   }));
   const group = family(uri, doc);
-  for (const parent of submodelOrder(doc).late.values()) result.push({
+  const {late,registered}=submodelOrder(doc);
+  for (const parent of late.values()) result.push({
     code:"submodel-parent-order",source:"Sea Power INI",severity:DiagnosticSeverity.Warning,
     range:span(parent.line,parent.valueStart,parent.valueStart+parent.value.length),
     message:"Parent ["+parent.value+"] loads after ["+parent.section.name+"]. Sea Power attaches this part to the model root."
+  });
+  if (group==="vessels") for (const [parent,mount] of detachedMounts(doc,registered)) result.push({
+    code:"detached-mount",source:"Sea Power INI",severity:DiagnosticSeverity.Hint,
+    range:span(parent.line,parent.valueStart,parent.valueStart+parent.value.length),
+    message:"["+parent.section.name+"] will not inherit rotation from ["+mount+"]. To make it follow the mount, set Parent="+mount+" and convert Position and Rotation to mount-local coordinates."
   });
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));

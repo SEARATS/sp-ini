@@ -1,4 +1,5 @@
 import test from "node:test";
+import {DiagnosticSeverity} from "vscode-languageserver/node";
 import assert from "node:assert/strict";
 import {mkdtemp,mkdir,rm,writeFile} from "node:fs/promises";
 import {tmpdir} from "node:os";
@@ -138,4 +139,23 @@ test("moving the registration fixes preview parenting and keeps INI sections and
   assert.equal(fixed,source.replace("A=Base_Plate ; plate\r\nB=Base_rotator ; pivot","B=Base_rotator ; pivot\r\nA=Base_Plate ; plate"));
   assert.equal(parent(parse(fixed)),"base_rotator");
   assert.deepEqual(issues(parse(fixed)),[]);
+});
+
+test("a detached kitbash mount gets a hint only when both moving meshes are known",()=>{
+  const source=["[WeaponSystem1]","Mount=BASE","IsMountRotatable=True","ContainerBase=Box",
+    "[Submodels]","SubModel1=Base","SubModel2=Box","[Base]","Mesh=mount","RootMesh=donor","ResourcesMeshFolder=ships/",
+    "[Box]","Mesh=launcher","RootMesh=donor","ResourcesMeshFolder=ships/","Parent=RootObject"].join("\n");
+  const hints=(text:string,folder="vessels")=>diagnostics(parse(text),catalog,"file:///"+folder+"/ship.ini")
+    .filter(d=>d.code==="detached-mount");
+  const [hint]=hints(source);
+  assert.equal(hint.severity,DiagnosticSeverity.Hint);
+  assert.match(hint.message,/Parent=Base/);
+  assert.deepEqual(hint.range,{start:{line:15,character:7},end:{line:15,character:17}});
+  const radar=source.replace("WeaponSystem","SensorSystem").replace("IsMountRotatable=True","Type=Radar").replace("ContainerBase","Radar");
+  assert.equal(hints(radar).length,1);
+  for (const [from,to] of [["RootObject","Base"],["RootObject","Helper"],["True","False"],["RootMesh=donor","RootMesh=other"],
+    ["SubModel2=Box",""],["Mesh=launcher","Mesh=Dummy"],["ContainerBase=Box","ContainerBase=Base"],
+    ["ContainerBase=Box","ContainerBase=Box\nContainerBaseParent=Mount"]])
+    assert.equal(hints(source.replace(from,to)).length,0,to);
+  assert.equal(hints(source,"aircraft").length,0);
 });
