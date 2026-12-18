@@ -2,9 +2,10 @@ import {readFile} from "node:fs/promises";
 import {join} from "node:path";
 import {promisify} from "node:util";
 import {gunzip} from "node:zlib";
+import type {CardBlur} from "./preview-blur";
 
 export type StarterLists=Record<"hulls"|"aircraft"|"ground"|"statics"|"munitions"|"parts"|"assemblies",
-  [label:string,caption:string,blur:string|null,key:string][]>;
+  [label:string,caption:string,blur:CardBlur|null,key:string][]>;
 export type StockIndex = {
   gallery?:StarterLists;
   sizes:number[];
