@@ -40,7 +40,7 @@ For a local build omit `-StageRelease` to generate `dist/stock-preview-index.jso
 
 The release baker and local cache use a single unweighted 9×9 BlurHash of each whole texture. The mesh browser also uses 9×9 BlurHashes of rendered cards. Only the SHA-256 digest of dimensions and RGBA bytes determines whether two textures share a payload.
 
-The release index includes LodHash mesh approximations, local placement data and seven vanilla tab lists. Refresh it using the script above whenever the preview format changes. Generated indexes stay out of version control.
+The release index includes loading-only LodHash previews keyed by geometry SHA-256, local placement data and seven vanilla tab lists. The baker allocates 64–128 characters per unique geometry based on its span, triangle count and number of resource paths. Shorter previews can finish early. The extension skips the approximation when no matching bake exists. Refresh it using the script above whenever the preview format changes. Generated indexes stay out of version control.
 
 Run `pnpm exec tsx scripts/bench-preview-blur.ts` after a local bake to measure uncached 16×16 decoding over every texture path. It compares the optimized output with the reference decoder byte for byte, reports median and p95 timings, and times color adjustment separately from raw decoding. Index I/O, GPU uploads and full texture loads are outside the timed region.
 
