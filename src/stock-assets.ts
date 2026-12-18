@@ -100,9 +100,10 @@ export class StockAssets {
     return child;
   }
 
-  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
+  // The first card can arrive before any archive request starts the reader.
+  async prepare(useIndex=false) {
     const directory = this.directory;
-    if (!directory || !name || /[\r\n]/.test(name)) return;
+    if (!directory) return;
     const stamps = await Promise.all(["resources.assets", "resources.assets.resS", "globalgamemanagers"].map(async file => {
       const s = await stat(path.join(directory,file)).catch(() => undefined);
       return s && [s.mtimeMs,s.size].join("/");
@@ -110,11 +111,31 @@ export class StockAssets {
     if (!stamps[0] || this.directory !== directory) return;
     const stamp = [directory,...stamps].join("|");
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
-    if (this.previewCache?.directory && !this.index) {
+    if ((useIndex || this.previewCache?.directory) && !this.index) {
       const index=await stockIndex(stamps.map(s=>Number(s?.split("/")[1])));
       if (this.stamp!==stamp) return;
       this.index=index;
     }
+    return {stamp,stamps,directory};
+  }
+
+  async starterLists() {
+    if (await this.prepare(true)) return this.index?.gallery;
+  }
+
+  meshPreview(name:string,scope:string) {
+    const key=stockScope(scope);
+    const hash=this.index?.meshes[key]?.[name];
+    const baked=this.index?.previews?.[hash];
+    const hint=this.previewCache ? this.previewCache.resources.meshPreview(this.resourcePath("MeshGeometry",name,scope),hash,baked) : baked;
+    if (hint) return {hint,scale:this.index?.scales?.[key]?.[name] ?? [1,1,1] as StockMeshNode["scale"]};
+  }
+
+  async read<K extends keyof StockTypes>(kind: K, name: string, scope: string): Promise<StockTypes[K] | undefined> {
+    if (!name || /[\r\n]/.test(name)) return;
+    const ready=await this.prepare();
+    if (!ready || ready.stamp!==this.stamp) return;
+    const {directory,stamp,stamps}=ready;
     const key = JSON.stringify([kind,name,scope]);
     if (!this.cache.has(key)) {
       const read=()=>{
@@ -136,7 +157,7 @@ export class StockAssets {
       let result:Promise<unknown>;
       if (resources && kind==="MeshGeometry") {
         result=resources.geometry(pathKey,version,read as ()=>Promise<StockTypes["MeshGeometry"]>,
-          this.index?.meshes[scopeKey]?.[name],invalidate);
+          this.index?.meshes[scopeKey]?.[name],invalidate,this.index?.previews);
       } else if (resources && ["MaterialDiffuse","Material","MeshSurface","Texture2D","ResourceTexture"].includes(kind)) {
         const seed=this.hint(kind,scopeKey);
         result=resources.stock(pathKey,version,read as ()=>Promise<StockImage|StockMaterial|StockTypes["MeshSurface"]>,seed,invalidate);
