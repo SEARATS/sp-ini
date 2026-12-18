@@ -76,6 +76,20 @@ export function decodePreview(hash:string) {
   return pixels;
 }
 
+// Recover soft coverage from cardBlur's black backdrop. Fade low-amplitude
+// ringing to transparent so the editor theme shows through at the edges.
+export function cardPixels(hash:string) {
+  const pixels=decodePreview(hash);
+  for (let y=0;y<hintSize;y++) for (let x=0;x<hintSize;x++) {
+    const i=(y*hintSize+x)*4;
+    // The thumbnail renderer leaves roughly a texel of padding on all sides.
+    const border=x===0 || y===0 || x===hintSize-1 || y===hintSize-1;
+    const peak=Math.max(pixels[i],pixels[i+1],pixels[i+2]);
+    pixels[i+3]=border ? 0 : (peak-56)*6;
+  }
+  return pixels;
+}
+
 // LodHash projects a single UV chart. On a multi-island atlas that chart
 // can cross unrelated markings. Retain the material's median color and
 // soften local variation until the exact UVs replace the approximation.

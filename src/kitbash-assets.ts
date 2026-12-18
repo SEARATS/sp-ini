@@ -817,12 +817,14 @@ export class KitAssets {
   }
 }
 
-// Hash the rendered silhouette against a neutral backdrop, including the
-// transparent pixels which the RGB-only BlurHash encoder would ignore.
+// BlurHash has no alpha. Keep the empty raster black and reserve the
+// upper half of the brightness range for the silhouette, even on dark hulls.
+// This is a temporary raster. The full PNG was already encoded above.
 function cardBlur(png:PNG) {
-  // The PNG has already been encoded. Reuse the temporary raster and
-  // average blocks so thin masts do not disappear between sample points.
-  const pixels=png.data;
-  for (let i=0;i<pixels.length;i+=4) if (!pixels[i+3]) pixels[i]=pixels[i+1]=pixels[i+2]=48;
+  const p=png.data;
+  for (let i=0;i<p.length;i+=4) if (p[i+3]) {
+    const lift=Math.max(0,128-Math.max(p[i],p[i+1],p[i+2]));
+    p[i]+=lift;p[i+1]+=lift;p[i+2]+=lift;
+  }
   return previewBlur(png);
 }

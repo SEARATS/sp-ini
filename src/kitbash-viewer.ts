@@ -1,5 +1,5 @@
 import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage} from "./kitbash-results";
-import {decodePreview,hintSize} from "./preview-blur";
+import {cardPixels,hintSize} from "./preview-blur";
 import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
 import type {ThumbnailUpdate} from "./thumbnail-progress";
@@ -65,7 +65,7 @@ function showCachedCard(img:HTMLImageElement,hash:string) {
     const canvas=document.createElement("canvas");
     canvas.width=canvas.height=hintSize;
     const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(hintSize,hintSize);
-    pixels.data.set(decodePreview(hash));
+    pixels.data.set(cardPixels(hash));
     ctx.putImageData(pixels,0,0);
     img.src=canvas.toDataURL();
     img.parentElement.classList.add("ready");
@@ -171,7 +171,6 @@ function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   const plate=img.parentElement,bar=plate.querySelector<HTMLElement>(".thumb-bar");
   const preview=queue.previews.get(id)?.lod;
   img.title=preview ? "LodHash · "+preview.count+" meshes · "+preview.chars+" characters" : "";
-  plate.classList.toggle("approximate",!!preview);
   plate.classList.toggle("unavailable",!image);
   if (!image) plate.classList.remove("ready");
   else {
