@@ -479,7 +479,8 @@ async function kitAssembly(id:string,token:import("vscode-languageserver").Cance
   try {
     const sources=await entityResourceSources(doc,part.uri,index,{},options.blenderPath);
     const {paint}=await selectEntity({uri:part.uri,text:source.lines.join("\n")},index,materials);
-    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash",progress?.work);
+    const onGeometry=progress && kitAssets.geometryProgress(part,paint,progress);
+    const scene=await entityAssets(doc,part.uri,index,meshes,materials,stock,paint,sources,abort.signal,undefined,undefined,"kitbash",onGeometry);
     return {scene,paint};
   } finally {cancel.dispose();}
 }
