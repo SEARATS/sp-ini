@@ -1,4 +1,4 @@
-import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage} from "./kitbash-results";
+import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage,gridCapacity} from "./kitbash-results";
 import {cardPixels,hintSize} from "./preview-blur";
 import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
@@ -55,6 +55,7 @@ const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button ty
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
 let entries:KitPart[]=[],saved=new Set<string>(),loaded=false,stockOnly=false;
 
+let indexLabel="Indexing game files…";
 let snapshot:"library"|"inventory"|undefined;
 let cardHashes=new Map<string,string>();
 // Only the inventory is stale when refreshing raw meshes. Unit tabs can
@@ -209,6 +210,7 @@ function stopThumbnails() {
   onScreen.clear();pageIds=[];nextIds=[];cancelOldThumbnails(new Set());
 }
 function observeThumbs(next:string[]) {
+  observeGrid();
   observer?.disconnect();onScreen.clear();
   const images=Array.from(app.querySelectorAll<HTMLImageElement>("img[data-thumb]"));
   for (const node of app.querySelectorAll<HTMLElement>(".cards,.library-title .actions,.unavailable-kit")) node.inert=cached();
@@ -233,6 +235,7 @@ function observeThumbs(next:string[]) {
   }
 }
 function header() {
+  gridSize.disconnect();
   app.innerHTML='<header class="mast">'+
     '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["statics","Statics"],["parts","Submeshes"],["assemblies","Subassemblies"],["kit","My kit"]].map(([id,label])=>
       '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
@@ -338,7 +341,7 @@ function library() {
     entries.filter(p=>kit ? saved.has(p.id) : units ? inCollection(p) : p.role==="Submodel");
   const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
-  $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+(cached()?' <small class="count-summary">Cached · Refreshing…</small>':'')+'</h2></div>'+
+  $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+(cached()?' <small class="count-summary">Cached · <span id="index-progress">'+indexLabel+'</span></small>':'')+'</h2></div>'+
     (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
     '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(sets?"Search subassemblies, members or tags…":units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
     (stackable ? '<label><input id="stack-near" type="checkbox" '+(state.stackNear?"checked":"")+'> Stack near duplicates</label>' : "")+
@@ -356,10 +359,7 @@ function library() {
     (!units ? facetFilter("systemTags","Subsystem",pool.flatMap(p=>p.systemTags ?? [])) : "")+
     (!units && !sets ? facetFilter("meshRole","Mesh role",[...meshRoles]) : "")+
     (!units && !sets ? facetFilter("meshDetail","Mesh detail",[baseMesh,...new Set(pool.map(p=>meshDetail(p.mesh)))]) : "")+
-    facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div class="cards" id="grid-width" aria-hidden="true"></div><div id="results"></div>';
-  gridSize.disconnect();
-  gridSize.observe($("grid-width"));
-  pageSize=cardsPerPage($("grid-width"));
+    facetFilter("nations","Nations",nations)+'</div>'+btn("clearAdvanced","Clear filters","clear-all")+'</details><div id="results"></div>';
   tileSizes.disconnect();
   for (const tile of $("advanced").querySelectorAll(".advanced-fields > *")) tileSizes.observe(tile);
   $<HTMLDetailsElement>("advanced").ontoggle=e=>{state.advanced=(e.currentTarget as HTMLDetailsElement).open;persist();};
@@ -369,23 +369,39 @@ function library() {
   }
   drawCards();persist();
 }
-// An empty auto-fill grid resolves the same tracks as the results, even
-// before the first thumbnail request and on a sparse final page.
-function cardsPerPage(grid:Element) {
-  const columns=getComputedStyle(grid).gridTemplateColumns.split(" ").length;
-  return Math.ceil(24/columns)*columns;
-}
 const expandedStacks=new Set<string>();
 let pageSize=24;
-const gridSize=new ResizeObserver(([entry])=>{
-  if (!entry?.target.isConnected || !entry.contentRect.width) return;
-  const next=cardsPerPage(entry.target);
+// Measure a collapsed card in the real grid. Extra controls and expanded
+// references can make individual rows taller and must not change pagination.
+// Redrawing replaces the observed grid. Defer it to the next frame so it
+// cannot recursively trigger another layout during ResizeObserver delivery.
+const gridSize=new ResizeObserver(()=>requestAnimationFrame(resizePage));
+function resizePage() {
+  const workspace=$("workspace");
+  const grid=workspace?.querySelector<HTMLElement>(".cards");
+  const card=grid?.querySelector<HTMLElement>(".card");
+  if (!card || !workspace.clientHeight || !grid.clientWidth) return;
+  const style=getComputedStyle(grid);
+  const columns=style.gridTemplateColumns.split(" ").length;
+  const height=card.querySelector(".plate").getBoundingClientRect().height+
+    card.querySelector(".card-text").getBoundingClientRect().height+2;
+  const next=gridCapacity(columns,workspace.clientHeight,height,parseFloat(style.rowGap));
   if (next===pageSize) return;
-  // Keep the previous first result on screen across column changes.
+  // Keep the previous first result on screen when resizing or zooming.
   state.page=Math.floor(state.page*pageSize/next);
   pageSize=next;
-  drawCards();
-});
+  if (starter) drawStarter();
+  else drawCards();
+}
+
+function observeGrid() {
+  gridSize.disconnect();
+  const workspace=$("workspace");
+  const grid=workspace.querySelector(".cards");
+  if (!grid) return;
+  gridSize.observe(workspace);
+  gridSize.observe(grid);
+}
 // Portable first-run cards have no file locations or actionable references.
 let starter:import("./stock-index").StarterLists;
 function drawStarter() {
@@ -394,9 +410,10 @@ function drawStarter() {
   state.page=page;
   header();
   $("workspace").innerHTML='<div class="library-title"><h2>'+tabLabel()+'</h2></div>'+
-    '<div class="result-bar"><span>'+ring("Indexing")+' Indexing · Vanilla previews</span>'+pageControls(pages)+'</div>'+
-    '<div class="cards">'+visible.map(([name,caption])=>'<article class="card"><div class="plate"><img alt="">'+thumbBar+'</div>'+
+    '<div class="result-bar"><span>'+ring("Indexing")+' <span id="index-progress">'+indexLabel+'</span> · Vanilla previews</span>'+pageControls(pages)+'</div>'+
+    '<div class="cards">'+visible.map(([name,caption])=>'<article class="card"><div class="plate"><img alt=""></div>'+
       '<div class="card-text"><strong>'+esc(name)+'</strong><span>'+esc(caption)+'</span></div></article>').join("")+'</div>';
+  observeGrid();
   $("workspace").querySelectorAll<HTMLImageElement>(".plate img").forEach((img,i)=>{
     if (visible[i][2]) showCachedCard(img,visible[i][2]);
   });
@@ -940,6 +957,12 @@ window.addEventListener("message",e=>{
   if (m.type==="invalidate") {
     stopThumbnails();
     queue.invalidate(m.changed);estimates.clear();lastAssembly=undefined;
+    return;
+  }
+  if (m.type==="indexProgress") {
+    indexLabel=m.done==null ? "Preparing mesh library…" : "Indexing · "+num(m.done)+" INI files";
+    const progress=$("index-progress");
+    if (progress) progress.textContent=indexLabel;
     return;
   }
   if (m.type==="starter" && !loaded) {starter=m.lists;drawStarter();return;}
