@@ -57,11 +57,19 @@ test("a preview card avoids all reader requests and never satisfies a geometry r
   const card=await assets.get({id:part.id,kind:"lodThumbnail"});
   assert.ok(card.image?.startsWith("data:image/png"));
   assert.ok(isBlurhashValid(card.cardBlur).result);
+  assert.equal(card.cardBlur.length,166);
+  const dimensions=(image:string)=>{
+    const png=Buffer.from(image.split(",")[1],"base64");
+    return [png.readUInt32BE(16),png.readUInt32BE(20)];
+  };
+  assert.deepEqual(dimensions(card.image),[238,154]);
   assert.equal(card.lod.count,1);
   assert.equal(reader.mock.callCount(),0);
   const exact=await assets.get({id:part.id,kind:"geometry"});
   assert.equal(exact.geometry.positions,geometry.positions);
   assert.equal(reader.mock.callCount(),1);
+  const model=await assets.get({id:part.id,kind:"thumbnail"});
+  assert.deepEqual(dimensions(model.image),[476,308]);
 });
 
 test("unit and subassembly cards place visible INI parts from hints alone",async t=>{
@@ -130,23 +138,41 @@ test("deferred hints persist with their stamp, and packed tab caches are scoped"
   assert.equal(await new BrowserCache(root,["en",false]).read("library"),undefined);
 });
 
-test("missing previews fall through to exact geometry and paint, and preview-only stops early",async()=>{
-  const calls:string[]=[];
+test("missing or late previews never block or overwrite exact geometry and paint",async()=>{
+  const calls:string[]=[],renders:string[]=[];
+  let finish:(value:{image:string})=>void;
+  const held=new Promise<{image:string}>(resolve=>{finish=resolve;});
   const queue=new ThumbnailQueue(async(id,paint)=>{
     calls.push((paint?"paint":"mesh")+id);
-    return {image:"exact"};
-  },()=>{},()=>{},pump,async id=>{
+    return {image:paint?"paint":"mesh"};
+  },(_,image)=>renders.push(image),()=>{},pump,async id=>{
     calls.push("lod"+id);
-    return id==="1" ? {image:"preview"} : {};
+    return id==="1" ? held : {};
   });
   function pump(){queue.pump(["1","2"],["1","2"],[]);}
-  queue.previewOnly=true;
   pump();
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(calls,["lod1","lod2"]);
-  queue.previewOnly=false;
+  assert.deepEqual(calls,["lod1","mesh1","lod2","mesh2","paint1","paint2"]);
+  assert.equal(queue.images.get("1"),"paint");
+  finish({image:"stale"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.ok(!renders.includes("stale"));
+  assert.equal(queue.previews.size,0);
+});
+
+test("a preview advances to geometry while failed paint leaves the exact mesh visible",async()=>{
+  const renders:string[]=[];
+  let finish:(value:{image:string})=>void;
+  const held=new Promise<{image:string}>(resolve=>{finish=resolve;});
+  const queue=new ThumbnailQueue(async(_,paint)=>paint ? {} : held,
+    (_,image)=>renders.push(image),()=>{},pump,async()=>({image:"approximate"}));
+  function pump(){queue.pump(["1"],["1"],[]);}
   pump();
   await new Promise(resolve=>setImmediate(resolve));
-  assert.deepEqual(calls,["lod1","lod2","mesh1","mesh2","paint1","paint2"]);
-  assert.equal(queue.images.get("1"),"exact");
+  assert.deepEqual(renders,["approximate"]);
+  finish({image:"geometry"});
+  await new Promise(resolve=>setImmediate(resolve));
+  assert.equal(queue.images.get("1"),"geometry");
+  assert.equal(queue.painted.get("1"),false);
+  assert.deepEqual(renders,["approximate","geometry","geometry"]);
 });

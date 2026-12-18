@@ -14,14 +14,13 @@ const index:StockIndex=JSON.parse(gunzipSync(input).toString());
 const rows=Object.values(index.textures);
 const reference=(hash:string)=>decode(hash,hintSize,hintSize);
 const variants=[
-  {label:"4x3 reference",slot:4,run:reference},
-  {label:"9x9 reference",slot:1,run:reference},
-  {label:"9x9 optimized",slot:1,run:decodePreview},
-  {label:"9x9 with color adjustment",slot:1,run:previewPixels}
+  {label:"9x9 reference",run:reference},
+  {label:"9x9 optimized",run:decodePreview},
+  {label:"9x9 with color adjustment",run:previewPixels}
 ] as const;
-assert.ok(rows.length && rows.every(r=>r[1].length===166 && r[4]?.length===28));
+assert.ok(rows.length && rows.every(r=>r[1].length===166));
 console.log(process.version,cpus()[0].model,rows.length,"texture paths,",hintSize+"x"+hintSize,"RGBA");
-for (const {run,slot} of variants) for (const row of rows.slice(0,256)) run(row[slot]);
+for (const {run} of variants) for (const row of rows.slice(0,256)) run(row[1]);
 const times=variants.map(()=>[] as number[]);
 let checksum=0;
 for (let i=0;i<rows.length;i++) {
@@ -29,14 +28,14 @@ for (let i=0;i<rows.length;i++) {
   const row=rows[i];
   const outputs:Uint8ClampedArray[]=[];
   for (let j=0;j<variants.length;j++) {
-    const k=(i+j)%variants.length,{slot,run}=variants[k];
-    const hash=row[slot],start=performance.now();
+    const k=(i+j)%variants.length,{run}=variants[k];
+    const hash=row[1],start=performance.now();
     const pixels=run(hash);
     times[k].push((performance.now()-start)*1000);
     outputs[k]=pixels;
     checksum+=pixels[(i*4)%pixels.length];
   }
-  assert.deepEqual(outputs[2],outputs[1],"Optimized decode differs from reference at path "+i);
+  assert.deepEqual(outputs[1],outputs[0],"Optimized decode differs from reference at path "+i);
 }
 for (const [i,t] of times.entries()) {
   t.sort((a,b)=>a-b);

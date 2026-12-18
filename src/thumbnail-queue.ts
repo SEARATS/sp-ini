@@ -3,7 +3,7 @@ type Result={image?:string;dependencies?:string[];lod?:{count:number;chars:numbe
 
 export class ThumbnailQueue {
   readonly previews=new Map<string,Result>();
-  previewOnly=false;
+  private previewing=new Set<string>();
   readonly images=new Map<string,string>();
   readonly painted=new Map<string,boolean>();
   readonly failures=new Set<string>();
@@ -22,6 +22,7 @@ export class ThumbnailQueue {
     this.revision++;
     this.failures.clear();
     this.previews.clear();
+    this.previewing.clear();
     this.inFlight.clear();
     this.painting="";
     for (const id of this.images.keys()) if (thumbnailAffected(this.files.get(id),changed)) this.remove(id);
@@ -34,32 +35,31 @@ export class ThumbnailQueue {
     this.evict(id);
   }
 
-  // Each tier completes its geometry and paint passes before preloading the next.
+  // A slow or unavailable preview must never delay the real model. Keep
+  // the lightweight requests separate and let exact results win races.
   pump(visible:string[],page:string[],next:string[]) {
     for (const ids of [visible,page,next]) {
       const limit=ids===next?1:2;
-      if (this.preview) {
-        for (const id of ids) {
-          if (this.inFlight.size>=limit) break;
-          if (this.inFlight.has(id) || this.previews.has(id) || this.images.has(id) || this.failures.has(id)) continue;
-          this.inFlight.add(id);
+      for (const id of ids) {
+        if (this.images.has(id) || this.failures.has(id)) continue;
+        if (this.preview && ids!==next && this.previewing.size<2 &&
+            !this.previewing.has(id) && !this.previews.has(id)) {
+          this.previewing.add(id);
           void this.load(id,false,true);
         }
-        if (this.inFlight.size) return;
-        if (this.previewOnly) continue;
+        if (this.inFlight.size<limit && !this.inFlight.has(id)) {
+          this.inFlight.add(id);
+          void this.load(id,false);
+        }
       }
-      for (const id of ids) {
-        if (this.inFlight.size>=limit) break;
-        if (this.inFlight.has(id) || this.images.has(id) || this.failures.has(id)) continue;
-        this.inFlight.add(id);
-        void this.load(id,false);
+      if (!this.painting) {
+        const id=ids.find(id=>this.images.has(id) && !this.painted.has(id));
+        if (id) {
+          this.painting=id;
+          void this.load(id,true);
+        }
       }
       if (this.inFlight.size || this.painting) return;
-      const id=ids.find(id=>this.images.has(id) && !this.painted.has(id));
-      if (!id) continue;
-      this.painting=id;
-      void this.load(id,true);
-      return;
     }
   }
 
@@ -69,9 +69,10 @@ export class ThumbnailQueue {
       const result=await (preview ? this.preview(id) : this.fetch(id,paint)).catch(()=>({} as Result));
       if (!result || revision!==this.revision) return;
       if (preview) {
+        if (this.images.has(id) || this.failures.has(id)) return;
         if (this.previews.size>=384) this.previews.delete(this.previews.keys().next().value);
         this.previews.set(id,result);
-        if (result.image || this.previewOnly) this.render(id,result.image);
+        if (result.image) this.render(id,result.image);
         return;
       }
       this.previews.delete(id);
@@ -85,6 +86,7 @@ export class ThumbnailQueue {
     } finally {
       if (revision===this.revision) {
         if (paint) this.painting="";
+        else if (preview) this.previewing.delete(id);
         else this.inFlight.delete(id);
         this.resume();
       }

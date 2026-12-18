@@ -92,12 +92,11 @@ test("the fast 9×9 decoder matches the reference, with legacy sizes still reada
   assert.throws(()=>decodePreview(hash.slice(0,-1)+"!"));
 });
 
-test("4×3 candidate matches never share a PNG when alpha differs, even during parallel loads",async t=>{
+test("Matching 9×9 previews never share a PNG when alpha differs, even during parallel loads",async t=>{
   const dir=await setup(t),registry=new PreviewCache(dir).resources;
   const image=pixels(255),transparent=pixels(0);
-  const collision=encode(new Uint8ClampedArray(16*16*4).fill(70),16,16,4,3);
   const blur=previewBlur(image);
-  const first={name:"a",hash:pixelHash(image),blur,collision};
+  const first={name:"a",hash:pixelHash(image),blur};
   const other={...first,name:"b",hash:pixelHash(transparent)};
   const png=(source:ReturnType<typeof pixels>)=>PNG.sync.write(source as PNG).toString("base64");
   const a={name:"a",png:png(image)},b={name:"b",png:png(transparent)};
@@ -114,7 +113,7 @@ test("4×3 candidate matches never share a PNG when alpha differs, even during p
   assert.equal(records.length,2);
   for (const row of records) {
     const ref=JSON.parse(row)[1].refs[0];
-    assert.equal(ref.collision,collision);
+    assert.deepEqual(Object.keys(ref).sort(),["blur","hash"]);
     assert.equal(ref.blur.length,166);
   }
 });
@@ -122,8 +121,7 @@ test("4×3 candidate matches never share a PNG when alpha differs, even during p
 test("baked display colors survive a warm lookup and stop applying when the underlying pixels change",async t=>{
   const dir=await setup(t),registry=new PreviewCache(dir).resources;
   const rgba=pixels(255),hash=pixelHash(rgba);
-  const hint={hash,blur:previewBlur({...rgba,data:Buffer.from([220,45,120,255])}),
-    collision:encode(new Uint8ClampedArray(rgba.data),1,1,4,3)};
+  const hint={hash,blur:previewBlur({...rgba,data:Buffer.from([220,45,120,255])})};
   const stockImage=async(source:typeof rgba)=>({name:"test",png:PNG.sync.write(source as PNG).toString("base64")});
   assert.equal(registry.blur("image",hint),hint.blur);
   await registry.stock("image","1",()=>stockImage(rgba));
@@ -170,8 +168,8 @@ test("name-free pixel identity includes alpha and dimensions, even when the Blur
   assert.notStrictEqual(a,c);
   assert.equal(registry.blur("red"),registry.blur("green"));
   const rows=(await readFile(join(dir,"resource-hashes-v1.jsonl"),"utf8")).trim().split("\n");
-  const candidates=rows.map(row=>JSON.parse(row)[1].refs[0].collision);
-  assert.equal(candidates[0].length,28);
+  const candidates=rows.map(row=>JSON.parse(row)[1].refs[0].blur);
+  assert.equal(candidates[0].length,166);
   assert.equal(new Set(candidates).size,1);
   assert.equal((await readdir(join(dir,"textures"))).length,2);
   const data=Buffer.concat([one.data,two.data]);

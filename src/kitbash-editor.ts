@@ -13,7 +13,7 @@ type Request=<T>(method:string,params:object,token:vscode.CancellationToken)=>Pr
 
 export function registerKitbashBrowser(context:vscode.ExtensionContext,request:Request,indexed:vscode.Event<string[] | undefined>,progress:vscode.Event<ThumbnailNotice>) {
   let panel:vscode.WebviewPanel;
-  const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",(options?:{lodOnly?:boolean})=>{
+  const command=vscode.commands.registerCommand("seapower-ini.openMeshBrowser",()=>{
     if (panel) {panel.reveal();return;}
     const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
     panel=vscode.window.createWebviewPanel("seapower-ini.kitbash","Kitbash Mesh Browser",vscode.ViewColumn.Active,
@@ -203,7 +203,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data: blob:; font-src ${web.cspSource}; style-src ${web.cspSource} 'unsafe-inline'; script-src 'nonce-${nonce}'">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("kitbash-viewer.css")}"></head>
-    <body><main id="app" data-lod-only="${options?.lodOnly===true}" aria-label="Kitbash mesh browser"></main><div id="notice" role="status" aria-live="polite"></div>
+    <body><main id="app" aria-label="Kitbash mesh browser"></main><div id="notice" role="status" aria-live="polite"></div>
     <script nonce="${nonce}" src="${asset("kitbash-viewer.js")}"></script></body></html>`;
   });
   const similar=vscode.commands.registerCommand("seapower-ini.findSimilarMesh",args=>{
