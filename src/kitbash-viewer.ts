@@ -1,5 +1,5 @@
 import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage,gridCapacity,stockCardKey} from "./kitbash-results";
-import {cardPixels,hintSize} from "./preview-blur";
+import {drawCardPreview,type CardBlur} from "./preview-blur";
 import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
 import type {ThumbnailUpdate} from "./thumbnail-progress";
@@ -57,28 +57,24 @@ let entries:KitPart[]=[],saved=new Set<string>(),loaded=false,stockOnly=false;
 
 let indexLabel="Indexing game files…";
 let snapshot:"library"|"inventory"|undefined;
-let cardHashes=new Map<string,string>();
+let cardHashes=new Map<string,CardBlur>();
 // Only the inventory is stale when refreshing raw meshes. Unit tabs can
 // start exact loads as soon as the live INI catalog arrives.
 function cached() {return snapshot==="library" || snapshot==="inventory" && !collection();}
-const bakedCards=new Map<string,string>();
+const bakedCards=new Map<string,CardBlur>();
 function placeholder(img:HTMLImageElement) {
-  if (img.src) return;
+  if (img.src || img.parentElement.querySelector(".card-preview")) return;
   const id=img.dataset.thumb,assembly=id.startsWith("assembly:");
   const part=byId.get(assembly?id.slice(9):id);
   const hash=cardHashes.get(id) ?? (part && bakedCards.get(stockCardKey(part,assembly)));
   if (hash) showCachedCard(img,hash);
 }
-function showCachedCard(img:HTMLImageElement,hash:string) {
+function showCachedCard(img:HTMLImageElement,card:CardBlur) {
   try {
     const canvas=document.createElement("canvas");
-    canvas.width=canvas.height=hintSize;
-    const ctx=canvas.getContext("2d"),pixels=ctx.createImageData(hintSize,hintSize);
-    pixels.data.set(cardPixels(hash));
-    ctx.putImageData(pixels,0,0);
-    img.src=canvas.toDataURL();
-    img.parentElement.classList.add("ready");
-    img.dataset.blur="true";
+    drawCardPreview(canvas,card);
+    canvas.className="card-preview";
+    img.before(canvas);
   } catch { /* The live image replaces missing or invalid hashes. */ }
 }
 let inventoryProgress:number|undefined;
@@ -178,9 +174,12 @@ function fetchThumbnail(key:string,paint:boolean) {
 function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   const plate=img.parentElement,bar=plate.querySelector<HTMLElement>(".thumb-bar");
   plate.classList.toggle("unavailable",!image);
-  if (!image) plate.classList.remove("ready");
-  else {
-    delete img.dataset.blur;
+  const preview=plate.querySelector(".card-preview");
+  if (!image) {
+    preview?.remove();
+    plate.classList.remove("ready");
+  } else {
+    if (preview) img.addEventListener("load",()=>preview.remove(),{once:true});
     img.src=image;plate.classList.add("ready");
     img.dataset.textured=String(paintedThumbs.get(id)===true);
   }
