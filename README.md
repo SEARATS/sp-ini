@@ -78,49 +78,49 @@ Press **Ctrl+Shift+P** and choose **Sea Power INI: Open Local Mod…** or **Sea 
 
 | Search and open a local mod | Create a mod and optionally initialize Git |
 | --- | --- |
-| [![Sea Power Projects showing the local mod list](docs/screenshots/local-mod-projects.png)](docs/screenshots/local-mod-projects.png) | [![New local mod form with a destination preview and Git option](docs/screenshots/local-mod-create.png)](docs/screenshots/local-mod-create.png) |
+| [![Sea Power Projects showing the local mod list](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/local-mod-projects.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/local-mod-projects.png) | [![New local mod form with a destination preview and Git option](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/local-mod-create.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/local-mod-create.png) |
 
 ### Kitbash Mesh Browser
 
 | Browse textured hulls | Filter submeshes by part type |
 | --- | --- |
-| [![Stock hulls in the Kitbash Mesh Browser](docs/screenshots/mesh-browser.png)](docs/screenshots/mesh-browser.png) | [![Boat meshes with included and excluded tags](docs/screenshots/mesh-filters.png)](docs/screenshots/mesh-filters.png) |
+| [![Stock hulls in the Kitbash Mesh Browser](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-browser.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-browser.png) | [![Boat meshes with included and excluded tags](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-filters.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-filters.png) |
 | **Compare turrets and launchers** | **Inspect a donor** |
-| [![A turret stack expanded to show its parts and donor instances](docs/screenshots/subassemblies.png)](docs/screenshots/subassemblies.png) | [![Boats selected on a Spruance-class destroyer](docs/screenshots/donor-inspection.png)](docs/screenshots/donor-inspection.png) |
+| [![A turret stack expanded to show its parts and donor instances](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/subassemblies.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/subassemblies.png) | [![Boats selected on a Spruance-class destroyer](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/donor-inspection.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/donor-inspection.png) |
 
 Search for Spruance, filter by nation, open a hull and select a part.
 
-[![Finding and selecting a reusable part in the mesh browser](docs/screenshots/mesh-walkthrough.gif)](docs/screenshots/mesh-walkthrough.gif)
+[![Finding and selecting a reusable part in the mesh browser](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-walkthrough.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-walkthrough.gif)
 
 ### Editing in 3D
 
 A visual kitbash on a copy of the Kidd-class INI replaces the forward gun model with a five-part ASROC assembly from a Spruance-class destroyer.
 
-[![The Kidd-class INI beside the selected assembly and move gizmo](docs/screenshots/ini-editor.png)](docs/screenshots/ini-editor.png)
+[![The Kidd-class INI beside the selected assembly and move gizmo](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/ini-editor.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/ini-editor.png)
 
 Hide the original model one piece at a time, then move the complete assembly onto the empty deck.
 
-[![Transforming the assembly in the 3D editor](docs/screenshots/kitbash-editing.gif)](docs/screenshots/kitbash-editing.gif)
+[![Transforming the assembly in the 3D editor](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/kitbash-editing.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/kitbash-editing.gif)
 
 ### Screenshot cameras
 
 Set the camera angle, distance and frame in the INI. **Display options → Show cameras** shows the rig in Visual Preview.
 
-[![The Kidd bow shot and its 16:10 camera frame in Visual Preview](docs/screenshots/screenshot-rig.png)](docs/screenshots/screenshot-rig.png)
+[![The Kidd bow shot and its 16:10 camera frame in Visual Preview](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/screenshot-rig.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/screenshot-rig.png)
 
 The same bow shot captured in Sea Power with **Bake Screenshots in Game**.
 
-[![USS Kidd photographed from the bow in the Sea Power Encyclopedia](docs/screenshots/screenshot-bake.png)](docs/screenshots/screenshot-bake.png)
+[![USS Kidd photographed from the bow in the Sea Power Encyclopedia](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/screenshot-bake.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/screenshot-bake.png)
 
 ### Aircraft previews
 
 Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.
 
-[![Two stock F-14A loadouts side by side](docs/screenshots/loadouts.png)](docs/screenshots/loadouts.png)
+[![Two stock F-14A loadouts side by side](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/loadouts.png)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/loadouts.png)
 
 Scrub through the F-14A's landing gear animation. This demo uses a preview-only INI that binds the stock gear sequences to the door clip controls.
 
-[![Scrubbing the F-14A landing gear through retraction and extension](docs/screenshots/gear-scrubbing.gif)](docs/screenshots/gear-scrubbing.gif)
+[![Scrubbing the F-14A landing gear through retraction and extension](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/gear-scrubbing.gif)](https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/gear-scrubbing.gif)
 
 ### Spruance VLS previews
 
@@ -157,41 +157,41 @@ The examples use the stock Spruance VLS destroyer.
 | Box collider shape and dimensions<br>[![Box collider shape and dimensions][box-collider]][box-collider] | Spruance VLS in the 3D preview<br>[![Spruance VLS in the 3D preview][obj-preview]][obj-preview] |
 | Collapsed OBJ objects<br>[![Collapsed OBJ objects][obj-folding]][obj-folding] | Spruance VLS in the FBX viewer<br>[![Spruance VLS in the FBX viewer][fbx-preview]][fbx-preview] |
 
-[adjust-imports]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/39-adjust-imports.png
-[ini-outline]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/36-ini-outline.png
-[system-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/37-system-hover.png
-[angle-hover]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/38-angle-hover.png
-[flight-deck]: https://raw.githubusercontent.com/SEARATS/binaries/349aec5e47a83c44863a1bee5e444f796ec8c4f5/sp-ini/34-flight-deck.gif
-[elevator-recovery]: https://raw.githubusercontent.com/SEARATS/binaries/91b6768cbe1de969a988d234e3e7db8a4ba8627e/sp-ini/35-elevator-recovery.gif
-[radar-animation]: https://raw.githubusercontent.com/SEARATS/binaries/d8a8609151211bd93fe7750bcc68adbda2f5b8fb/sp-ini/33-radar-animation.gif
-[mesh-links]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/01-mesh-links.png
-[mesh-hover]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/02-mesh-hover.png
-[material-hover]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/03-material-hover.png
-[mesh-collider]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/04-mesh-collider.png
-[box-collider]: https://raw.githubusercontent.com/SEARATS/sp-ini/8f42a78878c34cee9a846fae8da88cf729426c34/05-box-collider.png
-[model-part-links]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/06-model-part-links.png
-[obj-source-hover]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/07-obj-source-hover.png
-[obj-folding]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/08-obj-folding.png
-[obj-preview]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/09-obj-preview.png
-[ini-folding]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/10-ini-folding.png
-[completion]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/11-completion.png
-[duplicate-diagnostics]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/12-duplicate-diagnostics.png
-[quick-fix]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/13-quick-fix.png
-[inline-suppression]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/14-inline-suppression.png
-[section-toggle]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/15-section-toggle.png
-[read-only-reference]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/16-read-only-reference.png
-[fbx-preview]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/17-fbx-preview.png
-[entity-mesh]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/18-entity-mesh-hover.png
-[sphere-colliders]: https://raw.githubusercontent.com/SEARATS/binaries/c7fa4552f83481e42155c44ee9926fe21dc8ac26/sp-ini/19-sphere-colliders.png
-[preview-definition]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/20-preview-definition.png
-[hierarchy-definition]: https://raw.githubusercontent.com/SEARATS/binaries/e91f936c5d8f2e3addd7dbca97da93c60213503a/sp-ini/21-hierarchy-definition.png
-[entity-trees]: https://raw.githubusercontent.com/SEARATS/binaries/8e825c667761c3d323d7b1facdc1870f76e1d300/sp-ini/22-entity-trees.png
-[collider-highlight]: https://raw.githubusercontent.com/SEARATS/binaries/c7fa4552f83481e42155c44ee9926fe21dc8ac26/sp-ini/23-collider-highlight.png
-[unit-card]: https://raw.githubusercontent.com/SEARATS/binaries/d3c7f1d94c0459cdf9137c0940ae3e925cf5837e/sp-ini/24-unit-card.png
-[unit-hints]: https://raw.githubusercontent.com/SEARATS/binaries/9ba4ee59a3e5e838c6eccb9c7b9363c87011f765/sp-ini/28-unit-hints.png
-[sensor-card]: https://raw.githubusercontent.com/SEARATS/binaries/d3c7f1d94c0459cdf9137c0940ae3e925cf5837e/sp-ini/27-sensor-card.png
-[entity-overview]: https://raw.githubusercontent.com/SEARATS/binaries/4818048aa90cd1def8d31c5af15c090e37e946ae/sp-ini/26-entity-preview.png
-[workspace-analysis]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/31-workspace-analysis.png
-[unity-material]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/32-unity-material.png
-[export-ini]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/29-export-ini.png
-[wrapped-colliders]: https://raw.githubusercontent.com/SEARATS/binaries/e48f085259a2f17d6eeb9b465746c18ab0ef3c5e/sp-ini/30-wrapped-colliders.png
+[adjust-imports]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/adjust-imports.png
+[ini-outline]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/ini-outline.png
+[system-hover]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/system-hover.png
+[angle-hover]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/angle-hover.png
+[flight-deck]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/flight-deck.gif
+[elevator-recovery]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/elevator-recovery.gif
+[radar-animation]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/radar-animation.gif
+[mesh-links]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-links.png
+[mesh-hover]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-hover.png
+[material-hover]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/material-hover.png
+[mesh-collider]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/mesh-collider.png
+[box-collider]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/box-collider.png
+[model-part-links]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/model-part-links.png
+[obj-source-hover]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/obj-source-hover.png
+[obj-folding]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/obj-folding.png
+[obj-preview]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/obj-preview.png
+[ini-folding]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/ini-folding.png
+[completion]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/completion.png
+[duplicate-diagnostics]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/duplicate-diagnostics.png
+[quick-fix]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/quick-fix.png
+[inline-suppression]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/inline-suppression.png
+[section-toggle]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/section-toggle.png
+[read-only-reference]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/read-only-reference.png
+[fbx-preview]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/fbx-preview.png
+[entity-mesh]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/entity-mesh-hover.png
+[sphere-colliders]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/sphere-colliders.png
+[preview-definition]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/preview-definition.png
+[hierarchy-definition]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/hierarchy-definition.png
+[entity-trees]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/entity-trees.png
+[collider-highlight]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/collider-highlight.png
+[unit-card]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/unit-card.png
+[unit-hints]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/unit-hints.png
+[sensor-card]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/sensor-card.png
+[entity-overview]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/entity-preview.png
+[workspace-analysis]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/workspace-analysis.png
+[unity-material]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/unity-material.png
+[export-ini]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/export-ini.png
+[wrapped-colliders]: https://raw.githubusercontent.com/SEARATS/sp-media/main/sp-ini/docs/screenshots/wrapped-colliders.png
