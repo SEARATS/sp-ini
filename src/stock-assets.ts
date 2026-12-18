@@ -123,11 +123,14 @@ export class StockAssets {
     if (await this.prepare(true)) return this.index?.gallery;
   }
 
+  bakedPreview(digest:string | undefined) {
+    return digest ? this.index?.previews?.[digest] : undefined;
+  }
+
   meshPreview(name:string,scope:string) {
     const key=stockScope(scope);
-    const hash=this.index?.meshes[key]?.[name];
-    const baked=this.index?.previews?.[hash];
-    const hint=this.previewCache ? this.previewCache.resources.meshPreview(this.resourcePath("MeshGeometry",name,scope),hash,baked) : baked;
+    const known=this.previewCache?.resources.meshDigest(this.resourcePath("MeshGeometry",name,scope));
+    const hint=this.bakedPreview(known ?? this.index?.meshes[key]?.[name]);
     if (hint) return {hint,scale:this.index?.scales?.[key]?.[name] ?? [1,1,1] as StockMeshNode["scale"]};
   }
 
@@ -157,7 +160,7 @@ export class StockAssets {
       let result:Promise<unknown>;
       if (resources && kind==="MeshGeometry") {
         result=resources.geometry(pathKey,version,read as ()=>Promise<StockTypes["MeshGeometry"]>,
-          this.index?.meshes[scopeKey]?.[name],invalidate,this.index?.previews);
+          this.index?.meshes[scopeKey]?.[name],invalidate);
       } else if (resources && ["MaterialDiffuse","Material","MeshSurface","Texture2D","ResourceTexture"].includes(kind)) {
         const seed=this.hint(kind,scopeKey);
         result=resources.stock(pathKey,version,read as ()=>Promise<StockImage|StockMaterial|StockTypes["MeshSurface"]>,seed,invalidate);

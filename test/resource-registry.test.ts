@@ -221,12 +221,11 @@ test("a multi-object model shares one scene buffer while preserving names and pr
   map.addEventListener("dispose",()=>disposed++);
   stream.dispose(true);
   assert.equal(disposed,1);
-  // Let the deferred preview journal finish before removing the cache directory.
   await meshes.previewCache.resources.verify();
   const file=catalog.assets.get("pair.obj")[0].file;
-  const hint=await meshes.previewHint(file,"Left",true);
-  assert.ok(hint);
-  assert.deepEqual(hint,await meshes.previewHint(file,"Right",true));
+  const digest=await meshes.previewDigest(file,"Left",true);
+  assert.match(digest,/^[0-9a-f]{64}$/);
+  assert.equal(digest,await meshes.previewDigest(file,"Right",true));
 });
 
 test("a late old decode cannot replace a newer fingerprint",async t=>{

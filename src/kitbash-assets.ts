@@ -9,7 +9,7 @@ import {hintSize,previewPixels,proxyPixels} from "./preview-blur";
 import {PNG} from "pngjs";
 import {geometryHash,pixelHash,previewBlur,stockPixels} from "./resource-registry";
 import {parse,field} from "./ini";
-import {type Catalog,normalize,uriKey} from "./catalog";
+import {type Catalog,type CatalogFile,normalize,uriKey} from "./catalog";
 import {posix as path} from "node:path";
 import * as jpeg from "jpeg-js";
 import {readFile} from "node:fs/promises";
@@ -626,20 +626,22 @@ export class KitAssets {
       chars+=hint[0].length;
       surfaces.push({...mesh,world,paint:this.hintPaint(this.placeholder(part),true)});
     };
+    const local=async (file:CatalogFile,mesh:string,mirror:boolean):Promise<{hint:MeshHint;scale?:StockMeshNode["scale"]} | undefined>=>{
+      const hash=await this.meshes.previewDigest(file,mesh,mirror);
+      const hint=this.stock.bakedPreview(hash);
+      if (hint) return {hint};
+    };
     const lookup=async (part:KitPart)=>{
       if (part.origin==="loose") {
         const file=this.catalog.filesByUri.get(uriKey(part.uri));
-        const hint=file && await this.meshes.previewHint(file,part.mesh,/\.obj$/i.test(file.rel));
-        if (hint) return {hint,scale:undefined};
-        return;
+        return file && local(file,part.mesh,/\.obj$/i.test(file.rel));
       }
       for (const p of part.primary ? [{...part,...part.primary},part] : [part]) {
         const resource=this.resource(p);
         const files=resourceFiles(this.catalog,resource);
         if (files.length) {
-          const hint=await this.meshes.previewHint(files[0].file,p.mesh,resource.mirrorObjX && /\.obj$/i.test(files[0].file.rel));
-          if (hint) return {hint,scale:undefined};
-          return;
+          const {file}=files[0];
+          return local(file,p.mesh,resource.mirrorObjX && /\.obj$/i.test(file.rel));
         }
         const preview=this.stock.meshPreview(p.mesh,resource.stem);
         if (preview) return preview;
