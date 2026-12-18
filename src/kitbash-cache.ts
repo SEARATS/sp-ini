@@ -5,7 +5,7 @@ import {promisify} from "node:util";
 import {gzip,gunzip} from "node:zlib";
 import type {KitLibrary,KitInventory} from "./kitbash-inventory";
 
-type Snapshots={library:KitLibrary;inventory:KitInventory;cards:[string,string][]};
+type Snapshots={library:KitLibrary;inventory:KitInventory;"cards-v2":[string,string][]};
 const compress=promisify(gzip),decompress=promisify(gunzip);
 
 // Unit tabs share the packed INI list. The much larger raw inventory is
@@ -20,7 +20,7 @@ export class BrowserCache {
 
   constructor(root:string,scope:unknown[]) {
     this.directory=join(root,"kitbash-v1",createHash("sha256").update(JSON.stringify(scope)).digest("hex"));
-    this.ready=this.read("cards").then(rows=>{
+    this.ready=this.read("cards-v2").then(rows=>{
       if (Array.isArray(rows)) for (const row of rows) {
         if (Array.isArray(row) && typeof row[0]==="string" && typeof row[1]==="string" && row[1].length===166)
           this.cards.set(row[0],row[1]);
@@ -69,6 +69,6 @@ export class BrowserCache {
     this.timer=undefined;
     if (!this.dirty) return;
     this.dirty=false;
-    await this.write("cards",this.hashes());
+    await this.write("cards-v2",this.hashes());
   }
 }
