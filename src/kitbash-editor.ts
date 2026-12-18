@@ -43,10 +43,10 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
       if (!rebuild && !base) void Promise.all([cache.read("library"),cache.ready]).then(([packed])=>{
         if (fresh || task!==load) return;
         if (packed) snapshot(packed,true);
-        else if (vanillaOnly) void request("seapower/kitStarter",{},task.token).then(lists=>{
-          if (lists && !fresh && task===load) post({type:"starter",lists});
-        }).catch(()=>{});
       });
+      if (!base && vanillaOnly) void request("seapower/kitStarter",{},task.token).then(lists=>{
+        if (lists && task===load) post({type:"starter",lists});
+      }).catch(()=>{});
       try {
         if (rebuild) await request("seapower/rebuild",undefined,task.token);
         const packed=await request<KitLibrary>("seapower/kitLibrary",{locale:vscode.env.language,vanillaOnly,saved:[...saved],packed:true},task.token);
@@ -175,7 +175,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         await vscode.env.clipboard.writeText(message.nameOnly ? part.mesh : kitSections([part]));
         post({type:"notice",text:message.nameOnly ? "Copied mesh name" : "Copied mesh section"});return;
       }
-      if (message.type!=="asset" || !["appearance","geometry","lodAssembly","lodThumbnail","assemblyBounds","subassembly","subassemblyGeometryThumbnail","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
+      if (message.type!=="asset" || !["appearance","geometry","assemblyBounds","subassembly","subassemblyGeometryThumbnail","subassemblyThumbnail","thumbnail","texturedThumbnail","texture","hull","members","hullMembers"].includes(message.kind) ||
           !Number.isSafeInteger(message.ticket) || pending.has(message.ticket)) return;
       const task=new vscode.CancellationTokenSource();
       pending.set(message.ticket,task);
@@ -186,8 +186,8 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         if (!task.token.isCancellationRequested) {
           if ("members" in data) for (const child of data.members) parts.set(child.part.id,child.part);
           if (data && "cardBlur" in data && data.cardBlur) {
-            const id=(message.kind==="lodAssembly" || message.kind.startsWith("subassembly")?"assembly:":"")+part.id;
-            cache.remember(id,data.cardBlur,!!data.lod || !/^(texturedThumbnail|subassemblyThumbnail)$/.test(message.kind));
+            const id=(message.kind.startsWith("subassembly")?"assembly:":"")+part.id;
+            cache.remember(id,data.cardBlur,!/^(texturedThumbnail|subassemblyThumbnail)$/.test(message.kind));
           }
           post({type:"asset",ticket:message.ticket,data});
         }
