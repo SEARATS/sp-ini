@@ -6,7 +6,9 @@ import {tmpdir} from "node:os";
 import {encode as blur,isBlurhashValid} from "blurhash";
 import {cardPixels,hintSize,proxyPixels,previewPixels} from "../src/preview-blur";
 import {BoxGeometry} from "three";
-import {meshHint,hintSurface} from "../src/lodhash";
+import {geometryHash} from "../src/resource-registry";
+import {hintSurface} from "../src/lodhash";
+import {meshHint,previewBudget} from "../scripts/mesh-hint";
 import {BrowserCache} from "../src/kitbash-cache";
 import {KitAssets} from "../src/kitbash-assets";
 import {Materials} from "../src/materials";
@@ -25,7 +27,7 @@ const geometry={positions:encode("position"),uvs:encode("uv")};
 test("LodHash restores the mesh pivot, UV chart and scale without embedding triangles",()=>{
   const hint=meshHint(geometry);
   assert.deepEqual(hint.slice(1),[5,2,-3,4]);
-  assert.ok(hint[0].startsWith("L2-") && hint[0].length<=36);
+  assert.ok(hint[0].startsWith("L2-") && hint[0].length<=128);
   const mesh=hintSurface(hint);
   const xs=mesh.positions.filter((_,i)=>i%3===0);
   assert.equal(Math.min(...xs),3);
@@ -112,19 +114,46 @@ IsVisible=False`);
   assert.notEqual(group.image,card.image);
 });
 
-test("deferred hints persist with their stamp, and packed tab caches are scoped",async t=>{
+test("preview budgets reward size, geometric complexity and reuse without padding",()=>{
+  assert.equal(previewBudget(1,12,1),64);
+  assert.equal(previewBudget(200,4096,20),128);
+  const base=previewBudget(2,32,1);
+  assert.ok(previewBudget(4,32,1)>base);
+  assert.ok(previewBudget(2,128,1)>base);
+  assert.ok(previewBudget(2,32,5)>base);
+  assert.ok(meshHint(geometry,30)[0].length<64);
+});
+
+test("a known changed mesh bypasses the stock preview until its exact digest is available",t=>{
+  const stock=new StockAssets();
+  const seed=geometryHash(geometry),hint=meshHint(geometry);
+  // The same flat preview could describe many shapes with different UVs.
+  const other={...geometry,uvs:Buffer.alloc(box.getAttribute("uv").array.byteLength).toString("base64")};
+  const changed=geometryHash(other);
+  assert.notEqual(seed,changed);
+  const previews={[seed]:hint};
+  Object.assign(stock,{index:{meshes:{ship:{Hull:seed}},previews}});
+  stock.previewCache=new PreviewCache();
+  assert.equal(stock.meshPreview("Hull","Ship").hint,hint);
+  t.mock.method(stock.previewCache.resources,"meshDigest",()=>changed);
+  assert.equal(stock.meshPreview("Hull","Ship"),undefined);
+  previews[changed]=meshHint(other);
+  assert.equal(stock.meshPreview("Hull","Ship").hint,previews[changed]);
+});
+
+test("only exact mesh digests persist with their stamp, and tab caches are scoped",async t=>{
   const root=await mkdtemp(join(tmpdir(),"sp-lod-"));
   t.after(()=>rm(root,{recursive:true,force:true}));
   const {resources}=new PreviewCache(root);
   const release=resources.begin();
   await resources.geometry("a","v1",async()=>geometry);
-  assert.equal(resources.meshPreview("a"),undefined);
+  assert.equal(resources.meshDigest("a"),geometryHash(geometry));
   release();
   await resources.verify();
   const restored=new PreviewCache(root).resources;
   await restored.ready;
-  assert.deepEqual(restored.meshPreview("a"),meshHint(geometry));
-  assert.equal(restored.meshPreview("a",undefined,undefined,"v2"),undefined);
+  assert.equal(restored.meshDigest("a"),geometryHash(geometry));
+  assert.equal(restored.meshDigest("a","v2"),undefined);
 
   const cache=new BrowserCache(root,["en",true]);
   await cache.ready;
