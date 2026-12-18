@@ -84,6 +84,12 @@ export function stackCards(filteredParts:KitPart[],state:{tab:string;order:strin
   return {cards,groups,duplicateCounts};
 }
 
+// Keep at least 24 cards and include the last partially visible row.
+export function gridCapacity(columns:number,height:number,cardHeight:number,gap:number) {
+  const rows=Math.ceil((height+gap)/(cardHeight+gap));
+  return columns*Math.max(Math.ceil(24/columns),rows);
+}
+
 export function cardPage<T>(cards:T[],requested:number,size=24) {
   const pages=Math.max(1,Math.ceil(cards.length/size));
   const page=Math.max(0,Math.min(requested,pages-1));

@@ -374,7 +374,20 @@ connection.onRequest("seapower/kitStarter",async ()=>{
   return reader.starterLists();
 });
 connection.onRequest("seapower/kitLibrary",async ({locale,vanillaOnly=false,saved=[],packed=false}:{locale:string;vanillaOnly?:boolean;saved?:string[];packed?:boolean},token)=>{
-  await building;
+  // Cached cards can appear well before the first catalog is ready.
+  // Only send progress while a browser is waiting for this pass.
+  if (building && packed) {
+    let last=0;
+    const timer=setInterval(()=>{
+      const done=catalogCache.hits+catalogCache.misses;
+      if (token.isCancellationRequested || done===last) return;
+      last=done;
+      void connection.sendNotification("seapower/kitIndexProgress",done);
+    },500);
+    try { await building; } finally { clearInterval(timer); }
+    if (token.isCancellationRequested) return [];
+    void connection.sendNotification("seapower/kitIndexProgress",null);
+  } else await building;
   const index=catalog;
   ensureKitAssets(index);
   await expandKitTemplates(index,vanillaOnly && !saved.length,()=>token.isCancellationRequested || index!==catalog);
