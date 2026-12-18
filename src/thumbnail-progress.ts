@@ -1,5 +1,5 @@
 export type ThumbnailStage="Geometry"|"Materials"|"Rendering";
-export type ThumbnailUpdate={stage:ThumbnailStage;done:number;total:number;fraction:number;unitFraction?:number;unitMs?:number};
+export type ThumbnailUpdate={stage:ThumbnailStage;done:number;total:number;fraction:number;unitFraction?:number;unitMs?:number;preview?:string};
 export type ThumbnailNotice=ThumbnailUpdate & {panel:string;ticket:number};
 
 // Geometry and paint run as separate requests. Measure only active service
@@ -19,7 +19,7 @@ export class ThumbnailTimings {
       this.averages.set(id,old==null?sample:old*.8+sample*.2);
     };
     let total=1,last=-Infinity,renderStart:number;
-    const publish=(stage:ThumbnailStage,done:number,count:number,force=false)=>{
+    const publish=(stage:ThumbnailStage,done:number,count:number,force=false,preview?:string)=>{
       const now=this.now();
       if (!force && now-last<50 && done<count) return;
       last=now;
@@ -29,13 +29,13 @@ export class ThumbnailTimings {
         +(stage==="Rendering" && done?estimate(paint,true):0);
       const rendering=stage==="Rendering";
       const unitMs=done<count ? this.averages.get(key(paint,rendering)) : undefined;
-      send({stage,done,total:count,fraction:Math.min(1,elapsed/(geometry+materials)),
+      send({stage,done,total:count,preview,fraction:Math.min(1,elapsed/(geometry+materials)),
         unitMs,unitFraction:unitMs && unitMs/(geometry+materials)});
     };
     return {
-      work:(done:number,count:number)=>{
+      work:(done:number,count:number,preview?:string)=>{
         total=Math.max(1,count);
-        publish(phase,done,total);
+        publish(phase,done,total,!!preview,preview);
       },
       render:()=>{
         renderStart=this.now();

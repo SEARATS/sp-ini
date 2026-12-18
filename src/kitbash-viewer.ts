@@ -146,7 +146,11 @@ function thumbnailProgress(ticket:number,update:ThumbnailUpdate) {
   // Re-estimating the material cost after decoding geometry must never
   // move a visible bar backwards, even when the card is redrawn.
   const fraction=Math.max(estimates.get(id)?.fraction??0,update.fraction);
-  const value={stage:update.stage,done:update.done,total:update.total,fraction};
+  const preview=update.preview ?? estimates.get(id)?.preview;
+  const value={stage:update.stage,done:update.done,total:update.total,fraction,preview};
+  if (update.preview && !thumbs.has(id)) {
+    for (const img of app.querySelectorAll<HTMLImageElement>('img[data-thumb="'+id+'"]')) setCardImage(img,update.preview);
+  }
   estimates.set(id,value);
   const draw=()=>{
     for (const bar of app.querySelectorAll<HTMLElement>('img[data-thumb="'+id+'"] ~ .thumb-bar')) showEstimate(bar,value);
@@ -171,16 +175,20 @@ function fetchThumbnail(key:string,paint:boolean) {
   const kind=assembly ? (paint?"subassemblyThumbnail":"subassemblyGeometryThumbnail") : (paint?"texturedThumbnail":"thumbnail");
   return fetchAsset(assembly?key.slice(9):key,kind,0,{},key);
 }
+function setCardImage(img:HTMLImageElement,image:string) {
+  const plate=img.parentElement,preview=plate.querySelector(".card-preview");
+  if (preview) img.addEventListener("load",()=>preview.remove(),{once:true});
+  img.src=image;
+  plate.classList.add("ready");
+}
 function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
   const plate=img.parentElement,bar=plate.querySelector<HTMLElement>(".thumb-bar");
   plate.classList.toggle("unavailable",!image);
-  const preview=plate.querySelector(".card-preview");
   if (!image) {
-    preview?.remove();
+    plate.querySelector(".card-preview")?.remove();
     plate.classList.remove("ready");
   } else {
-    if (preview) img.addEventListener("load",()=>preview.remove(),{once:true});
-    img.src=image;plate.classList.add("ready");
+    setCardImage(img,image);
     img.dataset.textured=String(paintedThumbs.get(id)===true);
   }
   if (!image || paintedThumbs.has(id)) bar?.remove();
@@ -232,7 +240,11 @@ function observeThumbs(next:string[]) {
   for (const img of images) {
     const id=img.dataset.thumb;
     if (thumbs.has(id) || thumbFailures.has(id)) showThumbnail(img,id,thumbs.get(id));
-    else if (estimates.has(id)) showEstimate(img.parentElement.querySelector(".thumb-bar"),estimates.get(id));
+    else if (estimates.has(id)) {
+      const estimate=estimates.get(id);
+      if (estimate.preview) setCardImage(img,estimate.preview);
+      showEstimate(img.parentElement.querySelector(".thumb-bar"),estimate);
+    }
     if (!thumbFailures.has(id)) placeholder(img);
     observer.observe(img);
   }
@@ -775,7 +787,9 @@ async function inspect(p:KitPart,whole=p.role==="Body",initial?:KitPart,subassem
     void loadPaint(data.members.map(({part})=>({part,node:part.id})));
     return;
   }
-  const single=assembly && (lastAssembly?.id===p.id || thumbs.has(p.id)) ? undefined : loadSingle();
+  // A 2D card can outlive the assembled scene. Show the root mesh while
+  // the inspector requests the rest of the model.
+  const single=assembly && lastAssembly?.id===p.id ? undefined : loadSingle();
   if (assembly) {
     const data=lastAssembly?.id===p.id ? lastAssembly : await fetchAsset(p.id,"hull",rev);
     if (rev!==epoch) return;
