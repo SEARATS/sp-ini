@@ -1,6 +1,6 @@
 # Releases: merge often, release on purpose
 
-The same process as [Keel](https://github.com/SEARATS/RatsSeaPowerKeel/blob/main/docs/community/releases.md) and Flotilla in the SEARATS org. Merging only collects work; a release is a snapshot we choose to make.
+The same process as [Keel](https://github.com/SEARATS/sp-rats-keel/blob/main/docs/community/releases.md) and Flotilla in the SEARATS org. Merging only collects work; a release is a snapshot we choose to make.
 
 ## Every merge
 
