@@ -13,8 +13,7 @@ import {trackedAssemblies} from "../src/kitbash-assemblies";
 import {baseMesh,meshDetail,meshRole,meshRoles,title,stockCardKey} from "../src/kitbash-results";
 import {type StockIndex,type StarterLists} from "../src/stock-index";
 
-async function bake(data:string) {
-  const stock=new StockAssets();
+async function bake(data:string,stock:StockAssets) {
   stock.directory=data;
   await stock.prepare(true);
   const catalog=await buildCatalog([{dir:join(data,"StreamingAssets/original"),source:"Vanilla"}]);
@@ -61,4 +60,5 @@ async function bake(data:string) {
   await writeFile(file+".tmp",gzipSync(JSON.stringify(index)));
   await rename(file+".tmp",file);
 }
-void bake(process.argv[2]);
+const stock=new StockAssets();
+void bake(process.argv[2],stock).finally(()=>stock.close());
