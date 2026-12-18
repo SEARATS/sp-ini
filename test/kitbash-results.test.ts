@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import {gridCapacity,cardPage,compareParts,filterParts,stackCards} from "../src/kitbash-results";
+import {stockCardKey,gridCapacity,cardPage,compareParts,filterParts,stackCards} from "../src/kitbash-results";
 import {ThumbnailQueue} from "../src/thumbnail-queue";
 import type {KitPart} from "../src/kitbash-library";
 
@@ -45,4 +45,14 @@ test("kitbash pages cover the viewport in complete rows",()=>{
   assert.equal(gridCapacity(8,879,282,16),32);
   assert.equal(gridCapacity(7,1440,200,12),49);
   assert.equal(gridCapacity(3,390,170,12),24);
+});
+
+test("vanilla card hints follow the same model across installs and distinguish duplicate titles",()=>{
+  const part={source:"Vanilla",role:"Body",section:"Models",mesh:"hull",rel:"vessels/adams.ini",hullName:"Adams-class"} as KitPart;
+  const key=stockCardKey(part);
+  assert.ok(key);
+  assert.equal(stockCardKey({...part,id:"other",uri:"file:///other/adams.ini",hullName:"Localized"}),key);
+  assert.notEqual(stockCardKey({...part,rel:"vessels/adams_early.ini"}),key);
+  assert.notEqual(stockCardKey(part,true),key);
+  assert.equal(stockCardKey({...part,source:"Local"}),undefined);
 });

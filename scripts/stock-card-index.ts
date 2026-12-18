@@ -10,7 +10,7 @@ import {MeshFiles} from "../src/meshes";
 import {StockAssets} from "../src/stock-assets";
 import {KitAssets} from "../src/kitbash-assets";
 import {trackedAssemblies} from "../src/kitbash-assemblies";
-import {baseMesh,meshDetail,meshRole,meshRoles,title} from "../src/kitbash-results";
+import {baseMesh,meshDetail,meshRole,meshRoles,title,stockCardKey} from "../src/kitbash-results";
 import {type StockIndex,type StarterLists} from "../src/stock-index";
 
 async function bake(data:string) {
@@ -22,6 +22,9 @@ async function bake(data:string) {
   await new KitTemplates(catalog,materials).expand(true,()=>false);
   const assets=new KitAssets(catalog,new MeshFiles(),materials,stock);
   const parts=[...catalog.kitParts.values()];
+  // Bake 2D placeholders from the same stock geometry as the browser.
+  const card=async (id:string,assembly=false)=>
+    (await assets.get({id,kind:assembly?"subassemblyGeometryThumbnail":"thumbnail"})).cardBlur ?? null;
   const lists:StarterLists={hulls:[],aircraft:[],ground:[],statics:[],munitions:[],parts:[],assemblies:[]};
   const dictionaries={Vessels:"vessel_names",Aircraft:"aircraft_names",Ammunition:"ammunition_names","Land units":"land_units_names"};
   const seen=new Set<string>();
@@ -35,17 +38,17 @@ async function bake(data:string) {
       const names=catalog.cardDictionaries.get("language_en/"+dictionaries[part.family])?.get(part.donor.toLowerCase());
       const label=names?.get("default")?.split(",")[0] || part.donor;
       const caption=names?.get("type")?.split(",").at(-1)?.trim() || part.donor;
-      lists[tab].push([label,caption,await assets.cardHint(part)]);
+      lists[tab].push([label,caption,await card(part.id),stockCardKey(part)]);
     } else if (meshDetail(part.mesh)===baseMesh && meshRole(part)===meshRoles[0]) {
-      const key=JSON.stringify([part.folder,part.root,part.mesh,part.materialFolder,part.material,part.diffuse]);
+      const key=stockCardKey(part);
       if (seen.has(key)) continue;
       seen.add(key);
-      lists.parts.push([title(part),part.donor,await assets.cardHint(part)]);
+      lists.parts.push([title(part),part.donor,await card(part.id),key]);
     }
   }
   for (const group of trackedAssemblies(parts)) {
     const first=group.members[0].part;
-    lists.assemblies.push([group.name,first.donor,await assets.cardHint(first,true)]);
+    lists.assemblies.push([group.name,first.donor,await card(first.id,true),stockCardKey(first,true)]);
   }
   const compare=new Intl.Collator("en",{numeric:true}).compare;
   for (const [tab,rows] of Object.entries(lists)) {

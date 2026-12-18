@@ -1,4 +1,3 @@
-from io import StringIO
 import runpy
 from unittest.mock import patch
 from pathlib import Path
@@ -19,7 +18,7 @@ class StockPreviewTests(unittest.TestCase):
         archive = SimpleNamespace(textures={1: SimpleNamespace(read=lambda: texture)})
         return self.baker["texture_index"](archive, {1: ["a", "b"]}, {1: ["paint"]})
 
-    def test_reference_counts_merge_exact_aliases_before_encoding(self):
+    def test_mesh_paths_share_exact_digests(self):
         def obj(scope, _name):
             # Two Unity object IDs, three references to the same content.
             mesh = SimpleNamespace(m_PathID=1 if scope == "a" else 2, m_FileID=0,
@@ -30,13 +29,11 @@ class StockPreviewTests(unittest.TestCase):
 
         archive = SimpleNamespace(scope_roots=["a", "b", "c"], mesh_object=obj,
                                   read=lambda _: [dict(drawable=True, path="body", scale=[1, 1, 1])])
-        encoder = SimpleNamespace(stdin=StringIO(), stdout=StringIO('["preview",0,0,0,1]\n'))
         index = self.baker["mesh_index"]
         with patch.dict(index.__globals__, mesh_geometry=lambda mesh: mesh):
-            meshes, hints, _ = index(archive, encoder)
+            meshes = index(archive)
         self.assertEqual(len(meshes), 3)
-        self.assertEqual(len(hints), 1)
-        self.assertEqual(encoder.stdin.getvalue(), "3 xyz uv\n")
+        self.assertEqual(len({model["body"] for model in meshes.values()}), 1)
 
     def test_one_whole_image_hash_for_material_and_texture_aliases(self):
         image = Image.new("RGBA", (512, 256), "blue")

@@ -1,5 +1,4 @@
 """Build preview fingerprints for a local Sea Power install. Never write source assets."""
-from collections import Counter
 import base64
 import gzip
 import hashlib
@@ -49,21 +48,8 @@ def texture_bindings(archive):
     return paths, materials
 
 
-mesh_codec = """
-import codec from './scripts/mesh-hint.ts';
-const {meshHint}=codec;
-import {createInterface} from 'node:readline';
-for await (const row of createInterface({input:process.stdin})) {
-  const [uses,positions,uvs]=row.split(" ");
-  console.log(JSON.stringify(meshHint({positions,uvs},Number(uses)) ?? null));
-}
-"""
-
-
-def mesh_index(archive, encoder):
+def mesh_index(archive):
     mesh_ids = {}
-    scales = {}
-    previews = {}
     pointers = {}
     for count, scope in enumerate(sorted(archive.scope_roots)):
         for node in archive.read(dict(kind="MeshHierarchy", name="*", scope=scope)):
@@ -81,13 +67,10 @@ def mesh_index(archive, encoder):
             if not mesh.m_PathID or mesh.m_FileID:
                 continue
             mesh_ids[scope, name] = mesh.m_PathID
-            if node["scale"] != [1, 1, 1]:
-                scales.setdefault(scope, {})[name] = node["scale"]
             pointers[mesh.m_PathID] = mesh
         if count % 500 == 0:
             print(count, "models,", len(pointers), "unique mesh objects", flush=True)
     fingerprints = {}
-    sources = {}
     for count, (pid, ptr) in enumerate(pointers.items()):
         mesh = ptr.read()
         geo = mesh_geometry(mesh)
@@ -95,25 +78,13 @@ def mesh_index(archive, encoder):
             continue
         value = "|".join(geo.get(k, "") for k in ("positions", "uvs", "normals"))
         fingerprints[pid] = hashlib.sha256(("geometry|" + value).encode()).hexdigest()
-        sources.setdefault(fingerprints[pid], ptr)
         if count % 1000 == 0:
             print(count, "meshes", flush=True)
     meshes = {}
     for (scope, name), pid in mesh_ids.items():
         if pid in fingerprints:
             meshes.setdefault(scope, {})[name] = fingerprints[pid]
-    # Count every resource path, including aliases of distinct Unity objects.
-    # Re-read one object per digest to avoid retaining the game's geometry.
-    uses = Counter(key for model in meshes.values() for key in model.values())
-    for count, (key, references) in enumerate(uses.items()):
-        geo = mesh_geometry(sources[key].read())
-        print(references, geo["positions"], geo["uvs"], file=encoder.stdin, flush=True)
-        preview = json.loads(encoder.stdout.readline())
-        if preview:
-            previews[key] = preview
-        if count % 1000 == 0:
-            print(count, "of", len(uses), "unique previews", flush=True)
-    return meshes, previews, scales
+    return meshes
 
 
 def digest(image):
@@ -164,15 +135,9 @@ def generate(data, output):
              ("resources.assets", "resources.assets.resS", "globalgamemanagers")]
     print(len(archive.scope_roots), "models,", len(archive.textures), "textures", flush=True)
     paths, materials = texture_bindings(archive)
-    with subprocess.Popen(["node", "--import", "tsx", "--input-type=module", "-e", mesh_codec],
-                          stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True) as encoder:
-        meshes, previews, scales = mesh_index(archive, encoder)
-        encoder.stdin.close()
-        if encoder.wait():
-            raise RuntimeError("LodHash encoder exited unsuccessfully")
-    print(len(previews), "LodHash previews", flush=True)
+    meshes = mesh_index(archive)
     textures, hints = texture_index(archive, paths, materials)
-    result = {"sizes": sizes, "meshes": meshes, "previews": previews, "scales": scales,
+    result = {"sizes": sizes, "meshes": meshes,
               "textures": textures, "materials": hints}
     temp = output.with_suffix(".tmp")
     temp.write_bytes(gzip.compress(json.dumps(result, separators=(",", ":"), sort_keys=True).encode(), mtime=0))
