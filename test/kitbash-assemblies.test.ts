@@ -132,6 +132,7 @@ test("nested assemblies preserve helper transforms, donor identity and relative 
   const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
   const {ini}=await assets.get({kind:"assemblyIni",id:child.id});
   assert.match(ini,/NumberOfSubmodels=2/);
+  assert.match(ini,/\[door\]\nParent=frame\n/);
   assert.match(ini,/Position=0,3,2/);
   assert.doesNotMatch(ini,/RootMesh=two/);
   const positions=Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64");
@@ -171,7 +172,9 @@ test("sibling subtrees preserve placement, descendants and complete assembly exp
   assert.match(ini,/NumberOfSubmodels=4/);
   assert.match(ini,/Rotation=0,90,0/);
   assert.match(ini,/Rotation=0,-90,0/);
-  assert.match(ini,/Position=1,0,0/);
+  assert.deepEqual(ini.match(/^Parent=.*$/gm),["Parent=RootObject","Parent=wp_bpk_udaloy_early_silex_launcher",
+    "Parent=RootObject","Parent=wp_bpk_udaloy_early_silex_launchers"]);
+  assert.deepEqual(ini.match(/^Position=.*$/gm),["Position=0,0,0","Position=0,0,1","Position=2,0,0","Position=0,0,2"]);
   const ambiguous=hull("ambiguous",{...sections,Duplicate:sections.Silex_Tubes});
   assert.deepEqual(trackedAssemblies(ambiguous).map(g=>g.members.length),[2,2]);
 });
@@ -213,11 +216,26 @@ test("prefab scales are world-relative through helpers while INI overrides stay 
   });
   const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),stock);
   const {ini}=await assets.get({kind:"assemblyIni",id:parts[3].id});
-  assert.deepEqual(ini.match(/^Scale=.*$/gm),["Scale=0.5,0.5,0.5","Scale=0.25,0.25,0.25","Scale=0.5,0.5,0.5"]);
-  assert.match(ini,/Position=0,0.5,1/);
+  assert.deepEqual(ini.match(/^Scale=.*$/gm),["Scale=0.5,0.5,0.5","Scale=0.5,0.5,0.5","Scale=2,2,2"]);
+  assert.deepEqual(ini.match(/^Parent=.*$/gm),["Parent=RootObject","Parent=frame","Parent=panel"]);
+  assert.match(ini,/Position=0,1,2/);
   Object.assign(assets,{geometry:async()=>({positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64")})});
   const {members}=await assets.get({kind:"subassembly",id:parts[1].id});
   assert.deepEqual(members[2].chain.map(n=>n.scale[0]),[.5,1,.5,2]);
   const {dimensions}=await assets.get({kind:"assemblyBounds",id:parts[1].id});
   assert.deepEqual(dimensions,[.5,1,1]);
+});
+
+test("copied mounts use the renamed parent and do not apply its yaw twice",async()=>{
+  const parts=hull("mounts",{
+    Base:"Mesh=turret\nPosition=12,0,0",Pivot:"Mesh=turret\nParent=Base\nRotation=0,90,0",
+    Launcher:"Mesh=box\nParent=Pivot\nPosition=0,0,1\nRotation=-15,0,0"
+  });
+  const catalog=new Catalog();
+  for (const part of parts) catalog.kitParts.set(part.id,part);
+  const assets=new KitAssets(catalog,new MeshFiles(),new Materials(()=>undefined),new StockAssets());
+  const {ini}=await assets.get({kind:"assemblyIni",id:parts.at(-1).id});
+  assert.match(ini,/\[turret_2\]\nParent=turret\n/);
+  assert.match(ini,/\[box\]\nParent=turret_2\n/);
+  assert.match(ini,/Position=0,0,1\nRotation=-15,0,0/);
 });
