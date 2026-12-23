@@ -101,8 +101,8 @@ jobs:
         with:
           name: editor-downloads
           path: release
-      - name: Publish editor downloads
-        id: release
+      - name: Prepare the draft release
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -110,12 +110,9 @@ jobs:
         run: |
           commit=$(git rev-parse HEAD)
           version="${RELEASE_TAG#v}"
-          # The notes are the CHANGELOG section of this version, written once on release day.
-          awk -v v="$version" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-            echo "CHANGELOG.md has no section '## $version': cut the release first (docs/release-process.md)."
-            exit 1
-          fi
+          title="Sea Power INI $version"
+          # Short notes from the CHANGELOG section of this version, in the same form as Keel's.
+          node scripts/release-notes.mjs "$version" > notes.md
           if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
             if [ "$(git rev-list -1 "$RELEASE_TAG")" != "$commit" ]; then
               echo "$RELEASE_TAG already belongs to an earlier commit. Build passed."
@@ -126,12 +123,28 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > release-state.json; then
             if [ "$(jq -r .isDraft release-state.json)" = true ]; then
               gh release upload "$RELEASE_TAG" release/* --clobber
-              gh release edit "$RELEASE_TAG" --draft=false
+              gh release edit "$RELEASE_TAG" --title "$title" --notes-file notes.md
             fi
           else
-            gh release create "$RELEASE_TAG" release/* --target "$commit" --draft --notes-file notes.md --title "Sea Power INI $RELEASE_TAG"
-            gh release edit "$RELEASE_TAG" --draft=false
+            gh release create "$RELEASE_TAG" release/* --target "$commit" --draft --notes-file notes.md --title "$title"
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      # No release without a clean scan: if this fails, the draft stays a draft and no registry gets the VSIX.
+      - name: Virus scan
+        if: steps.draft.outputs.ready == 'true'
+        uses: SEARATS/.github/virus-scan@main
+        with:
+          tag: ${{ needs.build.outputs.tag }}
+          vt-key: ${{ secrets.VT_API_KEY }}
+      - name: Publish the release
+        id: release
+        if: steps.draft.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          gh release edit "$RELEASE_TAG" --draft=false
           echo "publish=true" >> "$GITHUB_OUTPUT"
 
   marketplace:
