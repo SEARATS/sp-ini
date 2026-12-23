@@ -90,7 +90,6 @@ jobs:
     concurrency: github-release-${{ needs.build.outputs.tag }}
     outputs:
       publish: ${{ steps.release.outputs.publish }}
-      announce: ${{ steps.release.outputs.announce }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -102,8 +101,8 @@ jobs:
         with:
           name: editor-downloads
           path: release
-      - name: Publish editor downloads
-        id: release
+      - name: Prepare the draft release
+        id: draft
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -124,25 +123,29 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > release-state.json; then
             if [ "$(jq -r .isDraft release-state.json)" = true ]; then
               gh release upload "$RELEASE_TAG" release/* --clobber
-              gh release edit "$RELEASE_TAG" --draft=false --title "$title" --notes-file notes.md
-              echo "announce=true" >> "$GITHUB_OUTPUT"
+              gh release edit "$RELEASE_TAG" --title "$title" --notes-file notes.md
             fi
           else
             gh release create "$RELEASE_TAG" release/* --target "$commit" --draft --notes-file notes.md --title "$title"
-            gh release edit "$RELEASE_TAG" --draft=false
-            echo "announce=true" >> "$GITHUB_OUTPUT"
           fi
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      # No release without a clean scan: if this fails, the draft stays a draft and no registry gets the VSIX.
+      - name: Virus scan
+        if: steps.draft.outputs.ready == 'true'
+        uses: SEARATS/.github/virus-scan@main
+        with:
+          tag: ${{ needs.build.outputs.tag }}
+          vt-key: ${{ secrets.VT_API_KEY }}
+      - name: Publish the release
+        id: release
+        if: steps.draft.outputs.ready == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ needs.build.outputs.tag }}
+        run: |
+          gh release edit "$RELEASE_TAG" --draft=false
           echo "publish=true" >> "$GITHUB_OUTPUT"
-
-  # Only when this run made the release public, so a rerun does not post twice.
-  discord:
-    needs: [build, github-release]
-    if: needs.github-release.outputs.announce == 'true'
-    uses: ./.github/workflows/discord-releases.yml
-    with:
-      tag: ${{ needs.build.outputs.tag }}
-    secrets:
-      DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
 
   marketplace:
     needs: [build, github-release]
