@@ -90,6 +90,7 @@ jobs:
     concurrency: github-release-${{ needs.build.outputs.tag }}
     outputs:
       publish: ${{ steps.release.outputs.publish }}
+      announce: ${{ steps.release.outputs.announce }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -110,12 +111,9 @@ jobs:
         run: |
           commit=$(git rev-parse HEAD)
           version="${RELEASE_TAG#v}"
-          # The notes are the CHANGELOG section of this version, written once on release day.
-          awk -v v="$version" '$0 ~ "^## " v "( |$)" {on=1; next} /^## / && on {exit} on' CHANGELOG.md > notes.md
-          if [ ! -s notes.md ]; then
-            echo "CHANGELOG.md has no section '## $version': cut the release first (docs/release-process.md)."
-            exit 1
-          fi
+          title="Sea Power INI $version"
+          # Short notes from the CHANGELOG section of this version, in the same form as Keel's.
+          node scripts/release-notes.mjs "$version" > notes.md
           if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
             if [ "$(git rev-list -1 "$RELEASE_TAG")" != "$commit" ]; then
               echo "$RELEASE_TAG already belongs to an earlier commit. Build passed."
@@ -126,13 +124,25 @@ jobs:
           if gh release view "$RELEASE_TAG" --json isDraft > release-state.json; then
             if [ "$(jq -r .isDraft release-state.json)" = true ]; then
               gh release upload "$RELEASE_TAG" release/* --clobber
-              gh release edit "$RELEASE_TAG" --draft=false
+              gh release edit "$RELEASE_TAG" --draft=false --title "$title" --notes-file notes.md
+              echo "announce=true" >> "$GITHUB_OUTPUT"
             fi
           else
-            gh release create "$RELEASE_TAG" release/* --target "$commit" --draft --notes-file notes.md --title "Sea Power INI $RELEASE_TAG"
+            gh release create "$RELEASE_TAG" release/* --target "$commit" --draft --notes-file notes.md --title "$title"
             gh release edit "$RELEASE_TAG" --draft=false
+            echo "announce=true" >> "$GITHUB_OUTPUT"
           fi
           echo "publish=true" >> "$GITHUB_OUTPUT"
+
+  # Only when this run made the release public, so a rerun does not post twice.
+  discord:
+    needs: [build, github-release]
+    if: needs.github-release.outputs.announce == 'true'
+    uses: ./.github/workflows/discord-releases.yml
+    with:
+      tag: ${{ needs.build.outputs.tag }}
+    secrets:
+      DISCORD_RELEASES_WEBHOOK: ${{ secrets.DISCORD_RELEASES_WEBHOOK }}
 
   marketplace:
     needs: [build, github-release]
