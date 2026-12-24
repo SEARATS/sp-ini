@@ -1,3 +1,4 @@
+import {registerCampaignEditor} from "./campaign-editor";
 import {registerMcp} from "./mcp-provider";
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
@@ -247,6 +248,7 @@ async function activate(context) {
   context.subscriptions.push(reloadModels);
   registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
+  context.subscriptions.push(registerCampaignEditor(context));
   const indexed = new vscode.EventEmitter<void>();
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();
   context.subscriptions.push(meshIndex);
