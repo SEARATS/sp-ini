@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Refresh reference diagnostics and Visual Preview when meshes, materials, textures or INIs change outside the workspace, including installed mods and Workshop dependencies.
+
 ## 1.1.0 - 2026-12-18
 
 - Keep copied launchers, guns and radars attached to their moving mounts. A hint flags detached kitbash parts without editing your INI.

@@ -11,7 +11,12 @@ Set-Content -LiteralPath "$workshop/workshop_sample.ini" -Value @('[General]', '
 Set-Content -LiteralPath "$mod/missions/demo.ini" -Value @('[Mission]', '[Taskforce1Vessel1]', 'Type=stock_sample', '[Taskforce1Vessel2]', 'Type=workshop_sample')
 New-Item -ItemType Directory -Path "$mod/.vscode" | Out-Null
 New-Item -ItemType Directory -Path "$mod/vessels" | Out-Null
-Set-Content -LiteralPath "$mod/vessels/mesh.ini" -Value @('[Models]', 'ResourcesFolder=.', 'ResourcesRoot=mesh.obj', '[Part]', 'Mesh=Part', '[General]', 'ArmorType=Typo', '[HullPart]', 'Mesh=Hull')
+Set-Content -LiteralPath "$mod/vessels/mesh.ini" -Value @('[Models]', 'ResourcesFolder=./', 'ResourcesRoot=mesh.obj', '[Part]', 'Mesh=Part', '[General]', 'ArmorType=Typo', '[HullPart]', 'Mesh=Hull')
+$folder = 'assets/models/land_units/wp_car_ural_4320/'
+Set-Content -LiteralPath "$mod/vessels/ural.ini" -Value @('[Models]', 'ResourcesRoot=mesh.obj', 'ResourcesMesh=Hull',
+    '[Submodels]', 'SubModel1=Bed', '[Bed]', "ResourcesMeshFolder=$folder", 'RootMesh=cargo_bed_folded.obj',
+    'Mesh=cargo_bed_folded', "ResourcesMaterialFolder=$folder", 'Material=bed_folded_material.ini',
+    '[Textures]', "Diffuse=${folder}paint.png")
 foreach ($tree in @('Assets','Export')) {
     New-Item -ItemType Directory -Path "$mod/$tree/Resources/ships","$mod/$tree/StreamingAssets/original/vessels" | Out-Null
     Set-Content -LiteralPath "$mod/$tree/Resources/ships/paint.mat" -Value 'Material:'
