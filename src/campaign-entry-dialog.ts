@@ -1,3 +1,4 @@
+import {storyPicker} from "./story-picker";
 import {campaignOptions} from "./campaign-fields";
 import type {CampaignGraph,MissionNode,NewEntry,UpdateEntry} from "./campaign-graph";
 
@@ -9,11 +10,15 @@ export function entryDialog(post:(message:unknown)=>void) {
   <form>
     <div class="bar"><h2 id="new-title">New campaign entry</h2><span id="number"></span>
       <button type="button" aria-label="Cancel" title="Cancel" class="codicon codicon-close cancel"></button></div>
-    <div class="fields">
+    <div class="story-body"><div class="fields">
       <label>Type<select id="type"><option value="Mission">Mission</option>
         <option value="FreeEvent">Story page</option><option value="NewspaperEvent">Newspaper</option></select></label>
       <label>Name<input id="name" required autofocus autocomplete="off"></label>
       <label>Description<input id="description"></label>
+      <label hidden>Template<select id="template"><option value="">Link an existing or planned page</option></select></label>
+      <label hidden id="reference-field">Vanilla reference<select id="reference"></select></label>
+      <label hidden>Image name (optional)<input id="image" placeholder="e.g. harbour" autocomplete="off" spellcheck="false">
+        <small>Image in the new page’s folder, without the extension. The preview uses a placeholder.</small></label>
       <div id="path">
         <label for="file" id="file-label"></label>
         <div class="row"><input id="file" required autocomplete="off" spellcheck="false">
@@ -34,6 +39,11 @@ export function entryDialog(post:(message:unknown)=>void) {
         <small>Saved as comments in campaign.ini. Hidden in game.</small></label>
       <div role="alert" class="warning"></div>
     </div>
+    <div id="story-preview" hidden>
+      <h2>Template preview</h2>
+      <div id="sample"></div>
+      <small>Inspired by <span id="credit"></span></small>
+    </div></div>
     <footer><button type="button" class="secondary cancel">Cancel</button><button class="primary" type="submit">Create entry</button></footer>
   </form>`;
   document.body.append(dialog);
@@ -44,12 +54,14 @@ export function entryDialog(post:(message:unknown)=>void) {
   const result=get<HTMLSelectElement>("#result"),choices=get(".choices"),filter=get<HTMLInputElement>("[type=search]");
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
   const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=input("description");
-  let current:MissionNode,original:UpdateEntry["changes"];
+  const picker=storyPicker(dialog);
+  let current:MissionNode,original:UpdateEntry["changes"],next:number;
   let version:number,folder:string,request=0,manuallySet=false;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
   function sync() {
     request++;
     const news=type.value==="NewspaperEvent",mission=type.value==="Mission";
+    picker.reset(!current && type.value==="FreeEvent",folder,next);
     get("#path").hidden=news;
     file.required=!news && (!current || !!current.englishFile);
     headline.required=news && (!current || !!current.headline);
@@ -62,6 +74,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     if (!current && news && !headline.value) headline.value=name.value;
     warning.textContent="";
   }
+  get("#template").addEventListener("change",()=>{request++;warning.textContent="";});
   type.onchange=()=>{file.value="";sync();};
   initial.onchange=()=>{manuallySet=true;};
   choices.onchange=()=>{if (!manuallySet) initial.checked=!parents().length;};
@@ -89,12 +102,12 @@ export function entryDialog(post:(message:unknown)=>void) {
       action={kind:"update",id:current.id,changes};
     } else action={kind:"append",type:type.value as NewEntry["type"],...fields};
     submit.disabled=true;
-    post({type:"edit",version,action});
+    post({type:"edit",version,action,template:picker.choice()});
   };
   return {
     get open(){return dialog.open;},
     show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode) {
-      current=entry;
+      current=entry;next=graph.entries.length+1;
       form.reset();folder=base;version=revision;manuallySet=!!entry;submit.disabled=false;
       get("#new-title").textContent=entry ? "Edit campaign entry" : "New campaign entry";
       submit.textContent=entry ? "Apply changes" : "Create entry";

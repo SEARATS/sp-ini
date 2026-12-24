@@ -110,6 +110,22 @@ body.vscode-dark input[type=checkbox],body.vscode-high-contrast input[type=check
 input[type=checkbox]{color-scheme:light dark;width:14px;height:14px;flex:none;accent-color:var(--accent);margin:0}
 dialog{max-height:94vh;padding:0;border:1px solid var(--vscode-widget-border,var(--line));border-radius:5px;color:var(--vscode-quickInput-foreground,var(--fg));background:var(--vscode-quickInput-background,#252526);box-shadow:0 6px 28px var(--vscode-widget-shadow,#0007);width:min(465px,94vw)}
 dialog::backdrop{background:#0004}
+
+dialog.templated{width:min(915px,95vw)}
+.templated .story-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+#story-preview{align-self:start;position:sticky;top:0;padding:14px 12px;display:grid;gap:14px;background:var(--panel);border-left:1px solid var(--line)}
+#story-preview h2,#story-preview small{padding-inline:8px}
+#credit{display:block;overflow-wrap:anywhere;color:var(--fg)}
+#sample{position:relative;overflow:clip;pointer-events:none}
+#sample>div{box-shadow:0 2px 8px #0005;color:black;font:14px/1.15 Arial,sans-serif}
+#sample [data-index]{position:relative;min-width:0;min-height:0}
+.templated .fields,.templated .fields>label{min-width:0}
+@media(max-width:760px){
+  dialog.templated{width:min(465px,95vw)}
+  .templated .story-body{display:block}
+  #story-preview{position:static;border-left:none}
+}
+
 dialog .bar,footer{min-height:42px;padding:8px 16px}
 dialog .bar{border-bottom:1px solid var(--line)}
 #number{color:var(--dim);font:12px var(--vscode-editor-font-family,Consolas,monospace)}
