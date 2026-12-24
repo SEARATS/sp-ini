@@ -93,7 +93,7 @@ export function containingGame(uri: string): string | undefined {
   }
 }
 
-async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], documentGames: string[] = []) {
+async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], documentGames: string[] = [], watchParents?: Set<string>) {
   const search = options.search || {}, result: ContentRoot[] = [];
   const workspaces = folders.filter(f => f.uri.startsWith("file:")).map(f => fileURLToPath(f.uri));
   const resolvePaths = (parents: string[], setting: string) => path.isAbsolute(setting)
@@ -115,6 +115,7 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
     if (dir && path.isAbsolute(dir)) result.push({dir:path.resolve(dir), source,origin});
   };
   const addChildren = async (dir, label, origin: SourceId, accept: (name:string) => boolean = () => true) => {
+    watchParents?.add(dir);
     for (const item of await children(dir)) {
       if (item.isDirectory() && accept(item.name)) add(path.join(dir, item.name), label + " " + item.name, origin);
     }
@@ -171,6 +172,7 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   if (search.workshop !== false) {
     for (const lib of libraries) workshops.add(path.join(lib, "steamapps/workshop/content/1286220"));
     for (const dir of workshops) {
+      watchParents?.add(dir);
       const items=(await children(dir)).filter(item=>item.isDirectory() && /^\d+$/.test(item.name));
       const titles=await Promise.all(items.map(item=>fs.readFile(path.join(dir,item.name,"_info.ini"),"utf8").then(workshopTitle,()=>"")));
       items.forEach((item,i)=>add(path.join(dir,item.name),

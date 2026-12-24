@@ -83,6 +83,7 @@ let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:ca
 const documentGames = new Set<string>();
 let catalogCache:CatalogCache;
 let building;
+let watchContent=false;
 const changes=new CatalogChanges();
 let missing=defaultMissingEntries;
 let versionedEdits = false;
@@ -165,7 +166,14 @@ function refresh(paths?:string[]) {
     let summary;
     do {
       catalogCache.useChanges(changes.take());
-      const content = await roots(options, folders, [...documentGames]);
+      // Register before walking the catalog so a file arriving during a build
+      // queues another pass. Include containers even before a mod exists.
+      const parents=watchContent ? new Set<string>() : undefined;
+      const content = await roots(options, folders, [...documentGames],parents);
+      if (parents) {
+        for (const root of content) parents.add(root.dir);
+        void connection.sendNotification("seapower/contentRoots",[...parents]);
+      }
       const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
       // Additional search roots such as Assets/Resources may be junctions outside the project.
       if (options.pullDiagnostics) {
@@ -220,6 +228,7 @@ connection.onInitialize(params => {
   canRefreshHints = !!params.capabilities.workspace?.inlayHint?.refreshSupport;
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
+  watchContent=options.watchContent===true;
   missing=new MissingEntries(options.missingEntries);
   catalogCache=new CatalogCache(options.previewCacheDirectory);
   meshes.previewCache = new PreviewCache(options.previewCacheDirectory,options.previewCache);
