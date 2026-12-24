@@ -2,7 +2,7 @@
 
 ## Unreleased
 
-- Open the Campaign Editor from `campaign.ini` to trace branching missions and events, edit prerequisites and add existing missions or story pages to the sequence.
+- Open the Campaign Editor from `campaign.ini` to trace branching missions and events, edit prerequisites and create mission, story page and newspaper entries.
 - Author linear campaigns with mission and event completions, Ctrl+click navigation between entries and checks for broken branches, missing files and incorrect mission counts.
 - Refresh reference diagnostics and Visual Preview when meshes, materials, textures or INIs change outside the workspace, including installed mods and Workshop dependencies.
 
