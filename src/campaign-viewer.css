@@ -13,7 +13,7 @@
   --selected:var(--vscode-list-activeSelectionForeground,#fff);
 }
 body{margin:0;padding:0;display:flex;flex-direction:column;height:100vh;overflow:hidden;background:var(--bg);color:var(--fg);font:var(--vscode-font-size,13px) var(--vscode-font-family,"Segoe UI",sans-serif)}
-button,input,select{font:inherit;color:inherit;border:1px solid transparent;min-width:0}
+button,input,select,textarea{font:inherit;color:inherit;border:1px solid transparent;min-width:0}
 button,.actions,.row,header,.check,.tools,.status,.meta,.key,.bar,footer{display:flex;align-items:center;gap:6px}
 button{background:transparent;cursor:pointer;justify-content:center;padding:3px 5px;white-space:nowrap;border-radius:3px}
 button:disabled,input:disabled,select:disabled{opacity:.6;cursor:default}
@@ -24,9 +24,10 @@ header{min-height:37px;padding:5px 9px;border-bottom:1px solid var(--line);gap:8
 h1{font-size:1em;font-weight:500;margin:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .stats{color:var(--dim);white-space:nowrap;font-size:12px}
 header input{width:min(26%,220px);margin-left:auto}
-input,select{background:var(--vscode-input-background,#313131);color:var(--vscode-input-foreground,var(--fg));padding:4px 7px;border:1px solid var(--vscode-input-border,transparent);border-radius:2px;width:100%}
+input,select,textarea{background:var(--vscode-input-background,#313131);color:var(--vscode-input-foreground,var(--fg));padding:4px 7px;border:1px solid var(--vscode-input-border,transparent);border-radius:2px;width:100%}
 select{background:var(--vscode-dropdown-background,#313131);color:var(--vscode-dropdown-foreground,var(--fg));border-color:var(--vscode-dropdown-border,var(--line))}
-input::placeholder{color:var(--vscode-input-placeholderForeground,var(--dim))}
+textarea{resize:vertical;min-height:54px}
+input::placeholder,textarea::placeholder{color:var(--vscode-input-placeholderForeground,var(--dim))}
 .notice,.status{padding:5px 12px;background:var(--panel);border-bottom:1px solid var(--line)}
 .notice,.warning{color:var(--warn)}
 .area,.canvas,main,.sheet,.world{position:relative;min-height:0;min-width:0}
@@ -40,6 +41,11 @@ main:active{cursor:grabbing}
 .tools{gap:0;padding-inline:5px;border-inline:1px solid var(--line)}
 .tools button{padding:3px}
 .tools button:nth-child(2){width:46px;font-variant-numeric:tabular-nums}
+.options{position:fixed;inset:auto;margin:0;padding:5px;color:var(--vscode-menu-foreground,var(--fg));background:var(--vscode-menu-background,var(--panel));border:1px solid var(--vscode-menu-border,var(--line));border-radius:4px;box-shadow:0 3px 12px var(--vscode-widget-shadow,#0006);min-width:194px;max-height:75vh}
+.options h2{padding:4px 8px 6px;font-size:12px;color:var(--dim)}
+.options label{margin:0;gap:9px;padding:5px 8px;cursor:pointer;border-radius:2px}
+.options label:hover,.options label:focus-within{background:var(--vscode-menu-selectionBackground,var(--selection));color:var(--vscode-menu-selectionForeground,var(--selected))}
+.tools button:last-child{padding-inline:6px;gap:4px}
 .mini{position:absolute;right:12px;bottom:12px;max-width:144px;max-height:200px;width:auto;height:auto;cursor:crosshair;touch-action:none;background:var(--bg);border:1px solid var(--line)}
 .window{stroke:var(--accent);fill:var(--accent);fill-opacity:.14;stroke-width:1;vector-effect:non-scaling-stroke}
 .dot{fill:var(--tone);opacity:.7}
@@ -64,6 +70,16 @@ main:active{cursor:grabbing}
 .meta .codicon{font-size:14px}
 .card[aria-pressed=true] .meta,.card[aria-pressed=true] i:first-child{color:inherit}
 .name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:16px;overflow-wrap:anywhere}
+.detail{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);line-height:17px}
+.detail .codicon{font-size:13px}
+.detail span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.card[aria-pressed=true] .detail{color:inherit}
+.note-fields{display:grid;gap:8px;padding:4px 14px 6px}
+.note-fields label{display:grid;gap:4px;font-size:12px}
+.note-fields textarea{font-size:13px;line-height:17px}
+.note-fields .row{padding:0}
+.notes{white-space:pre-wrap;color:inherit}
+.description{padding:4px 0}
 .plus{position:absolute;top:3px;right:4px;padding:2px;visibility:hidden}
 .node:hover .plus,.node:focus-within .plus,.card[aria-pressed=true]+.plus{visibility:visible}
 .card[aria-pressed=true]+.plus{color:var(--selected)}
@@ -115,6 +131,7 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 @media(max-width:890px){
   header .stats,header>i.codicon{display:none}
   header{gap:4px}
+  .tools button:last-child{font-size:0;gap:0;padding:3px}
 }
 @media(max-width:720px){
   .mini,aside:not(.open){display:none}

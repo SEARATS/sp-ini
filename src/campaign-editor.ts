@@ -29,11 +29,12 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
       const {uri}=document,web=panel.webview;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
+      const preference="campaign.nodeDetails";
       let busy=false;
-      async function update(error="",focus?:number) {
+      async function update(error="",focus?:number,details?:string[]) {
         const locked=await readOnly(document);
         const data=graphData(parse(document.getText()));
-        await web.postMessage({data,base,locked:locked || !!data.notice,version:document.version,error,focus});
+        await web.postMessage({data,base,details,locked:locked || !!data.notice,version:document.version,error,focus});
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
         if (e.document===document && e.contentChanges.length && !busy) void update();
@@ -42,7 +43,8 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
         if (e.affectsConfiguration("files",uri) || e.affectsConfiguration("seapowerIni",uri)) void update();
       });
       const messages=web.onDidReceiveMessage(async msg=>{
-        if (msg.type==="ready") return update();
+        if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
+        if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
         if (msg.type==="browse") {
           const page=msg.entryType==="FreeEvent";
           const [file]=await vscode.window.showOpenDialog({defaultUri:dir,canSelectMany:false,
@@ -80,12 +82,13 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
           if (msg.type!=="edit") return;
           const action:GraphAction=msg.action;
           if (action.kind==="append") focus=data.entries.length+1;
+          if (action.kind==="update") focus=action.id;
           if (await readOnly(document)) throw Error("This campaign is read-only.");
           current();
           const edit=new vscode.WorkspaceEdit();
           for (const p of graphEdit(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n",base))
-            edit.replace(uri,new vscode.Range(p.line,p.start,p.line,p.end),p.text);
-          if (!await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the edit.");
+            edit.replace(uri,new vscode.Range(p.line,p.start,p.endLine,p.end),p.text);
+          if (edit.size && !await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the edit.");
         } catch (e) { error=e.message;focus=undefined; }
         finally {busy=false;await update(error,focus);}
       });

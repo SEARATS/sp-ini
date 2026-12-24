@@ -22,7 +22,7 @@ const fields:Fields={
   Mission1:{
     campaignEntry:"Type",campaignResult:"RequiredResult",campaignGeneration:"TaskForceModeMissionGenerationType",
     path:"MissionFile FilePath_en",
-    text:"Parents Name_en MissionSequenceName_en Description_en AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits",
+    text:"Parents Name_en MissionSequenceName_en Description_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits",
     boolean:"IsUnlocked IsComplete SingleAttempt UseAuthoredNavigation DocumentFollowsGameLanguage TaskForceModeIncludesTaskForce TaskForceModeEnableTaskForceBuilder TaskForceModeRearm TaskForceModeRepair TaskForceModeFinalMission TaskForceModeAirTaskingAvailable TaskForceModeAirbasePrepAvailable",
     number:"TaskForceModeCompletionPoints TaskForceModeCompletionCapPoints"
   },
@@ -42,6 +42,7 @@ const descriptions:Record<string,string>={
   numberofmissions:"Count every numbered entry, including story events. Start at Mission1 and leave no gaps.",
   missionfile:"Path from campaigns/ to the mission INI, including the filename.",
   parents:"All listed entries must be complete. Separate their numbers with commas.",
+  missionspecialnote_en:"Player-facing note for this mission.",
   requiredresult:"Minimum result that counts as completion. Incomplete imposes no minimum.",
   unlockvariablesmission:"Read unlock conditions from the variables saved after this entry.",
   campaignvariablesmission:"Read variables for the event page from this entry's saved result.",
