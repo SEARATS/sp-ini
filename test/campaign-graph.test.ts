@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
-import {graphData,graphEdit,type GraphAction} from "../src/campaign-graph";
+import {graphData,graphEdit,type GraphAction,type NewEntry} from "../src/campaign-graph";
 import {layout,cardWidth,cardHeight} from "../src/campaign-layout";
 
 const campaign=`[Campaign]
@@ -32,7 +32,7 @@ UnlockVariablesMission=1`;
 
 function apply(text:string,action:GraphAction) {
   const doc=parse(text),eol=text.includes("\r\n") ? "\r\n" : "\n";
-  for (const p of graphEdit(doc,action,eol).reverse()) {
+  for (const p of graphEdit(doc,action,eol,"campaigns/trial").reverse()) {
     const row=doc.lines[p.line];
     doc.lines[p.line]=row.slice(0,p.start)+p.text+row.slice(p.end);
   }
@@ -82,16 +82,38 @@ test("result and unlocked controls validate the new value and preserve other fie
   assert.match(apply(text,{kind:"RequiredResult",id:4,value:"Victory"}),/RequiredResult=Victory$/);
   assert.throws(()=>apply(text,{kind:"RequiredResult",id:4,value:"Win\nBad=True"}),/Invalid/);
 });
-test("appending a child or root updates the count in the same edit",()=>{
-  const next=apply(campaign,{kind:"append",id:4,file:"campaigns/trial/missions/Fifth mission.ini"});
+const nextEntry:NewEntry={kind:"append",type:"Mission",name:"Fifth mission",file:"campaigns/trial/missions/5.ini",
+  result:"Victory",parents:[2,4],unlocked:false};
+
+test("the new entry form creates forks and joins, updating the count and retaining comments",()=>{
+  const next=apply(campaign,nextEntry);
   assert.match(next,/NumberOfMissions=5 ; include both events/);
-  assert.match(next,/Name_en=Fifth mission\nIsUnlocked=False\nIsComplete=False\nParents=4/);
-  const root=apply(next,{kind:"append",file:"campaigns/trial/art/Opening.xml"});
-  assert.match(root,/\[Mission6\]\nType=FreeEvent\nFilePath_en=campaigns\/trial\/art\/Opening.xml/);
+  assert.match(next,/Name_en=Fifth mission\nMissionFile=campaigns\/trial\/missions\/5.ini\nRequiredResult=Victory/);
+  const last=graphData(parse(next)).entries.at(-1);
+  assert.deepEqual(last.parents,[2,4]);
+  assert.equal(last.unlocked,false);
+  const root=apply(next,{...nextEntry,type:"FreeEvent",file:"campaigns/trial/art/Opening.xml",parents:[],unlocked:true});
+  assert.match(root,/AssetsPath_en=campaigns\/trial\/art\nFilePath_en=campaigns\/trial\/art\/Opening.xml/);
   assert.ok(graphData(parse(root)).entries.at(-1).unlocked);
-  assert.throws(()=>apply(campaign,{kind:"append",file:"campaigns/trial/file#bad.ini"}),/INI-safe/);
-  assert.throws(()=>apply(campaign.replace("Missions=4","Missions=3"),{kind:"append",file:"campaigns/trial/open.xml"}),/number/);
 });
+
+test("a newspaper can start a blank campaign without any external file",()=>{
+  const text=apply("",{kind:"append",type:"NewspaperEvent",name:"The news",parents:[],unlocked:true,
+    headline:"Convoy reaches port",body:"All ships accounted for."});
+  assert.match(text,/Base=campaigns\/trial\/campaign.ini/);
+  assert.match(text,/NewspaperArticle1Headline_en=Convoy reaches port/);
+  assert.doesNotMatch(text,/FilePath_en|MissionFile|Parents=/);
+  assert.ok(graphData(parse(text)).canAppend);
+  assert.match(apply(text,{...nextEntry,parents:[1]}),/NumberOfMissions=2/);
+});
+
+test("a bad form cannot corrupt the campaign or add an impossible dependency",()=>{
+  for (const fields of [{file:"campaigns/trial/file#bad.ini"},{file:"campaigns/trial/../bad.ini"},
+    {file:"campaigns/trial/page.xml"},{name:"New\n[Bad]"},{name:" "},{name:"Bad ; comment"},{parents:[1,1]},
+    {parents:[5]},{result:"Win"}]) assert.throws(()=>apply(campaign,{...nextEntry,...fields}));
+  assert.throws(()=>apply(campaign.replace("Missions=4","Missions=3"),nextEntry),/number/);
+});
+
 test("malformed graphs remain visible without silently rewriting partial or ambiguous data",()=>{
   const bad=campaign.replace("Parents=2, 3","Parents=2, 3, 4, 7");
   const {entries}=graphData(parse(bad));
@@ -101,4 +123,13 @@ test("malformed graphs remain visible without silently rewriting partial or ambi
   for (const text of [campaign+"\n[Mission2]","#!extend campaigns/trial/campaign.ini\n"+campaign])
     assert.throws(()=>apply(text,{kind:"disconnect",id:2,parent:1}));
   assert.throws(()=>apply(campaign.replace("Parents=2, 3","Parents=2|3"),{kind:"connect",id:4,parent:1}),/Parents/);
+});
+
+test("shorter parallel branches land at the join without wrapping around the graph",()=>{
+  const {entries}=graphData(parse(campaign.replace("Parents=2, 3","Parents=2")+
+    "\n[Mission5]\nType=NewspaperEvent\nParents=3,4"));
+  const {positions,edges}=layout(entries);
+  assert.equal(positions.get(4).x,positions.get(2).x);
+  const direct=edges.find(edge=>edge.from===3 && edge.to===5);
+  assert.ok(!direct.path.includes("v20 H"));
 });

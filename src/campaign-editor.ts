@@ -28,11 +28,12 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
       if (revealSourceDefinition(document,panel)) return;
       const {uri}=document,web=panel.webview;
       web.options={enableScripts:true,localResourceRoots:[dist]};
+      const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
       let busy=false;
       async function update(error="",focus?:number) {
         const locked=await readOnly(document);
         const data=graphData(parse(document.getText()));
-        await web.postMessage({data,locked:locked || !!data.notice,version:document.version,error,focus});
+        await web.postMessage({data,base,locked:locked || !!data.notice,version:document.version,error,focus});
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
         if (e.document===document && e.contentChanges.length && !busy) void update();
@@ -42,6 +43,16 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
       });
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update();
+        if (msg.type==="browse") {
+          const page=msg.entryType==="FreeEvent";
+          const [file]=await vscode.window.showOpenDialog({defaultUri:dir,canSelectMany:false,
+            title:page ? "Select story page" : "Select mission",
+            filters:page ? {"Story pages":["xml","xaml"]} : {"Missions":["ini"]}}) ?? [];
+          if (!file) return;
+          const valid=file.path.startsWith(dir.path+"/") && file.path!==uri.path;
+          return web.postMessage({type:"picked",request:msg.request,file:valid ? base+file.path.slice(dir.path.length) : "",
+            error:valid ? "" : "Choose a file in this campaign folder."});
+        }
         if (busy) return;
         busy=true;
         let error="",focus:number;
@@ -67,20 +78,12 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
             return;
           }
           if (msg.type!=="edit") return;
-          let action:GraphAction=msg.action;
-          if (action.kind==="append") {
-            const dir=vscode.Uri.joinPath(uri,"..");
-            const [file]=await vscode.window.showOpenDialog({defaultUri:dir,canSelectMany:false,
-              title:"Choose a mission INI or story page in this campaign",filters:{"Campaign files":["ini","xml","xaml"]}}) ?? [];
-            if (!file) return;
-            if (!file.path.startsWith(dir.path+"/") || file.path===uri.path) throw Error("Select a file inside this campaign folder.");
-            action={kind:"append",id:action.id,file:"campaigns/"+basename(dir.path)+file.path.slice(dir.path.length)};
-            focus=data.entries.length+1;
-          }
+          const action:GraphAction=msg.action;
+          if (action.kind==="append") focus=data.entries.length+1;
           if (await readOnly(document)) throw Error("This campaign is read-only.");
           current();
           const edit=new vscode.WorkspaceEdit();
-          for (const p of graphEdit(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n"))
+          for (const p of graphEdit(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n",base))
             edit.replace(uri,new vscode.Range(p.line,p.start,p.line,p.end),p.text);
           if (!await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the edit.");
         } catch (e) { error=e.message;focus=undefined; }

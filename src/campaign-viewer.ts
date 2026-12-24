@@ -1,9 +1,10 @@
 import "./campaign-viewer.css";
+import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 
-type State={selected?:number;zoom:number;x:number;y:number};
+type State={map:boolean;selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState();
 
@@ -31,15 +32,23 @@ const stage=el("main"),sheet=el("div","sheet"),world=el("div","world"),panel=el(
 const area=el("div","area"),tools=el("div","tools"),notice=el("div","notice"),mini=svg("svg",{class:"mini"});
 const box=svg("rect",{class:"window"}),status=el("div","status"),canvas=el("div","canvas");
 const scale=button("100%","",()=>zoomAt(1)),fit=button("Fit campaign","screen-full",()=>fitGraph(),true);
-const add=button("Add entry","add",()=>edit({kind:"append",file:""}));
+const dialog=entryDialog(msg=>api.postMessage(msg));
+let folder="",showMap=saved?.map ?? false;
+function create(parent?:number) {
+  if (locked || !graph.canAppend) return;
+  connecting=undefined;highlight();
+  dialog.show(graph,folder,version,parent);
+}
+const add=button("New entry","add",()=>create());
+const mapButton=button("Toggle minimap","map",()=>{showMap=!showMap;size();},true);
 const source=button("Open campaign.ini","go-to-file",()=>send("source"),true);
 search.type="search";search.placeholder="Find a mission or event";search.setAttribute("aria-label",search.placeholder);
-header.append(el("i","codicon codicon-type-hierarchy"),title,stats,search,add,source);
+header.append(el("i","codicon codicon-type-hierarchy"),title,stats,search,tools,add,source);
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
 notice.setAttribute("role","status");status.setAttribute("role","status");
 tools.append(button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
-  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit);
-sheet.append(world);stage.append(sheet);canvas.append(stage,mini,tools,status);
+  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton);
+sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
 document.body.append(header,notice,area);
 
@@ -50,7 +59,7 @@ const byId=(id:number)=>graph.entries.find(n=>n.id===id);
 const label=(id:number)=>"#"+id+"  "+(byId(id)?.name ?? "Missing entry");
 const family=(n:MissionNode)=>n.type==="Mission" ? "mission" : "event";
 function remember() {
-  api.setState({selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({map:showMap,selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -70,7 +79,8 @@ function size() {
   sheet.style.width=plan.width*zoom+"px";sheet.style.height=plan.height*zoom+"px";
   world.style.transform="scale("+zoom+")";
   scale.textContent=Math.round(zoom*100)+"%";scale.title="Actual size";scale.setAttribute("aria-label","Actual size");
-  mini.style.display=sheet.offsetHeight>stage.clientHeight || sheet.offsetWidth>stage.clientWidth ? "" : "none";
+  mapButton.setAttribute("aria-pressed",String(showMap));
+  mini.style.display=showMap ? "" : "none";
   overview();
 }
 function zoomAt(next:number,x=stage.clientWidth/2,y=stage.clientHeight/2) {
@@ -101,9 +111,10 @@ function highlight() {
     b.classList.toggle("target",!!connecting && connecting!==id);
     b.classList.toggle("match",!!search.value && matches(id));
   }
-  world.querySelectorAll("path.link").forEach((p,i)=>{
-    const edge=plan.edges[i],lit=edge.from===selected || edge.to===selected;
+  world.querySelectorAll<SVGPathElement>("path.link").forEach(p=>{
+    const edge=plan.edges[Number(p.dataset.index)],lit=edge.from===selected || edge.to===selected;
     p.classList.toggle("lit",lit);
+    if (lit) p.parentNode.appendChild(p);
     p.setAttribute("marker-end","url(#"+(edge.cycle ? "error" : lit ? "active" : "arrow")+")");
   });
   mini.querySelectorAll("rect.dot").forEach((r,i)=>r.classList.toggle("lit",graph.entries[i].id===selected));
@@ -116,62 +127,76 @@ function select(id?:number,center=false) {
   if (center) jump(id);
   remember();
 }
+function group(name:string) {
+  const details=el("details"),head=el("summary","",name),body=el("section");
+  details.open=true;details.append(head,body);panel.append(details);
+  return body;
+}
 function inspect() {
   panel.replaceChildren();
   const n=byId(selected);
   panel.classList.toggle("open",!!n);
+  const head=el("div","bar");
+  head.append(el("span","",n ? "[Mission"+n.id+"]" : "Campaign"));
+  panel.append(head);
   if (!n) {
-    panel.append(el("h2","","Campaign"),el("p","",graph.entries.filter(n=>n.type==="Mission").length+" missions · "+
-      graph.entries.filter(n=>n.type!=="Mission").length+" events"),el("h3","","Branch points"));
-    const forks=graph.entries.filter(n=>graph.entries.filter(child=>child.required.includes(n.id)).length>1);
-    if (!forks.length) panel.append(el("p","","No forks in this sequence."));
-    for (const fork of forks) panel.append(nav(fork.id));
-    panel.append(el("h3","","How to read the graph"),el("p","","Arrows lead from prerequisites to the entries they unlock. Joins require all listed parents. Dashed lines show additional JSON requirements."),
-      el("p","","Select an entry for its conditions and links. Drag the canvas to pan. Ctrl + scroll to zoom."));
+    const branch=group("Branch points"),joins=group("Joins");
+    for (const item of graph.entries) {
+      const children=graph.entries.filter(child=>child.required.includes(item.id));
+      if (children.length>1) branch.append(nav(item.id));
+      if (item.required.length>1) joins.append(nav(item.id));
+    }
+    for (const section of [branch,joins]) if (!section.childElementCount) section.append(el("p","","None"));
+    const legend=group("Graph key");
+    for (const [icon,text] of [["target","Mission"],["file-text","Story page"],["book","Newspaper"],
+      ["arrow-down","Required parent"],["dash","Dashed line · JSON requirement"]]) {
+      const row=el("div","key");row.append(el("i","codicon codicon-"+icon),text);legend.append(row);
+    }
     return;
   }
-  const head=el("div","row");
-  head.append(el("strong",family(n),n.type+"  #"+n.id),button("Close","close",()=>select(),true));
-  panel.append(head,el("h2","",n.name));
-  const actions=el("div","actions");
-  actions.append(button("Source","go-to-file",()=>send("source")));
-  if (n.file) actions.append(button(n.type==="Mission" ? "Open mission" : "Open page","link-external",()=>send("file")));
-  panel.append(actions);
-  if (n.file) panel.append(el("p","path",n.file));
-  for (const problem of n.warnings) panel.append(el("p","warning",problem));
+  head.append(button("Go to section","go-to-file",()=>send("source"),true),button("Close","close",()=>select(),true));
+  const props=el("section","properties");
+  panel.append(props);
+  props.append(el("h2","",n.name));
+  if (n.file) {
+    const file=button(n.file.split(/[\\/]/).pop(),"file-code",()=>send("file"));
+    file.title=n.file;file.className="filename";props.append(file);
+  }
+  for (const problem of n.warnings) props.append(el("p","warning",problem));
   const check=el("input"),start=el("label","check");
   check.type="checkbox";check.checked=n.unlocked;check.disabled=locked;
   check.onchange=()=>edit({kind:"IsUnlocked",id:n.id,value:check.checked ? "True" : "False"});
-  start.append(check,"Initially unlocked");panel.append(start);
+  start.append(check,"Initially unlocked");props.append(start);
   if (n.type==="Mission") {
-    const outcome=el("select"),caption=el("label","","Minimum result");
+    const outcome=el("select"),caption=el("label","property","Minimum result");
     for (const name of new Set([...campaignOptions.campaignResult,n.result || "Incomplete"])) outcome.add(new Option(name,name));
     outcome.value=n.result || "Incomplete";outcome.disabled=locked;
     outcome.onchange=()=>edit({kind:"RequiredResult",id:n.id,value:outcome.value});
-    caption.append(outcome);panel.append(caption);
+    caption.append(outcome);props.append(caption);
   }
-  panel.append(el("h3","","Requires all"));
-  if (!n.required.length) panel.append(el("p","","No prerequisites"));
+  const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
+  if (!n.required.length) before.append(el("p","","None"));
   for (const id of n.required) {
     const row=el("div","row");row.append(nav(id));
     if (!n.parents.includes(id)) row.append(el("span","stats","JSON"));
     else if (!locked) row.append(button("Remove link from #"+id,"close",()=>edit({kind:"disconnect",id:n.id,parent:id}),true));
-    panel.append(row);
+    before.append(row);
   }
-  panel.append(el("h3","","Unlocks"));
+  const after=group("Unlocks");
   const children=graph.entries.filter(c=>c.required.includes(n.id));
-  if (!children.length) panel.append(el("p","","No successors"));
-  for (const child of children) panel.append(nav(child.id));
+  if (!children.length) after.append(el("p","","None"));
+  for (const child of children) after.append(nav(child.id));
   if (!locked) {
     const controls=el("div","actions");
     controls.append(button("Connect","git-branch",()=>{connecting=n.id;highlight();}));
-    if (graph.canAppend) controls.append(button("Add after","add",()=>edit({kind:"append",id:n.id,file:""})));
-    panel.append(controls);
+    if (graph.canAppend) controls.append(button("Add after","add",()=>create(n.id)));
+    after.append(controls);
   }
-  if (n.conditions.length) panel.append(el("h3","","Unlock conditions"),...n.conditions.map(c=>el("code","",c)));
+  if (n.conditions.length) group("Unlock conditions").append(...n.conditions.map(c=>el("code","",c)));
 }
 function nav(id:number) {
   const b=button(label(id),"",()=>select(id,true));
+  b.replaceChildren(el("span","index",String(id)),el("span","",byId(id)?.name ?? "Missing entry"));
   b.disabled=!byId(id);b.className="nav";return b;
 }
 
@@ -185,32 +210,38 @@ function draw() {
   lines.append(defs);world.replaceChildren(lines);cards.clear();
   mini.replaceChildren();mini.setAttribute("viewBox","0 0 "+width+" "+height);
   mini.style.aspectRatio=width+"/"+height;
-  for (const edge of edges) {
+  for (const [index,edge] of edges.entries()) {
     const p=svg("path",{class:"link"+(edge.cycle ? " cycle" : edge.conditional ? " conditional" : ""),d:edge.path});
+    p.dataset.index=String(index);
     lines.append(p);mini.append(p.cloneNode());
     if (edge.cycle) byId(edge.to).warnings.push("Cycle through #"+edge.from);
   }
   for (const n of graph.entries) {
     const pt=positions.get(n.id);
-    const b=el("button","card "+family(n)),meta=el("div","meta");
-    b.style.left=pt.x+"px";b.style.top=pt.y+"px";
-    b.style.width=cardWidth+"px";b.style.height=cardHeight+"px";
+    const node=el("div","node "+family(n)),b=el("button","card");
+    node.style.left=pt.x+"px";node.style.top=pt.y+"px";
+    node.style.width=cardWidth+"px";node.style.height=cardHeight+"px";
+    const meta=el("div","meta");
     const kind=n.type==="Mission" ? "Mission" : n.type==="FreeEvent" ? "Story" : n.type==="NewspaperEvent" ? "News" : "Entry";
-    meta.append(el("i","codicon codicon-"+(n.type==="Mission" ? "target" : "file-text")),kind+"  "+String(n.id).padStart(2,"0"));
-    if (n.unlocked) meta.append(el("span","badge","Unlocked"));
+    const icon=n.type==="Mission" ? "target" : n.type==="NewspaperEvent" ? "book" : "file-text";
+    meta.append(el("i","codicon codicon-"+icon),kind+" "+n.id);
+    if (n.unlocked) meta.append(el("i","codicon codicon-unlock"));
+    if (n.conditions.length) meta.append(el("i","codicon codicon-filter"));
     if (n.warnings.length) meta.append(el("i","warning codicon codicon-warning"));
-    const gate=n.conditions.find(c=>!c.startsWith("Variables from "));
-    const summary=gate || (n.parents.length>1 ? "Requires all "+n.parents.map(id=>"#"+id).join(", ") :
-      n.result || n.file.split(/[\\/]/).pop() || n.type);
-    b.append(meta,el("strong","",n.name),el("small","",summary));
-    b.title=[label(n.id),...n.conditions,...n.warnings].join("\n");
+    b.append(meta,el("span","name",n.name));
+    b.title=[label(n.id),n.unlocked ? "Initially unlocked" : "",n.result,...n.conditions,...n.warnings].filter(Boolean).join("\n");
     b.onclick=()=>{
       if (connecting && n.id!==connecting) {
         const parent=connecting;connecting=undefined;selected=n.id;
         edit({kind:"connect",id:n.id,parent});
       } else select(n.id,zoom<.55);
     };
-    world.append(b);cards.set(n.id,b);
+    node.append(b);
+    if (graph.canAppend && !locked) {
+      const plus=button("Add after "+label(n.id),"add",()=>create(n.id),true);
+      plus.className="plus";node.append(plus);
+    }
+    world.append(node);cards.set(n.id,b);
     mini.append(svg("rect",{x:pt.x,y:pt.y,width:cardWidth,height:cardHeight,class:"dot "+family(n)}));
   }
   mini.append(box);
@@ -227,7 +258,7 @@ search.onkeydown=e=>{
   if (results.length) select(results[(results.findIndex(n=>n.id===selected)+1)%results.length].id,true);
 };
 document.addEventListener("keydown",e=>{
-  if (e.key==="Escape") select(connecting ? selected : undefined);
+  if (!dialog.open && e.key==="Escape") select(connecting ? selected : undefined);
 });
 stage.onscroll=overview;
 stage.addEventListener("wheel",e=>{
@@ -256,7 +287,9 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  dialog.receive(msg);
   if (!msg.data || msg.version<version) return;
+  folder=msg.base;
   const first=!graph,prior=plan?.positions.get(selected);
   graph=msg.data;version=msg.version;locked=msg.locked;connecting=undefined;
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
@@ -264,10 +297,10 @@ window.addEventListener("message",e=>{
   title.textContent=graph.title;title.title=graph.title;
   stats.textContent=locked ? "Read-only" : graph.entries.length+" entries";
   add.hidden=locked;add.disabled=!graph.canAppend;
-  add.title=graph.canAppend ? "Add an unlocked starting entry" : "Check NumberOfMissions and numbering first";
-  notice.textContent=msg.error || graph.notice || (!graph.entries.length ? "No entries yet. Start with a linear campaign in the INI." : "");
+  add.title=graph.canAppend ? "New entry" : "Check NumberOfMissions and numbering first";
+  notice.textContent=(dialog.open ? "" : msg.error) || graph.notice || (!graph.entries.length ? "No entries yet." : "");
   draw();inspect();highlight();
-  if (first && !saved) zoom=Math.max(.78,Math.min(1,(stage.clientWidth-32)/plan.width));
+  if (first && !saved) zoom=Math.max(.84,Math.min(1,(stage.clientWidth-12)/plan.width));
   size();
   if (first && saved) stage.scrollTo(saved.x,saved.y);
   else if (first) stage.scrollLeft=(sheet.offsetWidth-stage.clientWidth)/2;
