@@ -11,6 +11,11 @@ Set-Content -LiteralPath "$workshop/workshop_sample.ini" -Value @('[General]', '
 Set-Content -LiteralPath "$mod/missions/demo.ini" -Value @('[Mission]', '[Taskforce1Vessel1]', 'Type=stock_sample', '[Taskforce1Vessel2]', 'Type=workshop_sample')
 New-Item -ItemType Directory -Path "$mod/.vscode" | Out-Null
 New-Item -ItemType Directory -Path "$mod/vessels" | Out-Null
+New-Item -ItemType Directory -Path "$mod/campaigns/Trial/missions","$mod/campaigns/Blank" | Out-Null
+Set-Content -LiteralPath "$mod/campaigns/Blank/campaign.ini" -Value ''
+Set-Content -LiteralPath "$mod/campaigns/Trial/campaign.ini" -Value @('[Campaign]','Type=Linear','[Missions]','NumberOfMissions=2',
+    '[Mission1]','Type=NewspaperEvent','IsUnlocked=True','[Mission2]','Type=Mission','Parents=1',
+    'MissionFile=campaigns/Trial/missions/First action.ini','RequiredResult=CostlyVictory')
 Set-Content -LiteralPath "$mod/vessels/mesh.ini" -Value @('[Models]', 'ResourcesFolder=./', 'ResourcesRoot=mesh.obj', '[Part]', 'Mesh=Part', '[General]', 'ArmorType=Typo', '[HullPart]', 'Mesh=Hull')
 $folder = 'assets/models/land_units/wp_car_ural_4320/'
 Set-Content -LiteralPath "$mod/vessels/ural.ini" -Value @('[Models]', 'ResourcesRoot=mesh.obj', 'ResourcesMesh=Hull',

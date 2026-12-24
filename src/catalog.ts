@@ -6,6 +6,7 @@ import { pathToFileURL } from "node:url";
 import { isColliderDeclaration, parse, sectionGroup, tokens } from "./ini";
 import { children, within, type ContentRoot } from "./roots";
 import { VanillaUsage } from "./vanilla-usage";
+import {isLinearCampaign} from "./campaign-fields";
 import { scalarType } from "./values";
 import {DllMods,type DllSettings} from "./dll-mods";
 import { MaterialFolders } from "./material-folders";
@@ -45,6 +46,7 @@ function family(rel, doc) {
   if (target && !file.includes("/")) file = path.posix.join(path.posix.dirname(normalize(rel)), file);
   const parts = file.split("/");
   const name = parts.pop();
+  if (isLinearCampaign(name,doc)) return "linear campaign";
   if (name === "_info.ini") return "mod metadata";
   if (doc.sections.some(s => s.name.toLowerCase() === "mission") || parts.includes("missions")) return "mission";
   if (name.endsWith("_variants.ini")) return "variants";

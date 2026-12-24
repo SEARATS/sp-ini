@@ -31,6 +31,8 @@ export function isSilhouetteArea(section:string | undefined,key:string) {
 }
 
 export function sectionDetail(section:IniSection) {
+  if (/^mission\d+$/i.test(section.name)) return field(section,"name_en")?.value ||
+    section.keys.find(k=>/^name_/i.test(k.name))?.value || section.comment || field(section,"missionfile")?.value;
   const label=field(section,"systemname")?.value || section.comment;
   if (label || !/^taxipath\d+$/i.test(section.name)) return label;
   const from=field(section,"from")?.value, to=field(section,"to")?.value;
