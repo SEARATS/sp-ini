@@ -2,6 +2,8 @@ import * as vscode from "vscode";
 import {randomUUID} from "node:crypto";
 import {basename} from "node:path";
 import {parse} from "./ini";
+import {newStoryPath} from "./story-path";
+import {storyPage} from "./story-page";
 import {graphData,graphEdit,type GraphAction} from "./campaign-graph";
 import {referenceLocked} from "./reference-access";
 import {revealSourceDefinition} from "./source-navigation";
@@ -57,7 +59,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
         }
         if (busy) return;
         busy=true;
-        let error="",focus:number;
+        let error="",focus:number,created:vscode.Uri;
         try {
           const current=()=>{
             if (msg.version!==document.version || document.isClosed) throw Error("The INI changed. Review the updated graph and retry.");
@@ -89,11 +91,30 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
           if (await campaignReadOnly(document)) throw Error("This campaign is read-only.");
           current();
           const edit=new vscode.WorkspaceEdit();
-          for (const p of graphEdit(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n",base))
+          const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
+          const changes=graphEdit(doc,action,eol,base);
+          if (msg.template) {
+            if (action.kind!=="append" || action.type!=="FreeEvent" || uri.scheme!=="file")
+              throw Error("Templates are available for new local story pages.");
+            const xml=storyPage(msg.template,action.name,action.description).replaceAll("\n",eol);
+            const path=await newStoryPath(dir.fsPath,base,action.file);
+            created=vscode.Uri.file(path);
+            if (vscode.workspace.textDocuments.some(d=>d.uri.toString()===created.toString()))
+              throw Error("That page is already open. Choose another name.");
+            current();
+            edit.createFile(created,{contents:Buffer.from(xml),overwrite:false,ignoreIfExists:false});
+          }
+          for (const p of changes)
             edit.replace(uri,new vscode.Range(p.line,p.start,p.endLine,p.end),p.text);
           if (edit.size && !await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the edit.");
         } catch (e) { error=e.message;focus=undefined; }
         finally {busy=false;await update(error,focus);}
+        if (created && !error) {
+          try {
+            await vscode.commands.executeCommand("vscode.openWith",created,"seapower-ini.eventPage",
+              {viewColumn:vscode.ViewColumn.Beside,preview:false});
+          } catch (e) {void vscode.window.showWarningMessage("Created the story page, but could not open it. "+e.message);}
+        }
       });
       panel.onDidDispose(()=>{messages.dispose();changes.dispose();configs.dispose();});
       const nonce=randomUUID(),asset=(name:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,name));
