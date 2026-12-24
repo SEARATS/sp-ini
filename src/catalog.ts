@@ -1,3 +1,4 @@
+import {excluded,contentFile} from "./content-files";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -12,7 +13,7 @@ import { modelResourcePath } from "./model-resource-path";
 import {donorNations,donorMeshes,type KitPart} from "./kitbash-library";
 
 const unitFolders = { aircraft: ["aircraft", "helicopter"], vessels: ["vessel", "submarine"], land_units: ["landunit"], biologic: ["biologic"] };
-const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
+
 const normalize = value => value.replaceAll("\\", "/").toLowerCase();
 export interface CatalogFile {uri:string;rel:string;source:string;full?:string}
 export interface IndexedRef {name:string;line:number;start:number;file:CatalogFile}
@@ -278,7 +279,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       const full = path.join(dir, entry.name);
       if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) detectDll(dir,entry.name);
       if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) await walk(full, base, source, omit);
-      else if (entry.isFile() && /\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|json|txt)$/i.test(entry.name) && !seen.has(full)) {
+      else if (entry.isFile() && contentFile.test(entry.name) && !seen.has(full)) {
         seen.add(full);
         const file = { full, rel: path.relative(base, full).replaceAll("\\", "/"), uri: pathToFileURL(full).href, source };
         if (entry.name.toLowerCase().endsWith(".ini")) files.push(file);
