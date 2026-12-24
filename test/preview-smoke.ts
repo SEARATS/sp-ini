@@ -66,6 +66,24 @@ export const run = async () => {
   // The remaining tests only need the fixture, not the user's subscribed mods.
   await settings.update("search.workshop",false,vscode.ConfigurationTarget.Workspace);
   await vscode.commands.executeCommand("seapower-ini.refresh");
+  const blank=vscode.Uri.joinPath(root,"campaigns/Blank/campaign.ini");
+  const campaign=vscode.Uri.joinPath(root,"campaigns/Trial/campaign.ini");
+  await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(blank));
+  const starter=await vscode.commands.executeCommand<vscode.CompletionList>("vscode.executeCompletionItemProvider",blank,new vscode.Position(0,0));
+  assert.ok(starter.items.some(item=>item.label==="Linear campaign"));
+  const sequence=await vscode.workspace.openTextDocument(campaign);
+  await vscode.window.showTextDocument(sequence);
+  assert.equal(sequence.languageId,"seapower-ini");
+  const missingMission=()=>vscode.languages.getDiagnostics(campaign).some(d=>d.code==="missing-reference" && d.range.start.line===10);
+  await waitFor(missingMission);
+  const parents=await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeDefinitionProvider",campaign,new vscode.Position(9,8));
+  assert.equal(parents[0]?.range.start.line,4);
+  const mission=vscode.Uri.joinPath(root,"campaigns/Trial/missions/First action.ini");
+  await fs.writeFile(mission.fsPath,"[Mission]\n");
+  await waitFor(()=>!missingMission(),300);
+  const battle=await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeDefinitionProvider",campaign,new vscode.Position(10,20));
+  assert.equal(battle[0]?.uri.fsPath,mission.fsPath);
+  assert.equal(sequence.version,1);
   // The installed mod is outside the workspace. Simulate an external modeller,
   // including a previously missing directory, object edits and a rename.
   const game=path.resolve(root.fsPath,"../steamapps/common/Sea Power");

@@ -60,6 +60,7 @@ import {unitCard} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
+import {campaignStarter,missionLink} from "./campaign";
 import { completions, documentLinks, exact, inspect, location, source, symbols } from "./features";
 import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
 import {formValues,type FormValueRequest} from "./ini-form-values";
@@ -789,6 +790,9 @@ async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line
   return completions(info, position);
 }
 connection.onCompletion(async (p,token)=>{
+  const doc=parsed.get(p.textDocument.uri);
+  const starter=doc && campaignStarter(p.textDocument.uri,doc);
+  if (starter) return [starter];
   await building;
   const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
   try {return await completeAt(p.textDocument.uri,parsed.get(p.textDocument.uri),p.position,stop.signal);}
@@ -904,7 +908,7 @@ connection.onHover(async (p,token) => {
   const emitter=(overKey || overValue) && /^particles$/i.test(entry.section?.name) ? particleField(entry.name) : undefined;
   if (overKey && !emitter) return propertyDetails(doc,uri,entry,catalog);
   let header=emitter ? entry.section : doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
-  if (overValue && (isSystemAssociation(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
+  if (overValue && (isSystemAssociation(entry.name) || missionLink.test(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
       /^submodels$/i.test(entry.section?.name))) {
     await building;
     const target=symbolsIndex().at(uri,p.position)?.ref;

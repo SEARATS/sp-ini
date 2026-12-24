@@ -38,6 +38,7 @@
         ],
         "filenamePatterns": [
           "**/Sea Power_Data/StreamingAssets/**/*.ini",
+          "**/campaigns/*/campaign.ini",
           "**/workshop/content/1286220/**/*.ini"
         ],
         "firstLine": "^\\s*#!(?:extend|prepend|alias|copy)\\b",
