@@ -1,10 +1,10 @@
 import "./campaign-viewer.css";
 import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
-import type {CampaignGraph,MissionNode,GraphAction} from "./campaign-graph";
+import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 
-type State={map:boolean;selected?:number;zoom:number;x:number;y:number};
+type State={map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState();
 
@@ -14,12 +14,12 @@ function el<K extends keyof HTMLElementTagNameMap>(tag:K,cls="",text="") {
   if (text) item.textContent=text;
   return item;
 }
-function button(label:string,icon:string,run:()=>void,compact=false) {
+function button(label:string,icon:string,run?:()=>void,compact=false) {
   const b=el("button");
   b.title=label;b.setAttribute("aria-label",label);
   if (icon) b.append(el("i","codicon codicon-"+icon));
   if (!compact) b.append(label);
-  b.onclick=run;
+  if (run) b.onclick=run;
   return b;
 }
 function svg<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,string|number>={}) {
@@ -39,6 +39,52 @@ function create(parent?:number) {
   connecting=undefined;highlight();
   dialog.show(graph,folder,version,parent);
 }
+function modify(n:MissionNode) {
+  if (locked || !campaignOptions.campaignEntry.includes(n.type)) return;
+  connecting=undefined;highlight();
+  dialog.show(graph,folder,version,undefined,n);
+}
+const fields:[string,string,string,(node:MissionNode)=>string][]=[
+  ["result","Minimum result","trophy",n=>n.type!=="Mission" ? "" :
+    !n.result || n.result==="Incomplete" ? "No minimum" : "Min. "+n.result.replace(/([a-z])([A-Z])/g,"$1 $2")],
+  ["description","Description","symbol-text",n=>n.description],
+  ["file","File name","file-code",n=>n.file.split(/[\\/]/).pop()],
+  ["parents","Prerequisites","git-merge",n=>n.required.map(id=>"#"+id).join(", ")],
+  ["conditions","Unlock conditions","filter",n=>n.conditions.join(" · ")],
+  ["specialNote","Mission note","megaphone",n=>n.specialNote],
+  ["note","Author notes","comment",n=>n.note]
+];
+let visible=new Set(["result","note","specialNote"]);
+const display=button("Node details","settings-gear");
+const menu=el("div","options");
+menu.id="details";menu.popover="auto";
+display.popoverTargetElement=menu;display.setAttribute("aria-controls",menu.id);
+menu.append(el("h2","","Show on nodes"));
+function positionMenu() {
+  const rect=display.getBoundingClientRect();
+  menu.style.top=rect.bottom+3+"px";
+  menu.style.left=Math.max(4,rect.right-menu.offsetWidth)+"px";
+}
+menu.addEventListener("toggle",()=>{
+  const open=menu.matches(":popover-open");
+  display.setAttribute("aria-expanded",String(open));
+  if (open) {positionMenu();menu.querySelector("input").focus();}
+});
+window.addEventListener("resize",()=>{if (menu.matches(":popover-open")) positionMenu();});
+for (const [key,name] of fields) {
+  const row=el("label","check"),check=el("input");
+  check.type="checkbox";check.value=key;
+  check.onchange=()=>{
+    if (check.checked) visible.add(key);else visible.delete(key);
+    api.postMessage({type:"details",keys:[...visible]});
+    const anchor=selected ?? graph.entries.find(n=>plan.positions.get(n.id).y*zoom>=stage.scrollTop)?.id;
+    const prior=plan.positions.get(anchor);
+    draw();highlight();size();
+    if (prior) stage.scrollBy(0,(plan.positions.get(anchor).y-prior.y)*zoom);
+    overview();
+  };
+  row.append(check,name);menu.append(row);
+}
 const add=button("New entry","add",()=>create());
 const mapButton=button("Toggle minimap","map",()=>{showMap=!showMap;size();},true);
 const source=button("Open campaign.ini","go-to-file",()=>send("source"),true);
@@ -47,10 +93,10 @@ header.append(el("i","codicon codicon-type-hierarchy"),title,stats,search,tools,
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
 notice.setAttribute("role","status");status.setAttribute("role","status");
 tools.append(button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
-  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton);
+  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
 sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
-document.body.append(header,notice,area);
+document.body.append(header,notice,area,menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -59,7 +105,7 @@ const byId=(id:number)=>graph.entries.find(n=>n.id===id);
 const label=(id:number)=>"#"+id+"  "+(byId(id)?.name ?? "Missing entry");
 const family=(n:MissionNode)=>n.type==="Mission" ? "mission" : "event";
 function remember() {
-  api.setState({map:showMap,selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({map:showMap,details:[...visible],selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -97,7 +143,7 @@ function jump(id:number) {
   if (!pt) return;
   if (zoom<.55) {zoom=.85;size();}
   stage.scrollTo((pt.x+cardWidth/2)*zoom+sheet.offsetLeft-stage.clientWidth/2,
-    (pt.y+cardHeight/2)*zoom-stage.clientHeight/2);
+    (pt.y+pt.height/2)*zoom-stage.clientHeight/2);
   overview();
 }
 function highlight() {
@@ -132,6 +178,50 @@ function group(name:string) {
   details.open=true;details.append(head,body);panel.append(details);
   return body;
 }
+// Keep drafts local to this webview when switching nodes. Drop a draft when the
+// source note changes, including on undo, so applying it can't overwrite a newer note.
+const drafts=new Map<number,{note:string;specialNote:string}>();
+function noteEditor(n:MissionNode) {
+  if (locked || !campaignOptions.campaignEntry.includes(n.type)) {
+    if (n.specialNote) group("Mission note").append(el("p","notes",n.specialNote));
+    if (n.note) group("Author notes").append(el("p","notes",n.note));
+    return;
+  }
+  const body=group("Notes"),inputs=el("div","note-fields");
+  const draft=drafts.get(n.id) ?? {note:n.note,specialNote:n.specialNote};
+  const controls=el("div","row");
+  function submit() {
+    const changes:UpdateEntry["changes"]={};
+    if (draft.specialNote!==n.specialNote) changes.specialNote=draft.specialNote;
+    if (draft.note!==n.note) changes.note=draft.note;
+    if (Object.keys(changes).length) edit({kind:"update",id:n.id,changes});
+  }
+  const apply=button("Apply notes","",submit);
+  apply.className="primary";apply.title="Apply notes (Ctrl+Enter)";
+  controls.append(apply,button("Discard","",()=>{drafts.delete(n.id);inspect();}));
+  function sync() {
+    controls.hidden=draft.note===n.note && draft.specialNote===n.specialNote;
+    if (controls.hidden) drafts.delete(n.id);
+    else drafts.set(n.id,draft);
+  }
+  function editor(key:"note"|"specialNote",caption:string,hint:string) {
+    const label=el("label","",caption),area=el("textarea");
+    area.rows=3;area.value=key==="specialNote" ? draft[key].replaceAll("\\n","\n") : draft[key];area.placeholder=hint;area.setAttribute("aria-label",caption);
+    area.oninput=()=>{
+      draft[key]=key==="specialNote" ? area.value.replaceAll("\n","\\n") : area.value;
+      sync();
+    };
+    area.onkeydown=e=>{
+      if ((e.ctrlKey || e.metaKey) && e.key==="Enter") {e.preventDefault();submit();}
+      if (e.key==="Escape") {e.stopPropagation();area.blur();}
+    };
+    label.append(area);inputs.append(label);
+  }
+  if (n.type==="Mission") editor("specialNote","Mission note","Shown to players");
+  editor("note","Author notes","Hidden in game");
+  inputs.append(controls);body.append(inputs);sync();
+}
+
 function inspect() {
   panel.replaceChildren();
   const n=byId(selected);
@@ -154,10 +244,12 @@ function inspect() {
     }
     return;
   }
+  if (!locked && campaignOptions.campaignEntry.includes(n.type)) head.append(button("Edit entry","edit",()=>modify(n)));
   head.append(button("Go to section","go-to-file",()=>send("source"),true),button("Close","close",()=>select(),true));
   const props=el("section","properties");
   panel.append(props);
   props.append(el("h2","",n.name));
+  if (n.description) props.append(el("p","description",n.description));
   if (n.file) {
     const file=button(n.file.split(/[\\/]/).pop(),"file-code",()=>send("file"));
     file.title=n.file;file.className="filename";props.append(file);
@@ -174,6 +266,7 @@ function inspect() {
     outcome.onchange=()=>edit({kind:"RequiredResult",id:n.id,value:outcome.value});
     caption.append(outcome);props.append(caption);
   }
+  noteEditor(n);
   const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
   if (!n.required.length) before.append(el("p","","None"));
   for (const id of n.required) {
@@ -201,6 +294,21 @@ function nav(id:number) {
 }
 
 function draw() {
+  const details=new Map<number,HTMLElement[]>();
+  for (const n of graph.entries) {
+    const rows:HTMLElement[]=[];
+    for (const [key,label,icon,read] of fields) {
+      if (!visible.has(key)) continue;
+      const value=read(n);
+      if (!value) continue;
+      const row=el("span","detail");
+      row.title=label+" · "+value;
+      row.append(el("i","codicon codicon-"+icon),el("span","",value));
+      rows.push(row);
+    }
+    details.set(n.id,rows);
+  }
+  plan=layout(graph.entries,n=>cardHeight+details.get(n.id).length*19);
   const {positions,width,height,edges}=plan;
   const lines=svg("svg",{width,height}),defs=svg("defs");
   for (const id of ["arrow","active","error"]) {
@@ -214,13 +322,14 @@ function draw() {
     const p=svg("path",{class:"link"+(edge.cycle ? " cycle" : edge.conditional ? " conditional" : ""),d:edge.path});
     p.dataset.index=String(index);
     lines.append(p);mini.append(p.cloneNode());
-    if (edge.cycle) byId(edge.to).warnings.push("Cycle through #"+edge.from);
+    const warning="Cycle through #"+edge.from;
+    if (edge.cycle && !byId(edge.to).warnings.includes(warning)) byId(edge.to).warnings.push(warning);
   }
   for (const n of graph.entries) {
     const pt=positions.get(n.id);
     const node=el("div","node "+family(n)),b=el("button","card");
     node.style.left=pt.x+"px";node.style.top=pt.y+"px";
-    node.style.width=cardWidth+"px";node.style.height=cardHeight+"px";
+    node.style.width=cardWidth+"px";node.style.height=pt.height+"px";
     const meta=el("div","meta");
     const kind=n.type==="Mission" ? "Mission" : n.type==="FreeEvent" ? "Story" : n.type==="NewspaperEvent" ? "News" : "Entry";
     const icon=n.type==="Mission" ? "target" : n.type==="NewspaperEvent" ? "book" : "file-text";
@@ -228,28 +337,31 @@ function draw() {
     if (n.unlocked) meta.append(el("i","codicon codicon-unlock"));
     if (n.conditions.length) meta.append(el("i","codicon codicon-filter"));
     if (n.warnings.length) meta.append(el("i","warning codicon codicon-warning"));
-    b.append(meta,el("span","name",n.name));
-    b.title=[label(n.id),n.unlocked ? "Initially unlocked" : "",n.result,...n.conditions,...n.warnings].filter(Boolean).join("\n");
+    b.append(meta,el("span","name",n.name),...details.get(n.id));
+    b.title=[label(n.id),n.unlocked ? "Initially unlocked" : "",n.result,n.specialNote,n.note,...n.conditions,...n.warnings].filter(Boolean).join("\n");
     b.onclick=()=>{
       if (connecting && n.id!==connecting) {
         const parent=connecting;connecting=undefined;selected=n.id;
         edit({kind:"connect",id:n.id,parent});
       } else select(n.id,zoom<.55);
     };
+    b.ondblclick=()=>modify(n);
     node.append(b);
     if (graph.canAppend && !locked) {
       const plus=button("Add after "+label(n.id),"add",()=>create(n.id),true);
       plus.className="plus";node.append(plus);
     }
     world.append(node);cards.set(n.id,b);
-    mini.append(svg("rect",{x:pt.x,y:pt.y,width:cardWidth,height:cardHeight,class:"dot "+family(n)}));
+    mini.append(svg("rect",{x:pt.x,y:pt.y,width:cardWidth,height:pt.height,class:"dot "+family(n)}));
   }
   mini.append(box);
 }
 
 function matches(id:number) {
   const q=search.value.trim().toLowerCase();
-  return /^#?\d+$/.test(q) ? id===Number(q.replace("#","")) : label(id).toLowerCase().includes(q);
+  if (/^#?\d+$/.test(q)) return id===Number(q.replace("#",""));
+  const n=byId(id);
+  return [n.name,n.file,n.note,n.specialNote,n.description].some(s=>s.toLowerCase().includes(q));
 }
 search.oninput=()=>highlight();
 search.onkeydown=e=>{
@@ -258,7 +370,7 @@ search.onkeydown=e=>{
   if (results.length) select(results[(results.findIndex(n=>n.id===selected)+1)%results.length].id,true);
 };
 document.addEventListener("keydown",e=>{
-  if (!dialog.open && e.key==="Escape") select(connecting ? selected : undefined);
+  if (!dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
 });
 stage.onscroll=overview;
 stage.addEventListener("wheel",e=>{
@@ -290,10 +402,17 @@ window.addEventListener("message",e=>{
   dialog.receive(msg);
   if (!msg.data || msg.version<version) return;
   folder=msg.base;
-  const first=!graph,prior=plan?.positions.get(selected);
+  const first=!graph,prior=msg.focus && msg.focus!==selected ? undefined : plan?.positions.get(selected);
+  for (const id of drafts.keys()) {
+    const prior=byId(id),next=msg.data.entries.find(n=>n.id===id);
+    if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);
+  }
   graph=msg.data;version=msg.version;locked=msg.locked;connecting=undefined;
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
-  plan=layout(graph.entries);
+  if (first) {
+    visible=new Set(saved?.details ?? msg.details ?? visible);
+    for (const check of menu.querySelectorAll("input")) check.checked=visible.has(check.value);
+  }
   title.textContent=graph.title;title.title=graph.title;
   stats.textContent=locked ? "Read-only" : graph.entries.length+" entries";
   add.hidden=locked;add.disabled=!graph.canAppend;
@@ -304,7 +423,7 @@ window.addEventListener("message",e=>{
   size();
   if (first && saved) stage.scrollTo(saved.x,saved.y);
   else if (first) stage.scrollLeft=(sheet.offsetWidth-stage.clientWidth)/2;
-  else if (msg.focus) jump(msg.focus);
+  else if (msg.focus && !prior) jump(msg.focus);
   else if (prior && selected) {
     const next=plan.positions.get(selected);
     stage.scrollBy((next.x-prior.x)*zoom,(next.y-prior.y)*zoom);

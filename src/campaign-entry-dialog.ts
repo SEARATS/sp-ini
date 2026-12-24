@@ -1,5 +1,5 @@
 import {campaignOptions} from "./campaign-fields";
-import type {CampaignGraph,NewEntry} from "./campaign-graph";
+import type {CampaignGraph,MissionNode,NewEntry,UpdateEntry} from "./campaign-graph";
 
 export function entryDialog(post:(message:unknown)=>void) {
   const dialog=document.createElement("dialog");
@@ -13,6 +13,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       <label>Type<select id="type"><option value="Mission">Mission</option>
         <option value="FreeEvent">Story page</option><option value="NewspaperEvent">Newspaper</option></select></label>
       <label>Name<input id="name" required autofocus autocomplete="off"></label>
+      <label>Description<input id="description"></label>
       <div id="path">
         <label for="file" id="file-label"></label>
         <div class="row"><input id="file" required autocomplete="off" spellcheck="false">
@@ -20,13 +21,17 @@ export function entryDialog(post:(message:unknown)=>void) {
         <small>Relative to <span id="folder"></span> or enter a full campaigns/ path.</small>
       </div>
       <label>Minimum result<select id="result"></select></label>
+      <label>Mission note (shown to players)<textarea id="special" rows="2" placeholder="MissionSpecialNote_en"></textarea></label>
       <label>Headline<input id="headline"></label>
       <label>Article<input id="article"></label>
       <fieldset><legend>Prerequisites</legend>
         <input type="search" aria-label="Filter prerequisites" placeholder="Filter by name or number">
         <div class="choices"></div>
+        <small id="rules"></small>
       </fieldset>
       <label class="check"><input type="checkbox" id="initial">Initially unlocked</label>
+      <label>Author notes<textarea id="note" rows="3" placeholder="Planning notes, reminders, open questions…"></textarea>
+        <small>Saved as comments in campaign.ini. Hidden in game.</small></label>
       <div role="alert" class="warning"></div>
     </div>
     <footer><button type="button" class="secondary cancel">Cancel</button><button class="primary" type="submit">Create entry</button></footer>
@@ -38,21 +43,23 @@ export function entryDialog(post:(message:unknown)=>void) {
   const file=input("file"),headline=input("headline"),article=input("article"),initial=input("initial");
   const result=get<HTMLSelectElement>("#result"),choices=get(".choices"),filter=get<HTMLInputElement>("[type=search]");
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
-  for (const item of campaignOptions.campaignResult) result.add(new Option(item,item));
+  const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=input("description");
+  let current:MissionNode,original:UpdateEntry["changes"];
   let version:number,folder:string,request=0,manuallySet=false;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
   function sync() {
     request++;
     const news=type.value==="NewspaperEvent",mission=type.value==="Mission";
     get("#path").hidden=news;
-    file.required=!news;
-    headline.required=news;
+    file.required=!news && (!current || !!current.englishFile);
+    headline.required=news && (!current || !!current.headline);
     headline.parentElement.hidden=article.parentElement.hidden=!news;
-    result.parentElement.hidden=!mission;
+    special.parentElement.hidden=result.parentElement.hidden=!mission;
     get("#file-label").textContent=mission ? "Mission INI" : "Story page";
     get("#folder").textContent=folder+"/";
     file.placeholder=mission ? "missions/Patrol.ini" : "art/Orders.xml";
-    if (news && !headline.value) headline.value=name.value;
+    if (current && !current.englishFile && current.file) file.placeholder=current.file;
+    if (!current && news && !headline.value) headline.value=name.value;
     warning.textContent="";
   }
   type.onchange=()=>{file.value="";sync();};
@@ -64,31 +71,63 @@ export function entryDialog(post:(message:unknown)=>void) {
   };
   get("#browse").onclick=()=>post({type:"browse",entryType:type.value,request:++request});
   dialog.querySelectorAll<HTMLButtonElement>(".cancel").forEach(b=>b.onclick=()=>dialog.close());
+  function values() {
+    const path=file.value.trim().replaceAll("\\","/");
+    return {name:name.value,parents:parents(),unlocked:initial.checked,description:description.value,
+      file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
+      headline:headline.value,body:article.value,result:result.value,note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
+  }
   form.onsubmit=e=>{
     e.preventDefault();
     if (submit.disabled) return;
-    const path=file.value.trim().replaceAll("\\","/");
-    const action:NewEntry={kind:"append",type:type.value as NewEntry["type"],name:name.value,parents:parents(),
-      unlocked:initial.checked,file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
-      headline:headline.value,body:article.value,result:result.value};
+    const fields=values();
+    let action:NewEntry|UpdateEntry;
+    if (current) {
+      const changes=Object.fromEntries(Object.entries(fields).filter(([k,v])=>
+        Array.isArray(v) ? v.join()!==original.parents.join() : v!==original[k]));
+      if (!Object.keys(changes).length) return dialog.close();
+      action={kind:"update",id:current.id,changes};
+    } else action={kind:"append",type:type.value as NewEntry["type"],...fields};
     submit.disabled=true;
     post({type:"edit",version,action});
   };
   return {
     get open(){return dialog.open;},
-    show(graph:CampaignGraph,base:string,revision:number,parent?:number) {
-      form.reset();folder=base;version=revision;manuallySet=false;submit.disabled=false;
-      initial.checked=!parent;result.value="CostlyVictory";
-      get("#number").textContent="[Mission"+(graph.entries.length+1)+"]";
+    show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode) {
+      current=entry;
+      form.reset();folder=base;version=revision;manuallySet=!!entry;submit.disabled=false;
+      get("#new-title").textContent=entry ? "Edit campaign entry" : "New campaign entry";
+      submit.textContent=entry ? "Apply changes" : "Create entry";
+      get("#number").textContent="[Mission"+(entry?.id ?? graph.entries.length+1)+"]";
+      type.disabled=!!entry;
+      type.value=entry?.type ?? "Mission";
+      name.required=!entry || !!entry.englishName;
+      name.placeholder=entry && !entry.englishName ? entry.name : "";
+      name.value=entry?.englishName ?? "";
+      description.value=entry?.description ?? "";
+      file.value=entry?.englishFile ?? "";
+      if (file.value.startsWith(folder+"/")) file.value=file.value.slice(folder.length+1);
+      headline.value=entry?.headline ?? "";article.value=entry?.body ?? "";
+      initial.checked=entry?.unlocked ?? !parent;
+      note.value=entry?.note ?? "";special.value=entry?.specialNote.replaceAll("\\n","\n") ?? "";
+      const minimum=entry ? entry.result || "Incomplete" : "CostlyVictory";
+      result.replaceChildren();
+      for (const item of new Set([...campaignOptions.campaignResult,minimum]))
+        result.add(new Option(item==="Incomplete" ? "No minimum" : item,item));
+      result.value=minimum;
       choices.replaceChildren();
-      get("fieldset").hidden=!graph.entries.length;
-      filter.hidden=graph.entries.length<6;
-      for (const n of graph.entries) {
+      const options=graph.entries.filter(n=>n.id!==entry?.id);
+      const rules=get("#rules");
+      rules.hidden=!entry?.conditions.length;
+      rules.textContent=rules.hidden ? "" : "Additional conditions in the INI still apply. Edit them in the source.";
+      get("fieldset").hidden=!options.length && rules.hidden;
+      filter.hidden=options.length<6;
+      for (const n of options) {
         const row=document.createElement("label"),check=document.createElement("input");
-        row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=n.id===parent;
+        row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=entry ? entry.parents.includes(n.id) : n.id===parent;
         row.append(check,"#"+n.id+"  "+n.name);row.title=row.textContent;choices.append(row);
       }
-      sync();dialog.showModal();
+      sync();original=values();dialog.showModal();dialog.scrollTop=0;
       choices.scrollTop=0;
       choices.querySelector("input:checked")?.scrollIntoView({block:"nearest"});
       name.focus();
@@ -100,7 +139,7 @@ export function entryDialog(post:(message:unknown)=>void) {
         warning.textContent=msg.error;
         if (msg.file) {
           file.value=msg.file.slice(folder.length+1);
-          if (!name.value) name.value=msg.file.split("/").pop().replace(/\.[^.]+$/,"");
+          if (!current && !name.value) name.value=msg.file.split("/").pop().replace(/\.[^.]+$/,"");
         }
       } else if (msg.focus) dialog.close();
       else if (msg.version!==version || msg.locked) {

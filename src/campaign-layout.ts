@@ -2,12 +2,12 @@ import type {MissionNode} from "./campaign-graph";
 
 export const cardWidth=204,cardHeight=62;
 const gapX=22,gapY=52;
-type Point={x:number;y:number};
+type Point={x:number;y:number;height:number};
 type Edge={from:number;to:number;cycle:boolean;conditional:boolean;path:string};
 
 // Break only back edges for layout, retaining them as visible return arrows.
 // Keep the source column for links spanning multiple rows when it is clear.
-export function layout(entries:MissionNode[]) {
+export function layout(entries:MissionNode[],heightOf:(node:MissionNode)=>number=()=>cardHeight) {
   const nodes=new Map(entries.map(n=>[n.id,n]));
   const ranks=new Map<number,number>(),active=new Set<number>(),edges:Edge[]=[];
   const rows:MissionNode[][]=[];
@@ -38,7 +38,7 @@ export function layout(entries:MissionNode[]) {
   }
   const positions=new Map<number,Point>();
   const width=rows.reduce((w,row)=>Math.max(w,row.length),1)*(cardWidth+gapX)+52;
-  const height=rows.length*(cardHeight+gapY)+24;
+  let top=40;
   const center=(n:MissionNode)=>{
     const xs=n.required.flatMap(p=>positions.has(p) ? [positions.get(p).x] : []);
     return xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : 0;
@@ -53,13 +53,15 @@ export function layout(entries:MissionNode[]) {
     row.forEach((n,i)=>positions.set(n.id,{
       x:row.length===1 && bypass.has(rank) && n.required.some(p=>positions.has(p)) ? center(n) :
         (width-cardWidth)/2+(i-(row.length-1)/2)*(cardWidth+gapX),
-      y:40+rank*(cardHeight+gapY)
+      y:top,height:heightOf(n)
     }));
+    top+=row.reduce((h,n)=>Math.max(h,positions.get(n.id).height),0)+gapY;
   });
+  const height=top-16;
   let lane=0;
   for (const e of edges) {
     const a=positions.get(e.from),b=positions.get(e.to);
-    const x=a.x+cardWidth/2,y=a.y+cardHeight,u=b.x+cardWidth/2,v=b.y;
+    const x=a.x+cardWidth/2,y=a.y+a.height,u=b.x+cardWidth/2,v=b.y;
     const from=ranks.get(e.from),to=ranks.get(e.to);
     const clear=to>from && rows.slice(from+1,to).every(row=>
       row.every(n=>Math.abs(positions.get(n.id).x-a.x)>cardWidth/2+6));
