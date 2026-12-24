@@ -5,6 +5,7 @@ import { DocumentHighlightKind, ErrorCodes, Range, ResponseError, SymbolKind } f
 import type { Location, Position, SymbolInformation, TextDocumentEdit } from "vscode-languageserver";
 import { Catalog, uriKey, type CatalogFile as File, type IndexedRef as Ref } from "./catalog";
 import { isColliderBinding, isColliderDeclaration, parse, unitSection, type IniEntry } from "./ini";
+import {missionLink,missionId} from "./campaign";
 import { domainFor, isMesh, reference, referenceContext, tokens } from "./references";
 import type { MeshFiles } from "./meshes";
 import {isReferenceLocked,referenceOrigin} from "./previews";
@@ -15,6 +16,7 @@ type Target = { ref: Ref; range: Range };
 const span = (line: number, start: number, length: number) => Range.create(line, start, line, start + length);
 const covers = (range: Range, pos: Position) => range.start.line === pos.line && range.start.character <= pos.character && pos.character <= range.end.character;
 const invalid = (message: string) => new ResponseError(ErrorCodes.InvalidParams, message);
+
 const point = /^(launchpoint|recoverypoint|elevator)\d+$/i;
 const partKey = /^(?:submodel\d+|parent|mount|containerbase(?:parent)?|gun\d+)$/i;
 const same = (a: Ref, b: Ref) => uriKey(a.file.uri) === uriKey(b.file.uri) && a.line === b.line && a.start === b.start && a.name.toLowerCase() === b.name.toLowerCase();
@@ -119,7 +121,7 @@ export class SymbolNavigation {
     const refs = this.live.preferred(reference(entry, name, ctx).refs);
     // The completion resolver also suggests same-named sections for arbitrary text.
     // A reverse lookup should only count a local match in a reference-valued field.
-    if (refs.some(r => r.file.source === "Document") && !partKey.test(entry.name) && !isColliderBinding(entry) && !/^submodels$/i.test(entry.section?.name) &&
+    if (refs.some(r => r.file.source === "Document") && !(ctx.campaign && missionId.test(entry.section?.name) && missionLink.test(entry.name)) && !partKey.test(entry.name) && !isColliderBinding(entry) && !/^submodels$/i.test(entry.section?.name) &&
       !/^(?:associated.*|blocks.*|takeoffrequiresfreelaunchpoints|homebase|sensor\d+|weapon\d+)$/i.test(entry.name) &&
       !domainFor(entry.section, entry.name)) return [];
     return refs;
@@ -162,7 +164,7 @@ export class SymbolNavigation {
 
   private inDocument(doc: Doc, uri: string, target: Ref): Occurrence[] {
     const ctx = referenceContext(doc, uri, this.live), matches: Occurrence[] = [];
-    const name = target.name.toLowerCase(), literal = !point.test(name) && !posix.extname(name);
+    const name = target.name.toLowerCase(), literal = !point.test(name) && !(ctx.campaign && missionId.test(name)) && !posix.extname(name);
     if (uriKey(uri) === uriKey(target.file.uri)) {
       const length = doc.lines[target.line]?.slice(target.start, target.start + target.name.length).toLowerCase() === target.name.toLowerCase() ? target.name.length : 0;
       matches.push({ uri, range: span(target.line, target.start, length), declaration: true });

@@ -1,3 +1,4 @@
+import {campaignOptions,campaignKeys} from "./campaign-fields";
 import fields from "./unit-fields.json";
 import { sectionGroup } from "./ini";
 
@@ -27,7 +28,7 @@ const armor = ["None", "Minor", "Moderate", "Heavy"];
 const boolean = ["True", "False"];
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const isNumber = text => decimal.test(text.trim()) && Number.isFinite(Number(text));
-const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActive"] : type === "armor" ? armor : type === "boolean" ? boolean : [];
+const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActive"] : type === "armor" ? armor : type === "boolean" ? boolean : campaignOptions[type] ?? [];
 
 // Count adjacent transpositions as one typo. The length check bounds the table by the enum label.
 function typoDistance(input:string, label:string) {
@@ -73,6 +74,11 @@ function scalarType(value) {
 function valueRule(group, section, key, catalog, owner?:import("./ini").IniSection) {
   if (!section) return;
   const name = key.toLowerCase(), id = sectionGroup(section) + "/" + name;
+  if (group==="linear campaign") {
+    const kind=campaignKeys(section)?.get(name)?.type;
+    if (!kind || kind==="text" || kind==="path") return;
+    return {type:kind};
+  }
   const unit = unitFamilies.has(group);
   if (unit && name === "armortype" && /^(general|controlsystem|mainpowersystem|.*system\d+|.*magazine.*)$/i.test(section))
     return { type: "armor" };
@@ -116,6 +122,8 @@ function* ignoredStepComponents(value: string) {
 }
 
 function validValue(type, value) {
+  if (type==="campaignGeneration" && !value) return true;
+  if (campaignOptions[type]) return campaignOptions[type].includes(value);
   const options = choices(type);
   if (options.length) return options.some(option => option.toLowerCase() === value.toLowerCase());
   if (type.startsWith("vector")) return scalarType(value) === type;
@@ -131,5 +139,5 @@ function validValue(type, value) {
   return true;
 }
 
-const expected = type => descriptions[type] || type.slice(-1) + " comma-separated numbers";
+const expected = type => descriptions[type] || campaignOptions[type]?.join(", ") || type.slice(-1) + " comma-separated numbers";
 export { ignoredStepComponents, scalarType, valueRule, validValue, choices, expected };

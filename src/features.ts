@@ -1,3 +1,5 @@
+import {campaignDiagnostics,campaignFiles,missionId,missionLink,missionSuggestions} from "./campaign";
+import {campaignKeys,campaignSections} from "./campaign-fields";
 import {bearingRanges} from "./system-arcs";
 import {rootScaleCode} from "./main-mesh";
 import { exportPrecision } from "./export-precision";
@@ -19,7 +21,7 @@ import { iniCategories } from "./ini-categories";
 import type { DocumentSymbol } from "vscode-languageserver";
 
 const span = (line, start, end) => Range.create(line, start, line, end);
-const location = ref => ({ uri: ref.file.uri, range: span(ref.line, ref.start, ref.start + ref.name.length) });
+const location = ref => ({ uri: ref.file.uri, range: span(ref.line, ref.start, ref.start + (ref.targetName ?? ref.name).length) });
 const source = ref => ref.file.source + " · " + ref.file.rel;
 const asSection = (section, uri) => ({ ...section, file: { uri, source: "Document", rel: section.name } });
 function closeSpelling(a, b) {
@@ -52,7 +54,8 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
   if (/(?:;|#|(?<!:)\/\/)/.test(before)) return;
   if (before.trimStart().startsWith("[")) {
     let schemas = [...catalog.sections.values()].map(groups => groups.get(group)).filter(Boolean);
-    if (!schemas.length) schemas = [...catalog.sections.values()].map(groups => groups.values().next().value);
+    if (group==="linear campaign") schemas=[...campaignSections(doc),...schemas.filter(s=>!missionId.test(s.name))];
+    else if (!schemas.length) schemas = [...catalog.sections.values()].map(groups => groups.values().next().value);
     const modSections=catalog.dllMods.sections(group);
     const active=modSections.filter(s=>catalog.dllMods.enabled(s.profile));
     const hidden=new Set(modSections.filter(s=>!catalog.dllMods.enabled(s.profile)).map(s=>s.name.toLowerCase()));
@@ -66,7 +69,8 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     const schemas = catalog.schemas(section.name, group);
     const modKeys=catalog.dllMods.keys(group,section,before.trim()),active=modKeys.filter(k=>catalog.dllMods.enabled(k.profile));
     const hidden=new Set(modKeys.filter(k=>!catalog.dllMods.enabled(k.profile)).map(k=>k.name.toLowerCase()));
-    const keys=[...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
+    const defaults=group==="linear campaign" ? [...campaignKeys(section.name)?.values() ?? []] : [];
+    const keys=[...defaults,...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
     const priority=missing ? [...missing.check(group,doc)].filter(issue=>issue.fix.kind==="addProperty" &&
       issue.section.name.toLowerCase()===section.name.toLowerCase()).map(({fix,severity})=>({
         name:fix.name,detail:"Missing in ["+section.name+"]",sortText:"0"+severity+fix.name.toLowerCase()
@@ -78,6 +82,21 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
   const kind = unitSection.exec(section.name)?.[1].toLowerCase();
   const start = equals + 1 + before.slice(equals + 1).match(/^\s*/)[0].length;
   const end = equals + 1 + raw.slice(equals + 1).split(/;|#|(?<!:)\/\//, 1)[0].trimEnd().length;
+  if (group==="linear campaign") {
+    if (missionId.test(section.name) && missionLink.test(key)) {
+      const refs=missionSuggestions(doc,uri,section,key,raw,start,end,pos.character);
+      return result(CompletionItemKind.Reference,refs.start,refs.end,refs.items);
+    }
+    const files=campaignFiles(uri,catalog,section.name,key);
+    if (files) {
+      // A manually supplied path can also point into another campaign.
+      const token=raw.slice(start,end).trim();
+      const entry=doc.entries.find(e=>e.line===pos.line);
+      if (entry && token && !files.some(f=>normalize(f.name)===normalize(token)))
+        for (const ref of reference(entry,token,referenceContext(doc,uri,catalog)).refs) files.push({...ref,name:token});
+      return result(CompletionItemKind.File,start,end,files);
+    }
+  }
   if (/^deckzone[1-9]\d*$/i.test(section.name) && /^(secondarytypes|secondrytypes)$/.test(key)) {
     const valueStart=Math.max(equals+1,raw.lastIndexOf(",",pos.character-1)+1);
     const nextComma=raw.indexOf(",",pos.character);
@@ -150,6 +169,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     range:span(parent.line,parent.valueStart,parent.valueStart+parent.value.length),
     message:"["+parent.section.name+"] will not inherit rotation from ["+mount+"]. To make it follow the mount, set Parent="+mount+" and convert Position and Rotation to mount-local coordinates."
   });
+  if (group==="linear campaign") result.push(...campaignDiagnostics(doc));
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));
   result.push(...vesselLocalization(doc,catalog,uri));

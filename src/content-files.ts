@@ -2,7 +2,7 @@ import * as path from "node:path";
 import {within} from "./roots";
 
 export const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
-export const contentFile=/\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|json|txt)$/i;
+export const contentFile=/\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|xaml|json|txt)$/i;
 
 // A single recursive subscription covers a whole Workshop library, including
 // newly installed items. Avoid overlapping watchers on individual mods.

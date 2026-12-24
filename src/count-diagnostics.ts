@@ -70,7 +70,10 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
   const issues: Diagnostic[] = [];
   for (const [name, keys] of sections) {
     if (keys.some(k => k.repeated || k.name.includes("{"))) continue;
-    if (name === "flightdeck") {
+    if (group==="linear campaign" && name==="missions" && !partial && !doc.modifiers.length) {
+      const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
+      issues.push(...compareList(keys,{count:"NumberOfMissions",item:"Mission",keys:/^mission([1-9]\d*)$/i},false,headers));
+    } else if (name === "flightdeck") {
       const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       for (const list of deckLists) {
         if (headers.some(h=>h.name.includes("{") && h.name.toLowerCase().startsWith(list.item.toLowerCase()))) continue;

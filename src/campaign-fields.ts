@@ -1,0 +1,92 @@
+// Section and value names follow the linear campaign editor guide and shipped campaigns.
+import {field, sectionGroup, type parse} from "./ini";
+
+export const campaignOptions:Record<string,string[]>={
+  campaignType:["Linear"],
+  campaignDisplay:["Legacy","MapView"],
+  campaignEntry:["Mission","FreeEvent","NewspaperEvent"],
+  campaignResult:["Incomplete","CompleteDefeat","CrushingDefeat","DecisiveDefeat","MajorDefeat","Defeat","MinorDefeat",
+    "MarginalDefeat","TechnicalDefeat","PyrrhicVictory","Draw","CostlyVictory","MarginalVictory","MinorVictory","Victory",
+    "SignificantVictory","MajorVictory","DecisiveVictory"],
+  campaignGeneration:["Authored","Generated","Replaced"],
+  campaignSetting:["Choice","Toggle","Number"]
+};
+
+type Fields=Record<string,Record<string,string>>;
+const fields:Fields={
+  File:{path:"Base"},
+  Campaign:{campaignType:"Type",integer:"Difficulty Length",campaignDisplay:"DisplayFormat",path:"BackgroundImage",
+    text:"CampaignMapUI",boolean:"HideCompletedMissionNodes"},
+  Language_en:{text:"Name Description"},
+  Missions:{count:"NumberOfMissions"},
+  Mission1:{
+    campaignEntry:"Type",campaignResult:"RequiredResult",campaignGeneration:"TaskForceModeMissionGenerationType",
+    path:"MissionFile FilePath_en",
+    text:"Parents Name_en MissionSequenceName_en Description_en AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits",
+    boolean:"IsUnlocked IsComplete SingleAttempt UseAuthoredNavigation DocumentFollowsGameLanguage TaskForceModeIncludesTaskForce TaskForceModeEnableTaskForceBuilder TaskForceModeRearm TaskForceModeRepair TaskForceModeFinalMission TaskForceModeAirTaskingAvailable TaskForceModeAirbasePrepAvailable",
+    number:"TaskForceModeCompletionPoints TaskForceModeCompletionCapPoints"
+  },
+  TaskForceMode:{
+    path:"RosterFile FormationsFile CampaignLocalizationFile AirbasesFile PortsFile CommanderSettingsFile",
+    boolean:"Enabled EnableCommander EnableMultipleTaskForces UseReserveTaskForce TaskForceRequireFlagship ShipIncludesAirwing PurchaseLoadouts EnableStoresEditor",
+    number:"StartingPoints PointCap",integer:"MinTaskForces MaxTaskForces MinVessels MaxVessels",
+    text:"DefaultTaskForceName UnitAcquisitionRules DefaultUnitAcquisitionRule TaskForceDifficultyPresets DefaultTaskForceDifficultyPreset"
+  },
+  DynamicUnitGeneration:{path:"Taskforce2RosterFile"},
+  CampaignVariables:{},
+  CampaignSettings:{text:"Settings"},
+  CampaignSetting_:{campaignSetting:"Type",text:"Options Default Label_en Description_en OptionLabels_en",boolean:"EditableInCampaign DisplayAsToggle"}
+};
+const descriptions:Record<string,string>={
+  base:"Path to this campaign.ini from campaigns/ under the mod root.",
+  numberofmissions:"Count every numbered entry, including story events. Start at Mission1 and leave no gaps.",
+  missionfile:"Path from campaigns/ to the mission INI, including the filename.",
+  parents:"All listed entries must be complete. Separate their numbers with commas.",
+  requiredresult:"Minimum result that counts as completion. Incomplete imposes no minimum.",
+  unlockvariablesmission:"Read unlock conditions from the variables saved after this entry.",
+  campaignvariablesmission:"Read variables for the event page from this entry's saved result.",
+  filepath_en:"Path to the English story page in XML or XAML.",
+  assetspath_en:"Folder containing the story page's images and other assets.",
+  taskforcemodemissiongenerationtype:"Authored uses placed units. Generated deploys the player force. Replaced fills designated ship slots."
+};
+
+const schema=new Map<string,Map<string,{name:string;type:string;detail:string}>>();
+for (const [section,groups] of Object.entries(fields)) {
+  const keys=new Map();
+  for (const [type,list] of Object.entries(groups)) for (const name of list.split(" ")) {
+    const key=name.toLowerCase();
+    keys.set(key,{name,type,detail:descriptions[key] ?? (section==="Mission1" ? "Campaign entry" : "Linear campaign · "+section)});
+  }
+  schema.set(sectionGroup(section),keys);
+}
+
+export function campaignKeys(section:string) {
+  const group=sectionGroup(section);
+  return schema.get(group.startsWith("campaignsetting_") ? "campaignsetting_" : group);
+}
+
+type Doc=ReturnType<typeof parse>;
+export function campaignSections(doc:Doc) {
+  const used=new Set(doc.sections.map(s=>s.name.toLowerCase()));
+  let next=1;
+  while (used.has("mission"+next)) next++;
+  const names=Object.keys(fields).filter(name=>!used.has(name.toLowerCase()) && name!=="Mission1");
+  const settings=field(doc.sections.find(s=>/^campaignsettings$/i.test(s.name)),"settings");
+  for (const id of settings?.value.split("|") ?? []) {
+    if (id.trim() && !used.has("campaignsetting_"+id.trim().toLowerCase())) names.push("CampaignSetting_"+id.trim());
+  }
+  return ["Mission"+next,...names].map(name=>({name,detail:"Linear campaign"}));
+}
+
+export function isLinearCampaign(name:string,doc:Doc) {
+  if (name!=="campaign.ini") return false;
+  const header=doc.sections.find(s=>/^campaign$/i.test(s.name));
+  const type=field(header,"type")?.value;
+  if (type && /^dynamic$/i.test(type)) return false;
+  const missions=doc.sections.find(s=>/^missions$/i.test(s.name));
+  if (field(missions,"numberofmissionfiles")) return false;
+  if (field(missions,"numberofmissions") || doc.sections.some(s=>/^mission\d+$/i.test(s.name))) return true;
+  if (type) return "linear".startsWith(type.toLowerCase());
+  return !doc.entries.length || !!header || !!missions || doc.modifiers.length>0 ||
+    doc.sections.some(s=>/^file$/i.test(s.name) && /^campaigns[\\/]/i.test(field(s,"base")?.value ?? ""));
+}

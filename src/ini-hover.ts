@@ -1,5 +1,6 @@
+import {campaignKeys} from "./campaign-fields";
 import {family,type Catalog} from "./catalog";
-import {isColliderDeclaration,isPlacementField,sectionDetail,type IniEntry,type IniSection,type parse} from "./ini";
+import {field,isColliderDeclaration,isPlacementField,sectionDetail,type IniEntry,type IniSection,type parse} from "./ini";
 import {unitHints} from "./unit-hints";
 import {isSystemAssociation} from "./section-targets";
 import {expected,valueRule} from "./values";
@@ -18,6 +19,15 @@ export function sectionHeading(s:IniSection) {
 }
 
 export function sectionDetails(doc:Doc,s:IniSection,hasPreview=false) {
+  if (/^mission[1-9]\d*$/i.test(s.name) && doc.sections.some(section=>/^campaign$/i.test(section.name))) {
+    const id=s.name.slice(7);
+    const children=doc.sections.filter(child=>/^mission\d+$/i.test(child.name) &&
+      field(child,"parents")?.value.split(",").some(parent=>parent.trim()===id));
+    const rows=s.keys.filter(k=>/^(type|missionfile|filepath_en|parents|isUnlocked|requiredresult|unlockbyvariable(?:and|or))$/i.test(k.name))
+      .map(k=>code(k.name+"="+k.value));
+    if (children.length) rows.push("Prerequisite for "+children.map(sectionHeading).join(", "));
+    return [sectionHeading(s),...rows].join("\n\n");
+  }
   if (/^colliders$/i.test(s.name)) {
     const defs=new Map(doc.sections.map(item=>[item.name.toLowerCase(),item]));
     const list=s.keys.filter(isColliderDeclaration);
@@ -60,7 +70,8 @@ export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:
   const enabled=mod && catalog.dllMods.enabled(mod.profile);
   const item=mod && !enabled && !indexed?.stock ? undefined : indexed;
   if (enabled) rows.push("Provided by "+mod.detail+".");
-  const description=comment || item?.comment;
+  const help=group==="linear campaign" && entry.section && campaignKeys(entry.section.name)?.get(entry.name.toLowerCase())?.detail;
+  const description=comment || item?.comment || help;
   if(description) rows.push(description.replace(/[\\\x60*_{}[\]()<>#!|]/g,"\\$&"));
   if(rule) rows.push((rule.inferred ? "Vanilla examples use " : "Expected ")+expected(rule.type)+".");
   if(item?.example && item.example!==entry.value) rows.push("Example from "+code(item.file.rel)+" · "+code(item.example));
