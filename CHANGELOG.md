@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Author linear campaigns with mission and event completions, Ctrl+click navigation between entries and checks for broken branches, missing files and incorrect mission counts.
 - Refresh reference diagnostics and Visual Preview when meshes, materials, textures or INIs change outside the workspace, including installed mods and Workshop dependencies.
 
 ## 1.1.0 - 2026-12-18
