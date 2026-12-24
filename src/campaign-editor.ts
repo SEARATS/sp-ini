@@ -7,7 +7,7 @@ import {referenceLocked} from "./reference-access";
 import {revealSourceDefinition} from "./source-navigation";
 
 const view="seapower-ini.campaign";
-async function readOnly(document:vscode.TextDocument) {
+export async function campaignReadOnly(document:vscode.TextDocument) {
   const uri=document.uri,files=vscode.workspace.getConfiguration("files",uri);
   const matches=(key:string)=>Object.entries(files.get<Record<string,boolean>>(key,{}))
     .some(([pattern,on])=>on && vscode.languages.match({pattern},document)>0);
@@ -32,7 +32,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
       const preference="campaign.nodeDetails";
       let busy=false;
       async function update(error="",focus?:number,details?:string[]) {
-        const locked=await readOnly(document);
+        const locked=await campaignReadOnly(document);
         const data=graphData(parse(document.getText()));
         await web.postMessage({data,base,details,locked:locked || !!data.notice,version:document.version,error,focus});
       }
@@ -75,7 +75,10 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
               const refs=await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeDefinitionProvider",uri,new vscode.Position(key.line,key.valueStart));
               current();
               if (!refs?.length) throw Error("Could not resolve "+key.value+" in the content index.");
-              await vscode.window.showTextDocument(refs[0].uri,{viewColumn:vscode.ViewColumn.Beside,preview:true});
+              const target=refs[0].uri.with({fragment:""});
+              if (/\.x(?:a)?ml$/i.test(target.path))
+                await vscode.commands.executeCommand("vscode.openWith",target,"seapower-ini.eventPage",{viewColumn:vscode.ViewColumn.Beside,preview:false});
+              else await vscode.window.showTextDocument(target,{viewColumn:vscode.ViewColumn.Beside,preview:true});
             }
             return;
           }
@@ -83,7 +86,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
           const action:GraphAction=msg.action;
           if (action.kind==="append") focus=data.entries.length+1;
           if (action.kind==="update") focus=action.id;
-          if (await readOnly(document)) throw Error("This campaign is read-only.");
+          if (await campaignReadOnly(document)) throw Error("This campaign is read-only.");
           current();
           const edit=new vscode.WorkspaceEdit();
           for (const p of graphEdit(doc,action,document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n",base))
