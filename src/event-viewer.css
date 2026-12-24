@@ -1,0 +1,60 @@
+*{box-sizing:border-box}
+:root{
+ --bg:var(--vscode-editor-background,#1e1e1e);
+ --panel:var(--vscode-sideBar-background,#181818);
+ --fg:var(--vscode-editor-foreground,#ccc);
+ --dim:var(--vscode-descriptionForeground,#aaa);
+ --border:var(--vscode-panel-border,#383838);
+ --focus:var(--vscode-focusBorder,#0078d4);
+ --hover:var(--vscode-list-hoverBackground,#2a2d2e);
+ --selected:var(--vscode-list-activeSelectionBackground,#04395e)
+}
+body{margin:0;padding:0;display:flex;flex-direction:column;height:100vh;background:var(--bg);color:var(--fg);font:var(--vscode-font-size,13px) var(--vscode-font-family,"Segoe UI",sans-serif)}
+[hidden]{display:none!important}
+header,footer,button,.bar,.tools{display:flex;align-items:center;gap:6px}
+header,footer{flex-shrink:0;padding:5px 10px}
+header{border-bottom:1px solid var(--border);min-height:37px}
+strong,#status,#layers span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+strong{font-weight:500}
+#state,#count,#kind,footer{font-size:12px;color:var(--dim);white-space:nowrap}
+#kind,#count{margin-left:auto;text-transform:none;font-weight:400}
+.tools{margin-left:auto;gap:0;padding-inline:5px;border-inline:1px solid var(--border)}
+button,input,select,textarea{min-width:0;font:inherit;color:inherit;border:1px solid transparent}
+input,select,textarea{width:100%;padding:4px 7px;background:var(--vscode-input-background,#313131);color:var(--vscode-input-foreground,var(--fg));border-color:var(--vscode-input-border,transparent);border-radius:2px}
+textarea{resize:vertical;line-height:1.4}
+button{cursor:pointer;white-space:nowrap;background:none;border-radius:3px;padding:3px 6px}
+button:enabled:hover{background:var(--hover)}
+button:disabled{opacity:.65;cursor:default}
+#apply,#properties button{background:var(--vscode-button-background,#0078d4);color:var(--vscode-button-foreground,#fff);padding:4px 10px}
+#apply:hover,#properties button:hover{background:var(--vscode-button-hoverBackground,#026ec1)}
+:focus-visible{outline:1px solid var(--focus);outline-offset:-1px}
+#scale{width:48px;justify-content:center}
+[role=alert]{color:var(--vscode-editorWarning-foreground,#cca700);padding:7px 12px;overflow-wrap:anywhere}
+main{display:flex;min-height:0;flex:1}
+section{flex:1;overflow:auto;padding:24px;background:var(--vscode-editorGroup-emptyBackground,var(--bg))}
+#sheet{margin:auto;overflow:clip;box-shadow:0 2px 12px #0006;background:white}
+#sheet>div{transform-origin:0 0;color:black;font:14px/1.15 Arial,sans-serif;overflow:hidden}
+#sheet [data-index]{min-width:0;min-height:0;position:relative}
+#sheet [data-index]:hover:not(:has(:hover)){outline:2px solid #3794ff;outline-offset:-2px;cursor:pointer}
+#sheet .selected{outline:3px solid #168bff;outline-offset:-2px;background-color:#168bff21}
+.missing{background:#8883;color:#888;outline:1px dashed #888}
+aside{background:var(--panel);width:clamp(280px,26vw,360px);border-left:1px solid var(--border);display:flex;flex-direction:column}
+.bar{border-block:1px solid var(--border);padding:6px 12px;letter-spacing:.2px;font-size:11px;text-transform:uppercase;font-weight:600;background:var(--vscode-sideBarSectionHeader-background,transparent)}
+.bar:first-child{border-top:0}
+#search{width:calc(100% - 20px);margin:8px 10px}
+#layers{height:33%;overflow:auto}
+#layers button{width:100%;border-radius:0;gap:8px;padding:3px 12px}
+#layers .codicon{color:var(--vscode-symbolIcon-stringForeground,#75beff);font-size:14px}
+#layers button.selected{background:var(--selected);color:var(--vscode-list-activeSelectionForeground,#fff)}
+#properties{padding:12px;overflow:auto;flex:1;line-height:1.45}
+label{display:grid;gap:3px;margin-bottom:10px;overflow-wrap:anywhere}
+#properties button{margin-bottom:12px}
+footer{border-top:1px solid var(--border);gap:18px}
+@media(max-width:760px){
+ header{flex-wrap:wrap}
+ main{flex-direction:column}
+ aside{height:42vh;width:100%;display:grid;grid-template-columns:40% 60%;grid-template-rows:auto auto minmax(0,1fr)}
+ #layers{height:auto;grid-area:3/1}
+ .bar:nth-of-type(3){grid-area:1/2}
+ #properties{grid-area:2/2/4/3;border-left:1px solid var(--border)}
+}

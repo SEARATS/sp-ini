@@ -80,6 +80,12 @@
     },
     "customEditors": [
       {
+        "viewType": "seapower-ini.eventPage",
+        "displayName": "Sea Power Event Editor",
+        "selector": [{"filenamePattern":"*.xml"},{"filenamePattern":"*.xaml"}],
+        "priority": "option"
+      },
+      {
         "viewType": "seapower-ini.campaign",
         "displayName": "Sea Power Campaign Editor",
         "selector": [{"filenamePattern": "campaign.ini"}],
@@ -136,6 +142,7 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},
       {"command":"seapower-ini.openCampaign","title":"Open Campaign Editor","category":"Sea Power INI","icon":"$(type-hierarchy)"},
       {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
       {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
@@ -317,6 +324,7 @@
         }
       ],
       "editor/title": [
+        {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && activeCustomEditorId != seapower-ini.eventPage","group":"navigation@1"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && activeCustomEditorId != seapower-ini.campaign","group":"navigation@1"},
         { "command": "seapower-ini.codeMods", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@2" },
         { "command": "seapower-ini.missingRules", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@3" },
@@ -338,6 +346,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && !explorerResourceIsFolder","group":"navigation@1"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && !explorerResourceIsFolder","group":"navigation@1"},
         {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
