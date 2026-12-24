@@ -4,7 +4,8 @@ import {registerLocalMods} from "./local-mod-picker";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
-import {basename} from "node:path";
+import {basename,relative} from "node:path";
+import {contentChange,watchRoots} from "./content-files";
 import { precisionSetting } from "./export-precision";
 import { registerBlendExport } from "./blend-export-ui";
 import { registerHierarchy } from "./hierarchy-ui";
@@ -265,7 +266,7 @@ async function activate(context) {
     { documentSelector: [{ language: "seapower-ini", scheme: "file" }, { language: "seapower-ini", scheme: "untitled" },
         { language: "wavefront-obj", scheme: "file" }, {scheme:"file",pattern:"**/*.[mM][aA][tT]"}],
       markdown:{isTrusted:{enabledCommands:["seapower-ini.openFlightSection"]}},
-      initializationOptions: {...options(),flightHoverLink:true,previewCacheDirectory:vscode.Uri.joinPath(context.globalStorageUri,"entity-assets-v1").fsPath}, middleware: {
+      initializationOptions: {...options(),watchContent:true,flightHoverLink:true,previewCacheDirectory:vscode.Uri.joinPath(context.globalStorageUri,"entity-assets-v1").fsPath}, middleware: {
         async provideDocumentLinks(doc, token, next) {
           const links = await next(doc, token);
           for (const link of links || []) {
@@ -289,6 +290,62 @@ async function activate(context) {
           return result;
         }
       } });
+  let rebuildId=0;
+  let activeRebuilds=0;
+  const rebuild = async (changed?:string[],paintOnly=false) => {
+    // Overlapping rebuilds may represent several different change sets.
+    const selective=paintOnly && activeRebuilds===0;
+    activeRebuilds++;
+    const id=++rebuildId;
+    const result = await client.sendRequest("seapower/rebuild", { options: options(),changed,
+      folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) }).finally(()=>activeRebuilds--);
+    if (id===rebuildId) {
+      indexed.fire();
+      meshIndex.fire(selective ? changed.map(file=>vscode.Uri.file(file).toString()) : undefined);
+    }
+    return result;
+  };
+  const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
+  const watchers=new Map<string,vscode.FileSystemWatcher>();
+  let timer:ReturnType<typeof setTimeout>;
+  const queued=new Set<string>();
+  let full=false,paintOnly=true;
+  function schedule(root:string,uri:vscode.Uri,kind:"create"|"change"|"delete") {
+    const change=contentChange(relative(root,uri.fsPath),kind);
+    if (!change) return;
+    full ||= change==="tree";
+    paintOnly &&= change==="paint";
+    queued.add(uri.fsPath);
+    clearTimeout(timer);
+    timer=setTimeout(()=>{
+      const changed=full ? undefined : [...queued], selective=paintOnly;
+      queued.clear();
+      full=false;
+      paintOnly=true;
+      void rebuild(changed,selective).catch(error=>client.error("Rebuilding content index",error));
+    },500);
+  }
+  // String globs only receive workspace events. Bind to the same search roots
+  // the server resolved, including installs discovered from a loose INI.
+  context.subscriptions.push(client.onNotification("seapower/contentRoots",(paths:string[])=>{
+    const next=new Set(watchRoots(paths));
+    for (const [dir,watcher] of watchers) if (!next.has(dir)) {
+      watcher.dispose();
+      watchers.delete(dir);
+    }
+    for (const dir of next) {
+      if (watchers.has(dir)) continue;
+      const watcher=vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(vscode.Uri.file(dir),"**/*"));
+      watcher.onDidCreate(uri=>schedule(dir,uri,"create"));
+      watcher.onDidChange(uri=>schedule(dir,uri,"change"));
+      watcher.onDidDelete(uri=>schedule(dir,uri,"delete"));
+      watchers.set(dir,watcher);
+    }
+  }),{dispose(){
+    clearTimeout(timer);
+    for (const watcher of watchers.values()) watcher.dispose();
+    watchers.clear();
+  }});
   await client.start();
   registerKitbashBrowser(context,(method,params,token)=>client.sendRequest(method,params,token),meshIndex.event,
     listener=>client.onNotification("seapower/thumbnailProgress",listener),
@@ -324,40 +381,6 @@ async function activate(context) {
       }
     }));
   context.subscriptions.push(registerObjFolding());
-  let rebuildId=0;
-  let activeRebuilds=0;
-  const rebuild = async (changed?:string[],paintOnly=false) => {
-    // Overlapping rebuilds may represent several different change sets.
-    const selective=paintOnly && activeRebuilds===0;
-    activeRebuilds++;
-    const id=++rebuildId;
-    const result = await client.sendRequest("seapower/rebuild", { options: options(),changed,
-      folders: (vscode.workspace.workspaceFolders || []).map(f => ({ uri: f.uri.toString() })) }).finally(()=>activeRebuilds--);
-    if (id===rebuildId) {
-      indexed.fire();
-      meshIndex.fire(selective ? changed.map(file=>vscode.Uri.file(file).toString()) : undefined);
-    }
-    return result;
-  };
-  const update = () => rebuild().catch(error => client.error("Rebuilding content index", error));
-  const textures = ["[pP][nN][gG]","[jJ][pP][gG]","[jJ][pP][eE][gG]","[tT][gG][aA]","[dD][dD][sS]"];
-  const watcher = vscode.workspace.createFileSystemWatcher("**/*.{[dD][lL][lL],[iI][nN][iI]," + textures.map(ext=>ext+".meta").join(",") + "}");
-  const vesselNames = vscode.workspace.createFileSystemWatcher("**/language_*/{vessel_names,vessel_names/*}.[jJ][sS][oO][nN]");
-  const assets = vscode.workspace.createFileSystemWatcher("**/*.{[oO][bB][jJ],[fF][bB][xX],[bB][lL][eE][nN][dD],[mM][aA][tT],[mM][tT][lL]," + textures.join(",") + "}");
-  let timer;
-  const queued=new Set<string>();
-  let paintOnly=true;
-  const schedule = (uri:vscode.Uri,inPlace=false) => {
-    paintOnly &&= inPlace && /\.(png|jpe?g|tga|dds|mat|mtl)$/i.test(uri.fsPath);
-    queued.add(uri.fsPath);
-    clearTimeout(timer);
-    timer = setTimeout(()=>{
-      const changed=[...queued];
-      queued.clear();
-      const selective=paintOnly;paintOnly=true;
-      void rebuild(changed,selective).catch(error=>client.error("Rebuilding content index",error));
-    }, 500);
-  };
   context.subscriptions.push(
     vscode.commands.registerCommand("seapower-ini.analyze", async () => {
       const workspace = (vscode.workspace.workspaceFolders || []).filter(f => f.uri.scheme === "file");
@@ -374,10 +397,6 @@ async function activate(context) {
         } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
       });
     }),
-    watcher, watcher.onDidCreate(schedule), watcher.onDidChange(schedule), watcher.onDidDelete(schedule),
-    vesselNames, vesselNames.onDidCreate(schedule), vesselNames.onDidChange(schedule), vesselNames.onDidDelete(schedule),
-    assets, assets.onDidCreate(schedule), assets.onDidChange(uri=>schedule(uri,true)), assets.onDidDelete(schedule),
-    { dispose: () => clearTimeout(timer) },
     vscode.commands.registerCommand("seapower-ini.referencePreviews", async () => {
       if (!vscode.workspace.workspaceFolders?.length) {
         await vscode.window.showInformationMessage("Open a mod folder to configure its reference previews.");
