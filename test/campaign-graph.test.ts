@@ -1,0 +1,204 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {parse} from "../src/ini";
+import {graphData,graphEdit,type GraphAction,type NewEntry} from "../src/campaign-graph";
+import {layout,cardWidth,cardHeight} from "../src/campaign-layout";
+
+const campaign=`[Campaign]
+Type=Linear
+[Language_en]
+Name=Breakout
+[Missions]
+NumberOfMissions=4 ; include both events
+[Mission1]
+Type=Mission
+MissionFile=campaigns/trial/missions/First.ini
+Name_en=Landing
+IsUnlocked=True
+[Mission2]
+Type=FreeEvent
+Name_en=News
+FilePath_de=campaigns/trial/news.xml
+Parents=1   # preserve
+UnlockByVariableAND=Port,IsTrue
+[Mission3]
+Type=NewspaperEvent
+Parents=1
+[Mission4]
+Type=Mission
+MissionFile=campaigns/trial/missions/Last.ini
+Parents=2, 3
+UnlockVariablesMission=1`;
+
+function apply(text:string,action:GraphAction) {
+  const doc=parse(text),eol=text.includes("\r\n") ? "\r\n" : "\n";
+  for (const p of graphEdit(doc,action,eol,"campaigns/trial").reverse()) {
+    const row=doc.lines[p.line].slice(0,p.start)+p.text+doc.lines[p.endLine].slice(p.end);
+    doc.lines.splice(p.line,p.endLine-p.line+1,row);
+  }
+  return doc.lines.join(eol);
+}
+test("campaign layout shows forks, joins, events and conditions without turning snapshots into prerequisites",()=>{
+  const {entries,title}=graphData(parse(campaign));
+  assert.equal(title,"Breakout");
+  assert.equal(entries[1].file,"campaigns/trial/news.xml");
+  assert.deepEqual(entries[1].conditions,["Port = True"]);
+  assert.deepEqual(entries[3].required,[2,3]);
+  const {positions,edges}=layout(entries);
+  assert.equal(edges.length,4);
+  assert.equal(positions.get(2).y,positions.get(3).y);
+  assert.ok(positions.get(3).x-positions.get(2).x>cardWidth);
+  for (const {from,to} of edges) assert.ok(positions.get(from).y+cardHeight<positions.get(to).y);
+});
+
+test("JSON conditions stay distinct and take part in cycle detection",()=>{
+  const text=campaign.replace("Parents=2, 3",'Parents=3\nUnlockConditionsJSON={"completedMissions":[2,3],"persistentEquals":[{"key":"Flag","value":"True"}]}');
+  const {entries}=graphData(parse(text));
+  assert.deepEqual(entries[3].required,[3,2]);
+  assert.ok(entries[3].conditions.includes("Flag = True"));
+  assert.deepEqual(layout(entries).edges.filter(e=>e.conditional).map(e=>[e.from,e.to]),[[2,4]]);
+  assert.throws(()=>apply(text,{kind:"connect",id:2,parent:4}),/cycle/);
+  assert.throws(()=>apply(text,{kind:"disconnect",id:4,parent:2}),/not found/);
+});
+
+test("connecting and disconnecting edit only the Parents field and preserve inline comments and CRLF",()=>{
+  const source=campaign.replaceAll("\n","\r\n");
+  const next=apply(source,{kind:"connect",id:2,parent:3});
+  assert.equal(next,source.replace("Parents=1   #","Parents=1,3   #"));
+  assert.equal(apply(next,{kind:"disconnect",id:2,parent:3}),source);
+  const free=apply(source,{kind:"disconnect",id:2,parent:1});
+  assert.equal(free,source.replace("Parents=1   #","   #"));
+  const reconnect=apply(free,{kind:"connect",id:2,parent:1});
+  assert.deepEqual(graphData(parse(reconnect)).entries[1].parents,[1]);
+  assert.throws(()=>apply(source,{kind:"connect",id:1,parent:4}),/cycle/);
+  assert.throws(()=>apply(source,{kind:"connect",id:1,parent:1}),/cycle/);
+  assert.throws(()=>apply(source,{kind:"connect",id:2,parent:1}),/already linked/);
+  assert.throws(()=>apply(source,{kind:"connect",id:2,parent:9}),/not found/);
+});
+
+test("result and unlocked controls validate the new value and preserve other fields",()=>{
+  const text=apply(campaign,{kind:"IsUnlocked",id:1,value:"False"});
+  assert.equal(text,campaign.replace("IsUnlocked=True","IsUnlocked=False"));
+  assert.match(apply(text,{kind:"RequiredResult",id:4,value:"Victory"}),/RequiredResult=Victory$/);
+  assert.throws(()=>apply(text,{kind:"RequiredResult",id:4,value:"Win\nBad=True"}),/Invalid/);
+});
+const nextEntry:NewEntry={kind:"append",type:"Mission",name:"Fifth mission",file:"campaigns/trial/missions/5.ini",
+  result:"Victory",parents:[2,4],unlocked:false};
+
+test("the new entry form creates forks and joins, updating the count and retaining comments",()=>{
+  const next=apply(campaign,nextEntry);
+  assert.match(next,/NumberOfMissions=5 ; include both events/);
+  assert.match(next,/Name_en=Fifth mission\nMissionFile=campaigns\/trial\/missions\/5.ini\nRequiredResult=Victory/);
+  const last=graphData(parse(next)).entries.at(-1);
+  assert.deepEqual(last.parents,[2,4]);
+  assert.equal(last.unlocked,false);
+  const root=apply(next,{...nextEntry,type:"FreeEvent",file:"campaigns/trial/art/Opening.xml",parents:[],unlocked:true});
+  assert.match(root,/AssetsPath_en=campaigns\/trial\/art\nFilePath_en=campaigns\/trial\/art\/Opening.xml/);
+  assert.ok(graphData(parse(root)).entries.at(-1).unlocked);
+});
+
+test("a newspaper can start a blank campaign without any external file",()=>{
+  const text=apply("",{kind:"append",type:"NewspaperEvent",name:"The news",parents:[],unlocked:true,
+    headline:"Convoy reaches port",body:"All ships accounted for."});
+  assert.match(text,/Base=campaigns\/trial\/campaign.ini/);
+  assert.match(text,/NewspaperArticle1Headline_en=Convoy reaches port/);
+  assert.doesNotMatch(text,/FilePath_en|MissionFile|Parents=/);
+  assert.ok(graphData(parse(text)).canAppend);
+  assert.match(apply(text,{...nextEntry,parents:[1]}),/NumberOfMissions=2/);
+});
+
+test("a bad form cannot corrupt the campaign or add an impossible dependency",()=>{
+  for (const fields of [{file:"campaigns/trial/file#bad.ini"},{file:"campaigns/trial/../bad.ini"},
+    {file:"campaigns/trial/page.xml"},{name:"New\n[Bad]"},{name:" "},{name:"Bad ; comment"},{parents:[1,1]},
+    {parents:[5]},{result:"Win"}]) assert.throws(()=>apply(campaign,{...nextEntry,...fields}));
+  assert.throws(()=>apply(campaign.replace("Missions=4","Missions=3"),nextEntry),/number/);
+});
+
+test("malformed graphs remain visible without silently rewriting partial or ambiguous data",()=>{
+  const bad=campaign.replace("Parents=2, 3","Parents=2, 3, 4, 7");
+  const {entries}=graphData(parse(bad));
+  assert.equal(layout(entries).edges.filter(e=>e.cycle).length,1);
+  assert.ok(entries[3].warnings.some(w=>w.includes("Mission7")));
+  assert.ok(!apply(bad,{kind:"disconnect",id:4,parent:7}).includes("4, 7"));
+  for (const text of [campaign+"\n[Mission2]","#!extend campaigns/trial/campaign.ini\n"+campaign])
+    assert.throws(()=>apply(text,{kind:"disconnect",id:2,parent:1}));
+  assert.throws(()=>apply(campaign.replace("Parents=2, 3","Parents=2|3"),{kind:"connect",id:4,parent:1}),/Parents/);
+});
+
+test("shorter parallel branches land at the join without wrapping around the graph",()=>{
+  const {entries}=graphData(parse(campaign.replace("Parents=2, 3","Parents=2")+
+    "\n[Mission5]\nType=NewspaperEvent\nParents=3,4"));
+  const {positions,edges}=layout(entries);
+  assert.equal(positions.get(4).x,positions.get(2).x);
+  const direct=edges.find(edge=>edge.from===3 && edge.to===5);
+  assert.ok(!direct.path.includes("v20 H"));
+});
+
+
+test("update only submitted fields, preserving localized content, JSON and inline comments",()=>{
+  const text=campaign.replace("Name_en=Landing","Name_en = Landing  ; keep\nName_fr=Arrivée")
+    .replace("Parents=2, 3",'Parents=2, 3\nUnlockConditionsJSON={"completedMissions":[2]}');
+  const next=apply(text,{kind:"update",id:1,changes:{name:"Approach",result:"Victory",unlocked:false,
+    description:"Arrive at dawn",file:"campaigns/trial/missions/Approach.ini",specialNote:"Bring escorts."}});
+  assert.match(next,/Name_en = Approach  ; keep\nName_fr=Arrivée/);
+  assert.ok(next.endsWith(text.slice(text.indexOf("[Mission2]"))));
+  const first=graphData(parse(next)).entries[0];
+  assert.equal(first.specialNote,"Bring escorts.");
+  assert.equal(first.description,"Arrive at dawn");
+  assert.equal(first.unlocked,false);
+  assert.equal(first.result,"Victory");
+  assert.equal(first.file,"campaigns/trial/missions/Approach.ini");
+  const cleared=apply(next,{kind:"update",id:1,changes:{specialNote:""}});
+  assert.doesNotMatch(cleared,/MissionSpecialNote_en/);
+  assert.equal(apply(text,{kind:"update",id:2,changes:{name:"Event"}}),text.replace("Name_en=News","Name_en=Event"));
+});
+
+test("author notes survive CRLF, section-like text and edits, and can be removed cleanly",()=>{
+  const source=campaign.replace("[Mission1]","[Mission1] # existing\n; user comment").replaceAll("\n","\r\n");
+  const note="First pass\n\n[Mission9]\n#!extend something\nParents=8 ; # //";
+  const noted=apply(source,{kind:"update",id:1,changes:{note}});
+  assert.equal(graphData(parse(noted)).entries[0].note,note);
+  assert.equal(graphData(parse(noted)).entries.length,4);
+  assert.doesNotMatch(noted,/(?<!\r)\n/);
+  const revised=apply(noted,{kind:"update",id:1,changes:{note:"New",unlocked:false}});
+  assert.equal(apply(revised,{kind:"update",id:1,changes:{note:""}}),source.replace("IsUnlocked=True","IsUnlocked=False"));
+  const created=apply(campaign,{...nextEntry,note,specialNote:"Shown to players"});
+  const last=graphData(parse(created)).entries.at(-1);
+  assert.equal(last.note,note);
+  assert.equal(last.specialNote,"Shown to players");
+});
+
+test("editing events preserves custom asset folders and leaves unrelated articles alone",()=>{
+  const source=campaign.replace("FilePath_de=","AssetsPath_en=campaigns/trial/custom\nFilePath_de=")
+    .replace("Type=NewspaperEvent","Type=NewspaperEvent\nNewspaperArticle2Headline_en=More");
+  const story=apply(source,{kind:"update",id:2,changes:{file:"campaigns/trial/page.xaml",parents:[]}});
+  assert.match(story,/AssetsPath_en=campaigns\/trial\/custom\nFilePath_de=/);
+  assert.match(story,/FilePath_en=campaigns\/trial\/page.xaml/);
+  assert.match(story,/   # preserve/);
+  const news=apply(story,{kind:"update",id:3,changes:{headline:"Dispatch",body:"At sea",parents:[1,2]}});
+  const third=graphData(parse(news)).entries[2];
+  assert.equal(third.headline,"Dispatch");
+  assert.equal(third.body,"At sea");
+  assert.deepEqual(third.parents,[1,2]);
+  assert.match(news,/NewspaperArticle2Headline_en=More/);
+});
+
+test("form edits cannot introduce cycles, bad values or ambiguous replacements",()=>{
+  for (const changes of [{parents:[4]},{parents:[1]},{parents:[12]},{name:"x\n[Mission1]"},
+    {specialNote:"Bad\nParents=3"},{file:"../test.ini"},{result:"Win"}])
+    assert.throws(()=>apply(campaign,{kind:"update",id:1,changes}));
+  assert.throws(()=>apply(campaign.replace("Name_en=Landing","Name_en=Landing\nname_EN=Other"),
+    {kind:"update",id:1,changes:{name:"Edit"}}),/duplicate/);
+});
+
+test("extra node details move the next row and keep connectors on each card edge",()=>{
+  const {entries}=graphData(parse(campaign));
+  const {positions,edges,height}=layout(entries,n=>cardHeight+(n.id===2 ? 76 : 0));
+  assert.equal(height,layout(entries).height+76);
+  assert.equal(positions.get(2).y,positions.get(3).y);
+  for (const edge of edges) {
+    const start=positions.get(edge.from),end=positions.get(edge.to);
+    assert.ok(start.y+start.height<end.y);
+    assert.ok(edge.path.startsWith("M"+(start.x+cardWidth/2)+" "+(start.y+start.height)+" "));
+  }
+});

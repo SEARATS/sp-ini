@@ -84,6 +84,10 @@ export const run = async () => {
   const battle=await vscode.commands.executeCommand<vscode.Location[]>("vscode.executeDefinitionProvider",campaign,new vscode.Position(10,20));
   assert.equal(battle[0]?.uri.fsPath,mission.fsPath);
   assert.equal(sequence.version,1);
+  await vscode.commands.executeCommand("seapower-ini.openCampaign",campaign);
+  await waitFor(()=>vscode.window.tabGroups.all.some(g=>g.tabs.some(t=>t.input instanceof vscode.TabInputCustom &&
+    t.input.viewType==="seapower-ini.campaign" && t.input.uri.path===campaign.path)));
+  await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
   // The installed mod is outside the workspace. Simulate an external modeller,
   // including a previously missing directory, object edits and a rename.
   const game=path.resolve(root.fsPath,"../steamapps/common/Sea Power");

@@ -1,0 +1,252 @@
+import {field,parse,sectionDetail,type IniSection} from "./ini";
+import {campaignOptions,isLinearCampaign} from "./campaign-fields";
+
+type Doc=ReturnType<typeof parse>;
+export interface MissionNode {
+  id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
+  englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
+  unlocked:boolean; result:string; conditions:string[]; warnings:string[];
+}
+export interface CampaignGraph {
+  title:string; entries:MissionNode[]; notice:string; canAppend:boolean;
+}
+interface EntryValues {
+  type:"Mission"|"FreeEvent"|"NewspaperEvent";name:string;
+  description?:string;note?:string;specialNote?:string;
+  file?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
+}
+export type NewEntry=EntryValues & {kind:"append"};
+export type UpdateEntry={kind:"update";id:number;changes:Partial<Omit<EntryValues,"type">>};
+export type GraphAction=
+  | {kind:"connect"|"disconnect";id:number;parent:number}
+  | {kind:"IsUnlocked"|"RequiredResult";id:number;value:string}
+  | NewEntry | UpdateEntry;
+
+// Only the tagged comment block directly below the header belongs to the editor.
+const prefix="# @note ";
+function notes(doc:Doc,s:IniSection) {
+  const lines:string[]=[];
+  for (let i=s.line+1;i<doc.lines.length;i++) {
+    const line=doc.lines[i];
+    if (line!==prefix.trimEnd() && !line.startsWith(prefix)) break;
+    lines.push(line.slice(prefix.length));
+  }
+  return lines;
+}
+function noteLines(note:string) {
+  return note?.trim() ? note.trim().split(/\r\n?|\n/).map(line=>(prefix+line).trimEnd()) : [];
+}
+
+// Keep JSON conditions separate from editable Parents. A mission can be in both.
+function unlockRules(s:IniSection,parents:number[]) {
+  const required=new Set(parents),conditions:string[]=[],warnings:string[]=[];
+  for (const k of s.keys) {
+    if (!k.value) continue;
+    const gate=/^unlockbyvariable(and|or)$/i.exec(k.name);
+    if (gate) {
+      const terms=k.value.split("|").map(test=>{
+        const [variable,op,arg]=test.split(",");
+        if (op==="IsTrue" || op==="IsFalse") return variable+" = "+(op==="IsTrue" ? "True" : "False");
+        if (op==="StringEqual" || op==="NumberEqual") return variable+" = "+arg;
+        return test;
+      });
+      conditions.push(terms.join(" "+gate[1].toUpperCase()+" "));
+    } else if (/^unlockvariablesmission$/i.test(k.name)) conditions.push("Variables from #"+k.value);
+    else if (/^unlockconditionsjson$/i.test(k.name)) {
+      try {
+        const rules=JSON.parse(k.value);
+        for (const id of rules.completedMissions ?? []) if (Number.isSafeInteger(id) && id>0) {
+          required.add(id);
+          conditions.push("Completed #"+id+" (JSON)");
+        }
+        for (const pair of rules.persistentEquals ?? []) conditions.push(pair.key+" = "+pair.value);
+        if (Object.keys(rules).some(key=>!["completedMissions","persistentEquals"].includes(key))) conditions.push(k.value);
+      } catch {warnings.push("Invalid UnlockConditionsJSON");}
+    }
+  }
+  return {conditions,required:[...required],warnings};
+}
+
+const section=(doc:Doc,name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name);
+const value=(s:IniSection,key:string)=>field(s,key)?.value ?? "";
+export function graphData(doc:Doc):CampaignGraph {
+  const title=value(section(doc,"language_en"),"name") ||
+    value(doc.sections.find(s=>/^language_/i.test(s.name)),"name") || "Linear campaign";
+  const entries:MissionNode[]=[],byId=new Map<number,MissionNode>();
+  let notice="";
+  if (!isLinearCampaign("campaign.ini",doc)) notice="Open a linear campaign.ini to view its missions.";
+  else if (doc.modifiers.length) notice="This file uses INI directives. Only local entries are shown. Edit links in the source.";
+  for (const s of doc.sections) {
+    const match=/^mission([1-9]\d*)$/i.exec(s.name);
+    if (!match) continue;
+    const id=Number(match[1]),first=byId.get(id);
+    if (first) {
+      first.warnings.push("Duplicate section on line "+(s.line+1));
+      notice="Duplicate mission numbers. Showing the first definition of each. Resolve duplicates in the source to edit.";
+      continue;
+    }
+    const type=value(s,"type"),raw=value(s,"parents");
+    const file=type==="Mission" ? value(s,"missionfile") :
+      value(s,"filepath_en") || s.keys.find(k=>/^filepath_/i.test(k.name))?.value || "";
+    const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
+    const node:MissionNode={id,line:s.line,type,file,parents,...unlockRules(s,parents),
+      englishName:value(s,"name_en"),englishFile:value(s,type==="Mission" ? "missionfile" : "filepath_en"),
+      headline:value(s,"newspaperarticle1headline_en"),body:value(s,"newspaperarticle1body_en"),
+      description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
+      name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
+      result:value(s,"requiredresult"),unlocked:/^true$/i.test(value(s,"isunlocked"))};
+    if (raw && !/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(raw)) node.warnings.push("Invalid Parents list");
+    if (!file && (type==="Mission" || type==="FreeEvent")) node.warnings.push("Missing "+(type==="Mission" ? "MissionFile" : "event page"));
+    byId.set(id,node);
+    entries.push(node);
+  }
+  entries.sort((a,b)=>a.id-b.id);
+  for (const n of entries) for (const p of n.required)
+    if (!byId.has(p)) n.warnings.push("Missing Mission"+p);
+  const counts=section(doc,"missions")?.keys.filter(k=>/^numberofmissions$/i.test(k.name));
+  const blank=doc.lines.every(line=>!line.trim());
+  const canAppend=blank || (!notice && counts?.length===1 && /^\d+$/.test(counts[0].value) &&
+    Number(counts[0].value)===entries.length && entries.every((n,i)=>n.id===i+1));
+  return {title,entries,notice,canAppend};
+}
+
+function singleLine(raw:string,label:string) {
+  const text=raw?.trim();
+  if (!text || /[\r\n]/.test(raw) || parse("Key="+text).entries[0]?.value!==text)
+    throw Error("Enter a single-line "+label+" without INI comment markers.");
+  return text;
+}
+
+function checkCycle(entries:MissionNode[],target:number,parents:number[]) {
+  const byId=new Map(entries.map(n=>[n.id,n])),seen=new Set<number>(),stack=[...parents];
+  while (stack.length) {
+    const id=stack.pop();
+    if (id===target) throw Error("That link would create a prerequisite cycle.");
+    if (seen.has(id)) continue;
+    seen.add(id);
+    stack.push(...byId.get(id)?.required ?? []);
+  }
+}
+
+// Share validation across the two forms. Omitted fields are left byte-for-byte intact.
+function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],node?:MissionNode) {
+  const fields=new Map<string,string>();
+  if (!campaignOptions.campaignEntry.includes(type)) throw Error("Invalid campaign entry.");
+  const text=(key:string,raw:string,label:string,required=false)=>{
+    if (raw===undefined && (node || !required)) return;
+    fields.set(key,raw || required ? singleLine(raw,label) : "");
+  };
+  text("Name_en",input.name,"name",true);
+  text("Description_en",input.description,"description");
+  if (type==="NewspaperEvent") {
+    text("NewspaperArticle1Headline_en",input.headline,"headline",true);
+    text("NewspaperArticle1Body_en",input.body,"article");
+  } else if (!node || input.file!==undefined) {
+    const file=singleLine(input.file,"path").replaceAll("\\","/");
+    if (!/^campaigns\/[^/]+\/[^,|]+$/i.test(file) || file.split("/").some(part=>!part || part===".." || part==="."))
+      throw Error("Use a file path under campaigns/ without commas or pipes.");
+    if (type==="Mission") {
+      if (!/\.ini$/i.test(file) || /\/campaign\.ini$/i.test(file)) throw Error("Choose a mission INI.");
+      fields.set("MissionFile",file);
+    } else {
+      if (!/\.x(?:a)?ml$/i.test(file)) throw Error("Choose an XML or XAML page.");
+      if (!node) fields.set("AssetsPath_en",file.slice(0,file.lastIndexOf("/")));
+      fields.set("FilePath_en",file);
+    }
+  }
+  if (type==="Mission") {
+    if (input.result!==undefined) {
+      if (!campaignOptions.campaignResult.includes(input.result)) throw Error("Invalid mission result.");
+      fields.set("RequiredResult",input.result);
+    }
+    text("MissionSpecialNote_en",input.specialNote,"mission note");
+  }
+  if (!node || input.unlocked!==undefined) {
+    if (typeof input.unlocked!=="boolean") throw Error("Invalid campaign entry.");
+    fields.set("IsUnlocked",input.unlocked ? "True" : "False");
+  }
+  if (!node) fields.set("IsComplete","False");
+  const {parents}=input;
+  if (!node || parents!==undefined) {
+    if (node?.warnings.includes("Invalid Parents list")) throw Error("Fix the Parents list in the INI first.");
+    if (!Array.isArray(parents) || new Set(parents).size!==parents.length || parents.some(id=>!entries.some(n=>n.id===id)))
+      throw Error("Choose distinct prerequisites from this campaign.");
+    if (node) checkCycle(entries,node.id,parents);
+    fields.set("Parents",parents.join(","));
+  }
+  return fields;
+}
+
+export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string) {
+  const {entries,notice,canAppend}=graphData(doc);
+  if (notice) throw Error(notice);
+  const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
+  if (action.kind==="append") {
+    if (!canAppend) throw Error("Check [Missions] and the entry numbers before adding a mission.");
+    const fields=entryFields(action.type,action,entries);
+    const lines=["[Mission"+(entries.length+1)+"]",...noteLines(action.note),"Type="+action.type];
+    for (const [key,val] of fields) if (val) lines.push(key+"="+val);
+    const count=field(section(doc,"missions"),"numberofmissions");
+    const end=doc.lines.length-1,col=doc.lines[end].length;
+    if (!count) {
+      const folder=singleLine(base,"campaign folder");
+      const header=["[File]","Base="+folder+"/campaign.ini","","[Campaign]","Type=Linear","Difficulty=2","DisplayFormat=Legacy","",
+        "[Language_en]","Name="+folder.split("/").pop(),"","[Missions]","NumberOfMissions=1",""];
+      return [replace(0,0,doc.lines[0].length,[...header,...lines].join(eol)+eol)];
+    }
+    return [replace(count.line,count.valueStart,count.valueStart+count.value.length,String(entries.length+1)),
+      replace(end,col,col,(col ? eol : "")+eol+lines.join(eol)+eol)];
+  }
+  const node=entries.find(n=>n.id===action.id);
+  if (!node) throw Error("Mission not found.");
+  const s=doc.sections.find(s=>s.line===node.line);
+  if (action.kind==="update") {
+    const changes=action.changes,fields=entryFields(node.type,changes,entries,node);
+    const edits:ReturnType<typeof replace>[]=[],added:string[]=[];
+    for (const [key,val] of fields) {
+      const existing=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());
+      if (existing.length>1) throw Error("Resolve duplicate "+key+" keys in the INI first.");
+      const k=existing[0];
+      if (!k) {
+        if (val) added.push(key+"="+val);
+      } else if (k.value!==val) {
+        edits.push(replace(k.line,val ? k.valueStart : k.start,k.valueStart+k.value.length,val));
+      }
+    }
+    // A single replacement at the header keeps inserts disjoint from edited keys.
+    const old=notes(doc,s),end=s.line+old.length;
+    if (changes.note!==undefined || added.length) {
+      const lines=changes.note===undefined ? doc.lines.slice(s.line+1,end+1) : noteLines(changes.note);
+      lines.push(...added);
+      edits.push(replace(s.line,doc.lines[s.line].length,doc.lines[end].length,lines.length ? eol+lines.join(eol) : "",end));
+    }
+    return edits.sort((a,b)=>a.line-b.line);
+  }
+  const key=action.kind==="IsUnlocked" || action.kind==="RequiredResult" ? action.kind : "Parents";
+  const existing=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());
+  if (existing.length>1) throw Error("Resolve duplicate "+key+" keys in the INI first.");
+  const prior=existing[0];
+  let next:string;
+  if (action.kind==="connect" || action.kind==="disconnect") {
+    if (node.warnings.includes("Invalid Parents list")) throw Error("Fix the Parents list in the INI first.");
+    const {parent}=action;
+    if (action.kind==="connect") {
+      if (!entries.some(n=>n.id===parent)) throw Error("Parent not found.");
+      if (node.required.includes(parent)) throw Error("These entries are already linked.");
+      checkCycle(entries,node.id,[parent]);
+      next=[...node.parents,parent].join(",");
+    } else {
+      if (!node.parents.includes(parent)) throw Error("Link not found.");
+      next=node.parents.filter(id=>id!==parent).join(",");
+      // Leave trailing comments intact when removing the last parent.
+      if (!next) return [replace(prior.line,prior.start,prior.valueStart+prior.value.length,"")];
+    }
+  } else if (action.kind==="IsUnlocked" || action.kind==="RequiredResult") {
+    const valid=action.kind==="IsUnlocked" ? ["True","False"] : campaignOptions.campaignResult;
+    if (!valid.includes(action.value)) throw Error("Invalid "+key+".");
+    next=action.value;
+  } else throw Error("Unknown campaign change.");
+  if (prior) return [replace(prior.line,prior.valueStart,prior.valueStart+prior.value.length,next)];
+  const line=s.keys.at(-1)?.line ?? s.line,col=doc.lines[line].length;
+  return [replace(line,col,col,eol+key+"="+next)];
+}
