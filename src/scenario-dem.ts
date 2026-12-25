@@ -1,0 +1,95 @@
+import {readFile,stat} from "node:fs/promises";
+import {join} from "node:path";
+import {setImmediate} from "node:timers/promises";
+import {chunk,columns,rows,radius,width,type Grid,type TerrainPatch} from "./scenario-terrain";
+
+const size=2400,bytes=size*size*2;
+// The terrain files are raw LZ4 blocks followed by their little-endian
+// output length. Enforce a fixed size before allocating and during expansion.
+export async function expandDEM(src:Buffer,expected=bytes) {
+  const end=src.length-4;
+  const invalid=()=>{throw Error("Invalid Sea Power elevation block");};
+  if(end<1||src.readUInt32LE(end)!==expected)invalid();
+  const out=Buffer.alloc(expected);
+  let input=0,output=0,yieldAt=262144;
+  function length(n:number) {
+    if(n===15) {
+      let part:number;
+      do {
+        if(input>=end)invalid();
+        part=src[input++];n+=part;
+      } while(part===255);
+    }
+    return n;
+  }
+  while(input<end) {
+    const token=src[input++],literals=length(token>>4);
+    if(input+literals>end||output+literals>expected)invalid();
+    if(literals)src.copy(out,output,input,input+literals);
+    input+=literals;output+=literals;
+    if(input===end)break;
+    if(input+2>end)invalid();
+    const offset=src.readUInt16LE(input);input+=2;
+    const count=length(token&15)+4;
+    if(!offset||offset>output||output+count>expected)invalid();
+    // Overlapping matches can consume bytes written by this same run.
+    for(let i=0;i<count;i++,output++)out[output]=out[output-offset];
+    if(output>=yieldAt) {
+      await setImmediate(); // keep language server requests responsive
+      yieldAt=output+262144;
+    }
+  }
+  if(output!==expected)invalid();
+  return out;
+}
+
+export function tileAt(x:number,y:number) {
+  const column=((x%columns)+columns)%columns,row=Math.max(0,Math.min(rows-1,y));
+  const tile="y"+(1+Math.floor(row/size))+"x"+String(1+Math.floor(column/size)).padStart(2,"0");
+  return {tile,offset:2*((row%size)*size+column%size)};
+}
+
+async function readTile(dir:string,key:string) {
+  const name=join(dir,key);
+  const file=await stat(name+".lz4").catch(()=>undefined);
+  if(file) {
+    if(file.size>bytes+65536)throw Error("Invalid compressed DEM size");
+    return expandDEM(await readFile(name+".lz4"));
+  }
+  if((await stat(name+".raw")).size!==bytes)throw Error("Invalid raw DEM size");
+  return readFile(name+".raw");
+}
+
+// A viewport straddling a corner needs at most four 20° tiles. Share in-flight
+// reads between the inspector, hover and editor. Never persist terrain data.
+export class TerrainReader {
+  private tiles=new Map<string,Promise<Buffer>>();
+  constructor(private dir:string,private load=readTile) {}
+  private tile(key:string) {
+    let result=this.tiles.get(key);
+    if(result)this.tiles.delete(key);
+    else {
+      result=this.load(this.dir,key);
+      result.catch(()=>{if(this.tiles.get(key)===result)this.tiles.delete(key);});
+      if(this.tiles.size>=4)this.tiles.delete(this.tiles.keys().next().value);
+    }
+    this.tiles.set(key,result);
+    return result;
+  }
+  async patch({x,y}:Grid):Promise<TerrainPatch|undefined> {
+    if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>columns||y<0||y>rows||x%chunk||y%chunk)return;
+    const out=Buffer.alloc(width*width*2);
+    const windows=new Map<string,Promise<Buffer>>();
+    for(let row=0;row<width;row++) {
+      for(let col=0;col<width;) {
+        const {tile,offset}=tileAt(x-radius+col,y-radius+row);
+        const count=Math.min(width-col,size-(offset/2)%size);
+        if(!windows.has(tile))windows.set(tile,this.tile(tile));
+        const data=await windows.get(tile);
+        data.copy(out,2*(row*width+col),offset,offset+count*2);
+        col+=count;
+      }
+    }
+    return {x,y,heights:out.toString("base64")};
+  }
+}

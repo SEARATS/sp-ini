@@ -4,7 +4,7 @@ import {readFileSync} from "node:fs";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {Materials} from "../src/materials";
-import {isMaterialPreview} from "../src/visual-preview";
+import {isMaterialPreview,isScenarioPreview} from "../src/visual-preview";
 
 test("Visual Preview is the single entity and material editor, with Collider Fit still separate",()=>{
   const {customEditors,commands,menus}=JSON.parse(readFileSync("package.json","utf8")).contributes;
@@ -13,9 +13,17 @@ test("Visual Preview is the single entity and material editor, with Collider Fit
   assert.equal(preview.priority,"option");
   assert.deepEqual(preview.selector.map(s=>s.filenamePattern).sort(),["*.[iI][nN][iI]","*.[mM][aA][tT]"]);
   assert.ok(customEditors.some(e=>e.viewType==="seapower-ini.colliderFit"));
-  assert.ok(!customEditors.some(e=>/^seapower-ini\.(form|material|card)$/.test(e.viewType)));
+  assert.ok(!customEditors.some(e=>/^seapower-ini\.(form|material|card|scenario)$/.test(e.viewType)));
   assert.ok(!commands.some(c=>["seapower-ini.editForm","seapower-ini.promoteFormHeader"].includes(c.command)));
   assert.ok(!menus["editor/title"].some(c=>c.command==="seapower-ini.previewUnitCard"));
+});
+
+test("Visual Preview routes a real mission section independently of filename and folder",()=>{
+  assert.ok(isScenarioPreview("scratch.INI","\uFEFF[Mission] // description\n[Environment]"));
+  assert.ok(isScenarioPreview("test.ini","[Language_en]\nName=A\n[mission]"));
+  assert.ok(!isScenarioPreview("missions/notes.ini","# [Mission]\n[Models]\nName=[Mission]"));
+  assert.ok(!isScenarioPreview("campaign.ini","[Mission1]\nMissionFile=first.ini"));
+  assert.ok(!isScenarioPreview("thing.mat","[Mission]"));
 });
 
 test("Visual Preview recognizes material definitions without hijacking units or missions",()=>{

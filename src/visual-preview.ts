@@ -1,5 +1,10 @@
 import {field,parse,unitSection} from "./ini";
 
+export function isScenarioPreview(path:string,text:string):boolean {
+  return /\.ini$/i.test(path) && /\[\s*mission\s*\]/i.test(text) &&
+    parse(text).sections.some(s=>/^mission$/i.test(s.name));
+}
+
 // Only the document being opened determines the mode. A unit may reference
 // several materials and even have a submodel named "Textures".
 export function isMaterialPreview(path:string,text:string):boolean {

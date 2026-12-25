@@ -1,5 +1,5 @@
 import {registerEventEditor} from "./event-editor";
-import {registerScenarioEditor} from "./scenario-editor";
+import {registerScenarioActions} from "./scenario-editor";
 import {registerCampaignEditor} from "./campaign-editor";
 import {registerMcp} from "./mcp-provider";
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
@@ -252,8 +252,7 @@ async function activate(context) {
   registerBlendExport(context);
   const indexed = new vscode.EventEmitter<void>();
   context.subscriptions.push(
-    registerScenarioEditor(context,()=>client.sendRequest("seapower/scenarioCatalog",{locale:vscode.env.language}),indexed.event,
-      (params,token)=>client.sendRequest("seapower/entityPreview",params,token),()=>client.sendRequest("seapower/scenarioIcons")),
+    registerScenarioActions(),
     registerCampaignEditor(context,(params,token)=>client.sendRequest("seapower/campaignPreviews",params,token),indexed.event),
     registerEventEditor(context,options));
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();

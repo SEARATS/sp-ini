@@ -9,7 +9,7 @@ import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
 import {conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
 
-const view="seapower-ini.scenario",fix="seapower-ini.convertCoordinates";
+const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
 async function apply(doc:vscode.TextDocument,version:number,changes:Change[],remove?:string) {
   if(await campaignReadOnly(doc)) throw Error("This scenario is read-only. Make a local copy to edit it.");
@@ -93,9 +93,8 @@ function scenarioImages(doc:vscode.TextDocument,web:vscode.Webview,request:Scene
   }
   return {load,cancel,dispose(){for(const id of tasks.keys())cancel(id);}};
 }
-export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>,indexed:vscode.Event<void>,request:SceneRequest,icons:()=>Promise<unknown>) {
-  const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
-  const open=(uri?:vscode.Uri)=>vscode.commands.executeCommand("vscode.openWith",uri??vscode.window.activeTextEditor?.document.uri,view);
+export function registerScenarioActions() {
+  const open=(uri?:vscode.Uri)=>vscode.commands.executeCommand("vscode.openWith",uri??vscode.window.activeTextEditor?.document.uri,"seapower-ini.entity");
   return vscode.Disposable.from(
     vscode.commands.registerCommand("seapower-ini.openScenario",open),
     vscode.commands.registerCommand("seapower-ini.newScenario",async()=>{
@@ -130,61 +129,67 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
         action.command=command;
         return action;
       });
-    }},{providedCodeActionKinds:[vscode.CodeActionKind.QuickFix]}),
-    vscode.window.registerCustomEditorProvider(view,{
-      async resolveCustomTextEditor(doc,panel) {
-        const web=panel.webview;
-        const pictures=scenarioImages(doc,web,request);
-        web.options={enableScripts:true,localResourceRoots:[dist]};
-        const refresh=async(error="",focus?:string)=>{
-          const locked=await campaignReadOnly(doc);
-          await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus});
-        };
-        let applying=false;
-        const update=vscode.workspace.onDidChangeTextDocument(e=>{
-          if(!applying && e.document===doc && e.contentChanges.length) void refresh();
-        });
-        const config=vscode.workspace.onDidChangeConfiguration(e=>{
-          if(e.affectsConfiguration("files") || e.affectsConfiguration("seapowerIni")) void refresh();
-        });
-        let generation=0;
-        const names=()=>{
-          const id=++generation;
-          void catalog().then(data=>id===generation&&web.postMessage({catalog:data}),()=>undefined);
-          void icons().then(data=>id===generation&&web.postMessage({icons:data}),()=>undefined);
-        };
-        const reload=indexed(names);
-        const messages=web.onDidReceiveMessage(async msg=>{
-          if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
-          if(msg.type==="cancelUnitImage")return pictures.cancel(msg.ticket);
-          try {
-            if(msg.type==="ready") {
-              await refresh();
-              names();
-            } else if(msg.type==="source") {
-              const line=find(parse(doc.getText()),msg.section)?.line??0;
-              await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:doc.lineAt(line).range});
-            } else if(msg.type==="save") await doc.save();
-            else if(msg.type==="play") await play(doc,context);
-            else if(msg.type==="remove") {
-              applying=true;
-              await apply(doc,msg.version,[],msg.section);
-              await refresh("","Mission");
-            } else if(msg.type==="edit") {
-              applying=true;
-              await apply(doc,msg.version,msg.changes);
-              await refresh("",msg.focus);
-            }
-          } catch(e) {await refresh(e.message);}
-          finally {applying=false;}
-        });
-        panel.onDidDispose(()=>{generation++;messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
-        const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
-        web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
-        <meta name="viewport" content="width=device-width,initial-scale=1">
-        <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("scenario-viewer.css")}"></head>
-        <body><script nonce="${nonce}" src="${asset("scenario-viewer.js")}"></script></body></html>`;
+    }},{providedCodeActionKinds:[vscode.CodeActionKind.QuickFix]}));
+}
+
+export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewPanel,context:vscode.ExtensionContext,
+    indexed:vscode.Event<void>,request:SceneRequest,server:<T>(method:string,params:object,token?:vscode.CancellationToken)=>Promise<T>) {
+  const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
+  const web=panel.webview;
+  const pictures=scenarioImages(doc,web,request);
+  web.options={enableScripts:true,localResourceRoots:[dist]};
+  const refresh=async(error="",focus?:string)=>{
+    const locked=await campaignReadOnly(doc);
+    await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus});
+  };
+  let applying=false;
+  const update=vscode.workspace.onDidChangeTextDocument(e=>{
+    if(!applying && e.document===doc && e.contentChanges.length) void refresh();
+  });
+  const config=vscode.workspace.onDidChangeConfiguration(e=>{
+    if(e.affectsConfiguration("files") || e.affectsConfiguration("seapowerIni")) void refresh();
+  });
+  let generation=0;
+  const names=()=>{
+    const id=++generation;
+    void server("seapower/scenarioCatalog",{locale:vscode.env.language}).then(data=>id===generation&&web.postMessage({catalog:data}),()=>undefined);
+    void server("seapower/scenarioIcons",{}).then(data=>id===generation&&web.postMessage({icons:data}),()=>undefined);
+  };
+  const reload=indexed(names);
+  const messages=web.onDidReceiveMessage(async msg=>{
+    if(msg.type==="terrain"&&Number.isSafeInteger(msg.ticket)) {
+      const {ticket,x,y}=msg;
+      const patch=await server("seapower/scenarioTerrain",{x,y}).catch(()=>undefined);
+      return web.postMessage({type:"terrain",ticket,patch});
+    }
+    if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
+    if(msg.type==="cancelUnitImage")return pictures.cancel(msg.ticket);
+    try {
+      if(msg.type==="ready") {
+        await refresh();
+        names();
+      } else if(msg.type==="source") {
+        const line=find(parse(doc.getText()),msg.section)?.line??0;
+        await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:doc.lineAt(line).range});
+      } else if(msg.type==="save") await doc.save();
+      else if(msg.type==="play") await play(doc,context);
+      else if(msg.type==="remove") {
+        applying=true;
+        await apply(doc,msg.version,[],msg.section);
+        await refresh("","Mission");
+      } else if(msg.type==="edit") {
+        applying=true;
+        await apply(doc,msg.version,msg.changes);
+        await refresh("",msg.focus);
       }
-    }));
+    } catch(e) {await refresh(e.message);}
+    finally {applying=false;}
+  });
+  panel.onDidDispose(()=>{generation++;messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
+  const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
+  web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("scenario-viewer.css")}"></head>
+  <body><script nonce="${nonce}" src="${asset("scenario-viewer.js")}"></script></body></html>`;
 }
