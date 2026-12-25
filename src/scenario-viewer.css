@@ -45,6 +45,8 @@ nav small{display:inline-block;min-width:25px}
 nav button.active,nav button.active:hover:not(:disabled){background:var(--vscode-list-activeSelectionBackground,#04395e);color:var(--vscode-list-activeSelectionForeground,#fff)}
 nav button .codicon{float:right;color:var(--subtle)}
 h3{margin:0;overflow-wrap:anywhere;padding:12px}
+.unit-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;text-transform:none;font-size:13px;letter-spacing:normal}
+.unit-heading small{font-weight:400}
 canvas{width:100%;min-height:0;flex:1;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 canvas.over{cursor:pointer}
