@@ -1,3 +1,4 @@
+import {raster} from "./event-xml";
 import {stationeryPaths} from "./event-templates";
 import {posix} from "node:path";
 import type {CampaignResponse,EventLink} from "./campaign-events";
@@ -68,7 +69,6 @@ export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[])
     return campaignPath(normalize(raw),folder);
   };
   const lookup=(key:string)=>catalog.preferred(catalog.assets.get(key)??[])[0]?.file.uri;
-  const raster=/\.(?:png|jpe?g)$/i;
   const events=links.map(({id,file,assets,tile})=>{
     const path=relative(file),art=relative(tile);
     const page=path&&/\.x(?:a)?ml$/i.test(path)?lookup(path):undefined;

@@ -26,7 +26,7 @@ function json(value:unknown) {
   return JSON.stringify(value,(_,v)=>typeof v==="string" ?
     v.replace(/data:image\/[^\s)]+/gi,"[image omitted]").replace(/command:[^\s)]+/gi,"[command omitted]") : v);
 }
-function output(data:any,offset=0,limit=40) {
+function output(data:any,offset=0,limit=40,indexGeneration?:number) {
   if (data?.summary && Array.isArray(data.issues)) {
     return json({summary:data.summary,...JSON.parse(output(data.issues,offset,limit))});
   }
@@ -46,7 +46,7 @@ function output(data:any,offset=0,limit=40) {
     items.push(item);
   }
   const next=offset+items.length;
-  return json({total:data.length,offset,nextOffset:next<data.length ? next : null,items});
+  return json({indexGeneration,total:data.length,offset,nextOffset:next<data.length ? next : null,items});
 }
 // Fixed allowlist. No caller-selected RPC, arbitrary command, raw asset or workspace write.
 function tool(name:string,method:string,description:string,schema:z.ZodRawShape,list=true) {
@@ -57,7 +57,7 @@ function tool(name:string,method:string,description:string,schema:z.ZodRawShape,
     const args=input as Record<string,any>;
     session??=languageSession(root);
     const result=await session.call(method,args,extra.signal);
-    return {content:[{type:"text" as const,text:output(result,args.offset,args.limit)}]};
+    return {content:[{type:"text" as const,text:output(result,args.offset,args.limit,method==="seapower/kitLibrary"?session.generation:undefined)}]};
   });
 }
 tool("analyze_workspace","seapower/analyze","Check project INIs and material files. Returns a summary and paged issues. Start at offset zero to rescan.",{});
@@ -68,7 +68,7 @@ tool("validate_ini","seapower/iniDiagnostics","Report diagnostics with severity,
 tool("quick_fixes","textDocument/codeAction","Preview suggested fixes without applying them.",file);
 tool("document_symbols","textDocument/documentSymbol","Outline INI sections and keys.",file);
 tool("workspace_symbols","workspace/symbol","Search indexed project symbols.",search);
-tool("search_mesh_references","seapower/kitLibrary","Search declared donor meshes by name, section, material or donor. Metadata only.",search);
+tool("search_mesh_references","seapower/kitLibrary","Search donor mesh metadata by name, section, material or donor. New searches refresh on detected saves. Compare indexGeneration between pages. Use refresh_index if a change was missed.",search);
 tool("hover","textDocument/hover","Read documentation and context at a position.",position,false);
 tool("completions","textDocument/completion","Suggest valid keys and values at the cursor.",position);
 tool("signature_help","textDocument/signatureHelp","Describe the active value parameter.",position,false);
@@ -85,7 +85,7 @@ tool("format_preview","textDocument/formatting","Propose formatting edits withou
 tool("rename_preview","textDocument/rename","Propose a symbol rename without applying it.",{
   ...position,newName:z.string().min(1).max(150).regex(/^[^\\/\r\n\0]+$/)
 },false);
-tool("refresh_index","seapower/rebuild","Reindex saved project files after changes.",{},false);
+tool("refresh_index","seapower/rebuild","Refresh the language server's saved project index, including mesh search. Live editor previews use a separate VS Code session.",{},false);
 
 server.server.onclose=()=>{session?.close();session=undefined;};
 process.once("exit",()=>session?.close());

@@ -2,7 +2,7 @@ import type {MeshProfile} from "./kitbash-profile";
 import {bindMeshSystems,type MeshSystem} from "./kitbash-systems";
 import {createHash} from "node:crypto";
 import {posix as path} from "node:path";
-import {field,type parse} from "./ini";
+import {activeText,field,type parse} from "./ini";
 import type {CatalogFile} from "./catalog";
 import {modelResourcePath} from "./model-resource-path";
 import {entityParts,type EntityPart} from "./entity-model";
@@ -152,9 +152,14 @@ export function rawMesh(scope:string,mesh:string,file?:CatalogFile):KitPart {
 export function kitSections(parts:KitPart[],includeList=false,placements?:Map<string,string[]>,assembly?:HullAssembly) {
   const used=new Set<string>(["models","submodels","colliders"]),names:string[]=[];
   const sections=parts.map((part,i)=>{
+    for (const value of [part.mesh,part.folder,part.root,part.materialFolder,part.material,part.diffuse,part.specular,part.normal]) {
+      if (value && (/[\r\n]/.test(value) || activeText(value).trim()!==value))
+        throw Error("Invalid mesh reference. INI comments or whitespace would change the asset name: "+value);
+    }
     const base=part.mesh.split(/[\\/]/).at(-1).replace(/[^\p{L}\p{N}_.-]+/gu,"_") || "Mesh";
-    let name=base, suffix=2;
-    while (used.has(name.toLowerCase())) name=base+"_"+suffix++;
+    const label=base.startsWith("-") ? "Part_"+base : base;
+    let name=label, suffix=2;
+    while (used.has(name.toLowerCase())) name=label+"_"+suffix++;
     used.add(name.toLowerCase());
     const parent=assembly?.members[i].parent;
     names.push(name);

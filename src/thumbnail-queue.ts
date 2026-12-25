@@ -1,10 +1,11 @@
 import {thumbnailAffected} from "./thumbnail-dependencies";
-type Result={image?:string;dependencies?:string[]};
+type Result={error?:string;image?:string;dependencies?:string[]};
 
 export class ThumbnailQueue {
   readonly images=new Map<string,string>();
   readonly painted=new Map<string,boolean>();
   readonly failures=new Set<string>();
+  readonly paintErrors=new Map<string,string>();
   private files=new Map<string,string[]>();
   private inFlight=new Set<string>();
   private revision=0;
@@ -26,6 +27,7 @@ export class ThumbnailQueue {
   private remove(id:string) {
     this.images.delete(id);
     this.painted.delete(id);
+    this.paintErrors.delete(id);
     this.files.delete(id);
     this.evict(id);
   }
@@ -54,9 +56,14 @@ export class ThumbnailQueue {
   private async load(id:string,paint:boolean) {
     const revision=this.revision;
     try {
-      const result=await this.fetch(id,paint).catch(()=>({} as Result));
+      const fetch=()=>this.fetch(id,paint).catch(error=>({error:String(error)} as Result));
+      let result=await fetch();
+      if (paint && result?.error && revision===this.revision) result=await fetch();
       if (!result || revision!==this.revision) return;
-      if (paint) this.painted.set(id,!!result.image);
+      if (paint) {
+        this.painted.set(id,!!result.image);
+        if (result.error) this.paintErrors.set(id,result.error);
+      }
       if (result.image) {
         if (!this.images.has(id) && this.images.size>=384) this.remove(this.images.keys().next().value);
         this.images.set(id,result.image);

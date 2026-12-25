@@ -44,7 +44,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const preference="campaign.nodeDetails";
       let busy=false,disposed=false;
       let missions:string[]=[],events:EventLink[]=[];
-      let imageRoots="";
+      let imageRoots="",artRevision=0;
       let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
       function previews(delay=150) {
@@ -62,7 +62,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
             const url=(path:string)=>{
               const image=vscode.Uri.parse(path),root=vscode.Uri.joinPath(image,"..");
               roots.set(root.toString(),root);
-              return web.asWebviewUri(image).toString();
+              return web.asWebviewUri(image).with({query:"v="+artRevision}).toString();
             };
             const pages=await eventPreviews(result,readPage,url,cancelled);
             if(cancelled())return;
@@ -79,7 +79,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           }
         },delay);
       }
-      const refresh=indexed(()=>previews(0));
+      const refresh=indexed(()=>{artRevision++;previews(0);});
       function changed(doc:vscode.TextDocument) {
         const name=basename(doc.uri.path).toLowerCase();
         if([...missions,...events.map(e=>e.file)].some(file=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();

@@ -4,13 +4,12 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import {parse,field} from "./ini";
 import {roots,within,type SearchOptions} from "./roots";
-import {campaignResource,pageEdits,pageElements} from "./event-xml";
+import {campaignResource,pageEdits,pageElements,raster} from "./event-xml";
 import {campaignReadOnly} from "./campaign-editor";
 import {revealSourceDefinition} from "./source-navigation";
 
 const view="seapower-ini.eventPage";
 const page=/\.x(?:a)?ml$/i;
-const raster=/\.(?:png|jpe?g|webp|gif|bmp)$/i;
 
 async function pageResources(uri:vscode.Uri,options:SearchOptions) {
   const folder=path.dirname(uri.fsPath),match=/^(.*)[\\/]campaigns[\\/]([^\\/]+)[\\/]/i.exec(uri.fsPath);
@@ -67,7 +66,7 @@ async function pageResources(uri:vscode.Uri,options:SearchOptions) {
   return {files,search};
 }
 
-export function registerEventEditor(context:vscode.ExtensionContext,options:()=>SearchOptions) {
+export function registerEventEditor(context:vscode.ExtensionContext,options:()=>SearchOptions,indexed:vscode.Event<void>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.openEventPage",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -79,20 +78,32 @@ export function registerEventEditor(context:vscode.ExtensionContext,options:()=>
       if (revealSourceDefinition(document,panel)) return;
       const {uri}=document,web=panel.webview;
       if (uri.scheme!=="file" || !page.test(uri.path)) throw Error("Open a local event XML or XAML file.");
-      const {files,search}=await pageResources(uri,options());
-      const images=[...files].map(([key,file])=>[key,web.asWebviewUri(vscode.Uri.file(file)).toString()]);
-      const dirs=new Set([...files.values()].map(file=>path.dirname(file)));
-      web.options={enableScripts:true,localResourceRoots:[dist,...[...dirs].map(dir=>vscode.Uri.file(dir))]};
+      let images:string[][]=[],search:string[]=[],revision=0;
+      async function resources() {
+        const current=++revision;
+        const {files,search:roots}=await pageResources(uri,options());
+        if (current!==revision) return;
+        search=roots;
+        images=[...files].map(([key,file])=>[key,web.asWebviewUri(vscode.Uri.file(file)).with({query:"v="+current}).toString()]);
+        const dirs=new Set([...files.values()].map(file=>path.dirname(file)));
+        web.options={enableScripts:true,localResourceRoots:[dist,...[...dirs].map(dir=>vscode.Uri.file(dir))]};
+      }
+      await resources();
       let busy=false;
       async function update(error="",applied=false) {
         const locked=await campaignReadOnly(document);
         await web.postMessage({xml:document.getText(),name:path.basename(uri.path),version:document.version,images,locked,error,applied});
       }
+      const refresh=()=>resources().then(()=>update(),err=>update(err.message));
+      const reindex=indexed(()=>void refresh());
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
         if (e.document===document && e.contentChanges.length && !busy) void update();
       });
+      const saved=vscode.workspace.onDidSaveTextDocument(d=>{
+        if (path.basename(d.uri.path).toLowerCase()==="campaign.ini") void refresh();
+      });
       const config=vscode.workspace.onDidChangeConfiguration(e=>{
-        if (e.affectsConfiguration("files",uri) || e.affectsConfiguration("seapowerIni",uri)) void update();
+        if (e.affectsConfiguration("files",uri) || e.affectsConfiguration("seapowerIni",uri)) void refresh();
       });
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update();
@@ -131,7 +142,7 @@ export function registerEventEditor(context:vscode.ExtensionContext,options:()=>
         } catch (e) {await update(e.message);}
         finally {busy=false;}
       });
-      panel.onDidDispose(()=>{changes.dispose();config.dispose();messages.dispose();});
+      panel.onDidDispose(()=>{revision++;reindex.dispose();saved.dispose();changes.dispose();config.dispose();messages.dispose();});
       const nonce=randomUUID(),asset=(name:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,name));
       web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${web.cspSource}; style-src ${web.cspSource}; font-src ${web.cspSource}; script-src 'nonce-${nonce}';">

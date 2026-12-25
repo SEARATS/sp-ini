@@ -1,4 +1,4 @@
-import {imageKey,pageElements} from "./event-xml";
+import {imageKey,pageElements,raster} from "./event-xml";
 import type {MissionNode} from "./campaign-graph";
 import type {MissionPreview} from "./scenario-details";
 
@@ -28,7 +28,12 @@ export async function eventPreviews(result:CampaignResponse,read:(uri:string)=>P
         for(const element of pageElements(xml)) {
           for(const key of ["Source","ImageSource"]) {
             const span=element.fields.get(key);
-            if(span)keys.add(imageKey(xml.slice(span.start,span.end)).toLowerCase().replace(/\.(png|jpe?g)$/,""));
+            if(span) {
+              const source=xml.slice(span.start,span.end).replace(/&(amp|quot|apos|lt|gt|#\d+|#x[\da-f]+);/gi,(_,code)=>
+                code.startsWith("#") ? String.fromCodePoint(Number(code.slice(1).replace(/^x/i,"0x")))
+                  : ({amp:"&",quot:'"',apos:"'",lt:"<",gt:">"})[code]);
+              keys.add(imageKey(source).toLowerCase().replace(raster,""));
+            }
           }
         }
         pages.set(page,{xml,keys});

@@ -24,7 +24,7 @@ test("an open export panel rejects stale plans and recovers after model and side
     env:{clipboard:{writeText:text=>copies.push(text)}},
     window:{withProgress:(_,fn)=>fn({},{onCancellationRequested:noop}),showInformationMessage:noop,
       createWebviewPanel:()=>({webview,onDidDispose:f=>dispose=f})},
-    workspace:{fs:{readFile:uri=>readFile(uri.fsPath)},textDocuments:[],getConfiguration:()=>({get:()=>undefined}),
+    workspace:{asRelativePath:uri=>uri.fsPath,fs:{readFile:uri=>readFile(uri.fsPath)},textDocuments:[],getConfiguration:()=>({get:()=>undefined}),
       onDidChangeTextDocument:noop,onDidChangeConfiguration:noop,
       createFileSystemWatcher:()=>({...noop(),onDidChange:f=>events.change.push(f),onDidCreate:f=>events.create.push(f),onDidDelete:f=>events.delete.push(f)})}
   };

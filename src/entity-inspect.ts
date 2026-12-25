@@ -127,7 +127,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
       const owner = parts.get("object:"+name.toLowerCase());
       return owner && "group" in owner ? [owner.system ? name+" ("+owner.system+")" : name,...arcText(owner)].join("\n") : name;
     }).join(", ")] : [];
-    return [["["+(part.id === "models" ? source.header : part.name)+"]",label].filter(Boolean).join(" "), detail,fit?.details.get(part.id),...usedBy,
+    return [["["+(part.id === "models" ? source.header : part.name)+"]",label].filter(Boolean).join(" "), detail,"inactiveReason" in part && part.inactiveReason,fit?.details.get(part.id),...usedBy,
       sourceLocation(source,documentUri)].filter(Boolean).join("\n");
   }
   function hitsAt(event: MouseEvent) {

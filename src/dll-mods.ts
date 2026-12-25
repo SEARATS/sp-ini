@@ -1,4 +1,4 @@
-import {sectionGroup,type IniSection} from "./ini";
+import {field,sectionGroup,type IniSection} from "./ini";
 
 export const dllProfiles={
   anchorChainPack:"ACPackSettings", amphibs:"Amphibs", airdrop:"Airdrop", boatOps:"BoatOps",
@@ -133,5 +133,5 @@ export class DllMods {
   }
 }
 function isMesh(section?:IniSection) {
-  return section && section.name.toLowerCase()!=="models" && section.keys.some(k=>/^(mesh|object)$/i.test(k.name));
+  return section && section.name.toLowerCase()!=="models" && !!(field(section,"mesh") || field(section,"object"));
 }

@@ -1,5 +1,5 @@
 import type {PreviewColor} from "./preview-colors";
-import { field, parse, sectionDetail, type IniSection, type IniSource } from "./ini";
+import { colliderLists, field, parse, sectionDetail, type IniSection, type IniSource } from "./ini";
 import { submodelOrder } from "./submodel-order";
 import { elevatorRidePath } from "./elevator-motion";
 import type { FlightDeckLayout } from "./flight-traffic";
@@ -44,7 +44,7 @@ export function visibleRoutePoints(route:EntityObject["route"]) {
 }
 export interface EntityPart {
   id: string; name: string; parent?: string; geometry?: number; texture?: number;
-  collider: boolean; primitive?: "box" | "sphere"; visible: boolean;
+  collider: boolean; inactiveReason?:string; primitive?: "box" | "sphere"; visible: boolean;
   position: Vector; rotation: Vector; scale: Vector;
   source?: IniSource; meshName?: string; materialName?: string; blurHash?: string;
   paint?: {color:string; uri?:string; stock?:{shader:string; references:Record<string,string>}};
@@ -281,7 +281,26 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
   const hull = field(models,"resourcesmesh") || field(models,"mesh") || field(models,"assetbundlemesh");
   const hullColliders = new Set(models.keys.filter(key=>/^(resources|assetbundle)meshhullcollider$/i.test(key.name))
     .map(key=>key.value.toLowerCase()));
-  const list = [{section: models, root: true, collider: false,meshCollider:false}];
+  const inactive=new Map<string,string>();
+  const registrations=sections.get("colliders");
+  if (registrations && !doc.modifiers.length && !registrations.keys.some(k=>k.repeated) &&
+      doc.sections.filter(s=>/^colliders$/i.test(s.name)).length===1) {
+    const active=new Set<string>();
+    for (const list of colliderLists) {
+      const counts=registrations.keys.filter(k=>k.name.toLowerCase()===list.count.toLowerCase());
+      const count=counts.length===1 && /^\d+$/.test(counts[0].value) ? counts[0] : undefined;
+      for (const k of registrations.keys) {
+        const match=list.keys.exec(k.name);
+        if (!match) continue;
+        const id=k.value.toLowerCase();
+        if (count && Number(match[1])>Number(count.value))
+          inactive.set(id,"Inactive: "+k.name+" exceeds "+count.name+"="+count.value);
+        else active.add(id);
+      }
+    }
+    for (const id of active) inactive.delete(id);
+  }
+  const list = [{section:models,root:true,collider:false,meshCollider:false,inactiveReason:undefined}];
   const seen = new Set([models.name.toLowerCase()]);
   for (const [section, keys, collider] of [
     [sections.get("submodels") || models, sections.has("submodels") ? /./ : /^submodel(?:\d|_)/i, false],
@@ -289,14 +308,17 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
   ] as const) for (const entry of section?.keys || []) {
     if (!keys.test(entry.name)) continue;
     const id = entry.value.toLowerCase();
+    const target = sections.get(id);
+    const inactiveReason=collider && !hullColliders.has(id) && !hullColliders.has(field(target,"collider")?.value.toLowerCase())
+      ? inactive.get(id) : undefined;
     if (seen.has(id)) continue;
     seen.add(id);
-    const target = sections.get(id);
-    if (target) list.push({section:target, root:false, collider,meshCollider:collider && /^meshcollider\d+$/i.test(entry.name)});
+    if (inactiveReason) warnings.add("["+entry.value+"] "+inactiveReason);
+    if (target) list.push({section:target, root:false, collider,inactiveReason,meshCollider:collider && /^meshcollider\d+$/i.test(entry.name)});
     else warnings.add("Missing section ["+entry.value+"]");
   }
   const {late}=submodelOrder(doc);
-  const parts = list.map(({section,root,collider,meshCollider}) => {
+  const parts = list.map(({section,root,collider,meshCollider,inactiveReason}) => {
     const mesh = root ? hull : field(section,collider ? "collider" : "mesh");
     const shape = collider && (mesh?.value || "Box").toLowerCase();
     const parent = field(section,"parent")?.value.toLowerCase();
@@ -305,8 +327,8 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
     function vector(key: string, fallback: Vector): Vector {
       const entry = field(section,key);
       if (!entry) return fallback;
-      const numbers = entry.value.split(",").map(Number);
-      if (numbers.length === 3 && numbers.every(Number.isFinite)) return numbers as Vector;
+      const numbers = point(entry.value);
+      if (numbers) return numbers;
       warnings.add("Invalid "+key+" in ["+section.name+"]");
       return fallback;
     }
@@ -315,7 +337,7 @@ export function entityParts(doc: ReturnType<typeof parse>, warnings: Set<string>
       parent: root ? undefined : lateParent || !parent || /^(rootobject|visibleparent)$/.test(parent) || parent === hull?.value.toLowerCase() ? "models" : parent,
       collider, source:section.source, meshName:mesh?.value, primitive: shape === "box" || shape === "sphere" ? shape : undefined,
       position: vector("position",[0,0,0]), rotation: vector("rotation",[0,0,0]), scale: root ? [1,1,1] : vector("scale",[1,1,1]),
-      visible: !/^false$/i.test(field(section,"isvisible")?.value || "")
+      inactiveReason,visible: !inactiveReason && !/^false$/i.test(field(section,"isvisible")?.value || "")
     };
     if (section.source && section.keys.some(k=>k.source && k.source.uri!==section.source.uri)) part.inheritedKeys=true;
     if (/^false$/i.test(field(section,"castshadows")?.value || "")) part.castShadows = false;

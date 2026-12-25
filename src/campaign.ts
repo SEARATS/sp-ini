@@ -1,6 +1,7 @@
 import {posix as path} from "node:path";
 import {CompletionItemKind,InsertTextFormat,DiagnosticSeverity,Range,type Diagnostic} from "vscode-languageserver/node";
 import {normalize,uriKey,type Catalog,type IndexedRef} from "./catalog";
+import {unlockRules} from "./campaign-graph";
 import {campaignKeys} from "./campaign-fields";
 import {field,sectionDetail,tokens,type IniSection,type parse} from "./ini";
 
@@ -38,7 +39,7 @@ export function campaignFiles(uri:string,catalog:Catalog,section:string,key:stri
   const prefix=dir==="." ? "" : normalize(dir)+"/";
   const files:IndexedRef[]=[];
   const index=art || page ? catalog.assets : catalog.paths;
-  const pattern=page ? /\.(xml|xaml)$/ : art ? /\.(png|jpe?g|dds|tga)$/ :
+  const pattern=page ? /\.(xml|xaml)$/ : art ? /\.(png|jpe?g|webp|gif|bmp|dds|tga)$/ :
     key==="base" ? /^campaign\.ini$/ : mission ? /^missions\/.+\.ini$/ : /^(?!campaign\.ini$)[^/]+\.ini$/;
   for (const [rel,refs] of index) {
     if (!rel.startsWith(prefix)) continue;
@@ -131,7 +132,18 @@ export function campaignDiagnostics(doc:Doc):Diagnostic[] {
     if (anchor) warn(anchor,"campaign-count","Set NumberOfMissions in [Missions]. Count battles and story events.");
   }
 
-  // Only Parents creates prerequisites. Snapshot references never block progression.
+  // Snapshot references never block progression.
+  const prerequisites=new Map<string,string[]>();
+  for (const [id,node] of nodes) {
+    const {parents,required,warnings}=unlockRules(node);
+    prerequisites.set(id,required.map(String));
+    const json=field(node,"unlockconditionsjson");
+    if (!json) continue;
+    for (const target of required) if (!parents.includes(target) && !nodes.has(String(target)))
+      warnings.push("Missing [Mission"+target+"] in UnlockConditionsJSON.");
+    for (const message of warnings) issues.push({source:"Sea Power INI",severity:DiagnosticSeverity.Warning,
+      code:"campaign-unlock",message,range:Range.create(json.line,json.valueStart,json.line,json.valueStart+json.value.length)});
+  }
   // Walk iteratively so a long chain cannot overflow the language server stack.
   const done=new Set<string>(),active=new Set<string>();
   for (const id of nodes.keys()) {
@@ -145,10 +157,10 @@ export function campaignDiagnostics(doc:Doc):Diagnostic[] {
         continue;
       }
       active.add(current);
-      for (const parent of tokens(field(node,"parents")?.value ?? "",0)) {
-        if (active.has(parent.name)) warn(node,"campaign-cycle",
-          "Parents creates a prerequisite cycle through [Mission"+parent.name+"]. Check the unlock sequence.");
-        else if (!done.has(parent.name)) stack.push(parent.name);
+      for (const parent of prerequisites.get(current)) {
+        if (active.has(parent)) warn(node,"campaign-cycle",
+          "Unlock rules create a prerequisite cycle through [Mission"+parent+"]. Check the unlock sequence.");
+        else if (!done.has(parent)) stack.push(parent);
       }
     }
   }

@@ -23,6 +23,9 @@ test("Visual Preview routes a real mission section independently of filename and
   assert.ok(isScenarioPreview("test.ini","[Language_en]\nName=A\n[mission]"));
   assert.ok(!isScenarioPreview("missions/notes.ini","# [Mission]\n[Models]\nName=[Mission]"));
   assert.ok(!isScenarioPreview("campaign.ini","[Mission1]\nMissionFile=first.ini"));
+  assert.ok(isScenarioPreview("missions/empty.ini","[Mission]"));
+  assert.ok(!isScenarioPreview("config.ini","[Mission]\n[AssetBundles]\nNumberOfAssetBundles=4"));
+  assert.ok(!isScenarioPreview("unit.ini","[Models]\nMesh=body\n[Mission]\nMesh=antenna"));
   assert.ok(!isScenarioPreview("thing.mat","[Mission]"));
 });
 

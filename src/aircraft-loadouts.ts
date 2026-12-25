@@ -5,7 +5,8 @@ import type {Materials} from "./materials";
 
 type Document=ReturnType<typeof parse>;
 const value=(s:IniSection,key:string)=>field(s,key.toLowerCase())?.value;
-const split=(s:string,separator:string)=>s?.split(separator).map(x=>x.trim()).filter(Boolean) ?? [];
+const slots=(s:string,separator:string)=>s?.split(separator).map(x=>x.trim()) ?? [];
+const split=(s:string,separator:string)=>slots(s,separator).filter(Boolean);
 const hardpoints=(doc:Document)=>doc.sections.filter(s=>/^WeaponSystem\d+$/i.test(s.name) && /^hardpoint$/i.test(value(s,"Type") ?? ""));
 
 export function aircraftLoadouts(doc:Document) {
@@ -114,7 +115,8 @@ export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalo
     const variant=sections.get((station.name+id).toLowerCase());
     if (!variant) continue;
     for (const mount of variant.keys.filter(k=>/^Station\d+$/i.test(k.name))) {
-      const [alias,rack]=split(mount.value,"|");
+      const [alias,rack]=slots(mount.value,"|");
+      if (!alias) continue;
       const dated=value(sections.get("weaponsystems"),alias);
       const store=(dated?.split("|")[0].split(",")[1] ?? alias)?.trim();
       if (!store || /^(none|empty|dummy)$/i.test(store)) continue;
@@ -128,10 +130,11 @@ export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalo
       const position=value(station,mount.name);
       if (!mesh || !position) {warnings.add("No preview "+(!mesh?"mesh for "+store:"position for "+mount.name)+" in "+variant.name);continue;}
       const anchor=add(station.name+" "+mount.name,value(station,mount.name+"Parent") || "RootObject",{Mesh:"Dummy",Position:position,Rotation:value(station,mount.name+"Rotation")},variant);
-      const positions=rack?split(value(station,rack+"Positions"),"|"):["0,0,0"];
+      const positions=rack?slots(value(station,rack+"Positions"),"|"):["0,0,0"];
       if (!positions.length) {warnings.add("Missing "+rack+"Positions in "+station.name);continue;}
-      const rotations=rack?split(value(station,rack+"Rotations"),"|"):[];
+      const rotations=rack?slots(value(station,rack+"Rotations"),"|"):[];
       for (const [i,pos] of positions.entries()) {
+        if (!pos) continue;
         add(anchor+" "+store+" "+(i+1),anchor,{Mesh:mesh,Position:pos,Rotation:rotations[i],Scale:value(model,"Scale"),
           ResourcesMeshFolder:value(model,"ResourcesFolder"),RootMesh:value(model,"ResourcesRoot") || mesh,
           ResourcesMaterialFolder:value(model,"ResourcesMaterialFolder") || value(model,"ResourcesFolder"),

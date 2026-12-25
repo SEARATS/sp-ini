@@ -15,13 +15,15 @@ export function kitTarget(doc:ReturnType<typeof parse>,sourceUri?:string,editorU
   const legacy=!lists.length && !!(count.length || numbers.length);
   const index=numbers.reduce((n,k)=>Math.max(n,k),0);
   if (!Number.isSafeInteger(index+1)) return;
-  if (legacy && (count.length!==1 || Number(count[0].value)!==numbers.length ||
-      index!==numbers.length || numbers.includes(0) || new Set(numbers).size!==numbers.length)) return;
+  // Explicit lists without a count can use named keys or sparse ordinals.
+  if (count.length>1 || numbers.includes(0) || new Set(numbers).size!==numbers.length) return;
+  if ((legacy || count.length) && index!==numbers.length) return;
+  const size=legacy ? numbers.length : host.keys.length-count.length;
+  if (legacy && !count.length || count.length && (!/^\d+$/.test(count[0].value) || Number(count[0].value)!==size)) return;
   const reserved=[...doc.sections.map(s=>s.name),...host.keys.map(k=>k.value)];
   // A prepend cannot override the base file's count.
   if (count.length && doc.modifiers.some(m=>m.name==="prepend") && count[0].source?.uri!==editorUri) return;
-  const size=count.length ? (legacy ? numbers.length : host.keys.length-count.length) : undefined;
-  return {legacy,index,reserved,size};
+  return {legacy,index,reserved,size:count.length ? size : undefined};
 }
 
 export function kitInsertion(text:string,item:KitPart|PlacedMember[],point:number[],eol:string,

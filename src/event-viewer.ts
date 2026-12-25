@@ -196,6 +196,9 @@ window.addEventListener("message",e=>{
   if (msg.version<version || msg.version<latest?.version) return;
   latest=msg;busy=false;
   if (edits.size && !msg.applied) {
+    images.clear();
+    for (const [key,url] of msg.images) images.set(key.toLowerCase(),url);
+    if (nodes.length) paint();
     locked=msg.locked;
     conflict=msg.version!==version;
     warn(conflict ? "The XML changed outside this view. Discard pending edits to reload." : msg.error);

@@ -101,6 +101,8 @@ test("shared rows survive changed or removed separators and v2 migration",()=>{
     const run=(text:string)=>generate(text,"ship.fbx",root,{}, {fields:new Map([["ResourcesMesh","Hull"]]),damage:[],lod:[]});
     const first=run(original);
     assert.match(first,/MeshCollider1=Hand/);
+    for(const inserted of ["; handwritten","SubModel77=Manual"])
+      assert.throws(()=>run(first.replace("[Submodels]","[Submodels]"+eol+inserted)),/Ambiguous/);
     for (const separator of ["  "+eol,""]) {
       const edited=first.replace(/(\r?\n)\r?\n(?=Custom=|SubModel1=Manual|NumberOfMeshColliders=)/g,"$1"+separator);
       assert.notEqual(first,edited);

@@ -84,6 +84,8 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
   if (action.kind==="addSection" || action.kind==="renameSection" || category) {
     if (!name || /[\[\]#;]/.test(name) || name.includes("//") || (!category && parse("["+name+"]").sections[0]?.name!==name))
       throw Error("Enter a section name without brackets or comment markers.");
+    if ((action.kind==="addSection" || action.kind==="renameSection" && section?.name.toLowerCase()!==name.toLowerCase())
+      && sections.some(s=>s.name.toLowerCase()===name.toLowerCase())) throw Error("This section already exists.");
     if (action.kind!=="renameSection") {
       if (category && (!/[\p{L}\p{N}]/u.test(name) || /^[-=*]|[-=*]$/.test(name))) throw Error("Enter a category title without divider characters at either end.");
       const {categories}=iniCategories(doc),parent=categories.find(c=>c.line===action.line);
@@ -110,8 +112,6 @@ export function formEdits(doc:ReturnType<typeof parse>,action:FormAction,eol:str
       const prefix=lines[end].length ? eol+eol : end>0 && lines[end-1].trim() ? eol : "";
       return [replace(end,lines[end].length,lines[end].length,prefix+heading+eol)];
     }
-    if (section && section.name.toLowerCase()!==name.toLowerCase() && sections.some(s=>s.name.toLowerCase()===name.toLowerCase()))
-      throw Error("This section already exists.");
     if (section) return [replace(section.line,section.start,section.start+section.name.length,name)];
   } else if (action.kind==="addProperty" || action.kind==="editProperty") {
     if (typeof action.value!=="string" || /[\r\n]/.test(action.value)) throw Error("Use a single-line value.");
