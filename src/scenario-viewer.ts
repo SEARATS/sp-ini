@@ -97,7 +97,8 @@ group.onchange=outline;
 const tree=el("div",nav,"","scroll");
 const center=el("section",main),bar=el("div",center,"","bar");
 button(bar,"Fit units",()=>{map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
-button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"globe");
+button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
+button(bar,"Globe",()=>{map.zoom=map.minimumZoom;draw();},"globe");
 const layers=["Routes","Areas","Labels","Symbols"].map(name=>{
   const label=el("label",bar),check=el("input",label);check.type="checkbox";check.checked=true;check.onchange=draw;label.append(name);return check;
 });
@@ -224,39 +225,60 @@ function draw() {
   visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
   paintMap();
 }
+let frame=0,settle=0;
 function paintMap() {
-  const mission=find(doc,"Mission");
-  map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
+  if(frame)return;
+  frame=requestAnimationFrame(()=>{
+    frame=0;
+    const mission=find(doc,"Mission");
+    map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
+  });
+}
+function navigate() {
+  map.moving=true;
+  clearTimeout(settle);
+  settle=window.setTimeout(()=>{map.moving=false;if(map.globe)paintMap();},160);
+  draw();
 }
 function zoom(factor:number,x=map.width/2,y=map.height/2) {
-  const before=map.inverse(x,y);
-  map.zoom=Math.max(.02,Math.min(800,map.zoom*factor));
-  const after=map.project(before);
-  map.center=map.inverse(map.width/2+after.x-x,map.height/2+after.y-y);draw();
+  map.zoomAt(factor,x,y);
+  navigate();
 }
 canvas.onkeydown=e=>{
   const move={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]}[e.key];
   if(move) {
-    e.preventDefault();map.center=map.inverse(map.width/2+move[0],map.height/2+move[1]);draw();
+    e.preventDefault();map.pan(map.center,-move[0],-move[1]);navigate();
   } else if(e.key==="+"||e.key==="=")zoom(1.4);
   else if(e.key==="-")zoom(1/1.4);
 };
-canvas.onwheel=e=>{e.preventDefault();zoom(Math.exp(-Math.sign(e.deltaY)*.22),e.offsetX,e.offsetY);};
+canvas.onwheel=e=>{
+  e.preventDefault();
+  if(drag||!e.deltaY)return;
+  const delta=e.deltaY*(e.deltaMode===1?36:e.deltaMode===2?map.height:1);
+  zoom(Math.exp(-Math.max(-120,Math.min(120,delta))*.22/120),e.offsetX,e.offsetY);
+};
 let drag:{x:number;y:number;mark?:Mark;start:Point;active:boolean;version:number};
 function hit(x:number,y:number) {
-  return visible.map(m=>{const p=map.project(m);return {m,d:Math.hypot(p.x-x,p.y-y)};})
-    .filter(t=>t.d<11).sort((a,b)=>a.d-b.d||Number(b.m.unit)-Number(a.m.unit))[0]?.m;
+  let best:Mark,distance=11;
+  for(const mark of map.drawn) {
+    const p=map.project(mark),d=Math.hypot(p.x-x,p.y-y);
+    if(!p.hidden&&d<distance){best=mark;distance=d;}
+  }
+  return best;
 }
 canvas.onpointerdown=e=>{
   if(e.button!==0||pending||unapplied())return;
+  const location=map.inverse(e.offsetX,e.offsetY);
   if(addPoint) {
+    if(!location)return;
     const f=addPoint;mode();
-    try { f(map.inverse(e.offsetX,e.offsetY)); } catch(error) {notice.textContent=error.message;}
+    try { f(location); } catch(error) {notice.textContent=error.message;}
     return;
   }
   const mark=hit(e.offsetX,e.offsetY);
   const label=!mark&&map.labelAt(e.offsetX,e.offsetY);
   if(label) return choose(label.section.name);
+  if(!location)return;
   if(mark) choose(mark.section.name);
   const movable=mark&&!locked&&!/^true$/i.test(get(mark.section,"LockPosition"));
   drag={x:e.offsetX,y:e.offsetY,mark:movable?mark:undefined,start:{...(movable?mark:map.center)},active:false,version};
@@ -265,7 +287,8 @@ canvas.onpointerdown=e=>{
 canvas.onpointerleave=hover.hide;
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
-  coords.textContent=geo(map.inverse(x,y));
+  const location=map.inverse(x,y);
+  coords.textContent=location?geo(location):"";
   if(!drag) {
     const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
     canvas.classList.toggle("over",!!marker);
@@ -276,16 +299,18 @@ canvas.onpointermove=e=>{
   }
   if(!drag.active && Math.hypot(x-drag.x,y-drag.y)<4)return;
   drag.active=true;
-  if(drag.mark) Object.assign(drag.mark,map.inverse(x,y));
-  else {
-    map.center=drag.start;
-    map.center=map.inverse(map.width/2+drag.x-x,map.height/2+drag.y-y);
+  if(drag.mark) {
+    if(location)Object.assign(drag.mark,location);
+    draw();
+  } else {
+    map.pan(drag.start,x-drag.x,y-drag.y);
+    navigate();
   }
-  draw();
 };
-canvas.onpointerup=()=>{
+canvas.onpointerup=e=>{
   const d=drag;drag=undefined;
   if(!d?.active||!d.mark||d.version!==version)return;
+  if(!map.inverse(e.offsetX,e.offsetY)){Object.assign(d.mark,d.start);draw();return;}
   const m=d.mark,s=m.section,key=m.key,raw=get(s,key);
   try {
     if(m.unit) send([moved(s,origin,m)]);
@@ -305,7 +330,15 @@ function cancel() {
 }
 canvas.onpointercancel=cancel;
 window.onkeydown=e=>{if(e.key==="Escape"&&!unapplied()){cancel();inspect();}};
-new ResizeObserver(draw).observe(canvas);
+// Keep the whole globe in frame when the editor is resized or split.
+let previousMinimum=map.minimumZoom;
+new ResizeObserver(()=>{
+  const minimum=map.minimumZoom;
+  if(!minimum)return;
+  map.zoom=map.zoom===previousMinimum?minimum:map.limitZoom(map.zoom);
+  previousMinimum=minimum;
+  draw();
+}).observe(canvas);
 
 function unitChoices(kind:string) {
   return catalog.units.filter(u=>u.kinds?.includes(kind.toLowerCase())).map(u=>u.name).sort();
@@ -598,7 +631,7 @@ window.addEventListener("message",({data})=>{
   if(group.value==="Legacy positions"&&!changes.length&&!skipped.length || group.value==="Needs review"&&!skipped.length)group.value="Units";
   selected=find(doc,data.focus||selected)?.name??mission?.name??doc.sections[0]?.name;
   items=marks(doc,origin,labelFor);
-  if(initial&&saved) {map.center=saved.center;map.zoom=saved.zoom;}
+  if(initial&&saved) {map.center=saved.center;map.zoom=map.limitZoom(saved.zoom);}
   else if(initial)map.fit(items.filter(m=>m.unit),origin);
   mode();outline();inspect(retain);draw();
 });
