@@ -27,6 +27,7 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
 export class Chart extends ChartProjection {
   private background=new GeographyLayer();
   moving=false;
+  bounds?:Point[];
   drawn:Mark[]=[];
   readonly icons=new TacticalIcons();
   private labels:{mark:Mark;left:number;right:number;top:number;bottom:number}[]=[];
@@ -44,6 +45,10 @@ export class Chart extends ChartProjection {
     c.save();
     if(globe) {
       c.beginPath();c.arc(w/2,h/2,this.radius,0,Math.PI*2);c.clip();
+    }
+    if(this.bounds) {
+      c.save();c.beginPath();this.trace(c,this.bounds);
+      c.setLineDash([8,5]);c.strokeStyle="#ffc362";c.lineWidth=1.7;c.stroke();c.restore();
     }
     const locate=(p:Point)=>{
       const {x,y}=this.project(p),[a,b,d,e]=this.tangent(p);

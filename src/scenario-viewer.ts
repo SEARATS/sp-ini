@@ -1,5 +1,6 @@
 import "./scenario-viewer.css";
 import {symbolKind,symbolKinds,iconSides,domains,iconKey,symbolColors,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
+import {scenarioBounds,type Bounds} from "./scenario-bounds";
 import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
@@ -32,6 +33,7 @@ function select(parent:HTMLElement,choices:string[],title:string) {
   for(const name of choices) el("option",list,name).value=name;
   return list;
 }
+let bounds:Bounds,editing=false;
 let doc:Scenario,origin:Point,version:number,locked=false,selected="Mission",serial=0,items:Mark[]=[],visible:Mark[]=[];
 const previews=new UnitPreviews(message=>api.postMessage(message));
 window.addEventListener("pagehide",()=>previews.dispose());
@@ -40,7 +42,17 @@ let names:Map<string,UnitInfo>|undefined;
 const infoFor=(s:IniSection)=>names?.get(get(s,"Type")?.toLowerCase());
 const labelFor=(s:IniSection)=>!names&&unitPattern.test(s.name) ? get(s,"Type")||s.name : scenarioLabel(doc,s,infoFor(s));
 const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
-  const visual=previews.show(slot,s,version,infoFor(s)?.blur);
+  const pose=s&&placement(s,origin),lockedPosition=/^true$/i.test(get(s,"LockPosition"));
+  const active=slot==="inspector"&&editing;
+  const visual=previews.show(slot,s,version,{
+    name:s?.name,point:pose?.point,heading:Number(get(s,"Heading"))||0,
+    bounds:pose?bounds:undefined,showBounds:active&&layers[4].checked,
+    nearby:active&&layers[2].checked?items.filter(m=>m.unit).map(m=>({name:m.section.name,label:m.label,point:m})):[],
+    editable:()=>active&&s.name===selected&&!locked&&!lockedPosition&&!pending&&!unapplied(),
+    move:p=>send([moved(s,origin,p)]),
+    turn:heading=>send([{section:s.name,key:"Heading",value:String(heading)}]),
+    select:name=>choose(name,true)
+  },active,infoFor(s)?.blur);
   if(visual)visual.ariaLabel=labelFor(s)+" preview";
   return visual;
 };
@@ -96,23 +108,49 @@ const group=select(filter,["All sections","Units","Legacy positions","Needs revi
 group.onchange=outline;
 const tree=el("div",nav,"","scroll");
 const center=el("section",main),bar=el("div",center,"","bar");
-button(bar,"Fit units",()=>{map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
-button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
-button(bar,"Globe",()=>{map.zoom=map.minimumZoom;draw();},"globe");
-const layers=["Routes","Areas","Labels","Symbols"].map(name=>{
-  const label=el("label",bar),check=el("input",label);check.type="checkbox";check.checked=true;check.onchange=draw;label.append(name);return check;
+const enter=button(bar,"3D Edit",()=>{
+  if(unapplied()||pending)return;
+  const unit=items.find(m=>m.unit&&m.section.name===selected&&get(m.section,"Type"))??items.find(m=>m.unit&&get(m.section,"Type"));
+  if(unit){editing=true;choose(unit.section.name,true);}
+},"cube");
+const back=button(bar,"Chart",()=>{if(unapplied())return;editing=false;coords.textContent="";inspect(true);draw();},"map");
+const reset=button(bar,"Center unit",()=>previews.stage?.view("Perspective"),"target");
+const fitUnits=button(bar,"Fit units",()=>{map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
+const fitAll=button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
+const globe=button(bar,"Globe",()=>{map.zoom=map.minimumZoom;draw();},"globe");
+const fitBounds=button(bar,"Fit bounds",()=>{
+  layers[4].checked=true;map.fit(bounds.outline,origin);draw();
+},"screen-full");
+const layers=["Routes","Areas","Labels","Symbols","Bounds"].map(name=>{
+  const label=el("label",bar),check=el("input",label);check.type="checkbox";check.checked=true;check.onchange=()=>{if(editing)visualFor("inspector",find(doc,selected));draw();};label.append(name);return check;
 });
-const canvas=el("canvas",center);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
+const viewport=el("div",center,"","viewport");
+const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
 const footer=el("footer",center),coords=el("span",footer);
 button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
+const poseLabel=el("span",bar,"","scene-name");
+function updateTools() {
+  enter.hidden=fitUnits.hidden=fitAll.hidden=globe.hidden=editing;
+  enter.disabled=!items.some(m=>m.unit&&get(m.section,"Type"));
+  back.hidden=reset.hidden=poseLabel.hidden=!editing;
+  fitBounds.hidden=editing||!bounds;
+  layers.forEach((input,i)=>input.parentElement.hidden=i===4?!bounds:editing&&i!==2);
+  canvas.classList.toggle("covered",editing);
+  if(editing)poseLabel.textContent=labelFor(find(doc,selected));
+}
 const hint=el("div",document.body,"","hint");
 function mode(action?:(p:Point)=>void,message="") {
+  if(action&&editing){editing=false;inspect(true);}
   addPoint=action;canvas.classList.toggle("picking",!!action);
   hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":"Drag units and waypoints to move   ·   Scroll to zoom");
-  el("span",hint,"Natural Earth coastline");
+  if(editing&&!action) {
+    const fixed=locked||/^true$/i.test(get(find(doc,selected),"LockPosition"));
+    hint.firstChild.textContent=(fixed?"Position locked":"Drag unit to move · Shift-drag unit to turn")+" · Drag background to orbit · Right-drag to pan";
+    el("span",hint,"Sea Power terrain");
+  } else el("span",hint,"Natural Earth coastline");
 }
 const drafts=new Map<string,string>();
 let positionDraft:(()=>Change)|undefined;
@@ -227,9 +265,16 @@ function draw() {
 }
 let frame=0,settle=0;
 function paintMap() {
+  if(editing) {
+    const mark=items.find(m=>m.unit&&m.section.name===selected);
+    if(mark)coords.textContent=geo(mark)+"  ·  "+(get(mark.section,"Heading")||"0")+"°";
+    return;
+  }
   if(frame)return;
   frame=requestAnimationFrame(()=>{
     frame=0;
+    if(editing)return;
+    map.bounds=layers[4].checked?bounds?.outline:undefined;
     const mission=find(doc,"Mission");
     map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
   });
@@ -241,6 +286,7 @@ function navigate() {
   draw();
 }
 function zoom(factor:number,x=map.width/2,y=map.height/2) {
+  if(editing)return previews.stage?.zoom(factor);
   map.zoomAt(factor,x,y);
   navigate();
 }
@@ -344,7 +390,8 @@ function unitChoices(kind:string) {
   return catalog.units.filter(u=>u.kinds?.includes(kind.toLowerCase())).map(u=>u.name).sort();
 }
 function newItem() {
-  mode();main.classList.remove("no-inspector");previews.hide("inspector");panel.replaceChildren();
+  editing=false;updateTools();mode();main.classList.remove("no-inspector");
+  previews.hide("inspector");viewport.querySelector(".unit-visual")?.remove();panel.replaceChildren();
   el("h3",panel,"Add to scenario");
   const box=el("div",panel,"","scroll form");
   const kind=select(box,[...kinds,"Formation","Trigger","Objective","Side","CivilianRoute","PatrolZone","Zone","Symbol","Anchor"],"Item");
@@ -387,7 +434,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
   const box=el("div",parent,"","position");
   const head=el("div",box,"","row");
   el("strong",head,loc.legacy?"Legacy position":"GeoPosition");
-  button(head,"Center on unit",()=>{map.center=loc.point;draw();},"target",false);
+  button(head,"Center on unit",()=>{map.center=loc.point;if(editing)previews.stage?.view("Perspective");draw();},"target",false);
   const row=el("div",box,"","row");
   const coord=(label:string,value:string)=>input(el("label",row,label),value,label);
   const lat=coord("Latitude",format(loc.point.lat)),lon=coord("Longitude",format(loc.point.lon)),h=coord(/submarine/i.test(section)?"Depth":"Height",loc.point.height);
@@ -418,7 +465,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string) {
   for(const {point,index} of route(value,origin)) {
     if(!point)continue;
     const row=el("div",list,"","row");
-    const waypoint=button(row,(index+1)+"   "+geo(point),()=>{map.center=point;draw();},"location");
+    const waypoint=button(row,(index+1)+"   "+geo(point),()=>{if(editing){if(unapplied())return;editing=false;inspect(true);}map.center=point;draw();},"location");
     hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s))));
     if(!locked) {
       button(row,"Reposition",()=>mode(p=>set(editRoute(value,origin,p,index)),"Choose a new waypoint location"),"move",false);
@@ -516,6 +563,8 @@ function missionSummary(box:HTMLElement) {
 }
 function inspect(keep=false) {
   const section=selected,s=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
+  if(editing&&(!s||!items.some(m=>m.unit&&m.section===s)||!get(s,"Type")))editing=false;
+  updateTools();if(!addPoint)mode();
   const preview=visualFor("inspector",s)??(s&&symbolPreview(s));
   panel.replaceChildren();if(!s)return;
   const heading=el("h3",panel,s.name);
@@ -527,7 +576,8 @@ function inspect(keep=false) {
   const box=el("div",panel,"","scroll form");
   const unit=unitPattern.test(section);
   if(/^Mission$/i.test(section))missionSummary(box);
-  if(preview)box.append(preview);
+  if(preview)(editing?viewport:box).append(preview);
+  else viewport.querySelector(".unit-visual")?.remove();
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
   if(!locked&&/^Trigger\d+$/i.test(section))triggerForm(box,s);
@@ -576,6 +626,7 @@ function inspect(keep=false) {
   if(keep)box.scrollTop=scroll??0;
 }
 window.addEventListener("message",({data})=>{
+  if(data.type==="terrain")return previews.terrain.receive(data.ticket,data.patch);
   if(data.type==="unitImage")return previews.receive(data);
   if(data.icons) {
     void map.icons.load(data.icons).then(()=>{
@@ -585,7 +636,7 @@ window.addEventListener("message",({data})=>{
     return;
   }
   if(data.catalog) {
-    const active=panel.querySelector(".unit-visual");
+    const active=editing||panel.querySelector(".unit-visual");
     if(catalog.units.length)previews.reset();
     catalog=data.catalog;
     names=new Map(catalog.units.map(u=>[u.name.toLowerCase(),u]));
@@ -599,6 +650,7 @@ window.addEventListener("message",({data})=>{
     const heading=panel.querySelector<HTMLElement>(".unit-heading");
     if(heading)unitHeading(find(doc,selected),heading);
     if(active)visualFor("inspector",find(doc,selected));
+    if(editing)updateTools();
     hover.refresh();
     if(!drafts.size&&!positionDraft&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;
@@ -614,6 +666,7 @@ window.addEventListener("message",({data})=>{
     selected=saved.selected;group.value=saved.filter;search.value=saved.query;
     layers.forEach((layer,i)=>layer.checked=saved.layers[i]??true);
   }
+  bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
   locked=data.locked||!!doc.modifiers.length||!mission;
   title.textContent=get(find(doc,"Language_en"),"Name")||"Scenario";
@@ -633,6 +686,10 @@ window.addEventListener("message",({data})=>{
   items=marks(doc,origin,labelFor);
   if(initial&&saved) {map.center=saved.center;map.zoom=map.limitZoom(saved.zoom);}
   else if(initial)map.fit(items.filter(m=>m.unit),origin);
+  if(editing) {
+    const mark=items.find(m=>m.unit&&m.section.name===selected);
+    if(mark)map.center={lat:mark.lat,lon:mark.lon};
+  }
   mode();outline();inspect(retain);draw();
 });
 api.postMessage({type:"ready"});

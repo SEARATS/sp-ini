@@ -238,8 +238,8 @@ export const run = async () => {
   await waitFor(()=>vscode.window.activeTextEditor?.document===d);
   await vscode.commands.executeCommand("undo");
   await waitFor(()=>d.getText()===initial);
-  await vscode.commands.executeCommand("seapower-ini.openScenario",file);
+  await vscode.commands.executeCommand("seapower-ini.previewEntity",file);
   await waitFor(()=>vscode.window.tabGroups.all.some(g=>g.tabs.some(t=>t.input instanceof vscode.TabInputCustom &&
-    t.input.viewType==="seapower-ini.scenario" && t.input.uri.path===file.path)));
+    t.input.viewType==="seapower-ini.entity" && t.input.uri.path===file.path)));
   await vscode.workspace.fs.writeFile(vscode.Uri.joinPath(root, "preview-test-passed"), Buffer.from("ok"));
 };
