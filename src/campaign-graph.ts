@@ -9,7 +9,7 @@ export interface MissionNode {
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
 }
 export interface CampaignGraph {
-  title:string; entries:MissionNode[]; notice:string; canAppend:boolean;
+  title:string; entries:MissionNode[]; notice:string; canAppend:boolean; canAnalyze:boolean;
 }
 interface EntryValues {
   type:"Mission"|"FreeEvent"|"NewspaperEvent";name:string;
@@ -80,19 +80,30 @@ export function unlockRules(s:IniSection) {
 
 const section=(doc:Doc,name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name);
 const value=(s:IniSection,key:string)=>field(s,key)?.value ?? "";
+
+// Localized copy and artwork can differ across duplicate entries without
+// changing a path. Keep every other key, including unknown gameplay fields.
+function progression(s:IniSection) {
+  const display=/^(name|description|assetspath|filepath|tileimagepath|missionspecialnote|missionsequencename|newspaperdate|newspaperarticle\d+(headline|body))_/i;
+  return JSON.stringify(s.keys.filter(k=>!display.test(k.name)).map(k=>[k.name.toLowerCase(),k.value])
+    .sort(([a],[b])=>a.localeCompare(b)));
+}
+
 export function graphData(doc:Doc):CampaignGraph {
   const title=value(section(doc,"language_en"),"name") ||
     value(doc.sections.find(s=>/^language_/i.test(s.name)),"name") || "Linear campaign";
-  const entries:MissionNode[]=[],byId=new Map<number,MissionNode>();
+  const entries:MissionNode[]=[],byId=new Map<number,{section:IniSection;node:MissionNode}>();
   let notice="";
   if (!isLinearCampaign("campaign.ini",doc)) notice="Open a linear campaign.ini to view its missions.";
   else if (doc.modifiers.length) notice="This file uses INI directives. Only local entries are shown. Edit links in the source.";
+  let unambiguous=!notice;
   for (const s of doc.sections) {
     const match=/^mission([1-9]\d*)$/i.exec(s.name);
     if (!match) continue;
     const id=Number(match[1]),first=byId.get(id);
     if (first) {
-      first.warnings.push("Duplicate section on line "+(s.line+1));
+      unambiguous &&= progression(first.section)===progression(s);
+      first.node.warnings.push("Duplicate section on line "+(s.line+1));
       notice="Duplicate mission numbers. Showing the first definition of each. Resolve duplicates in the source to edit.";
       continue;
     }
@@ -112,7 +123,7 @@ export function graphData(doc:Doc):CampaignGraph {
       result:value(s,"requiredresult"),unlocked:/^true$/i.test(field(s,"isunlocked")?.value??"True")};
     if (raw && !/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(raw)) node.warnings.push("Invalid Parents list");
     if (!file && (type==="Mission" || type==="FreeEvent")) node.warnings.push("Missing "+(type==="Mission" ? "MissionFile" : "event page"));
-    byId.set(id,node);
+    byId.set(id,{section:s,node});
     entries.push(node);
   }
   entries.sort((a,b)=>a.id-b.id);
@@ -120,9 +131,13 @@ export function graphData(doc:Doc):CampaignGraph {
     if (!byId.has(p)) n.warnings.push("Missing Mission"+p);
   const counts=section(doc,"missions")?.keys.filter(k=>/^numberofmissions$/i.test(k.name));
   const blank=doc.lines.every(line=>!line.trim());
-  const canAppend=blank || (!notice && counts?.length===1 && /^\d+$/.test(counts[0].value) &&
-    Number(counts[0].value)===entries.length && entries.every((n,i)=>n.id===i+1));
-  return {title,entries,notice,canAppend};
+  const count=counts?.length===1 && /^\d+$/.test(counts[0].value) ? Number(counts[0].value) : NaN;
+  const contiguous=entries.every((n,i)=>n.id===i+1);
+  const canAppend=blank || (!notice && contiguous && count===entries.length);
+  // Analyze a complete numbered prefix when only trailing definitions are absent.
+  // A lower count could hide real entries from the game.
+  const canAnalyze=unambiguous && contiguous && entries.length>0 && count>=entries.length && count<=2147483647;
+  return {title,entries,notice,canAppend,canAnalyze};
 }
 
 function singleLine(raw:string,label:string) {

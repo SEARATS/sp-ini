@@ -1,3 +1,4 @@
+import {DiagnosticSeverity as Severity} from "vscode-languageserver/node";
 import {field,type IniEntry,type IniSection} from "./ini";
 import type {CampaignGraph,MissionNode} from "./campaign-graph";
 import {get,yes,names,tests,matches,missionEffects,outcomes,signature,
@@ -8,7 +9,7 @@ type Pair={key:string;value:string|number|boolean};
 type Unlock={completedMissions?:number[];persistentEquals?:Pair[];variablesAND?:string;variablesOR?:string;variablesMission?:number};
 type State={done:bigint;open:bigint;spent:bigint;vars:Values;loss?:number;last?:number;previous?:State};
 type Link={mission?:number;key:IniEntry;label:string};
-export type Finding={id:number;key:IniEntry;code:string;message:string;links?:Link[];hint?:boolean};
+export type Finding={id:number;key:IniEntry;code:string;message:string;links?:Link[];severity?:Severity};
 const keyOf=(s:IniSection,...names:string[])=>names.map(n=>field(s,n)).find(Boolean)??s.keys[0];
 const persistent=(name:string)=>"persistent:"+name;
 const mask=(ids:number[],bits:Map<number,bigint>)=>ids.reduce((m,id)=>m|(bits.get(id)??0n),0n);
@@ -100,7 +101,7 @@ export function executeCampaign(doc:Doc,graph:CampaignGraph,missions:Map<number,
   const result={findings,reachable,withoutFailure,states:0,limited:false};
   const bits=new Map(graph.entries.map(({id},i)=>[id,1n<<BigInt(i)]));
   const sections=new Map(doc.sections.map(s=>[s.line,s]));
-  if(graph.notice||!graph.canAppend||graph.entries.some(n=>n.warnings.some(w=>/^Invalid|^Missing Mission\d/.test(w))||n.type==="Mission"&&!missions.has(n.id)))return result;
+  if(!graph.canAnalyze||graph.entries.some(n=>n.warnings.some(w=>/^Invalid|^Missing Mission\d/.test(w))||n.type==="Mission"&&!missions.has(n.id)))return result;
   if(graph.entries.length>512){result.limited=true;return result;}
   let entries:Entry[];
   try {entries=graph.entries.map(n=>compile(n,sections.get(n.line),bits,missions.get(n.id)));}
@@ -239,10 +240,15 @@ export function executeCampaign(doc:Doc,graph:CampaignGraph,missions:Map<number,
       }
       const saved=field(mode,"airbasesfile");
       if(saved)links.push({key:saved,label:"Airbases enable saving variables on defeat"});
-      findings.push({id,key,code:"campaign-retry",links,hint:true,
-        message:"Entry #"+id+" only unlocks after a failed attempt in this model. Task-force airbases can preserve "+
-          (defeat?defeat.c.key.value.replace(",","="):"mission variables")+" across retries. One path is "+
-          path.reverse().concat("#"+id).join(" → ")});
+      // A defeat branch can be intentional. Requiring a completed mission
+      // and a flag set by its losing trigger forces a fail-then-retry route.
+      const conflict=writers.length===1&&defeat?.c.op==="set"&&!!(e.needs&defeat.parent.bit);
+      const reason=conflict ? "Entry #"+id+" requires completing #"+attempted.loss+" ("+defeat.parent.node.result+
+        " or better), but only "+defeat.t.section.name+" sets "+defeat.c.key.value.replace(",","=")+" and it ends in defeat. "+
+        "The modeled route relies on task-force airbases preserving that flag across a retry." :
+        "Entry #"+id+" only unlocks after a failed attempt in this model.";
+      findings.push({id,key,code:"campaign-retry",links,severity:conflict?Severity.Error:Severity.Hint,
+        message:reason+" One path is "+path.reverse().concat("#"+id).join(" → ")});
     } else if(defeat&&writers.length===1) {
       findings.push({id,key,code:"campaign-outcome",links,
         message:"Entry #"+id+" cannot unlock in the modeled paths. "+defeat.t.section.name+" in #"+defeat.parent.node.id+
@@ -260,8 +266,8 @@ export function executeCampaign(doc:Doc,graph:CampaignGraph,missions:Map<number,
   }
   if(stalled) {
     const e=entries.find(e=>e.node.id===stalled.last);
-    if(!findings.some(f=>!f.hint&&(entries.find(n=>n.node.id===f.id).needs&e.bit)))
-      findings.push({id:stalled.last,key:keyOf(e.s,"missionfile","oncompleteactionjson","type"),code:"campaign-dead-end",hint:true,
+    if(!findings.some(f=>f.severity!==Severity.Hint&&(entries.find(n=>n.node.id===f.id).needs&e.bit)))
+      findings.push({id:stalled.last,key:keyOf(e.s,"missionfile","oncompleteactionjson","type"),code:"campaign-dead-end",severity:Severity.Hint,
         message:"After #"+stalled.last+" a modeled path leaves no playable successor. Check the branch conditions and expiry rules."});
   }
   return result;
