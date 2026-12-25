@@ -1,4 +1,4 @@
-import {Color,DoubleSide,Float32BufferAttribute,FogExp2,Mesh,MeshLambertMaterial,PlaneGeometry,Line,LineBasicMaterial,BufferGeometry,Vector3,Scene,ShaderMaterial,SphereGeometry,BackSide} from "three";
+import {Color,DoubleSide,Float32BufferAttribute,FogExp2,Mesh,MeshLambertMaterial,PlaneGeometry,Line,LineBasicMaterial,BufferGeometry,Vector3,Scene,ShaderMaterial,SphereGeometry,BackSide,type Raycaster} from "three";
 import {Elevation,patchCenter,radius,spacing,samples,width,type TerrainPatch} from "./scenario-terrain";
 import type {Bounds} from "./scenario-bounds";
 import type {Point} from "./scenario";
@@ -80,6 +80,7 @@ const skyShader=`
     #include <colorspace_fragment>
   }`;
 const seaShader=`
+  uniform float opacity;
   varying vec3 p;
   float hash(vec2 u){
     vec3 v=fract(u.xyx*.1031);
@@ -99,13 +100,13 @@ const seaShader=`
     waves+=(ripple(uv*vec2(.038,.27))-.5)*.72*(1.-smoothstep(700.,5500.,dist));
     float fresnel=pow(clamp(1.-abs(eye.y)/dist+waves*.08,0.,1.),4.);
     vec3 sea=mix(vec3(.011,.080,.12),vec3(.23,.39,.48),fresnel)*(1.+.49*waves);
-    gl_FragColor=vec4(mix(sea,vec3(.58,.72,.81),smoothstep(8000.,76000.,dist)),1.);
+    gl_FragColor=vec4(mix(sea,vec3(.58,.72,.81),smoothstep(8000.,76000.,dist)),opacity);
     #include <colorspace_fragment>
   }`;
 
 export class Landscape {
   private sky=new Mesh(new SphereGeometry(145000,32,16),new ShaderMaterial({vertexShader,fragmentShader:skyShader,side:BackSide,depthWrite:false}));
-  private water=new Mesh(new PlaneGeometry(320000,320000,100,100).rotateX(-Math.PI/2),new ShaderMaterial({vertexShader,fragmentShader:seaShader,side:DoubleSide}));
+  private water=new Mesh(new PlaneGeometry(320000,320000,100,100).rotateX(-Math.PI/2),new ShaderMaterial({vertexShader,fragmentShader:seaShader,side:DoubleSide,uniforms:{opacity:{value:1}}}));
   private land?:ReturnType<typeof ground>;
   private edge?:Line<BufferGeometry,LineBasicMaterial>;
   private frame?:Bounds;
@@ -115,8 +116,19 @@ export class Landscape {
     this.sky.renderOrder=-1;
     scene.fog=new FogExp2(0xc8dce8,.000019);
   }
-  set(origin:Point,patch?:Elevation,underwater=false,bounds?:Bounds,showBounds=false) {
-    this.water.visible=!underwater;
+  pick(ray:Raycaster) {
+    const land=this.land&&ray.intersectObject(this.land,false)[0];
+    if(land&&(!this.water.visible||land.point.y>=0))return land.point;
+    const {origin,direction}=ray.ray;
+    if(!this.water.visible||direction.y>=0||origin.y<=0)return;
+    const distance=-origin.y/direction.y;
+    if(distance<85000)return origin.clone().addScaledVector(direction,distance);
+  }
+  set(origin:Point,patch?:Elevation,underwater=false,bounds?:Bounds,showBounds=false,water=true) {
+    this.water.visible=water;
+    this.water.material.transparent=underwater;
+    this.water.material.depthWrite=!underwater;
+    this.water.material.uniforms.opacity.value=underwater ? .24 : 1;
     this.sky.visible=!underwater;
     this.scene.background=underwater?new Color("#113746"):null;
     if(this.patch!==patch||bounds!==this.frame) {

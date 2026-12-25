@@ -1,5 +1,6 @@
 import {Box3,DirectionalLight,DoubleSide,Group,HemisphereLight,LoadingManager,Mesh,PerspectiveCamera,
   Plane,Raycaster,Scene,Vector2,Vector3,WebGLRenderer,type Texture} from "three";
+import {TransformControls} from "three/addons/controls/TransformControls.js";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {assembledEntity,waitForTextures} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
@@ -7,6 +8,7 @@ import {metresPerUnit} from "./unit-context";
 import {Landscape,TerrainSource} from "./scenario-landscape";
 import {local,world,spacing,chunk,type Elevation} from "./scenario-terrain";
 import {geo,type Point,type Position} from "./scenario";
+import type {HandleSpace} from "./transform-space";
 import type {Bounds} from "./scenario-bounds";
 
 export type Placement={
@@ -16,6 +18,10 @@ export type Placement={
   move:(point:Point)=>void;
   turn:(heading:number)=>void;
   select:(name:string)=>void;
+  tool:"view"|"translate"|"rotate";space:HandleSpace;water:boolean;canTransform:boolean;
+  context:(event:MouseEvent,p:Point,name?:string)=>void;
+  hover:(event:PointerEvent,p:Point)=>void;
+  leave:()=>void;
 };
 const rad=Math.PI/180;
 function height(place:Placement,p:Point,ground?:Elevation) {
@@ -32,6 +38,11 @@ export class ScenarioStage {
   private camera=new PerspectiveCamera(34,1,.2,200000);
   private renderer=new WebGLRenderer({antialias:true});
   private canvas=this.renderer.domElement;
+  private overlay=new Scene();
+  private gizmo=new TransformControls(this.camera,this.canvas);
+  private discardHandle=false;
+  private right?:Vector2;
+  private hoverFrame=0;
   private controls=new OrbitControls(this.camera,this.canvas);
   private observer=new ResizeObserver(()=>this.render());
   private status=document.createElement("span");
@@ -56,6 +67,15 @@ export class ScenarioStage {
     const key=new DirectionalLight(0xfff4da,2.15);
     key.position.set(-.4,.8,-.6);
     this.scene.add(this.unit,new HemisphereLight(0xe7f4ff,0x6e8491,1.8),key);
+    this.gizmo.enabled=false;this.gizmo.setSize(.82);
+    this.overlay.add(this.gizmo.getHelper());
+    this.gizmo.addEventListener("change",this.render);
+    this.gizmo.addEventListener("dragging-changed",e=>{this.controls.enabled=!e.value;});
+    this.gizmo.addEventListener("objectChange",this.onHandle);
+    this.gizmo.addEventListener("mouseUp",this.finishHandle);
+    this.canvas.addEventListener("contextmenu",this.context);
+    this.canvas.addEventListener("pointermove",this.groundHover);
+    this.canvas.onpointerleave=()=>{cancelAnimationFrame(this.hoverFrame);this.place?.leave();};
     this.controls.maxDistance=46000;
     this.controls.maxPolarAngle=Math.PI/2-.009;
     this.controls.screenSpacePanning=false;
@@ -66,6 +86,66 @@ export class ScenarioStage {
     this.canvas.addEventListener("pointerup",this.drop,true);
     this.canvas.addEventListener("pointercancel",this.cancel,true);
     window.addEventListener("keydown",this.escape);
+  }
+  private syncTool() {
+    const tool=this.place.tool,g=this.gizmo;
+    const active=this.editing&&tool!=="view"&&this.place.canTransform&&this.surfaces.length>0;
+    g.enabled=active;
+    if(active) {
+      g.setSpace(this.place.space);
+      g.setMode(tool==="rotate"?"rotate":"translate");
+      g.showX=g.showZ=tool==="translate";
+      g.showY=tool==="rotate";
+      g.attach(this.unit);
+    } else g.detach();
+    this.render();
+  }
+  private onHandle=()=>{
+    if(!this.gizmo.dragging||this.discardHandle)return;
+    const {x,z}=this.unit.position;
+    this.status.hidden=false;
+    this.status.textContent=this.gizmo.mode==="translate"?geo(this.geo(x,z)):"Heading "+this.heading()+"°";
+    this.render();
+  };
+  private heading() {
+    return (Math.round((180-this.unit.rotation.y/rad)*10)%3600+3600)%3600/10;
+  }
+  private finishHandle=()=>{
+    const {x,z}=this.unit.position,heading=this.heading(),mode=this.gizmo.mode;
+    const keep=!this.discardHandle&&this.place.editable();
+    // mouseUp fires before dragging is cleared. Restore the saved pose on
+    // cancellation or a click without a drag, even if no INI update follows.
+    if(keep&&mode==="translate"&&Math.hypot(x,z)>.05&&Math.hypot(x,z)<80000) {
+      this.place.move(this.geo(x,z));
+    } else if(keep&&mode==="rotate"&&Math.abs((heading-this.place.heading)%360)>.049) {
+      this.place.turn(heading);
+    } else {
+      this.position(true);this.render();
+    }
+  };
+  private context=(e:MouseEvent)=>{
+    if(!this.editing||!this.place.point)return;
+    e.preventDefault();
+    if(this.right&&Math.hypot(e.clientX-this.right.x,e.clientY-this.right.y)>4)return;
+    const ray=this.ray(e);
+    if(ray.intersectObjects(this.surfaces,false).length)this.place.context(e,this.place.point,this.place.name);
+    else {
+      const hit=this.landscape.pick(ray);
+      if(hit)this.place.context(e,this.geo(hit.x,hit.z));
+    }
+  };
+  private groundHover=(e:PointerEvent)=>{
+    cancelAnimationFrame(this.hoverFrame);
+    if(!this.editing||!this.place.point||this.gizmo.dragging||e.buttons)return;
+    // Raycast the full terrain and hull at most once per display frame.
+    this.hoverFrame=requestAnimationFrame(()=>this.hoverAt(e));
+  };
+  private hoverAt(e:PointerEvent) {
+    const ray=this.ray(e);
+    if(this.gizmo.enabled&&this.gizmo.axis||ray.intersectObjects(this.surfaces,false).length)return this.place.leave();
+    const p=this.landscape.pick(ray);
+    if(!p)return this.place.leave();
+    this.place.hover(e,this.geo(p.x,p.z));
   }
   private offset(p:Point) {
     const {bounds,point}=this.place;
@@ -99,7 +179,8 @@ export class ScenarioStage {
       this.render();
     });
   }
-  private position() {
+  private position(force=false) {
+    if(this.gizmo.dragging&&!force)return;
     const {point,bounds,name,heading,showBounds}=this.place;
     const p=this.pointer?.point??point;
     const {x,z}=p?this.offset(p):{x:0,z:0};
@@ -111,7 +192,7 @@ export class ScenarioStage {
     }
     this.unit.position.set(x,y,z);
     this.unit.rotation.y=Math.PI-(this.pointer?.heading??heading)*rad;
-    this.landscape.set(point??{lat:0,lon:0},this.terrain,/(Submarine|Biologic)\d+$/i.test(name),bounds,showBounds);
+    this.landscape.set(point??{lat:0,lon:0},this.terrain,/(Submarine|Biologic)\d+$/i.test(name),bounds,showBounds,this.place.water);
     const state=!point?"No fixed position":this.unavailable?"Terrain unavailable":!this.terrain?"Loading terrain…":
       bounds&&!bounds.contains(p)?"Outside scenario bounds":/Vessel\d+$/i.test(name)&&this.terrain.sample(p)>0?"Above sea level":"";
     this.status.textContent=this.pointer?.heading!==undefined?"Heading "+this.pointer.heading+"°":
@@ -122,11 +203,21 @@ export class ScenarioStage {
     const previous=this.place;
     this.cancel();
     const resize=editing!==this.editing;
+    // Rebase coordinates around the new unit position while leaving the
+    // camera and its orbit target fixed in the world until the user frames it.
+    if(editing&&this.editing&&previous?.point&&place.point&&previous.name===place.name) {
+      const {x,z}=this.offset(place.point);
+      for(const v of [this.camera.position,this.controls.target]) {v.x-=x;v.z-=z;}
+    }
     this.place=place;
     this.editing=editing;
     this.controls.enablePan=editing;
     if(previous?.name!==place.name||previous.point?.lat!==place.point?.lat||previous.point?.lon!==place.point?.lon) {
-      this.loading=this.terrain=undefined;
+      // Keep the current tile during short moves. Rebuilding the terrain on
+      // every coordinate change would briefly drop land units to sea level.
+      if(previous?.name!==place.name||!place.point||this.terrain?.sample(place.point)===undefined) {
+        this.loading=this.terrain=undefined;
+      }
       this.unavailable=false;
       if(previous?.name!==place.name)this.view("Perspective");
     }
@@ -138,11 +229,13 @@ export class ScenarioStage {
       const tag=document.createElement("button");
       tag.textContent=m.label;tag.title=m.label+" · "+(Math.hypot(x,z)/1852).toFixed(1)+" nm";
       tag.onclick=()=>place.select(m.name);
+      tag.oncontextmenu=e=>place.context(e,m.point,m.name);
       this.tags.append(tag);
       tag.dataset.x=String(x);tag.dataset.z=String(z);
     }
     this.position();
     if(resize)this.view("Perspective");
+    this.syncTool();
     this.render();
   }
   async setUnit(data:EntityScene) {
@@ -169,6 +262,7 @@ export class ScenarioStage {
     this.size=Math.max(box.getSize(new Vector3()).length(),2);
     this.rise=Math.max(0,box.max.y-this.unit.position.y)*.38;
     this.controls.minDistance=this.size*.08;
+    this.syncTool();
     this.view("Perspective");
     await waitForTextures(view.textures);
     if(this.disposed||view.model.parent!==this.unit)return false;
@@ -218,6 +312,11 @@ export class ScenarioStage {
       this.camera.near=Math.max(.1,this.camera.position.distanceTo(this.controls.target)*.002);
       this.camera.updateProjectionMatrix();
       this.renderer.render(this.scene,this.camera);
+      if(this.gizmo.enabled) {
+        this.renderer.autoClear=false;this.renderer.clearDepth();
+        this.renderer.render(this.overlay,this.camera);
+        this.renderer.autoClear=true;
+      }
       for(const tag of this.tags.querySelectorAll("button")) {
         const v=new Vector3(+tag.dataset.x,0,+tag.dataset.z).project(this.camera);
         tag.hidden=Math.abs(v.x)>1||Math.abs(v.y)>1||Math.abs(v.z)>1;
@@ -227,7 +326,7 @@ export class ScenarioStage {
       }
     });
   };
-  private ray(e:PointerEvent) {
+  private ray(e:MouseEvent) {
     const rect=this.canvas.getBoundingClientRect(),ray=new Raycaster();
     ray.setFromCamera(new Vector2((e.clientX-rect.left)*2/rect.width-1,1-(e.clientY-rect.top)*2/rect.height),this.camera);
     return ray;
@@ -236,13 +335,25 @@ export class ScenarioStage {
     return this.ray(e).ray.intersectPlane(new Plane(new Vector3(0,1,0),-this.unit.position.y),new Vector3());
   }
   private begin=(e:PointerEvent)=>{
+    cancelAnimationFrame(this.hoverFrame);
+    this.place?.leave();
+    if(e.button===2)this.right=new Vector2(e.clientX,e.clientY);
     if(!this.editing||e.button||this.pointer||!this.place.point||e.ctrlKey||e.metaKey)return;
+    if(this.gizmo.enabled&&!e.shiftKey) {
+      const rect=this.canvas.getBoundingClientRect();
+      this.gizmo.pointerHover({x:(e.clientX-rect.left)*2/rect.width-1,y:1-(e.clientY-rect.top)*2/rect.height} as PointerEvent);
+      if(this.gizmo.axis) {
+        if(!this.place.editable())e.stopImmediatePropagation();
+        return;
+      }
+    }
+    if(this.place.tool==="view")return;
     if(!this.ray(e).intersectObjects(this.surfaces,false).length)return;
     const grab=this.plane(e);
     if(!grab||!this.place.editable())return;
     e.stopImmediatePropagation();
     this.canvas.setPointerCapture(e.pointerId);
-    this.pointer={id:e.pointerId,startX:e.clientX,startY:e.clientY,grab,heading:e.shiftKey?this.place.heading:undefined};
+    this.pointer={id:e.pointerId,startX:e.clientX,startY:e.clientY,grab,heading:e.shiftKey||this.place.tool==="rotate"?this.place.heading:undefined};
     this.controls.enabled=false;
   };
   private drag=(e:PointerEvent)=>{
@@ -269,6 +380,11 @@ export class ScenarioStage {
     else if(d.point)this.place.move(d.point);
   };
   cancel=()=>{
+    if(this.gizmo.dragging) {
+      this.discardHandle=true;
+      this.gizmo.reset();this.gizmo.pointerUp(null);this.controls.enabled=true;
+      this.discardHandle=false;
+    }
     if(!this.pointer)return;
     if(this.canvas.hasPointerCapture(this.pointer.id))this.canvas.releasePointerCapture(this.pointer.id);
     this.controls.enabled=true;this.pointer=undefined;
@@ -276,7 +392,8 @@ export class ScenarioStage {
   };
   private escape=(e:KeyboardEvent)=>{if(e.key==="Escape")this.cancel();};
   clearUnit() {
-    this.cancel();this.loading=this.terrain=undefined;
+    cancelAnimationFrame(this.hoverFrame);
+    this.cancel();this.gizmo.detach();this.gizmo.enabled=false;this.loading=this.terrain=undefined;
     this.landscape.clear();this.tags.replaceChildren();
     this.unit.traverse(o=>{
       if("geometry" in o) {
@@ -293,6 +410,6 @@ export class ScenarioStage {
     this.disposed=true;cancelAnimationFrame(this.frame);
     window.removeEventListener("keydown",this.escape);
     this.observer.disconnect();this.controls.dispose();this.clearUnit();
-    this.landscape.dispose();this.renderer.dispose();this.renderer.forceContextLoss();
+    this.gizmo.dispose();this.landscape.dispose();this.renderer.dispose();this.renderer.forceContextLoss();
   }
 }

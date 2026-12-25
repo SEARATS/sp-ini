@@ -16,7 +16,7 @@ function deployment(m:MissionPreview,small:boolean) {
   canvas.setAttribute("aria-label","Deployment map with "+m.points.length+" of "+totalUnits(m)+" units placed");
   const c=canvas.getContext("2d"),view=new Projection(canvas,w,h);
   c.scale(2,2);
-  view.fit(m.points,m.center);
+  view.fit(m.focus??m.points,m.center);
   coast(c,view);
   c.strokeStyle="#091724";c.lineWidth=small ? .85 : 1.15;
   for(const p of m.points) {

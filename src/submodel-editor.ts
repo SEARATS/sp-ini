@@ -1,3 +1,4 @@
+import {spacePicker} from "./transform-space";
 import {transform} from "./entity-viewer";
 import {mirrorPose} from "./mirror";
 import {Mesh,MeshPhongMaterial,MathUtils,Scene,type Group,type PerspectiveCamera,type WebGLRenderer} from "three";
@@ -90,6 +91,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   const tools=Array.from(panel.querySelectorAll<HTMLButtonElement>("[data-tool]"));
   const overlay=new Scene();
   const gizmo=new TransformControls(camera,canvas);
+  const axes=spacePicker(document.getElementById("edit-camera"),space=>gizmo.setSpace(space));
   gizmo.setSize(.77);
   gizmo.enabled=false;
   overlay.add(gizmo.getHelper());
@@ -143,6 +145,8 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     control.onchange=control.onblur=()=>{if (current) history.finish(draft);};
   }
   function refresh() {
+    axes.select.hidden=current?.id==="models";
+    axes.update(!current||navigating||waiting||gizmo.dragging,mode==="scale");
     const dirty=!!tinted() || Object.keys(patch()).length>0;
     const valid=inputs.every(input=>input.validity.valid) && (colorRow.hidden || hex.validity.valid);
     mirror.disabled=!current || current.id==="models" || !!current.inheritedKeys || current.collider || !current.meshName || dirty || !valid || waiting;
@@ -244,7 +248,7 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
     if (tool!=="view") {
       mode=tool;
       gizmo.setMode(mode);
-      gizmo.setSpace(mode==="translate"?"world":"local");
+      gizmo.setSpace(mode==="scale"?"local":axes.space);
     }
     gizmo.enabled=!navigating;
     gizmo.getHelper().visible=!navigating;
@@ -320,7 +324,10 @@ export function submodelEditor(camera:PerspectiveCamera,canvas:HTMLCanvasElement
   },true);
   gizmo.addEventListener("mouseDown",()=>history.begin(draft));
   gizmo.addEventListener("mouseUp",()=>history.finish(draft));
-  gizmo.addEventListener("dragging-changed",event=>orbit(!event.value));
+  gizmo.addEventListener("dragging-changed",event=>{
+    orbit(!event.value);
+    axes.update(!!event.value||navigating||waiting,mode==="scale");
+  });
   gizmo.addEventListener("change",()=>{if (gizmo.object) render();});
   gizmo.addEventListener("objectChange",()=>{
     if (!current) return;

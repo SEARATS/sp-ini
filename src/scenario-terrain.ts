@@ -26,7 +26,7 @@ export function terrainHeight(m:number) {
 }
 export class Elevation {
   readonly data:Float32Array;
-  constructor(readonly center:Grid,raw:Int16Array) {
+  constructor(readonly center:Grid,private raw:Int16Array) {
     if(raw.length!==width*width)throw Error("Invalid terrain patch");
     this.data=Float32Array.from(raw,terrainHeight);
   }
@@ -34,11 +34,12 @@ export class Elevation {
     const g=location(p);
     return {x:wrap((this.center.x-g.x)/samples)*degree,z:(this.center.y-g.y)*spacing};
   }
-  sample(p:Point) {
+  sample(p:Point,unscaled=false) {
     const d=this.offset(p),x=radius-d.x/spacing,y=radius-d.z/spacing;
     if(x<0||y<0||x>=width-1||y>=width-1)return;
     const a=Math.floor(x),b=Math.floor(y),idx=b*width+a;
-    const lerp=(i:number)=>this.data[i]+(this.data[i+1]-this.data[i])*(x-a);
+    const values=unscaled?this.raw:this.data;
+    const lerp=(i:number)=>values[i]+(values[i+1]-values[i])*(x-a);
     return lerp(idx)*(1-(y-b))+lerp(idx+width)*(y-b);
   }
 }

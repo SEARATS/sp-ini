@@ -1,0 +1,126 @@
+import type {IniSection} from "./ini";
+import {missionSuggestions,optionLabel,pretty,recoveryPoints} from "./scenario-fields";
+import {find,get,kinds,unitPattern,type Scenario} from "./scenario";
+import {symbolKind,symbolKinds,domains,iconSides,symbolColors} from "./scenario-symbols";
+import type {UnitInfo} from "./scenario-details";
+
+export type Option={value:string;label:string};
+type Data={doc:Scenario;catalog:UnitInfo[];label:(s:IniSection)=>string};
+export function types(units:UnitInfo[],kind:string) {
+  return units.filter(u=>u.kinds?.includes(kind.toLowerCase())).map(u=>({
+    value:u.name,label:u.title&&u.title!==u.name?u.title+" · "+u.name:u.name
+  })).sort((a,b)=>a.label.localeCompare(b.label));
+}
+
+export function properties(data:Data,s:IniSection,key:string) {
+  const {doc,catalog,label}=data;
+  const unit=unitPattern.exec(s.name);
+  const units=()=>doc.sections.filter(t=>unitPattern.test(t.name));
+  const ref=(t:IniSection)=>{
+    const title=label(t);
+    return {value:t.name,label:title===t.name?t.name:title+" · "+t.name};
+  };
+  const sameSide=()=>units().filter(t=>t.name!==s.name&&unitPattern.exec(t.name)[1].toLowerCase()===unit?.[1].toLowerCase());
+  if(unit&&/^type$/i.test(key))return types(catalog,unit[2]);
+  if(unit&&/^recoverypoint$/i.test(key)) {
+    return [{value:"",label:"Automatic"},...recoveryPoints(doc,s).map(ref),
+      ...sameSide().filter(t=>catalog.some(u=>u.flightDeck&&u.name.toLowerCase()===get(t,"Type")?.toLowerCase()))
+        .map(t=>({value:"HomeBase:"+t.name,label:"Home base · "+label(t)}))];
+  }
+  if(unit&&/^homebase$/i.test(key))return [{value:"",label:"None"},...sameSide().map(ref)];
+  if(unit&&/^(variant|squadron)reference$/i.test(key)) {
+    const info=catalog.find(u=>u.name.toLowerCase()===get(s,"Type")?.toLowerCase());
+    return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(/^variant/i.test(key)?"variant":"squadron"))
+      .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
+  }
+  if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_units|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
+  if(/_unittypes$/i.test(key))return catalog.filter(u=>u.kinds?.some(k=>k==="aircraft"||k==="helicopter"))
+    .map(u=>({value:u.name,label:u.title?u.title+" · "+u.name:u.name}));
+  if(/_(enabletriggers|disabletriggers|triggers)$/i.test(key))return doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&s!==t).map(ref);
+  if(/^action_objectives(completed|failed)$/i.test(key))return doc.sections.filter(t=>/_objectives$/i.test(t.name))
+    .flatMap(t=>t.keys.map(k=>({value:k.name,label:get(find(doc,"Language_en"),"Objective_"+k.name)||k.name})));
+  let options=missionSuggestions(doc,s,key);
+  if(symbolKind(s)) {
+    if(/^kind$/i.test(key))options=symbolKinds;
+    if(/^side$/i.test(key)&&symbolKind(s)==="uniticon")options=iconSides;
+    if(/^domain$/i.test(key))options=domains;
+    if(/^(border)?color$/i.test(key))options=symbolColors;
+  }
+  if(/^condition_(?:.*_)?unittype$/i.test(key))options=kinds;
+  return options.map(value=>({value,label:optionLabel(s,key,value)}));
+}
+const add=<T extends keyof HTMLElementTagNameMap>(parent:HTMLElement,name:T,text?:string)=>{
+  const node=document.createElement(name);parent.append(node);if(text)node.textContent=text;return node;
+};
+// Use native selects for small enums, with a filter for large catalogs. Keep
+// unrecognized tokens available even before a mod has finished indexing.
+export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false) {
+  const wrap=add(parent,"div");wrap.className="picker";
+  const search=options.length>18&&!locked?add(wrap,"input"):undefined;
+  const list=add(wrap,"select");list.ariaLabel=title;list.disabled=locked;
+  const show=()=>{
+    list.replaceChildren();
+    const query=search?.value.trim().toLowerCase();
+    const match=options.find(o=>o.value.toLowerCase()===value.toLowerCase());
+    if(!match)list.append(new Option(value||"Choose…",value));
+    for(const o of options)if(!query||o===match||(o.label+" "+o.value).toLowerCase().includes(query))
+      list.append(new Option(o.label,o.value));
+    list.value=match?.value??value;
+  };
+  if(search) {
+    search.type="search";search.placeholder="Filter "+pretty(title).toLowerCase()+"…";
+    search.ariaLabel="Filter "+title;search.oninput=show;
+  }
+  show();
+  list.onchange=()=>{value=list.value;change(value);};
+  return list;
+}
+function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean) {
+  const selected=new Map(value.split(",").map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
+  const all=new Map(options.map(o=>[o.value.toLowerCase(),o]));
+  for(const [id,token] of selected)if(!all.has(id))all.set(id,{value:token,label:token});
+  const list=add(parent,"details");list.className="ref-picker";
+  const summary=add(list,"summary");
+  const refresh=()=>summary.textContent=selected.size?[...selected.keys()].map(id=>all.get(id).label.split(" · ")[0]).join(", "):"Select…";
+  refresh();
+  const search=add(list,"input");search.type="search";search.ariaLabel="Filter "+key;search.placeholder="Filter…";
+  const choices=add(list,"div");choices.className="scroll";
+  for(const [id,item] of all) {
+    const label=add(choices,"label");label.title=item.value;
+    const input=add(label,"input");input.type="checkbox";input.checked=selected.has(id);input.disabled=locked;
+    label.append(item.label);
+    input.onchange=()=>{
+      if(input.checked)selected.set(id,item.value);else selected.delete(id);
+      refresh();change([...selected.values()].join(","));
+    };
+  }
+  search.oninput=()=>{for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());};
+}
+
+export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,section:IniSection,key:string,value:string,locked:boolean,change:(v:string)=>void,apply:()=>void) {
+  const options=properties(data,section,key);
+  if(/^(true|false)$/i.test(value)) {
+    const box=document.createElement("input");box.type="checkbox";box.checked=/^true$/i.test(value);box.disabled=locked;
+    box.ariaLabel=key;row.prepend(box);row.classList.add("flag");
+    const caption=row.querySelector("span");
+    if(caption)caption.onclick=()=>box.click();
+    box.onchange=()=>change(box.checked?"True":"False");
+    return;
+  }
+  if(options.length&&/_(units|triggers|enabletriggers|disabletriggers|objectivescompleted|objectivesfailed|unittypes)$|^attached(units|airbases)$/i.test(key)) {
+    multiple(parent,key,options,value,change,locked);return;
+  }
+  if(options.length) {
+    const initial=/^recoverypoint$/i.test(key)&&!value&&get(section,"HomeBase")?"HomeBase:"+get(section,"HomeBase"):value;
+    picker(parent,key,options,initial,change,locked);
+    return;
+  }
+  const long=value.length>45||/Waypoints|Description|Message|_Formation\d+$/.test(key);
+  const edit=long?add(parent,"textarea"):add(parent,"input");
+  if(edit instanceof HTMLInputElement&&/_(minimumunits|damagethresholdpercent|arearadiusnm|time)$/i.test(key)) {
+    edit.type="number";edit.min="0";edit.step=/minimumunits$/i.test(key)?"1":"any";if(/percent$/i.test(key))edit.max="100";
+  }
+  edit.value=value;edit.ariaLabel=key;edit.readOnly=locked;
+  edit.oninput=()=>{if(!edit.validity.valid)edit.reportValidity();else change(edit.value);};
+  edit.onkeydown=e=>{if(e.key==="Enter"&&(!long||e.ctrlKey)&&edit.validity.valid)apply();};
+}

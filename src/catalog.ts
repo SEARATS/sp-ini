@@ -209,7 +209,8 @@ class Catalog {
       const type = doc.sections.find(s => s.name.toLowerCase() === "general")?.keys.find(k => k.name.toLowerCase() === "unittype");
       const kind = type?.value.toLowerCase();
       const kinds = kind === "vtol" ? ["aircraft"] : kind ? [kind] : unitFolders[parent];
-      getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds });
+      const flightDeck=doc.sections.some(s=>/^flightdeck$/i.test(s.name)&&s.keys.some(k=>/^aircraftcapacity$/i.test(k.name)&&Number(k.value)>0));
+      getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds,flightDeck });
     }
     for (const section of doc.sections) {
       const groups = getOrCreate(this.sections, sectionGroup(section.name), () => new Map());
