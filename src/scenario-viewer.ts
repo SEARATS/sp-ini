@@ -1,5 +1,6 @@
 import "./scenario-viewer.css";
 import {spacePicker} from "./transform-space";
+import {formationInfo,formationUnits,listEditor,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
 import {conditionTypes,conditionField,pretty} from "./scenario-fields";
 import {types,picker,propertyControl,properties} from "./scenario-properties";
@@ -533,14 +534,7 @@ function newItem(location?:Point) {
       input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
     if(location)el("p",fields,"At "+geo(location));
     const members:string[]=[];
-    if(formation) {
-      el("p",fields,"Select the leader first.");
-      for(const s of units().filter(s=>unitPattern.exec(s.name)[1]===side.value)) {
-        const label=el("label",fields),check=el("input",label);check.type="checkbox";
-        check.onchange=()=>check.checked?members.push(s.name):members.splice(members.indexOf(s.name),1);
-        label.append(labelFor(s)+" · "+s.name);
-      }
-    }
+    if(formation)formationMembers(el("div",fields),side.value,members,()=>{});
     function submit(p:Point) {
       try {
         const result=createItem(doc,kind.value,side.value,name.value.trim(),p,members);
@@ -587,26 +581,143 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     else el("p",box,"Random spawn settings are present. Only the base position changes when moved. Check the spawn center and range under Properties.","warning");
   }
 }
-function routeForm(parent:HTMLElement,s:IniSection,key:string) {
-  const value=get(s,key)??"",section=s.name;
-  const list=el("details",parent);list.open=true;
-  el("summary",list,key==="Waypoints"?"Waypoints":"Action route");
-  const set=(value:string)=>send([{section,key,value:value||null}]);
-  for(const {point,index} of route(value,origin)) {
-    if(!point)continue;
-    const row=el("div",list,"","row");
-    const waypoint=button(row,(index+1)+"   "+geo(point),()=>{if(editing){if(unapplied())return;editing=false;inspect(true);}map.center=point;draw();},"location");
-    hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s))));
-    if(!locked) {
-      button(row,"Reposition",()=>mode(p=>set(editRoute(value,origin,p,index)),"Choose a new waypoint location"),"move",false);
-      button(row,"Remove waypoint",()=>set(editRoute(value,origin,null,index)),"close",false);
+function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,value:string)=>void) {
+  const section=s.name,list=el("details",parent);list.open=true;
+  const title=el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
+  const update=(value:string)=>{stage(key,value);showPending();};
+  listEditor(list,title,key,drafts.get(key)??get(s,key)??"",locked,update,commit,(body,value,change)=>{
+    // Normal map edits are immediate. A route edited as text remains part of
+    // the same pending change when switching back to the waypoint controls.
+    const set=(next:string)=>{
+      if(!drafts.size&&!positionDraft)return send([{section,key,value:next||null}]);
+      change(next);render(next);
+    };
+    function render(raw:string) {
+      body.replaceChildren();
+      body.classList.add("route-list");
+      const loop=/\|Loop$/i.test(raw);
+      for(const {point,index} of route(raw,origin)) {
+        if(!point) {
+          const token=raw.split("|")[index];
+          if(token&&!/^loop$/i.test(token))el("p",body,(index+1)+" · "+token.split(",")[0]+" · Edit in text view","route-note");
+          continue;
+        }
+        const row=el("div",body,"","row");
+        const waypoint=button(row,(index+1)+"   "+geo(point),()=>{
+          if(editing){if(unapplied())return;editing=false;inspect(true);}
+          map.center=point;draw();
+        },"location");
+        hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s),raw)));
+        if(!locked) {
+          button(row,"Reposition",()=>{
+            if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
+          },"move",false);
+          button(row,"Remove waypoint",()=>set(editRoute(raw,origin,null,index)),"close",false);
+        }
+      }
+      if(!locked) {
+        button(body,"Waypoint",()=>{
+          if(!unapplied())mode(p=>set(editRoute(raw,origin,p,undefined,placement(s,origin)?.point.height)),"Click to add a waypoint");
+        },"add");
+        if(raw)button(body,loop?"Stop looping":"Loop",()=>set(loop?raw.slice(0,-5):raw+"|Loop"),"sync");
+        if(get(s,key)!==undefined) {
+          const remove=button(body,"Remove route",()=>{
+            if(remove.textContent==="Remove?")send([{section,key,value:null}]);
+            else remove.textContent="Remove?";
+          },"trash",false);
+          remove.className="remove-route";
+        }
+      }
     }
-  }
-  if(!locked) {
-    button(list,"Waypoint",()=>mode(p=>set(editRoute(value,origin,p,undefined,placement(s,origin)?.point.height)),"Click to add a waypoint"),"add");
-    if(value) button(list,/\|Loop$/i.test(value)?"Stop looping":"Loop",()=>set(/\|Loop$/i.test(value)?value.slice(0,-5):value+"|Loop"),"sync");
-  }
+    render(value);
+  });
 }
+// Shared by the Mission inspector and Add Formation. Order matters: the
+// first entry is the leader, even if it cannot be resolved on the map.
+function formationMembers(parent:HTMLElement,side:string,entries:string[],change:(members:string[])=>void) {
+  parent.classList.add("formation-members");
+  const eligible=formationUnits(doc,side);
+  const shortId=(id:string)=>{
+    const match=unitPattern.exec(id);
+    return match?match[2][0]+match[3]:"";
+  };
+  function update() {
+    hover.hide();
+    change(entries);render();
+  }
+  function render() {
+    parent.replaceChildren();
+    const used=new Set(entries.map(id=>id.trim().toLowerCase()));
+    const available=eligible.filter(s=>!used.has(s.name.toLowerCase()));
+    const locations:Point[]=[];
+    for(const [i,token] of entries.entries()) {
+      const id=token.trim(),unit=find(doc,id);
+      const name=unit?labelFor(unit):id||"Missing member";
+      const point=unit&&placement(unit,origin)?.point;
+      if(point)locations.push(point);
+      const row=el("div",parent,"","row formation-entry");
+      const member=button(row,name,()=>{
+        if(point){map.center=point;draw();}
+        else if(unit)choose(unit.name);
+      },"",false);
+      member.className="formation-member";
+      member.ariaLabel=(i?"Member "+(i+1):"Leader")+" · "+name+" · "+id;
+      member.title=unit?"":id+" · Unresolved unit";
+      if(!unit)member.classList.add("warning");
+      const badge=el("small",member,shortId(id));
+      if(!i) {
+        badge.className="leader";
+        const star=el("span",badge,"","codicon codicon-star-full");
+        badge.prepend(star);star.title="Formation leader";
+      }
+      el("span",member,name);
+      if(unit) {
+        hover.bind(member,()=>detailsFor(unit));
+        member.oncontextmenu=e=>unitMenu(e,unit);
+      }
+      if(locked)continue;
+      const swap=(j:number)=>{[entries[i],entries[j]]=[entries[j],entries[i]];update();};
+      button(row,"Move up",()=>swap(i-1),"chevron-up",false).disabled=i===0;
+      button(row,"Move down",()=>swap(i+1),"chevron-down",false).disabled=i===entries.length-1;
+      button(row,"Remove member",()=>{entries.splice(i,1);update();},"close",false);
+    }
+    const actions=el("div",parent,"","row formation-actions");
+    if(!locked) {
+      const add=button(actions,entries.length?"Add member":"Choose leader",()=>{
+        const row=el("div",parent,"","row formation-add");
+        const options=available.map(s=>({value:s.name,label:shortId(s.name)+" · "+labelFor(s)}));
+        const choice=picker(row,"Formation member",options,"",v=>{
+          if(v){entries.push(v);update();}
+        });
+        button(row,"Cancel",render,"close",false);
+        actions.remove();choice.focus();
+      },"add");
+      add.disabled=!available.length;
+      if(add.disabled)add.title="All units on this side are already in the formation";
+    }
+    if(locations.length)button(actions,"Fit formation",()=>{map.fit(locations,origin);draw();},"screen-full");
+  }
+  render();
+}
+
+function formationForm(parent:HTMLElement,key:string,value:string,change:(raw:string)=>void,apply:()=>void,open=true) {
+  const list=el("details",parent,"","formation");list.open=open;
+  const heading=el("summary",list),name=el("span",heading,"","formation-title");
+  const field=listField("Mission",key),side=key.replace(/_Formation\d+$/i,"");
+  const title=(raw:string)=>{
+    const info=formationInfo(raw);
+    name.textContent=info.name||pretty(key);
+    name.title=key;
+    return info;
+  };
+  title(value);
+  listEditor(list,heading,key,value,locked,change,apply,(body,current,update)=>{
+    const info=title(current),{entries,join}=splitList(current,field);
+    el("div",body,[pretty(side),pretty(info.mode),pretty(info.shape)].filter(Boolean).join(" · "),"formation-info");
+    formationMembers(el("div",body),side,entries,members=>update(join(members)));
+  });
+}
+
 function unitActions(parent:HTMLElement,s:IniSection) {
   const tools=el("details",parent);el("summary",tools,"Unit actions");
   const disabled=/^true$/i.test(get(s,"Disabled"));
@@ -678,8 +789,12 @@ function inspect(keep=false) {
   else viewport.querySelector(".unit-visual")?.remove();
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
-  if(unit || /^CivilianRoute/i.test(section))routeForm(box,s,"Waypoints");
-  if(get(s,"Action_UnitWaypoints"))routeForm(box,s,"Action_UnitWaypoints");
+  const formations=s.keys.filter(k=>listField(section,k.name)?.mode==="formation");
+  formations.forEach((k,i)=>formationForm(box,k.name,k.value,value=>{
+    stage(k.name,value);showPending();
+  },commit,i<2));
+  const routes=routeFields(s);
+  for(const key of routes.values())routeForm(box,s,key,stage);
   const set=(key:string,value:string)=>send([{section,key,value}]);
   const details=el("details",box);details.open=true;
   const title=el("summary",details,"Properties");
@@ -694,14 +809,14 @@ function inspect(keep=false) {
   };
   // Keep the source keys as accessible names. Only the visible labels lose
   // the repeated Condition_<id>_ or Action_ prefix.
-  const stage=(key:string,value:string)=>{
+  function stage(key:string,value:string) {
     const original=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=original?.name??key;
-    if(value===(original?.value??"")&&!drafts.has(name))return;
-    if(value===original?.value)drafts.delete(name);else drafts.set(name,value);
-  };
+    if(value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
+  }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string}) {
+    if(routes.has(k.name.toLowerCase())||listField(section,k.name)?.mode==="formation")return;
     if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))return;
     const part=conditionField(s,k.name),action=/^Trigger\d+$/i.test(section)&&/^Action_/i.test(k.name);
     const parent=part?groupFor(part.prefix,pretty(part.name)):action?groupFor("action","Actions"):
@@ -780,6 +895,12 @@ function inspect(keep=false) {
         const flag=el("input",el("label",container,pretty(field)));
         flag.type="checkbox";flag.ariaLabel=field;
         readValue=()=>flag.checked?"True":"False";
+      } else if(listField(section,field)) {
+        let value="";
+        const update=(next:string)=>{value=next;};
+        if(listField(section,field).mode==="formation")formationForm(container,field,"",update,()=>add.click());
+        else propertyControl(container,el("div",container,"","row"),data,s,field,"",false,update,()=>add.click());
+        readValue=()=>value;
       } else if(options.length) {
         const choice=picker(container,field,options,"",()=>{});
         readValue=()=>choice.value;
@@ -789,7 +910,7 @@ function inspect(keep=false) {
       }
     };
     key.oninput=refresh;refresh();
-    button(extra,"Add property",()=>{
+    const add=button(extra,"Add property",()=>{
       const field=key.value.trim(),value=readValue();
       if(get(s,field)!==undefined) throw Error("This property is already listed.");
       if(/^recoverypoint$/i.test(field)) {

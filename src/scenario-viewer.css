@@ -91,6 +91,32 @@ canvas.picking{cursor:crosshair}
 .form .flag>span{cursor:pointer}
 .form .flag input{flex:none;margin:0 2px 0 0}
 .property:has(.flag){margin:0}
+.list-toggle,.property .row .list-toggle{font-size:12px;color:var(--vscode-textLink-foreground,#75beff);font-weight:400;padding:2px 4px;margin-left:auto;opacity:1}
+.form summary>.list-toggle{float:right;margin-top:-3px}
+.form .list-source{font:12px/1.5 var(--vscode-editor-font-family,monospace);overflow-wrap:anywhere;margin-top:4px}
+.form .formation summary{overflow:hidden}
+.formation-title{overflow:hidden;display:inline-block;vertical-align:bottom;max-width:calc(100% - 92px);text-overflow:ellipsis;white-space:nowrap}
+.formation-info{font-size:12px;color:var(--subtle);margin:0 0 5px 6px}
+.formation-entry{gap:1px;min-height:29px}
+.formation-entry:hover,.formation-entry:focus-within{background:var(--vscode-list-hoverBackground,#ffffff09)}
+.formation-entry .formation-member{flex:1;min-width:0;text-align:left;padding-inline:5px;gap:8px}
+.formation-member small{flex:0 0 34px;display:flex;justify-content:end;gap:4px;align-items:center;font-variant-numeric:tabular-nums}
+.formation-member small.leader,.formation-member small.leader .codicon{color:var(--vscode-charts-yellow,#dcb664)}
+.formation-member small .codicon{font-size:12px}
+.formation-member>span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.formation-entry button:not(.formation-member){padding:4px;color:var(--subtle)}
+.formation-entry button:disabled{opacity:.22}
+.formation-actions{margin:4px 0 2px;gap:1px;flex-wrap:wrap}
+.formation-actions button:last-child:not(:first-child){margin-left:auto}
+.formation-add .picker{flex:1;min-width:0}
+.form .route-note{overflow-wrap:anywhere;margin:5px 0}
+.form .list-rows .row{gap:2px}
+.form .list-rows input{margin:3px 0}
+.form .list-rows small{flex:0 0 28px}
+.form .route-list .row>button:first-child{margin-right:auto;min-width:0;white-space:normal;text-align:left;overflow-wrap:anywhere}
+.form .route-list .row>button:not(:first-child){flex:none}
+.form .remove-route{float:right;color:var(--subtle)}
+.form .list-rows button{flex:none;padding:2px;font-size:14px}
 .form .ref-picker{border:1px solid var(--line);margin:3px 0 0;padding:0 6px;background:var(--vscode-input-background,#313131)}
 .form .ref-picker summary{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;overflow-wrap:anywhere;padding:5px 0}
 .form .ref-picker .scroll{max-height:156px}

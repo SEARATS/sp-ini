@@ -114,8 +114,8 @@ export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
   return {title,subtitle:join(info?.classification||kinds[kind.toLowerCase()],read("Nation")?.toUpperCase(),side,affiliation==="player"?"Player":affiliation==="enemy"?"Enemy":""),rows,
     note:join(s.name,loc?.legacy?"Legacy position":loc?"GeoPosition":"")};
 }
-export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number,info?:UnitInfo):Detail {
-  const wp=route(get(s,key),mapCenter(doc))[index];
+export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number,info?:UnitInfo,value=get(s,key)):Detail {
+  const wp=route(value,mapCenter(doc))[index];
   return {title:"Waypoint "+(index+1),subtitle:scenarioLabel(doc,s,info),
     rows:[["Position",wp?.point&&pointText(wp.point)],["Height / depth",wp?.point?.height],
       ["Orders",wp?.suffix.split(/[¦/]/).filter(Boolean).join(" · ")]],note:key};

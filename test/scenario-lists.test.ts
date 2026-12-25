@@ -1,0 +1,48 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {parse} from "../src/ini";
+import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
+
+test("route widgets claim their own fields, including empty actions and original key spelling",()=>{
+  const doc=parse("[Taskforce1Vessel1]\nwAyPoints=geo,1,2,0\n[Trigger1]\nAction_UnitWaypoints=\n[CivilianRoute1]\n[PatrolZone1]\nWaypoints=custom");
+  const [unit,trigger,civilian,patrol]=doc.sections.map(routeFields);
+  assert.deepEqual([...unit.values()],["wAyPoints"]);
+  assert.equal(trigger.get("action_unitwaypoints"),"Action_UnitWaypoints");
+  assert.equal(civilian.get("waypoints"),"Waypoints");
+  assert.equal(patrol.size,0);
+});
+
+test("formation edits reorder members only and restrict suggestions to the right side",()=>{
+  const key="Taskforce1_Formation1";
+  const doc=parse("[Mission]\n[Taskforce1Aircraft1]\n[Taskforce2Aircraft1]\n[Taskforce1Aircraft2]");
+  const ids=formationUnits(doc,"Taskforce1").map(s=>s.name);
+  assert.deepEqual(formationInfo("A,B|Group|LineAstern|0.1"),{name:"Group",shape:"LineAstern",mode:""});
+  assert.deepEqual(formationInfo("A,B|FollowLeader|Acuario Flight|Vic|0.1"),{name:"Acuario Flight",shape:"Vic",mode:"FollowLeader"});
+  assert.deepEqual(ids,["Taskforce1Aircraft1","Taskforce1Aircraft2"]);
+  const field=listField("Mission",key);
+  for(const suffix of ["","|Group","|Group|Vic|0.1","|FollowLeader|Group|Vic|0.1|OverrideSpawnPositions|extra"]) {
+    const {entries,join}=splitList(ids.join(",")+suffix,field);
+    assert.deepEqual(entries,ids);
+    assert.equal(join(entries.reverse()),"Taskforce1Aircraft2,Taskforce1Aircraft1"+suffix);
+  }
+});
+
+test("list editors preserve separators, repeated entries and embedded orders without splitting arbitrary INI text",()=>{
+  for(const [key,separator,items] of [
+    ["AllowedUnits",",",["ship1","ship2","ship1"]],
+    ["SpawnByVariableAND","|",["Campaign_A,IsTrue","Campaign_B,IsFalse"]],
+    ["Condition_C1_UnitTypes",",",["rn_cv_centaur|Variant1","rn_cv_centaur|Variant2"]],
+    ["DynamicGenerationAllowedTypes","|",["unitA","unitB"]],
+    ["Action_ReactivateTriggers",",",["Trigger1","Trigger2"]],
+    ["AreaPoints","|",["0,1,2","1,0,0"]]
+  ] as const) {
+    const field=listField("Trigger1",key);
+    assert.equal(field.separator,separator);
+    const value=items.join(separator),{entries,join}=splitList(value,field);
+    assert.deepEqual(entries,items);
+    assert.equal(join(entries),value);
+  }
+  assert.equal(listField("Language_en","Message_Units"),undefined);
+  assert.equal(listField("Taskforce1Vessel1","GeoPosition"),undefined);
+  assert.equal(listField("Trigger1","Name"),undefined);
+});
