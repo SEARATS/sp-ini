@@ -1,4 +1,6 @@
 import "./scenario-viewer.css";
+import {editorHover,detailView} from "./editor-hover";
+import {fieldHelp,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {addCondition,find,get,format,geo,mapCenter,valid,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
@@ -29,7 +31,10 @@ function select(parent:HTMLElement,choices:string[],title:string) {
   return list;
 }
 let doc:Scenario,origin:Point,version:number,locked=false,selected="Mission",serial=0,items:Mark[]=[],visible:Mark[]=[];
-let catalog:{units:{name:string;kinds:string[]}[];fields:Record<string,string[]>}={units:[],fields:{}};
+const hover=editorHover();
+let names=new Map<string,UnitInfo>();
+const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,names.get(get(s,"Type")?.toLowerCase())));
+let catalog:{units:UnitInfo[];fields:Record<string,string[]>}={units:[],fields:{}};
 let pending=false,addPoint:((p:Point)=>void)|undefined;
 const header=el("header",document.body);
 button(header,"Toggle outline",()=>{main.classList.toggle("no-list");},"layout-sidebar-left",false);
@@ -109,6 +114,7 @@ function choose(name:string,pan=false) {
 const units=()=>doc.sections.filter(s=>unitPattern.test(s.name));
 const legacy=(s:IniSection)=>s.keys.some(k=>oldKey.test(k.name));
 function outline() {
+  hover.hide();
   const scroll=tree.scrollTop;tree.replaceChildren();
   const groups=new Map<string,IniSection[]>();
   for(const s of doc.sections) {
@@ -138,10 +144,13 @@ function outline() {
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
       const b=button(folder,caption,()=>choose(s.name,true));
-      b.title=s.name;b.classList.toggle("active",selected===s.name);
+      b.dataset.section=s.name;
+      b.setAttribute("aria-label",caption===s.name?s.name:caption+" · "+s.name);
+      hover.bind(b,()=>detailsFor(s));
+      b.classList.toggle("active",selected===s.name);
       if(unit) {b.prepend(Object.assign(document.createElement("small"),{textContent:unit[2].slice(0,1)+unit[3]}));}
-      if(review.has(s.name))el("span",b,"","codicon codicon-warning").title="Review this position";
-      else if(legacy(s))el("span",b,"","codicon codicon-history").title="Legacy position";
+      if(review.has(s.name))el("span",b,"","codicon codicon-warning");
+      else if(legacy(s))el("span",b,"","codicon codicon-history");
     }
   }
   if(!groups.size)el("p",tree,"No matches");
@@ -157,6 +166,7 @@ function remember() {
 }
 function draw() {
   if(!doc) return;
+  hover.hide();
   remember();
   visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:layers[1]).checked);
   const mission=find(doc,"Mission");
@@ -189,18 +199,23 @@ canvas.onpointerdown=e=>{
     return;
   }
   const mark=hit(e.offsetX,e.offsetY);
+  const label=!mark&&map.labelAt(e.offsetX,e.offsetY);
+  if(label) return choose(label.section.name);
   if(mark) choose(mark.section.name);
   const movable=mark&&!locked&&!/^true$/i.test(get(mark.section,"LockPosition"));
   drag={x:e.offsetX,y:e.offsetY,mark:movable?mark:undefined,start:{...(movable?mark:map.center)},active:false,version};
   canvas.setPointerCapture(e.pointerId);
 };
+canvas.onpointerleave=hover.hide;
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   coords.textContent=geo(map.inverse(x,y));
   if(!drag) {
-    const marker=hit(x,y);
+    const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
     canvas.classList.toggle("over",!!marker);
-    canvas.title=marker?[marker.section.name,marker.label||"Waypoint "+(marker.index+1),geo(marker)].join(" · "):"";
+    if(!marker||e.buttons||e.pointerType==="touch")hover.hide();
+    else hover.show(canvas,marker,()=>marker.index===undefined?detailsFor(marker.section):
+      detailView(waypointDetail(doc,marker.section,marker.key,marker.index)),{x:e.clientX,y:e.clientY});
     return;
   }
   if(!drag.active && Math.hypot(x-drag.x,y-drag.y)<4)return;
@@ -309,10 +324,11 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string) {
   const list=el("details",parent);list.open=true;
   el("summary",list,key==="Waypoints"?"Waypoints":"Action route");
   const set=(value:string)=>send([{section,key,value:value||null}]);
-  for(const {point,index,suffix} of route(value,origin)) {
+  for(const {point,index} of route(value,origin)) {
     if(!point)continue;
     const row=el("div",list,"","row");
-    button(row,(index+1)+"   "+geo(point),()=>{map.center=point;draw();},"location").title=point.height+" "+suffix;
+    const waypoint=button(row,(index+1)+"   "+geo(point),()=>{map.center=point;draw();},"location");
+    hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index)));
     if(!locked) {
       button(row,"Reposition",()=>mode(p=>set(editRoute(value,origin,p,index)),"Choose a new waypoint location"),"move",false);
       button(row,"Remove waypoint",()=>set(editRoute(value,origin,null,index)),"close",false);
@@ -422,7 +438,12 @@ function inspect(keep=false) {
   for(const k of s.keys) {
     if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))continue;
     const label=el("div",details,"","property");
-    const row=el("div",label,"","row");el("span",row,k.name);
+    const row=el("div",label,"","row"),caption=el("span",row,k.name);
+    const help=fieldHelp[k.name.toLowerCase()];
+    if(help && (unit||k.name.toLowerCase()!=="type")) {
+      caption.className="explain";
+      hover.bind(caption,()=>detailView({title:k.name,description:help,rows:[],note:s.name}));
+    }
     const long=k.value.length>45||/Waypoints|Description|Message|_Formation\d+$/.test(k.name);
     const edit=long?el("textarea",label):input(label,"",k.name,choices(s,k.name,k.value));
     edit.value=k.value;edit.ariaLabel=k.name;edit.readOnly=locked;
@@ -455,6 +476,8 @@ function inspect(keep=false) {
 window.addEventListener("message",({data})=>{
   if(data.catalog) {
     catalog=data.catalog;
+    names=new Map(catalog.units.map(u=>[u.name.toLowerCase(),u]));
+    hover.refresh();
     if(!drafts.size&&!positionDraft&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;
   }
