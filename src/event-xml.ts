@@ -71,5 +71,5 @@ export function campaignResource(raw:string) {
 }
 
 export function imageKey(source:string) {
-  return /^\{Binding\s+Assets\[([^\]]+)\]\}$/.exec(source)?.[1] ?? source;
+  return /^\{Binding\s+(?:DataContext\.)?Assets\[([^\]]+)\](?:,\s*ElementName=\w+)?\}$/.exec(source)?.[1] ?? source;
 }

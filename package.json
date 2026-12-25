@@ -142,6 +142,8 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI"},
+      {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI"},
       {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},
       {"command":"seapower-ini.openCampaign","title":"Open Campaign Editor","category":"Sea Power INI","icon":"$(type-hierarchy)"},
       {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
@@ -2203,6 +2205,7 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "2.6.2",
+    "@types/d3-geo": "^3.1.1",
     "@types/node": "^22.20.5",
     "@types/pngjs": "^6.0.5",
     "@types/three": "0.183.1",
@@ -2210,6 +2213,7 @@
     "@vscode/codicons": "0.0.36",
     "@vscode/vsce": "4.1.1",
     "blurhash": "2.0.5",
+    "d3-geo": "3.1.1",
     "diff": "8.0.2",
     "esbuild": "0.28.2",
     "jpeg-js": "0.4.4",
@@ -2217,11 +2221,13 @@
     "pngjs": "7.0.0",
     "three": "0.187.0",
     "three-mesh-bvh": "0.9.8",
+    "topojson-client": "3.1.0",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12",
+    "world-atlas": "2.0.2",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }

@@ -1,3 +1,6 @@
+import {TerrainReader} from "./scenario-dem";
+import type {CampaignRequest} from "./campaign-events";
+import {campaignEventFiles,campaignPreviews,unitInfo} from "./scenario-index";
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
 import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
@@ -56,7 +59,8 @@ import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, paintTexture, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
 import {manualDefaults} from "./game-settings";
-import {unitCard} from "./unit-card";
+import {iconKeys} from "./scenario-symbols";
+import {artwork,unitCard,unitProfile} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
@@ -122,6 +126,42 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
+connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[]}:CampaignRequest,token)=>{
+  await building;
+  const index=catalog,cancelled=()=>token.isCancellationRequested||index!==catalog;
+  const missions=await campaignPreviews(index,uri,files,file=>materials.readIni(file),cancelled);
+  return {missions,...campaignEventFiles(index,uri,cancelled()?[]:events)};
+});
+let terrain:TerrainReader;
+connection.onRequest("seapower/scenarioTerrain",async grid=>{
+  await building;
+  return terrain?.patch(grid).catch(()=>undefined);
+});
+// These small NTDS masks are optional. Their archive lookup must not block unit names.
+connection.onRequest("seapower/scenarioIcons",async()=>{
+  await building;
+  const index=catalog;
+  const file=index.preferred(index.paths.get("ui/minimap.ini")??[])[0]?.file;
+  const ini=file&&await materials.readIni(file);
+  const ntds=ini?.sections.find(s=>/^ntds$/i.test(s.name));
+  const custom=/^false$/i.test(field(ntds,"usespriteatlas")?.value);
+  const result:Record<string,string>={};
+  await Promise.all(iconKeys.map(async key=>{
+    const resource=custom&&field(ntds,key.replace("_",""))?.value;
+    const png=await artwork(resource||"ui/minimap/minimap_icons/"+key,index,materials,stock).catch(()=>undefined);
+    if(png)result[key]=png;
+  }));
+  return result;
+});
+connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}={})=>{
+  await building;
+  const units=unitInfo(catalog,locale,await stock.starterLists().catch(()=>undefined));
+  const fields=[...catalog.sections].flatMap(([group,schemas])=>{
+    const schema=schemas.get("mission");
+    return schema ? [[group,[...schema.keys.values()].map(k=>k.name)]] : [];
+  });
+  return {units,fields:Object.fromEntries(fields)};
+});
 connection.onRequest("seapower/indexReady",async()=>{await building;return true;});
 connection.onRequest("seapower/iniDiagnostics",async ({textDocument})=>{
   await building;
@@ -191,6 +231,7 @@ function refresh(paths?:string[]) {
       if (changes.pending) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
+      terrain=vanilla&&new TerrainReader(path.join(vanilla.dir,"terrain","data"));
       catalogCache.scheduleSave();
       indexes=nextIndexes;
       const next=catalog=indexes.full;
@@ -575,13 +616,18 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const reader=request.render ? materials.forPreview(watch,meshes.previewCache,!!request.progressToken) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
+    if (request.scenarioPreview) return;
     if (!request.render) return {...choices,modelSources:[]};
     if (selecting && !token.isCancellationRequested)
       await connection.sendProgress(progress,request.progressToken,{kind:"choices",choices:{...choices,modelSources:[]}});
     throw Error("Missing model definition for "+choices.entities.find(e=>e.id === choices.entity)?.label);
   }
-  const doc = await entityDocument(sourceText,sourceUri,catalog,reader);
-  const target=request.render && kitTarget(doc,sourceUri,request.uri);
+  if(token.isCancellationRequested)return;
+  const copies=request.scenarioPreview==="picture"?[]:undefined;
+  const doc = await entityDocument(sourceText,sourceUri,catalog,reader,undefined,copies);
+  if(token.isCancellationRequested)return;
+  if(copies&&request.shotUnit)return unitProfile(request.shotUnit.toLowerCase(),choices.appearance||request.appearance,copies,catalog,materials,stock);
+  const target=request.render && !request.scenarioPreview && kitTarget(doc,sourceUri,request.uri);
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
@@ -601,7 +647,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
     await stage?.("Reading model hierarchy…");
-    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods,stage);
+    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,request.scenarioPreview==="model"?"scenario":undefined,undefined,request.checkLods,stage);
     scene.warnings.push(...loadoutWarnings);
     return send ? {...scene,kitTarget:target,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }

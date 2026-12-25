@@ -7,6 +7,7 @@ import { field, expandEntityIni } from "./entity-model";
 export interface Choice { id: string; label: string }
 export interface Appearance { general?: IniSection; defaults?: IniSection; selected?: IniSection }
 export interface PreviewRequest {uri: string; text: string; entity?: string; appearance?: string; loadout?:string; render?: boolean; progressToken?:string; streamChoices?:boolean; checkLods?:boolean; knownAssets?:string[]; modelSources?: Record<string,string>; card?: boolean; locale?: string;
+  scenarioPreview?:"picture"|"model";
   shotUnit?:string; shotVariant?:number;
 }
 
@@ -62,9 +63,9 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
   function sibling(fileUri: string, name: string) {
     const current = catalog.filesByUri.get(uriKey(fileUri));
     const rel = path.join(path.dirname(current?.rel || "."),name);
-    return catalog.paths.get(normalize(rel))?.[0]?.file || catalog.filesByUri.get(uriKey(new URL(encodeURIComponent(name),fileUri).href));
+    return catalog.preferred(catalog.paths.get(normalize(rel))??[])[0]?.file || catalog.filesByUri.get(uriKey(new URL(encodeURIComponent(name),fileUri).href));
   }
-  const file = request.shotUnit ? catalog.units.get(unit.toLowerCase())?.[0]?.file :
+  const file = request.shotUnit ? catalog.preferred(catalog.units.get(unit.toLowerCase())??[])[0]?.file :
     companion ? sibling(uri,unit+".ini") || catalog.units.get(unit.toLowerCase())?.[0]?.file :
     declaration ? catalog.units.get(unit.toLowerCase())?.find(ref=>ref.kinds.includes(kind))?.file : undefined;
   const sourceUri = file?.uri || uri;
@@ -72,9 +73,10 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
   const unitType = field(definition?.sections.find(s=>/^general$/i.test(s.name)),"unittype")?.value || kind || "";
   const suffix = /aircraft|helicopter|vtol/i.test(unitType) || /\/aircraft\//i.test(sourceUri) ? "_squadrons.ini" : "_variants.ini";
   const appearanceFile = !companion && sibling(sourceUri,unit+suffix);
-  const inline = doc.sections.some(s=>/^(?:variant|squadron)\d+$/i.test(s.name));
+  const inline = definition?.sections.some(s=>/^(?:variant|squadron)\d+$/i.test(s.name));
   const appearanceSource = appearanceFile && await materials.readIni(appearanceFile);
-  const appearanceDoc = companion || inline ? await entityDocument(text,uri,catalog,materials) :
+  const appearanceDoc = companion ? await entityDocument(text,uri,catalog,materials) :
+    inline ? await entityDocument(definition.lines.join("\n"),sourceUri,catalog,materials) :
     appearanceSource ? await entityDocument(appearanceSource.lines.join("\n"),appearanceFile.uri,catalog,materials) : undefined;
   const options = appearanceDoc?.sections.filter(s=>/^(?:default|variant\d+|squadron\d+)$/i.test(s.name)) || [];
   const appearances: Choice[] = options.map(s=>{

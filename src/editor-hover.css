@@ -1,0 +1,20 @@
+.sp-hover {
+  position:fixed;z-index:2000;pointer-events:none;overflow:hidden;
+  width:min(336px,calc(100vw - 12px));max-height:calc(100vh - 12px);
+  color:var(--vscode-editorHoverWidget-foreground,var(--vscode-foreground,#ddd));
+  background:var(--vscode-editorHoverWidget-background,#252526);
+  border:1px solid var(--vscode-editorHoverWidget-border,#505050);
+  box-shadow:0 3px 12px var(--vscode-widget-shadow,#0005);border-radius:4px;
+}
+.sp-hover[hidden]{display:none}
+.sp-detail{padding:11px 13px;overflow-wrap:anywhere;font-size:12px;line-height:1.45;white-space:normal;text-align:left}
+.sp-title{font-size:14px;font-weight:600;line-height:1.35}
+.sp-sub,.sp-detail dt,.sp-foot{color:var(--vscode-descriptionForeground,#b4b4b4)}
+.sp-sub{margin-top:2px}
+.sp-description{margin-top:8px;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.sp-detail dl{margin:9px 0 0;display:grid;grid-template-columns: minmax(70px,max-content) minmax(0,1fr);column-gap:12px;row-gap:4px}
+.sp-detail dt{max-width:108px}
+.sp-detail dd{margin:0;font-variant-numeric:tabular-nums}
+.sp-foot{margin:10px -13px -11px;padding:6px 13px;border-top:1px solid var(--vscode-editorHoverWidget-border,#454545);font-size:11px}
+.sp-detail canvas{display:block;width:100%;height:128px;margin-top:9px}
+@media(max-height:500px){.sp-detail canvas{height:72px}.sp-detail{line-height:1.2}.sp-description{-webkit-line-clamp:1}}

@@ -27,10 +27,20 @@ function tracks(e:Element,axis:string,key:string) {
 }
 const align=(a:string)=>({Left:"start",Right:"end",Top:"start",Bottom:"end",Center:"center",Stretch:"stretch"})[a];
 
+export function parsePage(xml:string) {
+  const doc=new DOMParser().parseFromString(xml,"application/xml");
+  const err=doc.querySelector("parsererror");
+  if (err) throw Error(err.textContent.slice(0,300));
+  if (!["Viewbox","Grid","Border","StackPanel","Canvas","Page","ScrollViewer"].includes(doc.documentElement.localName))
+    throw Error("Open a Sea Power campaign event page.");
+  return doc.documentElement;
+}
+
 export function renderPage(root:Element,indices:Map<Element,number>,images:Map<string,string>) {
   const missing=new Set<string>(),unsupported=new Set<string>();
   const fitters:(()=>void)[]=[];
-  const outer=root.localName==="Viewbox" ? root.firstElementChild : root;
+  // A Viewbox may declare resources and transforms before its visible child.
+  const outer=root.localName==="Viewbox" ? Array.from(root.children).find(c=>!c.localName.includes(".")) : root;
   if (!outer) throw Error("The page has no visual content.");
   function dimension(key:string,fallback:number) {
     const raw=attr(outer,key);
@@ -84,7 +94,8 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     style.backgroundColor=color(get("Background") || get("Fill"));
     style.color=color(get("Foreground") || get("TextElement.Foreground"));
     const family=get("FontFamily") || get("TextElement.FontFamily");
-    if (/^[\w -]+$/.test(family)) style.fontFamily='"'+family+'",Arial,sans-serif';
+    if(family==="/Assets/Resources/ui/fonts/#Special Elite")style.fontFamily='"Special Elite","Courier New",monospace';
+    else if (/^[\w -]+$/.test(family)) style.fontFamily='"'+family+'",Arial,sans-serif';
     if (get("FontSize") || get("TextElement.FontSize")) style.fontSize=px(get("FontSize") || get("TextElement.FontSize"));
     if (get("LineHeight")) style.lineHeight=px(get("LineHeight"));
     if (get("FontWeight") || tag==="Bold") style.fontWeight=get("FontWeight")==="SemiBold" ? "600" : get("FontWeight") || "bold";
@@ -117,12 +128,16 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
         if (scale>0) child.style.transform="scale("+scale+")";
       });
     } else if (text) {
-      if (tag==="TextBlock") style.whiteSpace=get("TextWrapping").startsWith("Wrap") ? "pre-wrap" : "pre";
-      if (get("Text")) node.textContent=get("Text");
+      if (tag==="TextBlock") {
+        const wrap=get("TextWrapping").startsWith("Wrap");
+        style.whiteSpace=wrap?"pre-wrap":"pre";
+        if(wrap)style.overflowWrap="anywhere";
+      }
+      if (get("Text")) node.textContent=get("Text").replace(/^\{\}\{/,"{");
     } else if (tag==="Image") {
       const key=imageKey(get("Source")),url=imageURL(get("Source"));
       const img=node as HTMLImageElement;
-      img.alt=key;
+      img.alt=key.startsWith("{Binding ")?"":key;
       if (url) img.src=url;
       else node.className="missing";
       style.objectFit=get("Stretch")==="UniformToFill" ? "cover" : get("Stretch")==="Fill" ? "fill" : "contain";
@@ -160,6 +175,10 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     return node;
   }
   const paper=build(outer,0);
+  // Some pages use light type over the game's window instead of painting a background.
+  const rgb=paper.style.color.match(/\d+/g)?.map(Number);
+  if(!paper.style.backgroundColor && rgb && (rgb[0]*.3+rgb[1]*.59+rgb[2]*.11)>150)
+    paper.style.backgroundColor="#22292e";
   paper.style.width=width+"px";paper.style.height=height+"px";
   return {paper,width,height,missing,unsupported,fit:()=>fitters.forEach(fn=>fn())};
 }

@@ -1,4 +1,8 @@
 import "./campaign-viewer.css";
+import {editorHover} from "./editor-hover";
+import {entryHover,entryCard} from "./campaign-preview";
+import type {EventPreview} from "./campaign-events";
+import type {MissionPreview} from "./scenario-details";
 import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
@@ -6,7 +10,26 @@ import {campaignOptions} from "./campaign-fields";
 
 type State={map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
-const api=acquireVsCodeApi(),saved=api.getState();
+const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
+let previews:Record<string,MissionPreview>={},loading=true;
+let pages:Record<number,EventPreview>={};
+const previewHeight=86;
+const hasPreview=(n:MissionNode)=>n.type==="Mission"?!!n.file:n.type==="FreeEvent"||n.type==="NewspaperEvent";
+function preview(item:HTMLElement,n:MissionNode) {
+  item.dataset.preview=String(n.id);
+  entryCard(item,n,previews[n.file],pages[n.id],loading);
+  return item;
+}
+function bindEntry(target:HTMLElement,n:MissionNode) {
+  hover.bind(target,()=>entryHover(n,previews[n.file],pages[n.id],loading));
+}
+function fillPreviews() {
+  for(const item of document.querySelectorAll<HTMLElement>("[data-preview]")) {
+    const n=byId(Number(item.dataset.preview));
+    if(n)preview(item,n);
+  }
+  hover.refresh();
+}
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,cls="",text="") {
   const item=document.createElement(tag);
@@ -54,7 +77,7 @@ const fields:[string,string,string,(node:MissionNode)=>string][]=[
   ["specialNote","Mission note","megaphone",n=>n.specialNote],
   ["note","Author notes","comment",n=>n.note]
 ];
-let visible=new Set(["result","note","specialNote"]);
+let visible=new Set(["result","note","specialNote","scenario"]);
 const display=button("Node details","settings-gear");
 const menu=el("div","options");
 menu.id="details";menu.popover="auto";
@@ -71,12 +94,12 @@ menu.addEventListener("toggle",()=>{
   if (open) {positionMenu();menu.querySelector("input").focus();}
 });
 window.addEventListener("resize",()=>{if (menu.matches(":popover-open")) positionMenu();});
-for (const [key,name] of fields) {
+for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"],...fields.map(([key,name])=>[key,name])]) {
   const row=el("label","check"),check=el("input");
   check.type="checkbox";check.value=key;
   check.onchange=()=>{
     if (check.checked) visible.add(key);else visible.delete(key);
-    api.postMessage({type:"details",keys:[...visible]});
+    api.postMessage({type:"details",keys:checkValues()});
     const anchor=selected ?? graph.entries.find(n=>plan.positions.get(n.id).y*zoom>=stage.scrollTop)?.id;
     const prior=plan.positions.get(anchor);
     draw();highlight();size();
@@ -104,8 +127,15 @@ const cards=new Map<number,HTMLButtonElement>();
 const byId=(id:number)=>graph.entries.find(n=>n.id===id);
 const label=(id:number)=>"#"+id+"  "+(byId(id)?.name ?? "Missing entry");
 const family=(n:MissionNode)=>n.type==="Mission" ? "mission" : "event";
+// Older settings have no key for previews. Only explicit opt-outs hide them.
+function checkValues() {
+  const keys=[...visible];
+  if(!visible.has("scenario"))keys.push("hideScenario");
+  if(!visible.has("events"))keys.push("hideEvents");
+  return keys;
+}
 function remember() {
-  api.setState({map:showMap,details:[...visible],selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -249,10 +279,16 @@ function inspect() {
   const props=el("section","properties");
   panel.append(props);
   props.append(el("h2","",n.name));
+  if(hasPreview(n)) {
+    const mission=n.type==="Mission";
+    const card=n.file?button(mission?"Open scenario editor":"Open story page","",()=>send("file",n.id)):el("div");
+    card.className=mission?"open-map":"event-preview";
+    props.append(preview(card,n));
+  }
   if (n.description) props.append(el("p","description",n.description));
   if (n.file) {
     const file=button(n.file.split(/[\\/]/).pop(),"file-code",()=>send("file"));
-    file.title=n.file;file.className="filename";props.append(file);
+    file.className="filename";bindEntry(file,n);props.append(file);
   }
   for (const problem of n.warnings) props.append(el("p","warning",problem));
   const check=el("input"),start=el("label","check");
@@ -290,10 +326,12 @@ function inspect() {
 function nav(id:number) {
   const b=button(label(id),"",()=>select(id,true));
   b.replaceChildren(el("span","index",String(id)),el("span","",byId(id)?.name ?? "Missing entry"));
-  b.disabled=!byId(id);b.className="nav";return b;
+  b.disabled=!byId(id);b.className="nav";if(byId(id))bindEntry(b,byId(id));return b;
 }
 
 function draw() {
+  hover.hide();
+  const showPreview=(n:MissionNode)=>hasPreview(n)&&visible.has(n.type==="Mission"?"scenario":"events");
   const details=new Map<number,HTMLElement[]>();
   for (const n of graph.entries) {
     const rows:HTMLElement[]=[];
@@ -302,13 +340,13 @@ function draw() {
       const value=read(n);
       if (!value) continue;
       const row=el("span","detail");
-      row.title=label+" · "+value;
+      row.setAttribute("aria-label",label+" · "+value);
       row.append(el("i","codicon codicon-"+icon),el("span","",value));
       rows.push(row);
     }
     details.set(n.id,rows);
   }
-  plan=layout(graph.entries,n=>cardHeight+details.get(n.id).length*19);
+  plan=layout(graph.entries,n=>cardHeight+details.get(n.id).length*19+(showPreview(n)?previewHeight:0));
   const {positions,width,height,edges}=plan;
   const lines=svg("svg",{width,height}),defs=svg("defs");
   for (const id of ["arrow","active","error"]) {
@@ -338,7 +376,8 @@ function draw() {
     if (n.conditions.length) meta.append(el("i","codicon codicon-filter"));
     if (n.warnings.length) meta.append(el("i","warning codicon codicon-warning"));
     b.append(meta,el("span","name",n.name),...details.get(n.id));
-    b.title=[label(n.id),n.unlocked ? "Initially unlocked" : "",n.result,n.specialNote,n.note,...n.conditions,...n.warnings].filter(Boolean).join("\n");
+    if(showPreview(n))b.append(preview(el("span","thumbnail"),n));
+    bindEntry(b,n);
     b.onclick=()=>{
       if (connecting && n.id!==connecting) {
         const parent=connecting;connecting=undefined;selected=n.id;
@@ -399,6 +438,10 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  if(msg.type==="previews") {
+    if(msg.version===version) {previews=msg.previews;pages=msg.pages??{};dialog.stationery(msg.stationery??[]);loading=false;fillPreviews();}
+    return;
+  }
   dialog.receive(msg);
   if (!msg.data || msg.version<version) return;
   folder=msg.base;
@@ -407,10 +450,13 @@ window.addEventListener("message",e=>{
     const prior=byId(id),next=msg.data.entries.find(n=>n.id===id);
     if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);
   }
-  graph=msg.data;version=msg.version;locked=msg.locked;connecting=undefined;
+  pages={};
+  graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
   if (first) {
     visible=new Set(saved?.details ?? msg.details ?? visible);
+    if(!visible.delete("hideScenario"))visible.add("scenario");
+    if(!visible.delete("hideEvents"))visible.add("events");
     for (const check of menu.querySelectorAll("input")) check.checked=visible.has(check.value);
   }
   title.textContent=graph.title;title.title=graph.title;

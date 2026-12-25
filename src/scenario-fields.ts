@@ -1,0 +1,81 @@
+import type {IniSection} from "./ini";
+import {find,get,kinds,sides,unitPattern,type Scenario} from "./scenario";
+
+// Stored tokens from the mission editor. Numeric speeds stay numeric on disk.
+export const telegraph:Record<string,string>={
+  "-1":"Full reverse","0":"All stop","1":"Ahead ⅓","2":"Ahead ⅔","3":"Ahead standard","4":"Ahead full","5":"Ahead flank"
+};
+export const conditionTypes=["Time","OnMissionStart","UnitDestroyed","UnitsInTheArea","UnitDetected","UnitClassified",
+  "UnitDamageState","TriggerCompleted","TriggerFailed","VariableCheck","HasNoUnitsOfType","NoIncomingWeapons",
+  "UnitsAreOutOfAmmo","UnitHasNoGuidanceSystems","AircraftRecovered","Generic","JoinedCondition"];
+export const missionOptions:Record<string,string[]>={
+  missionCrew:["Green","Trained","Seasoned","Veterans","Ultra"],
+  missionTelegraph:["-1","0","1","2","3","4","5"],
+  missionFill:["Fill","RadialGradient","CrosshatchLeft","CrosshatchRight","Crosshatch","PlusPattern","Grid","XPattern"],
+  missionLine:["Solid","Dashed","Dotted"],
+  missionCondition:conditionTypes,
+  missionDamage:["IntegrityBelow","AnySensorInoperable","AllSensorsInoperable","AnyWeaponInoperable",
+    "AllWeaponsInoperable","AnyPropulsionInoperable","AllPropulsionInoperable"],
+  missionCheck:["IsTrue","IsFalse","BoolEqual","NumberEqual","NumberGreaterThan","NumberLessThan","StringEqual"]
+};
+export function missionRule(section:string,key:string) {
+  if(unitPattern.test(section)) {
+    if(/^crewskill$/i.test(key))return "missionCrew";
+    if(/^telegraph$/i.test(key)&&/(vessel|submarine)\d+$/i.test(section))return "missionTelegraph";
+  }
+  if(/^trigger\d+$/i.test(section)) {
+    if(/^condition_(?:.+_)?type$/i.test(key))return "missionCondition";
+    if(/^condition_(?:.+_)?damageconditionmode$/i.test(key))return "missionDamage";
+    if(/^condition_(?:.+_)?checktype$/i.test(key))return "missionCheck";
+  }
+  if(/^language_/i.test(section))return;
+  if(/^fillstyle$/i.test(key))return "missionFill";
+  if(/^linestyle$/i.test(key))return "missionLine";
+}
+export function recoveryPoints(doc:Scenario,unit:IniSection) {
+  const side=unitPattern.exec(unit.name)?.[1]?.toLowerCase();
+  if(!side)return [];
+  const mission=find(doc,"Mission");
+  const anchors=find(doc,"GameplayAnchors")?.keys.filter(k=>/^anchor\d+$/i.test(k.name)).map(k=>k.value.toLowerCase());
+  return doc.sections.filter(s=>{
+    if(!/^true$/i.test(get(s,"AircraftRecovery"))||!/^GameplayAnchor$/i.test(get(s,"Type"))||
+      anchors&&!anchors.includes(s.name.toLowerCase()))return false;
+    let owner=get(s,"Side")?.toLowerCase();
+    if(owner==="blue"||owner==="red")owner=get(mission,owner==="blue"?"PlayerTaskforce":"EnemyTaskforce")?.toLowerCase()??(owner==="blue"?"taskforce1":"taskforce2");
+    return owner===side;
+  });
+}
+export function missionSuggestions(doc:Scenario,s:IniSection,key:string):string[] {
+  const fixed=missionOptions[missionRule(s.name,key)];
+  if(fixed)return fixed;
+  if(/^recoverypoint$/i.test(key))return recoveryPoints(doc,s).map(p=>p.name);
+  if(/^unitType$|^condition_.*_unittype$/i.test(key))return kinds;
+  if(/^side$|taskforce$|_victory$/i.test(key))return sides(doc);
+  if(/^relations$/i.test(s.name))return ["Friendly","Hostile","Neutral"];
+  if(/^WindDirection$/i.test(key))return ["N","NE","E","SE","S","SW","W","NW"];
+  if(/^Clouds$/i.test(key))return ["Clear","Scattered","Scattered_1","Scattered_2","Broken","Broken_2","Broken_3","Overcast"];
+  if(/_areadisplayside$/i.test(key))return ["None","Blue","Red","Both",...sides(doc)];
+  if(/^Shape$/i.test(key))return ["Rectangle","Circle","Oval","Polygon"];
+  if(/^telegraph$/i.test(key))return ["0","1","2","3","4","5"];
+  return [];
+}
+
+export function pretty(name:string) {
+  return name.replace(/_/g," ").replace(/([a-z])([A-Z0-9])/g,"$1 $2").replace(/([A-Z])([A-Z][a-z])/g,"$1 $2")
+    .replace(/\bNm\b/g,"nm").replace(/\bId\b/g,"ID");
+}
+export function optionLabel(s:IniSection,key:string,value:string) {
+  if(missionRule(s.name,key)==="missionTelegraph"&&Object.hasOwn(telegraph,value))return telegraph[value]+" ("+value+")";
+  if(/^Telegraph$/i.test(key)&&/Aircraft\d+$/i.test(s.name)&&/^[0-4]$/.test(value))
+    return ["Very low","Low","Medium","High","Very high"][Number(value)]+" ("+value+")";
+  return pretty(value);
+}
+
+// Group named and legacy conditions without assuming Condition1, Condition2, etc.
+export function conditionField(section:IniSection,key:string) {
+  if(!/^Trigger\d+$/i.test(section.name)||!/^Condition_/i.test(key))return;
+  const type=section.keys.filter(k=>/^Condition_(?:.+_)?Type$/i.test(k.name))
+    .map(k=>k.name.slice(0,-4)).sort((a,b)=>b.length-a.length)
+    .find(prefix=>key.toLowerCase().startsWith(prefix.toLowerCase()));
+  if(type)return {prefix:type,name:type.slice(10,-1)||"Condition",field:key.slice(type.length)};
+}

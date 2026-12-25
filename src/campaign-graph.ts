@@ -5,6 +5,7 @@ type Doc=ReturnType<typeof parse>;
 export interface MissionNode {
   id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
   englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
+  assets?:string; tile?:string; newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
 }
 export interface CampaignGraph {
@@ -86,12 +87,17 @@ export function graphData(doc:Doc):CampaignGraph {
       continue;
     }
     const type=value(s,"type"),raw=value(s,"parents");
-    const file=type==="Mission" ? value(s,"missionfile") :
-      value(s,"filepath_en") || s.keys.find(k=>/^filepath_/i.test(k.name))?.value || "";
+    const localized=(key:string)=>s.keys.find(k=>k.value && k.name.toLowerCase()===key+"_en") ??
+      s.keys.find(k=>k.value && k.name.toLowerCase().startsWith(key+"_"));
+    const page=localized("filepath");
+    const file=type==="Mission" ? value(s,"missionfile") : page?.value || "";
+    const locale=page?.name.slice("filepath_".length).toLowerCase() || "en";
     const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
     const node:MissionNode={id,line:s.line,type,file,parents,...unlockRules(s,parents),
       englishName:value(s,"name_en"),englishFile:value(s,type==="Mission" ? "missionfile" : "filepath_en"),
       headline:value(s,"newspaperarticle1headline_en"),body:value(s,"newspaperarticle1body_en"),
+      newspaperDate:value(s,"newspaperdate_en"),assets:value(s,"assetspath_"+locale) || value(s,"assetspath_en"),
+      tile:value(s,"tileimagepath_"+locale) || localized("tileimagepath")?.value,
       description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
       name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
       result:value(s,"requiredresult"),unlocked:/^true$/i.test(value(s,"isunlocked"))};
@@ -129,7 +135,7 @@ function checkCycle(entries:MissionNode[],target:number,parents:number[]) {
 }
 
 // Share validation across the two forms. Omitted fields are left byte-for-byte intact.
-function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],node?:MissionNode) {
+function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],node?:MissionNode,art?:string) {
   const fields=new Map<string,string>();
   if (!campaignOptions.campaignEntry.includes(type)) throw Error("Invalid campaign entry.");
   const text=(key:string,raw:string,label:string,required=false)=>{
@@ -150,7 +156,7 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
       fields.set("MissionFile",file);
     } else {
       if (!/\.x(?:a)?ml$/i.test(file)) throw Error("Choose an XML or XAML page.");
-      if (!node) fields.set("AssetsPath_en",file.slice(0,file.lastIndexOf("/")));
+      if (!node) fields.set("AssetsPath_en",art || file.slice(0,file.lastIndexOf("/")));
       fields.set("FilePath_en",file);
     }
   }
@@ -177,13 +183,13 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
   return fields;
 }
 
-export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string) {
+export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art?:string) {
   const {entries,notice,canAppend}=graphData(doc);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
   if (action.kind==="append") {
     if (!canAppend) throw Error("Check [Missions] and the entry numbers before adding a mission.");
-    const fields=entryFields(action.type,action,entries);
+    const fields=entryFields(action.type,action,entries,undefined,art);
     const lines=["[Mission"+(entries.length+1)+"]",...noteLines(action.note),"Type="+action.type];
     for (const [key,val] of fields) if (val) lines.push(key+"="+val);
     const count=field(section(doc,"missions"),"numberofmissions");
