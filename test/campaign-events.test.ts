@@ -1,0 +1,71 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import {Catalog,uriKey} from "../src/catalog";
+import {graphData} from "../src/campaign-graph";
+import {campaignEventFiles} from "../src/scenario-index";
+import {eventPreviews} from "../src/campaign-events";
+import {parse} from "../src/ini";
+
+const uri="file:///mods/campaigns/demo/campaign.ini";
+function fixture() {
+  const index=new Catalog();
+  index.filesByUri.set(uriKey(uri),{uri,rel:"campaign.ini",source:"Workspace"});
+  index.sourceRanks.set("Workspace",0);index.sourceRanks.set("Vanilla",1);
+  for(const rel of ["art/intro.xml","art/map.jpg","art/news.png","images/map.png","images/unused.jpg","slides/flag.png"]) {
+    index.assets.set(rel,["Vanilla","Workspace"].map(source=>({
+      name:rel,line:0,start:0,file:{source,rel,uri:"file:///"+source+"/"+rel}
+    })));
+  }
+  return index;
+}
+
+test("story previews match the page locale, resolve overrides, and share XML without mixing art folders",async()=>{
+  const {entries}=graphData(parse(String.raw`[Campaign]
+Type=Linear
+[Mission1]
+Type=FreeEvent
+FilePath_de=campaigns\demo\Art\Intro.XML
+AssetsPath_en=art
+AssetsPath_de=campaigns/demo/images/
+TileImagePath_de=art/news.png
+[Mission2]
+Type=FreeEvent
+FilePath_en=art/intro.xml
+AssetsPath_en=slides
+[Mission3]
+Type=NewspaperEvent
+NewspaperArticle1Headline_en=News
+NewspaperArticle1Body_en=Fleet underway
+NewspaperDate_en=June 4`));
+  assert.equal(entries[2].newspaperDate,"June 4");
+  assert.equal(entries[2].body,"Fleet underway");
+  const result={missions:{},...campaignEventFiles(fixture(),uri,entries)};
+  let calls=0;
+  const pages=await eventPreviews(result,async path=>{
+    calls++;assert.equal(path,"file:///Workspace/art/intro.xml");
+    return '<Grid><Image Source="{Binding Assets[Map]}"/><ImageBrush ImageSource="{Binding DataContext.Assets[flag], ElementName=CampaignBookRoot}"/></Grid>';
+  },s=>s,()=>false);
+  assert.equal(calls,1);
+  assert.equal(pages[1].tile,"file:///Workspace/art/news.png");
+  assert.deepEqual(pages[1].images,[["map","file:///Workspace/images/map.png"]]);
+  assert.deepEqual(pages[2].images,[["flag","file:///Workspace/slides/flag.png"],["map","file:///Workspace/art/map.jpg"]]);
+  assert.equal(pages[3].xml,undefined);
+});
+
+test("story previews reject unsafe paths and declarations, recover on edit, and respect cancellation",async()=>{
+  const links=["art/intro.xml","../art/intro.xml","file:///art/intro.xml","art/map.jpg","art/missing.xml"]
+    .map((file,id)=>({id,file,assets:"art",tile:"https://example.com/art/news.png"}));
+  const result={missions:{},...campaignEventFiles(fixture(),uri,links)};
+  let calls=0,xml='<!DOCTYPE Grid><Grid/>';
+  const run=(cancelled=false)=>eventPreviews(result,async()=>{calls++;return xml;},()=>assert.fail("untrusted source"),()=>cancelled);
+  assert.deepEqual(await run(true),{});
+  assert.equal(calls,0);
+  assert.ok((await run())[0].error);
+  assert.equal(calls,1);
+  xml='<Grid><Image Source="https://example.com/map.png"/></Grid>';
+  const fresh=await run();
+  assert.equal(fresh[0].xml,xml);
+  assert.equal(calls,2);
+  assert.deepEqual(fresh[0].images,[]);
+  assert.equal(fresh[1].xml,undefined);
+});

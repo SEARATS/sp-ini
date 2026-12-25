@@ -1,3 +1,5 @@
+import {posix} from "node:path";
+import type {CampaignResponse,EventLink} from "./campaign-events";
 import {campaignFolder,campaignPath} from "./campaign";
 import {normalize,type Catalog,type CatalogFile} from "./catalog";
 import {missionPreview,type MissionPreview,type UnitInfo} from "./scenario-details";
@@ -53,4 +55,30 @@ export async function campaignPreviews(catalog:Catalog,uri:string,files:string[]
     if(preview)result[file]=preview;
   }
   return result;
+}
+
+// Resolve only indexed assets, in the same source order as Go to Definition.
+// A whole campaign often shares one art folder. Send its directory once.
+export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[]) {
+  const folder=campaignFolder(uri,catalog),wanted=new Set<string>();
+  const images:CampaignResponse["images"]=Object.create(null);
+  const relative=(raw:string)=>{
+    if(!raw||/^(?:[\\/]|[a-z]+:)|(?:^|[\\/])\.\.(?:[\\/]|$)/i.test(raw))return;
+    return campaignPath(normalize(raw),folder);
+  };
+  const lookup=(key:string)=>catalog.preferred(catalog.assets.get(key)??[])[0]?.file.uri;
+  const raster=/\.(?:png|jpe?g)$/i;
+  const events=links.map(({id,file,assets,tile})=>{
+    const path=relative(file),art=relative(tile);
+    const page=path&&/\.x(?:a)?ml$/i.test(path)?lookup(path):undefined;
+    const folders=page?[...new Set([relative(assets)?.replace(/\/+$/,""),posix.dirname(path)].filter(Boolean))]:[];
+    for(const dir of folders)wanted.add(dir);
+    return {id,page,folders,tile:art&&raster.test(art)?lookup(art):undefined};
+  });
+  if(wanted.size)for(const key of catalog.assets.keys()) {
+    if(!raster.test(key))continue;
+    const dir=posix.dirname(key);
+    if(wanted.has(dir))(images[dir]??=[]).push([posix.basename(key).replace(raster,""),lookup(key)]);
+  }
+  return {events,images};
 }

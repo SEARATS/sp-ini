@@ -1,6 +1,7 @@
 import "./campaign-viewer.css";
 import {editorHover} from "./editor-hover";
-import {entryHover,missionCard} from "./campaign-preview";
+import {entryHover,entryCard} from "./campaign-preview";
+import type {EventPreview} from "./campaign-events";
 import type {MissionPreview} from "./scenario-details";
 import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
@@ -11,14 +12,21 @@ type State={map:boolean;details?:string[];selected?:number;zoom:number;x:number;
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
+let pages:Record<number,EventPreview>={};
 const previewHeight=86;
-function bindEntry(target:HTMLElement,n:MissionNode) {
-  hover.bind(target,()=>entryHover(n,previews[n.file],loading));
+const hasPreview=(n:MissionNode)=>n.type==="Mission"?!!n.file:n.type==="FreeEvent"||n.type==="NewspaperEvent";
+function preview(item:HTMLElement,n:MissionNode) {
+  item.dataset.preview=String(n.id);
+  entryCard(item,n,previews[n.file],pages[n.id],loading);
+  return item;
 }
-function fillMaps() {
-  for(const item of document.querySelectorAll<HTMLElement>("[data-scenario]")) {
-    const n=byId(Number(item.dataset.scenario));
-    if(n)missionCard(item,previews[n.file],loading,item.classList.contains("thumbnail"));
+function bindEntry(target:HTMLElement,n:MissionNode) {
+  hover.bind(target,()=>entryHover(n,previews[n.file],pages[n.id],loading));
+}
+function fillPreviews() {
+  for(const item of document.querySelectorAll<HTMLElement>("[data-preview]")) {
+    const n=byId(Number(item.dataset.preview));
+    if(n)preview(item,n);
   }
   hover.refresh();
 }
@@ -86,7 +94,7 @@ menu.addEventListener("toggle",()=>{
   if (open) {positionMenu();menu.querySelector("input").focus();}
 });
 window.addEventListener("resize",()=>{if (menu.matches(":popover-open")) positionMenu();});
-for (const [key,name] of [["scenario","Scenario map"],...fields.map(([key,name])=>[key,name])]) {
+for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"],...fields.map(([key,name])=>[key,name])]) {
   const row=el("label","check"),check=el("input");
   check.type="checkbox";check.value=key;
   check.onchange=()=>{
@@ -119,8 +127,13 @@ const cards=new Map<number,HTMLButtonElement>();
 const byId=(id:number)=>graph.entries.find(n=>n.id===id);
 const label=(id:number)=>"#"+id+"  "+(byId(id)?.name ?? "Missing entry");
 const family=(n:MissionNode)=>n.type==="Mission" ? "mission" : "event";
-// A saved preference from before scenario maps were added has neither key.
-function checkValues() { return visible.has("scenario")?[...visible]:[...visible,"hideScenario"]; }
+// Older settings have no key for previews. Only explicit opt-outs hide them.
+function checkValues() {
+  const keys=[...visible];
+  if(!visible.has("scenario"))keys.push("hideScenario");
+  if(!visible.has("events"))keys.push("hideEvents");
+  return keys;
+}
 function remember() {
   api.setState({map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
@@ -266,11 +279,11 @@ function inspect() {
   const props=el("section","properties");
   panel.append(props);
   props.append(el("h2","",n.name));
-  if(n.type==="Mission"&&n.file) {
-    const preview=button("Open scenario editor","",()=>send("file",n.id));
-    preview.className="open-map";preview.dataset.scenario=String(n.id);
-    missionCard(preview,previews[n.file],loading,false);
-    props.append(preview);
+  if(hasPreview(n)) {
+    const mission=n.type==="Mission";
+    const card=n.file?button(mission?"Open scenario editor":"Open story page","",()=>send("file",n.id)):el("div");
+    card.className=mission?"open-map":"event-preview";
+    props.append(preview(card,n));
   }
   if (n.description) props.append(el("p","description",n.description));
   if (n.file) {
@@ -318,7 +331,7 @@ function nav(id:number) {
 
 function draw() {
   hover.hide();
-  const showPreview=(n:MissionNode)=>visible.has("scenario")&&n.type==="Mission"&&!!n.file;
+  const showPreview=(n:MissionNode)=>hasPreview(n)&&visible.has(n.type==="Mission"?"scenario":"events");
   const details=new Map<number,HTMLElement[]>();
   for (const n of graph.entries) {
     const rows:HTMLElement[]=[];
@@ -363,10 +376,7 @@ function draw() {
     if (n.conditions.length) meta.append(el("i","codicon codicon-filter"));
     if (n.warnings.length) meta.append(el("i","warning codicon codicon-warning"));
     b.append(meta,el("span","name",n.name),...details.get(n.id));
-    if(showPreview(n)) {
-      const map=el("span","thumbnail");map.dataset.scenario=String(n.id);
-      missionCard(map,previews[n.file],loading,true);b.append(map);
-    }
+    if(showPreview(n))b.append(preview(el("span","thumbnail"),n));
     bindEntry(b,n);
     b.onclick=()=>{
       if (connecting && n.id!==connecting) {
@@ -429,7 +439,7 @@ new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
   if(msg.type==="previews") {
-    if(msg.version===version) {previews=msg.previews;loading=false;fillMaps();}
+    if(msg.version===version) {previews=msg.previews;pages=msg.pages??{};loading=false;fillPreviews();}
     return;
   }
   dialog.receive(msg);
@@ -440,11 +450,13 @@ window.addEventListener("message",e=>{
     const prior=byId(id),next=msg.data.entries.find(n=>n.id===id);
     if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);
   }
+  pages={};
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
   if (first) {
     visible=new Set(saved?.details ?? msg.details ?? visible);
     if(!visible.delete("hideScenario"))visible.add("scenario");
+    if(!visible.delete("hideEvents"))visible.add("events");
     for (const check of menu.querySelectorAll("input")) check.checked=visible.has(check.value);
   }
   title.textContent=graph.title;title.title=graph.title;
