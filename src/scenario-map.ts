@@ -1,9 +1,9 @@
 import {TacticalIcons,affiliation,iconKey,drawArrow,drawRegion,drawLine,symbolKind,symbolColor,duplicateAnchor} from "./scenario-symbols";
-import {coastline,Projection} from "./scenario-geography";
-import {get,wrap,format,position,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
+import {ChartProjection} from "./scenario-projection";
+import {GeographyLayer} from "./scenario-earth";
+import {get,format,position,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
 import type {IniSection} from "./ini";
 
-const drawCoast=coastline(require("world-atlas/land-10m.json"));
 export type Mark=Point & {section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
 export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string) {
   const result:Mark[]=[];
@@ -24,7 +24,10 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
   }
   return result;
 }
-export class Chart extends Projection {
+export class Chart extends ChartProjection {
+  private background=new GeographyLayer();
+  moving=false;
+  drawn:Mark[]=[];
   readonly icons=new TacticalIcons();
   private labels:{mark:Mark;left:number;right:number;top:number;bottom:number}[]=[];
   labelAt(x:number,y:number) {
@@ -34,18 +37,18 @@ export class Chart extends Projection {
     const canvas=this.canvas,{width:w,height:h,zoom}=this,ratio=window.devicePixelRatio;
     if(canvas.width!==Math.round(w*ratio)) canvas.width=Math.round(w*ratio);
     if(canvas.height!==Math.round(h*ratio)) canvas.height=Math.round(h*ratio);
-    const c=canvas.getContext("2d");
+    const c=canvas.getContext("2d",{alpha:false,willReadFrequently:true});
     c.setTransform(ratio,0,0,ratio,0,0);
-    const {left,right,top,bottom,dx,dy}=drawCoast(c,this);
-    c.font="11px Segoe UI, sans-serif";c.fillStyle="#8ca7b8";c.strokeStyle="#a6c4cd20";c.beginPath();
-    const step=(scale:number)=>[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,60,90,180].find(n=>n*scale>105)??180;
-    for(let x=Math.ceil(left/step(dx))*step(dx);x<right;x+=step(dx)) {
-      const a=(x-left)*dx;c.moveTo(a,0);c.lineTo(a,h);c.fillText(format(wrap(x))+"°",a+4,15);
+    this.background.draw(c,this,ratio,this.moving);
+    const globe=this.globe;
+    c.save();
+    if(globe) {
+      c.beginPath();c.arc(w/2,h/2,this.radius,0,Math.PI*2);c.clip();
     }
-    for(let y=Math.ceil(bottom/step(dy))*step(dy);y<top;y+=step(dy)) {
-      const b=(top-y)*dy;c.moveTo(0,b);c.lineTo(w,b);if(Math.abs(y)<=90)c.fillText(format(y)+"°",5,b-4);
-    }
-    c.stroke();
+    const locate=(p:Point)=>{
+      const {x,y}=this.project(p),[a,b,d,e]=this.tangent(p);
+      c.save();c.transform(a,b,d,e,x,y);
+    };
     const side=(s:IniSection)=>affiliation(s,player,enemy);
     const color=(s:IniSection)=>symbolColor(s,side(s));
     const paths=new Map<IniSection,Mark[]>();
@@ -59,8 +62,8 @@ export class Chart extends Projection {
       c.setLineDash(active?[]:[5,4]);
       const poly=(vertices:Point[],closed=false)=>{
         c.beginPath();
-        vertices.forEach((p,i)=>{const {x,y}=this.project(p);if(i)c.lineTo(x,y);else c.moveTo(x,y);});
-        if(closed) {c.closePath();c.fill();}
+        this.trace(c,vertices,closed);
+        if(closed)c.fill();
         c.stroke();
       };
       for(const key of new Set(group.filter(m=>m.index!==undefined).map(m=>m.key)))
@@ -70,7 +73,11 @@ export class Chart extends Projection {
       if(kind==="line") {
         const path=corners.sort((a,b)=>Number(a.key.slice(8))-Number(b.key.slice(8)));
         const curve=position(get(s,"CurvePoint1"));
-        drawLine(c,s,path.map(p=>this.project(p)),symbolColor(s,side(s),true),curve&&this.project(curve));
+        const line=path.map(p=>this.project(p));
+        if(line.some(p=>p.hidden)||line.some((p,i)=>i&&Math.abs(p.x-line[i-1].x)>w)) {
+          c.strokeStyle=symbolColor(s,side(s),true);
+          poly(path);
+        } else drawLine(c,s,line,symbolColor(s,side(s),true),curve&&this.project(curve));
         continue;
       }
       if(corners.length&&!kind) poly(corners,corners.length>=3);
@@ -78,21 +85,19 @@ export class Chart extends Projection {
         if(active && areas && m.unit && get(s,"RandomSpawnRange")) {
           const raw=get(s,"RandomSpawnCenter");
           const center=raw?position(raw,origin,true):m;
-          if(center) {
-            const {x,y}=this.project(center);
-            c.save();c.setLineDash([5,4]);c.strokeStyle="#ffcf72";
+          if(center&&!this.project(center).hidden) {
+            locate(center);c.setLineDash([5,4]);c.strokeStyle="#ffcf72";
             for(const radius of get(s,"RandomSpawnRange").split(",").map(Number)) {
               if(!Number.isFinite(radius)||radius<=0)continue;
-              c.beginPath();c.arc(x,y,radius*zoom,0,Math.PI*2);c.stroke();
+              c.beginPath();c.arc(0,0,radius*zoom,0,Math.PI*2);c.stroke();
             }
             c.restore();
           }
         }
-        if(m.index!==undefined || m.unit) continue;
+        if(m.index!==undefined || m.unit || this.project(m).hidden) continue;
         if(kind) {
-          const {x,y}=this.project(m);
           if(["circle","rectangle","oval"].includes(kind)) {
-            c.save();c.translate(x,y);drawRegion(c,s,kind,zoom,side(s));c.restore();
+            locate(m);drawRegion(c,s,kind,zoom,side(s));c.restore();
           }
           continue;
         }
@@ -102,19 +107,26 @@ export class Chart extends Projection {
         }
         const radiusKey=/_PositionNM$/i.test(m.key)?m.key.replace(/PositionNM$/i,"AreaRadiusNM"):"RadiusNm";
         const radius=Number(get(s,radiusKey)||get(s,"RecoveryRadiusNm"));
-        const {x,y}=this.project(m);
-        c.save();c.translate(x,y);c.rotate((Number(get(s,"Bearing"))||0)*Math.PI/180);c.beginPath();
+        locate(m);c.rotate((Number(get(s,"Bearing"))||0)*Math.PI/180);c.beginPath();
         const width=Number(get(s,"WidthNm"))*zoom,height=Number(get(s,"HeightNm"))*zoom;
         if(radius>0 && Number.isFinite(radius)) c.arc(0,0,radius*zoom,0,Math.PI*2);
         else if(width>0&&height>0) c.rect(-width/2,-height/2,width,height);
         c.fill();c.stroke();c.restore();
       }
     }
-    c.setLineDash([]);
+    c.restore();
     this.labels=[];
-    const occupied=points.map(p=>{const {x,y}=this.project(p);return [x-9,x+9,y-9,y+9];});
-    const priority=(m:Mark)=>Number(m.section.name===selected)*2+Number(!!m.unit);
-    const ordered=points.slice().sort((a,b)=>priority(b)-priority(a));
+    const priority=(m:Mark)=>Number(m.section.name===selected)*4+Number(!!m.unit)*2+Number(m.index===undefined);
+    const ordered:Mark[]=[],occupied:number[][]=[];
+    // At world scale a whole formation may occupy one pixel. Keep the selected
+    // unit on top and use the same visible set for picking and drawing.
+    for(const m of points.slice().sort((a,b)=>priority(b)-priority(a))) {
+      const {x,y,hidden}=this.project(m);
+      if(hidden||x< -20||x>w+20||y< -20||y>h+20)continue;
+      if(globe&&occupied.some(([l,,t])=>Math.abs(x-l-9)<18&&Math.abs(y-t-9)<18))continue;
+      ordered.push(m);occupied.push([x-9,x+9,y-9,y+9]);
+    }
+    this.drawn=ordered;
     const named=new Set<IniSection>();
     for(const m of ordered) {
       const {x,y}=this.project(m),active=m.section.name===selected;
@@ -148,7 +160,7 @@ export class Chart extends Projection {
         break;
       }
     }
-    for(const m of ordered.reverse()) {
+    for(const m of ordered.slice().reverse()) {
       const {x,y}=this.project(m),active=m.section.name===selected;
       c.save();c.translate(x,y);c.lineWidth=1.5;
       if(active&&m.index===undefined) {c.strokeStyle="#fff";c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.stroke();}
@@ -157,12 +169,12 @@ export class Chart extends Projection {
       if(m.unit||kind==="uniticon") {
         const heading=Number(get(m.section,"Heading"));
         if(m.unit&&Number.isFinite(heading)) {
-          c.save();c.rotate(heading*Math.PI/180);
+          c.save();c.rotate(this.bearing(m,heading)*Math.PI/180);
           c.strokeStyle=ink;c.beginPath();c.moveTo(0,-9);c.lineTo(0,-19);c.stroke();c.restore();
         }
         c.fillStyle="#091724dc";c.beginPath();c.arc(0,0,10,0,Math.PI*2);c.fill();
         this.icons.draw(c,iconKey(m.section,side(m.section),classification?.(m.section)),ink,m.unit?21:25);
-      } else if(kind==="threatarrow")drawArrow(c,get(m.section,"Bearing"),ink);
+      } else if(kind==="threatarrow")drawArrow(c,String(this.bearing(m,Number(get(m.section,"Bearing"))||0)),ink);
       else {
         c.beginPath();
         if(m.index!==undefined)c.arc(0,0,active?5:3,0,Math.PI*2);
@@ -174,6 +186,10 @@ export class Chart extends Projection {
       c.restore();
     }
     c.font="12px Segoe UI, sans-serif";
+    if(globe) {
+      c.fillStyle="#9bbaca";c.fillText("Globe",14,h-12);
+      return;
+    }
     const nm=10**Math.floor(Math.log10(120/zoom)),length=nm*zoom;
     c.fillStyle="#c1d2da";c.fillRect(14,h-15,length,2);c.fillText(format(nm)+" nm",14,h-21);
   }

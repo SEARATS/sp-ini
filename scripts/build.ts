@@ -37,6 +37,11 @@ async function compile() {
     const file = (await fs.readdir(root)).find(f => /^licen[sc]e(?:$|[.-])/i.test(f));
     if (file) licenses.push(name+"\n"+await fs.readFile(path.join(root,file),"utf8"));
   }
+  let from=root;
+  for(const name of ["d3-geo","d3-array","internmap"]) {
+    from=path.resolve(path.dirname(require.resolve(name,{paths:[from]})),"..");
+    licenses.push(name+"\n"+await fs.readFile(path.join(from,"LICENSE"),"utf8"));
+  }
   await fs.writeFile("dist/third-party-licenses.txt",licenses.join("\n\n"));
   await fs.copyFile("src/export_referenced_meshes.py", "dist/export_referenced_meshes.py");
   for (const file of ["codicon.css","codicon.ttf"]) {
