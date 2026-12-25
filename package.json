@@ -79,6 +79,7 @@
       }
     },
     "customEditors": [
+      {"viewType":"seapower-ini.scenario","displayName":"Sea Power Scenario Editor","selector":[{"filenamePattern":"*.ini"}],"priority":"option"},
       {
         "viewType": "seapower-ini.eventPage",
         "displayName": "Sea Power Event Editor",
@@ -142,6 +143,9 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.openScenario","title":"Open Scenario Editor","category":"Sea Power INI","icon":"$(map)"},
+      {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI"},
+      {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI"},
       {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},
       {"command":"seapower-ini.openCampaign","title":"Open Campaign Editor","category":"Sea Power INI","icon":"$(type-hierarchy)"},
       {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
@@ -324,6 +328,7 @@
         }
       ],
       "editor/title": [
+        {"command":"seapower-ini.openScenario","when":"resourceExtname =~ /[.]ini$/i && resourcePath =~ /missions/i && activeCustomEditorId != seapower-ini.scenario","group":"navigation@1"},
         {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && activeCustomEditorId != seapower-ini.eventPage","group":"navigation@1"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && activeCustomEditorId != seapower-ini.campaign","group":"navigation@1"},
         { "command": "seapower-ini.codeMods", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@2" },
@@ -346,6 +351,7 @@
         }
       ],
       "explorer/context": [
+        {"command":"seapower-ini.openScenario","when":"resourceExtname =~ /[.]ini$/i && resourcePath =~ /missions/i && !explorerResourceIsFolder","group":"navigation@1"},
         {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && !explorerResourceIsFolder","group":"navigation@1"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && !explorerResourceIsFolder","group":"navigation@1"},
         {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
@@ -393,6 +399,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.openScenario","when":"resourceExtname =~ /[.]ini$/i"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i"},
         { "command": "seapower-ini.replaceCollider", "when": "seapowerIni.hasColliderFit && !editorReadonly" },
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i"},
@@ -2217,11 +2224,13 @@
     "pngjs": "7.0.0",
     "three": "0.187.0",
     "three-mesh-bvh": "0.9.8",
+    "topojson-client": "3.1.0",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12",
+    "world-atlas": "2.0.2",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }

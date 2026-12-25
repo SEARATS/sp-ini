@@ -122,6 +122,15 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
+connection.onRequest("seapower/scenarioCatalog",async()=>{
+  await building;
+  const units=[...catalog.units.values()].map(([{name,kinds}])=>({name,kinds}));
+  const fields=[...catalog.sections].flatMap(([group,schemas])=>{
+    const schema=schemas.get("mission");
+    return schema ? [[group,[...schema.keys.values()].map(k=>k.name)]] : [];
+  });
+  return {units,fields:Object.fromEntries(fields)};
+});
 connection.onRequest("seapower/indexReady",async()=>{await building;return true;});
 connection.onRequest("seapower/iniDiagnostics",async ({textDocument})=>{
   await building;
