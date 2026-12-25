@@ -5,6 +5,7 @@ type Doc=ReturnType<typeof parse>;
 export interface MissionNode {
   id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
   englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
+  assets?:string; tile?:string; newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
 }
 export interface CampaignGraph {
@@ -86,12 +87,17 @@ export function graphData(doc:Doc):CampaignGraph {
       continue;
     }
     const type=value(s,"type"),raw=value(s,"parents");
-    const file=type==="Mission" ? value(s,"missionfile") :
-      value(s,"filepath_en") || s.keys.find(k=>/^filepath_/i.test(k.name))?.value || "";
+    const localized=(key:string)=>s.keys.find(k=>k.value && k.name.toLowerCase()===key+"_en") ??
+      s.keys.find(k=>k.value && k.name.toLowerCase().startsWith(key+"_"));
+    const page=localized("filepath");
+    const file=type==="Mission" ? value(s,"missionfile") : page?.value || "";
+    const locale=page?.name.slice("filepath_".length).toLowerCase() || "en";
     const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
     const node:MissionNode={id,line:s.line,type,file,parents,...unlockRules(s,parents),
       englishName:value(s,"name_en"),englishFile:value(s,type==="Mission" ? "missionfile" : "filepath_en"),
       headline:value(s,"newspaperarticle1headline_en"),body:value(s,"newspaperarticle1body_en"),
+      newspaperDate:value(s,"newspaperdate_en"),assets:value(s,"assetspath_"+locale) || value(s,"assetspath_en"),
+      tile:value(s,"tileimagepath_"+locale) || localized("tileimagepath")?.value,
       description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
       name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
       result:value(s,"requiredresult"),unlocked:/^true$/i.test(value(s,"isunlocked"))};

@@ -1,5 +1,6 @@
 import {TerrainReader} from "./scenario-dem";
-import {campaignPreviews,unitInfo} from "./scenario-index";
+import type {CampaignRequest} from "./campaign-events";
+import {campaignEventFiles,campaignPreviews,unitInfo} from "./scenario-index";
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
 import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
@@ -125,10 +126,11 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
-connection.onRequest("seapower/campaignPreviews",async({uri,files}:{uri:string;files:string[]},token)=>{
+connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[]}:CampaignRequest,token)=>{
   await building;
-  const index=catalog;
-  return campaignPreviews(index,uri,files,file=>materials.readIni(file),()=>token.isCancellationRequested||index!==catalog);
+  const index=catalog,cancelled=()=>token.isCancellationRequested||index!==catalog;
+  const missions=await campaignPreviews(index,uri,files,file=>materials.readIni(file),cancelled);
+  return {missions,...campaignEventFiles(index,uri,cancelled()?[]:events)};
 });
 let terrain:TerrainReader;
 connection.onRequest("seapower/scenarioTerrain",async grid=>{

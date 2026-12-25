@@ -1,5 +1,5 @@
 import "./event-viewer.css";
-import {attr,renderPage} from "./event-render";
+import {attr,parsePage,renderPage} from "./event-render";
 import {bodyKey,pageElements,imageKey,campaignResource,type PageChange} from "./event-xml";
 
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void};
@@ -173,12 +173,7 @@ function load(msg:Message) {
   for (const [key,url] of msg.images) images.set(key.toLowerCase(),url);
   try {
     items=pageElements(msg.xml);
-    const doc=new DOMParser().parseFromString(msg.xml,"application/xml");
-    const err=doc.querySelector("parsererror");
-    if (err) throw Error(err.textContent.slice(0,300));
-    nodes=Array.from(doc.getElementsByTagName("*"));
-    if (!["Viewbox","Grid","Border","StackPanel","Canvas","Page","ScrollViewer"].includes(doc.documentElement.localName))
-      throw Error("Open a Sea Power campaign event page.");
+    nodes=Array.from(parsePage(msg.xml).ownerDocument.getElementsByTagName("*"));
     if (items.length!==nodes.length) throw Error("The XML structure could not be mapped to the source.");
     for (const [i,e] of nodes.entries()) {
       if (e.tagName!==items[i].tag) throw Error("The XML structure changed.");
