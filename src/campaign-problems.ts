@@ -45,7 +45,18 @@ export async function campaignProblems(doc:Doc,uri:string,index:Catalog,read:(fi
   const sections=new Map(doc.sections.map(s=>[s.line,s]));
   const loaded=new Map<string,{doc:Doc;issues:Diagnostic[];uses:ReturnType<typeof variableUses>}>();
   const local=variableUses(doc,true);
-  let complete=!graph.notice&&!local.partial;
+  let complete=(!graph.notice||graph.canAnalyze)&&!local.partial;
+  // The INI already has these diagnostics. Also link them from the graph when
+  // the analyzer is working around a numbering problem.
+  if(inspect&&graph.canAnalyze&&!graph.canAppend)for(const issue of inspect(doc,uri)) {
+    const line=issue.range.start.line;
+    if(issue.code==="campaign-duplicate") {
+      const id=Number(sections.get(line).name.slice("Mission".length));
+      problems.push({id,uri,issue});
+    } else if(issue.code==="count-too-large"&&/^\s*NumberOfMissions\s*=/i.test(doc.lines[line])) {
+      problems.push({id:graph.entries.at(-1).id,uri,issue});
+    }
+  }
   for(const node of graph.entries) {
     if(cancelled())return [];
     if(node.type!=="Mission")continue;
@@ -84,7 +95,7 @@ export async function campaignProblems(doc:Doc,uri:string,index:Catalog,read:(fi
   for(const result of run.findings) {
     const links=(result.links??[]).filter(link=>link.key).map(link=>
       related(byMission.get(link.mission)?.uri??uri,keyRange(link.key),link.label));
-    add(result.id,result.key,result.code,result.hint?Severity.Hint:Severity.Warning,result.message,...links);
+    add(result.id,result.key,result.code,result.severity??Severity.Warning,result.message,...links);
   }
   // Don't order independent story branches by their entry numbers.
   const byId=new Map(graph.entries.map(n=>[n.id,n]));
