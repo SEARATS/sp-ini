@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
@@ -31,9 +32,12 @@ function select(parent:HTMLElement,choices:string[],title:string) {
   return list;
 }
 let doc:Scenario,origin:Point,version:number,locked=false,selected="Mission",serial=0,items:Mark[]=[],visible:Mark[]=[];
-const hover=editorHover();
+const previews=new UnitPreviews(message=>api.postMessage(message));
+window.addEventListener("pagehide",()=>previews.dispose());
+const hover=editorHover(()=>previews.hide("hover"));
 let names=new Map<string,UnitInfo>();
-const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,names.get(get(s,"Type")?.toLowerCase())));
+const infoFor=(s:IniSection)=>names.get(get(s,"Type")?.toLowerCase());
+const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,infoFor(s)),previews.show("hover",s,version,infoFor(s)?.blur));
 let catalog:{units:UnitInfo[];fields:Record<string,string[]>}={units:[],fields:{}};
 let pending=false,addPoint:((p:Point)=>void)|undefined;
 const header=el("header",document.body);
@@ -253,7 +257,7 @@ function unitChoices(kind:string) {
   return catalog.units.filter(u=>u.kinds?.includes(kind.toLowerCase())).map(u=>u.name).sort();
 }
 function newItem() {
-  mode();main.classList.remove("no-inspector");panel.replaceChildren();
+  mode();main.classList.remove("no-inspector");previews.hide("inspector");panel.replaceChildren();
   el("h3",panel,"Add to scenario");
   const box=el("div",panel,"","scroll form");
   const kind=select(box,[...kinds,"Formation","Trigger","Objective","Side","CivilianRoute","PatrolZone","Zone","Symbol","Anchor"],"Item");
@@ -418,6 +422,7 @@ function missionSummary(box:HTMLElement) {
 }
 function inspect(keep=false) {
   const section=selected,s=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
+  const preview=previews.show("inspector",s,version,infoFor(s)?.blur);
   panel.replaceChildren();if(!s)return;
   el("h3",panel,s.name);
   const pendingRow=el("div",panel,"","pending");
@@ -427,6 +432,7 @@ function inspect(keep=false) {
   const box=el("div",panel,"","scroll form");
   const unit=unitPattern.test(section);
   if(/^Mission$/i.test(section))missionSummary(box);
+  if(preview)box.append(preview);
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
   if(!locked&&/^Trigger\d+$/i.test(section))triggerForm(box,s);
@@ -474,9 +480,16 @@ function inspect(keep=false) {
   if(keep)box.scrollTop=scroll??0;
 }
 window.addEventListener("message",({data})=>{
+  if(data.type==="unitImage")return previews.receive(data);
   if(data.catalog) {
+    const active=panel.querySelector(".unit-visual");
+    if(catalog.units.length)previews.reset();
     catalog=data.catalog;
     names=new Map(catalog.units.map(u=>[u.name.toLowerCase(),u]));
+    if(active) {
+      const s=find(doc,selected);
+      previews.show("inspector",s,version,infoFor(s)?.blur);
+    }
     hover.refresh();
     if(!drafts.size&&!positionDraft&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;

@@ -97,3 +97,23 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
  .filter{padding:6px}
  nav button{padding-left:6px}
 }
+
+.unit-visual{position:relative;overflow:hidden;height:clamp(112px,19vh,190px);margin-bottom:10px;border:1px solid var(--line);border-radius:3px;background:radial-gradient(ellipse at 48% 40%,#2a3944,#101d27);color:#ddd}
+.sp-detail .unit-visual{height:clamp(72px,18vh,155px);margin:9px 0 0}
+.unit-stage,.unit-visual>img,.unit-visual>canvas{position:absolute;inset:0;width:100%;height:100%;object-fit:contain}
+.unit-visual>img{padding:8px}
+.unit-visual>canvas{filter:blur(5px)}
+.unit-stage{opacity:0;pointer-events:none}
+.unit-stage.ready{opacity:1;pointer-events:auto}
+.sp-hover .unit-stage.ready{pointer-events:none}
+.unit-visual canvas,.sp-detail .unit-visual canvas{display:block;width:100%;height:100%;margin:0;flex:none}
+.unit-visual [hidden],.sp-detail .unit-visual [hidden]{display:none}
+.unit-status,.unit-views{position:absolute;bottom:5px;right:5px;display:flex;align-items:center;gap:3px;background:#171b1fc9;border-radius:3px;font-size:11px}
+.unit-status{padding:3px 6px;gap:6px}
+.unit-status.loading:before{content:"";width:9px;height:9px;border:2px solid #fff4;border-top-color:#eee;border-radius:50%;animation:unit-spin .9s linear infinite}
+.unit-views button{padding:3px 6px;font-size:11px}
+.unit-views button.codicon{font-size:13px}
+.unit-views button:hover{background:#fff2}
+@keyframes unit-spin{to{transform:rotate(360deg)}}
+@media(prefers-reduced-motion:reduce){.unit-status.loading:before{animation:none}}
+@media(max-height:500px){.sp-detail .unit-visual{height:62px}}

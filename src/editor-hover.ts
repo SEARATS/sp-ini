@@ -26,7 +26,7 @@ export function detailView(detail:Detail,preview?:HTMLElement) {
 
 // One floating widget per webview. Canvas marks use their own identity so
 // moving within a marker doesn't restart the timer or rebuild the contents.
-export function editorHover() {
+export function editorHover(onHide?:()=>void) {
   const tip=document.createElement("div");
   tip.className="sp-hover";tip.id="sp-hover";tip.role="tooltip";tip.hidden=true;
   document.body.append(tip);
@@ -34,6 +34,7 @@ export function editorHover() {
   function hide() {
     clearTimeout(timer);
     if(owner?.getAttribute("aria-describedby")===tip.id)owner.removeAttribute("aria-describedby");
+    if(!tip.hidden)onHide?.();
     tip.hidden=true;owner=undefined;identity=undefined;render=undefined;
     tip.replaceChildren();
   }
