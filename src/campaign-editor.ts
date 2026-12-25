@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import type {Range} from "vscode-languageserver/node";
 import {randomUUID} from "node:crypto";
 import {basename,isAbsolute,relative,sep} from "node:path";
 import {realpath} from "node:fs/promises";
@@ -92,6 +93,12 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       let busy=false,disposed=false;
       let links:ReturnType<typeof variableLinks>=[],events:EventLink[]=[];
       let local:VariableFile,revision=0,scan:VariableScan;
+      const sources:{uri:string;line:number;start:number;width:number}[]=[];
+      function target(uri:string,range:Range,label="") {
+        const {line,character:start}=range.start;
+        const index=sources.push({uri,line,start,width:Math.max(0,range.end.character-start)})-1;
+        return {index,line,file:basename(vscode.Uri.parse(uri).path),label};
+      }
       let imageRoots="",artRevision=0;
       let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
@@ -134,7 +141,13 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
             scan=next;
             if(context.extensionMode===vscode.ExtensionMode.Development)
               console.info("Campaign variables",new Set(scan.report.rows.map(row=>row.name)).size,"names,",scan.locations.length,"uses,",scan.report.missing.length,"unavailable files");
-            await web.postMessage({type:"variables",report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
+            sources.length=0;
+            const problems=(result.problems??[]).map(({id,uri,issue})=>({
+              id,message:issue.message,severity:issue.severity,code:issue.code,
+              targets:[target(uri,issue.range),...(issue.relatedInformation??[]).map(({location,message})=>
+                target(location.uri,location.range,message))]
+            }));
+            await web.postMessage({type:"variables",problems,report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
           } finally {
             pending.dispose();
             if(request===pending) request=undefined;
@@ -151,7 +164,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
         const locked=await campaignReadOnly(document);
         const doc=parse(document.getText()),data=graphData(doc);
         const version=document.version;
-        await web.postMessage({data,base,details,previewVariables:context.extensionMode===vscode.ExtensionMode.Development,locked:locked || !!data.notice,version,error,focus});
+        await web.postMessage({data,base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
         local={file:"campaign.ini",uri:uri.toString(),...variableUses(doc,true)};
         links=variableLinks(doc);
@@ -201,13 +214,13 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           if(stale||!current()||(!error&&change.kind!=="group"))await update();
           return;
         }
-        if (msg.type==="variableSource") {
-          const loc=scan?.locations[msg.index];
+        if (msg.type==="variableSource"||msg.type==="problemSource") {
+          const loc=scan&&(msg.type==="problemSource"?sources:scan.locations)[msg.index];
           if(!loc || revision!==msg.revision || msg.version!==document.version)return;
           try {
             const source=await vscode.workspace.openTextDocument(vscode.Uri.parse(loc.uri));
             const start=loc.start;
-            if(loc.line>=source.lineCount||source.lineAt(loc.line).text.length<start+loc.width) {previews(0);throw Error("Variable moved. Refreshing the list.");}
+            if(loc.line>=source.lineCount||source.lineAt(loc.line).text.length<start+loc.width) {previews(0);throw Error("Source moved. Refreshing the list.");}
             await vscode.window.showTextDocument(source,{viewColumn:vscode.ViewColumn.Beside,preview:true,
               selection:new vscode.Range(loc.line,start,loc.line,start+loc.width)});
           } catch(error) {void vscode.window.showWarningMessage(error.message);}

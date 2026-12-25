@@ -32,8 +32,9 @@ export function properties(data:Data,s:IniSection,key:string) {
         .map(t=>({value:"HomeBase:"+t.name,label:"Home base · "+label(t)}))];
   }
   if(unit&&/^homebase$/i.test(key))return [{value:"",label:"None"},...sameSide().map(ref)];
-  if(unit&&/^(variant|squadron)reference$/i.test(key)) {
+  if(unit&&/^(?:loadoutvariant|(?:variant|squadron)reference)$/i.test(key)) {
     const info=catalog.find(u=>u.name.toLowerCase()===get(s,"Type")?.toLowerCase());
+    if(/^loadoutvariant$/i.test(key))return (info?.loadouts??[]).map(value=>({value,label:value}));
     return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(/^variant/i.test(key)?"variant":"squadron"))
       .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
   }
