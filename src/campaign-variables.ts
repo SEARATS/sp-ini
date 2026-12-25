@@ -9,10 +9,14 @@ export type VariableUse=Position & {
   name:string; role:"Default"|"Write"|"Read"; value:string; reason:string;
   section:string; entry?:number; target?:DefaultTarget;
 };
-export type VariableFile={file:string;uri:string;uses:VariableUse[];partial?:boolean};
+type Insertion=Position & {before:string;after:string};
+export type VariableFile={file:string;uri:string;uses:VariableUse[];partial?:boolean;insertion?:Insertion};
 export type VariableRow=VariableUse & {file:string;index:number};
-export type VariableReport={rows:VariableRow[];missing:string[];partial:string[]};
-export type VariableAction={kind:"rename"|"default";index:number;value:string;all?:boolean};
+export type VariableMission={file:string;entries:number[];problem?:string};
+export type VariableReport={rows:VariableRow[];missing:string[];partial:string[];missions:VariableMission[]};
+export type VariableAction=
+  | {kind:"rename"|"default";index:number;value:string;all?:boolean}
+  | {kind:"create";index?:number;name:string;value:string;missions:number[]};
 export type VariableScan=Awaited<ReturnType<typeof variableReport>>;
 
 function comparison(op:string,arg:string) {
@@ -23,16 +27,33 @@ function comparison(op:string,arg:string) {
 
 // A snapshot selects the mission whose values a rule reads. Its number isn't a variable.
 export function variableLinks(doc:Doc) {
-  const links:{file:string;entry?:number;snapshot?:string}[]=[];
+  const links:{file:string;entry?:number;snapshot?:string;mission?:boolean}[]=[];
   for(const k of doc.entries) {
     const id=/^mission([1-9]\d*)$/i.exec(k.section?.name)?.[1];
     if(!k.value)continue;
     if(id && /^(filepath|oncompletepath)_\w+$/i.test(k.name) && /\.x(?:a)?ml$/i.test(k.value))
       links.push({file:k.value,entry:Number(id),snapshot:field(k.section,"campaignvariablesmission")?.value});
     if(/^(?:mission|(?:taskforce\d+)?roster|ports|airbases|formations|commandersettings|campaignlocalization)file$/i.test(k.name)
-        && /\.ini$/i.test(k.value))links.push({file:k.value,entry:id?Number(id):undefined});
+        && /\.ini$/i.test(k.value)) {
+      const mission=!!id&&field(k.section,"type")?.value==="Mission"&&field(k.section,"missionfile")===k;
+      links.push({file:k.value,entry:id?Number(id):undefined,mission});
+    }
   }
   return links;
+}
+
+// An insertion is relative to the same parsed snapshot as the other uses.
+function insertionPoint(doc:Doc):Insertion|undefined {
+  const sections=doc.sections.filter(s=>/^campaignvariables$/i.test(s.name));
+  if(doc.modifiers.length||sections.length>1)return;
+  const section=sections[0];
+  if(section) {
+    const line=section.keys.at(-1)?.line??section.line;
+    return {line,start:doc.lines[line].length,width:0,before:"\n",after:""};
+  }
+  const line=doc.lines.length-1,start=doc.lines[line].length;
+  const gap=start?"\n\n":line&&doc.lines[line-1].trim()?"\n":"";
+  return {line,start,width:0,before:gap+"[CampaignVariables]\n",after:start?"":"\n"};
 }
 
 // Keep spans in VS Code's UTF-16 coordinates. Only the key of a JSON pair,
@@ -112,7 +133,7 @@ export function variableUses(doc:Doc,campaign=false) {
       }
     }
   }
-  return {uses,partial};
+  return {uses,partial,insertion:campaign?undefined:insertionPoint(doc)};
 }
 
 export function pageVariables(xml:string) {
@@ -150,7 +171,15 @@ export async function variableReport(local:VariableFile,links:ReturnType<typeof 
     }
   }
   include(local);
-  for(const {file,entry,snapshot} of links) {
+  const missions=new Map<string,VariableMission>();
+  for(const {file,entry,snapshot,mission} of links) {
+    if(mission) {
+      const target=inputs.get(file),key=target?.uri??file;
+      const problem=!target?"File unavailable":target.uri===local.uri?"Campaign file":
+        target.partial?"Incomplete scan":!target.insertion?"Multiple variable sections":undefined;
+      if(!missions.has(key))missions.set(key,{file,problem,entries:[]});
+      missions.get(key).entries.push(entry);
+    }
     if(cancelled())break;
     const id=JSON.stringify([entry,file]);
     if(seen.has(id))continue;
@@ -164,25 +193,43 @@ export async function variableReport(local:VariableFile,links:ReturnType<typeof 
     if(source)include(source,entry,snapshot);
     else missing.add(file);
   }
-  return {locations,sources:[local,...inputs.values()],report:{rows,missing:[...missing],partial:[...partial]}};
+  return {locations,sources:[local,...inputs.values()],report:{rows,missions:[...missions.values()],missing:[...missing],partial:[...partial]}};
 }
 
 export function variableChanges(scan:VariableScan,edit:VariableAction) {
   const {locations,report}=scan,selected=locations[edit.index],value=edit.value?.trim();
-  if(!selected||!Number.isInteger(edit.index)||!value||/[\r\n]/.test(edit.value))throw Error("Enter a single-line value.");
+  if(!value||/[\r\n]/.test(edit.value))throw Error("Enter a single-line value.");
+  const changes:{uri:string;file:string;position:Position;text:string;insert?:boolean}[]=[];
+  if(edit.kind!=="rename"&&(parse("Key="+value).entries[0]?.value!==value||/[|,]/.test(value)))
+    throw Error("Avoid INI comment markers and list separators.");
+  if(edit.kind==="create"||edit.kind==="rename") {
+    const name=edit.kind==="create"?edit.name?.trim():value;
+    if(!name||!/^[\p{L}\p{N}_][\p{L}\p{N}_.-]*$/u.test(name))throw Error("Use letters, digits, underscores, dots or hyphens.");
+    if(locations.some(r=>r.name!==selected?.name&&r.name.toLowerCase()===name.toLowerCase()))
+      throw Error("Another variable already uses this name.");
+  }
+  if(edit.kind==="create") {
+    const name=edit.name.trim();
+    if(edit.index!==undefined&&(!Number.isInteger(edit.index)||selected?.name!==name))
+      throw Error("Choose an existing variable to add to more missions.");
+    if(!Array.isArray(edit.missions)||!edit.missions.length)throw Error("Choose at least one mission.");
+    for(const index of new Set(edit.missions)) {
+      const mission=report.missions[index];
+      if(!Number.isInteger(index)||!mission||mission.problem)throw Error("Choose an available mission.");
+      const source=scan.sources.find(s=>s.file===mission.file);
+      if(!source?.insertion)throw Error("Mission is no longer available.");
+      if(source.uses.some(r=>r.role==="Default"&&r.name.toLowerCase()===name.toLowerCase()))
+        throw Error(name+" is already defined in "+mission.file+".");
+      const {before,after,...position}=source.insertion;
+      changes.push({uri:source.uri,file:mission.file,position,text:before+name+"="+value+after});
+    }
+    return changes;
+  }
+  if(!selected||!Number.isInteger(edit.index))throw Error("Variable no longer available.");
   const rename=edit.kind==="rename",all=rename||edit.all;
   if(all&&(report.missing.length||report.partial.length))throw Error("Resolve the incomplete campaign files before applying a campaign-wide change.");
   const name=selected.name;
-  if(rename) {
-    if(!/^[\p{L}\p{N}_][\p{L}\p{N}_.-]*$/u.test(value))throw Error("Use letters, digits, underscores, dots or hyphens.");
-    if(locations.some(r=>r.name!==name&&r.name.toLowerCase()===value.toLowerCase()))
-      throw Error("Another variable already uses this name.");
-  } else {
-    if(edit.kind!=="default"||!selected.target)throw Error("Select an editable default.");
-    if(parse("Key="+value).entries[0]?.value!==value||/[|,]/.test(value))
-      throw Error("Avoid INI comment markers and list separators.");
-  }
-  const changes:{uri:string;file:string;position:Position;text:string;insert?:boolean}[]=[];
+  if(!rename&&(edit.kind!=="default"||!selected.target))throw Error("Select an editable default.");
   const seen=new Set<string>();
   for(const use of all?locations:[selected]) {
     if(use.name!==name||!rename&&!use.target)continue;

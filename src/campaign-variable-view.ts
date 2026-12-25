@@ -1,4 +1,4 @@
-import type {VariableReport,VariableRow} from "./campaign-variables";
+import type {VariableReport,VariableRow,VariableMission,VariableAction} from "./campaign-variables";
 import type {MissionNode} from "./campaign-graph";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,cls="",text="") {
@@ -22,6 +22,7 @@ function summarize(name:string,uses:VariableRow[]) {
   return {name,uses,defaults,writes,reads,values,type};
 }
 type Item=ReturnType<typeof summarize>;
+type Request=VariableAction|{kind:"group";index:number;value:string};
 type Key="name"|"type"|"values"|"writes"|"reads";
 const columns:[Key,string][]=[["name","Variable"],["type","Inferred type"],["values","Default"],["writes","Writes"],["reads","Reads"]];
 
@@ -105,7 +106,7 @@ function highlighted(text:string,terms:string[]) {
 }
 
 export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void,
-    change:(edit:{kind:string;index:number;value:string;all:boolean},revision:number)=>void) {
+    change:(edit:Request,revision:number)=>void) {
   const root=el("div","var-view"),left=el("div","var-left"),right=el("div","var-right");
   const search=el("input"),scope=el("select"),usage=el("select"),info=el("span","stats");
   search.type="search";search.placeholder="Find a variable";search.setAttribute("aria-label",search.placeholder);
@@ -117,6 +118,9 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
   mode.setAttribute("aria-label","Group variables by");
   for(const [label,key] of [["Prefix","prefix"],["Type","type"],["Custom groups","custom"]])
     mode.add(new Option(label,key));
+  let missions:VariableMission[]=[];
+  const addButton=action("New variable","add",()=>create());
+  addButton.className="var-new";addButton.hidden=addButton.disabled=true;
   let groups=new Map<string,string>(),revision=0,locked=true,revealNext=false;
   const views=el("div","var-layout");
   views.setAttribute("role","group");views.setAttribute("aria-label","Variable view");
@@ -150,18 +154,114 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
 
   const modal=el("dialog","var-dialog"),message=el("p","warning");
   root.append(modal);
-  let waiting=false,editKind:string,editRevision:number,editedName:string;
+  let waiting=false,editKind:Request["kind"],editedName:string;
   modal.oncancel=e=>{if(waiting)e.preventDefault();};
   function action(label:string,glyph:string,run:()=>void,compact=false) {
     const b=el("button");
     b.type="button";b.title=label;b.setAttribute("aria-label",label);b.append(icon(glyph));if(!compact)b.append(label);
     b.onclick=run;return b;
   }
+  function showForm(heading:string,submitLabel:string,fields:HTMLElement,control:HTMLInputElement|HTMLSelectElement,
+      request:()=>Request) {
+    const head=el("div","bar"),foot=el("footer"),form=el("form");
+    head.append(el("h2","",heading),action("Close","close",()=>{if(!waiting)modal.close();},true));
+    message.textContent="";message.setAttribute("role","alert");
+    const submit=el("button","primary",submitLabel);
+    const cancel=el("button","","Cancel");cancel.type="button";cancel.onclick=()=>modal.close();
+    foot.append(cancel,submit);form.append(head,fields,message,foot);
+    const editRevision=revision;
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(waiting)return;
+      if(revision!==editRevision) {message.textContent="The campaign changed. Reopen this edit to review it.";return;}
+      const edit=request();
+      if(!edit)return;
+      editKind=edit.kind;editedName=edit.kind==="create"?edit.name:inspected.name;
+      waiting=true;cancel.disabled=submit.disabled=true;
+      submit.textContent="Applying…";
+      change(edit,editRevision);
+    };
+    modal.setAttribute("aria-label",heading);
+    modal.replaceChildren(form);modal.showModal();control.focus();
+    if(control instanceof HTMLInputElement)control.select();
+  }
+
+  function hasDefault(item:Item,mission:VariableMission) {
+    return item?.defaults.some(row=>mission.entries.includes(row.entry));
+  }
+  function create(item?:Item) {
+    const fields=el("div","fields"),name=el("input"),value=el("input");
+    const nameLabel=el("label","","Variable name"),valueLabel=el("label");
+    name.required=value.required=true;name.spellcheck=value.spellcheck=false;
+    name.placeholder="e.g. Fleet_FuelLow";name.value=item?.name??"";name.readOnly=!!item;
+    nameLabel.append(name);
+    const type=el("small"),caption=el("span","var-lineup","Default value");
+    caption.append(type);
+    const suggestions=el("datalist");suggestions.id="variableDefaults";
+    for(const v of new Set([...(item?.values??[]),"False","True"]))suggestions.append(new Option(v));
+    value.setAttribute("list",suggestions.id);
+    value.value=item?(item.values.length===1?item.values[0]:""):"False";
+    value.placeholder="Enter a value";
+    const infer=()=>{type.textContent=literal(value.value.trim());};
+    value.oninput=infer;infer();
+    valueLabel.append(caption,value,suggestions);
+    const section=el("fieldset"),title=el("legend","","Missions");
+    const filter=el("input"),bar=el("div","var-lineup"),count=el("small");
+    filter.type="search";filter.placeholder="Find a mission";filter.setAttribute("aria-label",filter.placeholder);
+    const list=el("div","choices var-missions"),empty=el("small","","No matching missions");
+    const choices=missions.map((mission,index)=>{
+      const label=el("label","check"),box=el("input");
+      box.type="checkbox";
+      const problem=mission.problem||(hasDefault(item,mission)?"Already defined":"");
+      box.disabled=!!problem;
+      box.checked=!problem&&mission.entries.includes(Number(scope.value));
+      const ids=mission.entries.map(id=>"#"+id).join(", ");
+      const names=mission.entries.map(id=>entries.get(id)??short(mission.file)).join(" / ");
+      label.title=mission.file;
+      label.append(box,el("span","var-id",ids),el("span","var-mission-name",names));
+      if(problem)label.append(el("small","",problem));
+      list.append(label);
+      return {index,box,label,search:(ids+" "+names+" "+mission.file).toLowerCase()};
+    });
+    const selectedFiles=()=>choices.filter(x=>x.box.checked).map(x=>x.index);
+    const checkAll=action("Select all","check-all",()=>{
+      for(const {label,box} of choices)if(!label.hidden&&!box.disabled)box.checked=true;
+      update();
+    });
+    const clear=action("Clear","clear-all",()=>{for(const {box} of choices)box.checked=false;update();});
+    const update=()=>{
+      const term=filter.value.trim().toLowerCase();
+      for(const c of choices)c.label.hidden=!c.search.includes(term);
+      empty.hidden=choices.some(c=>!c.label.hidden);
+      checkAll.disabled=!choices.some(c=>!c.label.hidden&&!c.box.disabled&&!c.box.checked);
+      checkAll.title=term?"Select matches":"Select all";
+      checkAll.setAttribute("aria-label",checkAll.title);checkAll.lastChild.textContent=checkAll.title;
+      const n=selectedFiles().length;
+      clear.disabled=!n;
+      count.textContent=n+(n===1?" file selected":" files selected");
+      message.textContent="";
+    };
+    bar.append(count,checkAll,clear);list.append(empty);
+    filter.oninput=update;list.onchange=update;update();
+    filter.onkeydown=e=>{
+      if(e.key!=="Enter")return;
+      e.preventDefault();choices.find(c=>!c.label.hidden&&!c.box.disabled)?.box.focus();
+    };
+    section.append(title,filter,bar,list);
+    fields.append(nameLabel,valueLabel,section);
+    showForm(item?"Add to missions":"New variable",item?"Add to missions":"Create variable",fields,item?value:name,()=>{
+      const targets=selectedFiles(),key=name.value.trim();
+      if(!item&&data.some(v=>v.name.toLowerCase()===key.toLowerCase())) {
+        message.textContent="This variable already exists. Select it and use Add to missions.";name.focus();return;
+      }
+      if(!targets.length) {message.textContent="Choose at least one mission.";filter.focus();return;}
+      return {kind:"create",index:item?.uses[0].index,name:key,value:value.value.trim(),missions:targets};
+    });
+  }
+
   function edit(item:Item,kind:"rename"|"default"|"group",row=item.uses[0]) {
     const rename=kind==="rename",group=kind==="group";
-    const head=el("div","bar"),fields=el("div","fields"),foot=el("footer"),form=el("form");
-    const heading=el("h2","",group?"Custom group":rename?"Rename variable":"Edit default");
-    head.append(heading,action("Close","close",()=>{if(!waiting)modal.close();},true));
+    const fields=el("div","fields");
     const value=group?groups.get(item.name)??"":rename?item.name:row.value;
     const choices=row.target?.choices?.length?row.target.choices:literal(value)==="Boolean"?["True","False"]:undefined;
     const control=!rename&&!group&&choices?el("select"):el("input");
@@ -204,22 +304,8 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
       }
       fields.append(caption,list);all.onchange=preview;preview();
     }
-    message.textContent="";
-    const submit=el("button","primary",group?"Save group":rename?"Rename":"Apply");
-    const cancel=el("button","","Cancel");cancel.type="button";cancel.onclick=()=>modal.close();
-    foot.append(cancel,submit);form.append(head,fields,message,foot);
-    editKind=kind;editedName=item.name;editRevision=revision;
-    form.onsubmit=e=>{
-      e.preventDefault();
-      if(waiting)return;
-      if(revision!==editRevision) {message.textContent="The campaign changed. Reopen this edit to review it.";return;}
-      waiting=true;cancel.disabled=submit.disabled=true;
-      submit.textContent="Applying…";
-      change({kind,index:row.index,value:control.value.trim(),all:all.checked},editRevision);
-    };
-    modal.setAttribute("aria-label",heading.textContent);
-    modal.replaceChildren(form);modal.showModal();control.focus();
-    if(control instanceof HTMLInputElement)control.select();
+    showForm(group?"Custom group":rename?"Rename variable":"Edit default",group?"Save group":rename?"Rename":"Apply",
+      fields,control,()=>({kind,index:row.index,value:control.value.trim(),all:all.checked}));
   }
   function result(reply:{error?:string;renamed?:string;groups?:[string,string][]}) {
     waiting=false;
@@ -231,7 +317,8 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
     }
     groups=new Map(reply.groups);
     modal.close();selected=reply.renamed??editedName;
-    if(reply.renamed){search.value="";revealNext=true;}
+    if(reply.renamed||editKind==="create"){search.value="";revealNext=true;}
+    if(editKind==="create"){scope.value="";usage.selectedIndex=0;pendingEntry=undefined;}
     if(editKind==="group") {flat=false;mode.value="custom";render(false,true);reveal();}
   }
 
@@ -247,6 +334,10 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
     const groupButton=action("Group","folder",()=>edit(item,"group"));
     groupButton.title=groups.get(item.name)??"Assign a custom group";
     title.append(rename,groupButton);right.append(title);
+    if(!locked&&missions.some(m=>!m.problem&&!hasDefault(item,m))) {
+      const extend=action("Add to missions","add",()=>create(item));
+      extend.className="var-extend";right.append(extend);
+    }
     const values=[...new Set(item.writes.map(r=>r.value).filter(Boolean))];
     if(values.length) {
       const line=el("div","var-values");
@@ -434,7 +525,7 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
   function reveal() {
     body.querySelector('[aria-selected="true"],.var-ancestor[aria-expanded="false"]')?.scrollIntoView({block:"nearest"});
   }
-  return {root,search,reveal,result,
+  return {root,search,reveal,result,addButton,
     filter(entry?:number) {
       pendingEntry=entry;
       search.value="";usage.selectedIndex=0;scope.value=String(entry??"");
@@ -442,6 +533,9 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
     },
     update(report:VariableReport,nodes:MissionNode[],next:number,readOnly:boolean,assignments:[string,string][]) {
       revision=next;locked=readOnly;groups=new Map(assignments);
+      missions=report.missions;
+      addButton.disabled=locked||!missions.some(m=>!m.problem);
+      addButton.title=locked?"This campaign is read-only.":addButton.disabled?"No available mission files.":"New variable";
       const byName=new Map<string,VariableRow[]>();
       for(const row of report.rows) {
         if(!byName.has(row.name))byName.set(row.name,[]);
@@ -463,7 +557,7 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
       if(first)selected=(data.find(v=>v.values.length>1&&v.writes.length&&v.reads.length)??
         data.find(v=>v.writes.length&&v.reads.length)??data[0])?.name??"";
       const top=right.scrollTop;
-      render(false,revealNext);right.scrollTop=top;
+      render(false,revealNext);right.scrollTop=revealNext?0:top;
       if(first||revealNext)reveal();revealNext=false;
       return data.length;
     }
