@@ -124,10 +124,15 @@ export function drawArrow(c:Context,bearing:string,ink:string) {
   c.fill(arrow);c.stroke(arrow);c.restore();
 }
 
+function lineDash(s:IniSection) {
+  const style=get(s,"LineStyle");
+  return /^dotted$/i.test(style)?[1.5,3]:/^dashed$/i.test(style)?[6,4]:[];
+}
+
 export function drawLine(c:Context,s:IniSection,points:XY[],ink:string,curve?:XY) {
   if(points.length<2)return;
   c.save();c.strokeStyle=c.fillStyle=ink;c.lineWidth=number(s,"BorderWidth",2,.5,10);
-  c.setLineDash(/^dashed$/i.test(get(s,"LineStyle"))?[6,4]:[]);
+  c.setLineDash(lineDash(s));
   c.beginPath();c.moveTo(points[0].x,points[0].y);
   if(curve&&points.length===2)c.quadraticCurveTo(curve.x,curve.y,points[1].x,points[1].y);
   else for(const p of points.slice(1))c.lineTo(p.x,p.y);
@@ -151,11 +156,18 @@ export function drawRegion(c:Context,s:IniSection,kind:string,zoom:number,side:S
   const fill=symbolColor(s,side),style=get(s,"FillStyle")?.toLowerCase();
   c.globalAlpha=number(s,"FillOpacity",.16,0,1);
   c.fillStyle=fill;
-  if(style==="pluspattern"||style?.startsWith("crosshatch")) {
+  if(style==="radialgradient") {
+    const r=Math.max(width/2,height/2,length("RadiusNm"),length("RadiusXNm"),length("RadiusZNm"),1);
+    const gradient=c.createRadialGradient(0,0,0,0,0,r);
+    gradient.addColorStop(0,fill);gradient.addColorStop(1,"transparent");c.fillStyle=gradient;
+  }
+  if(style==="pluspattern"||style==="grid"||style==="xpattern"||style?.startsWith("crosshatch")) {
     const tile=document.createElement("canvas");tile.width=tile.height=12;
     const g=tile.getContext("2d");g.strokeStyle=fill;g.lineWidth=1.5;
     g.beginPath();
-    if(style==="pluspattern") {g.moveTo(3,6);g.lineTo(9,6);g.moveTo(6,3);g.lineTo(6,9);}
+    if(style==="grid") {g.moveTo(0,6);g.lineTo(12,6);g.moveTo(6,0);g.lineTo(6,12);}
+    else if(style==="xpattern") {g.moveTo(3,3);g.lineTo(9,9);g.moveTo(3,9);g.lineTo(9,3);}
+    else if(style==="pluspattern") {g.moveTo(3,6);g.lineTo(9,6);g.moveTo(6,3);g.lineTo(6,9);}
     else {
       if(style!=="crosshatchleft"){g.moveTo(0,12);g.lineTo(12,0);}
       if(style!=="crosshatchright"){g.moveTo(0,0);g.lineTo(12,12);}
@@ -165,5 +177,5 @@ export function drawRegion(c:Context,s:IniSection,kind:string,zoom:number,side:S
   if(style!=="none")c.fill();
   c.globalAlpha=number(s,"BorderOpacity",.75,0,1);
   c.strokeStyle=symbolColor(s,side,true);c.lineWidth=number(s,"BorderWidth",1.5,.5,10);
-  c.setLineDash(/^dashed$/i.test(get(s,"LineStyle"))?[6,4]:[]);c.stroke();c.restore();
+  c.setLineDash(lineDash(s));c.stroke();c.restore();
 }

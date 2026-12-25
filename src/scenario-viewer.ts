@@ -1,12 +1,17 @@
 import "./scenario-viewer.css";
-import {symbolKind,symbolKinds,iconSides,domains,iconKey,symbolColors,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
+import {spacePicker} from "./transform-space";
+import {contextMenu} from "./scenario-menu";
+import {conditionTypes,conditionField,pretty} from "./scenario-fields";
+import {types,picker,propertyControl,properties} from "./scenario-properties";
+import {deploymentFocus} from "./scenario-focus";
+import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
 import {scenarioBounds,type Bounds} from "./scenario-bounds";
 import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
-import {addCondition,find,get,format,geo,mapCenter,valid,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,valid,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={selected:string;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
@@ -51,7 +56,10 @@ const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
     editable:()=>active&&s.name===selected&&!locked&&!lockedPosition&&!pending&&!unapplied(),
     move:p=>send([moved(s,origin,p)]),
     turn:heading=>send([{section:s.name,key:"Heading",value:String(heading)}]),
-    select:name=>choose(name,true)
+    select:name=>choose(name,true),
+    tool:active?sceneTool:"view",space:axes.space,canTransform:!locked&&!lockedPosition,water:!active||water.checked,
+    context:(e,p,name)=>name?unitMenu(e,find(doc,name)):groundMenu(e,p),
+    hover:(e,p)=>elevationTip(e,p),leave:()=>{cursor=undefined;hover.hide();}
   },active,infoFor(s)?.blur);
   if(visual)visual.ariaLabel=labelFor(s)+" preview";
   return visual;
@@ -114,10 +122,21 @@ const enter=button(bar,"3D Edit",()=>{
   if(unit){editing=true;choose(unit.section.name,true);}
 },"cube");
 const back=button(bar,"Chart",()=>{if(unapplied())return;editing=false;coords.textContent="";inspect(true);draw();},"map");
-const reset=button(bar,"Center unit",()=>previews.stage?.view("Perspective"),"target");
+const reset=button(bar,"Center unit",centerUnit,"target");
+reset.title="Center unit (F)";
+let sceneTool:"view"|"translate"|"rotate"="translate";
+const tools=el("div",bar,"","scene-tools");
+const toolButtons=(["view","translate","rotate"] as const).map((tool,i)=>button(tools,["Orbit","Move","Rotate"][i],()=>{
+  sceneTool=tool;updateTools();visualFor("inspector",find(doc,selected));
+},["eye","move","sync"][i]));
+const axes=spacePicker(tools,()=>{
+  visualFor("inspector",find(doc,selected));
+  toolButtons[sceneTool==="rotate"?2:1].focus({preventScroll:true});
+});
+const waterLabel=el("label",bar),water=el("input",waterLabel);water.type="checkbox";water.checked=true;waterLabel.append("Water");
+water.onchange=()=>visualFor("inspector",find(doc,selected));
 const fitUnits=button(bar,"Fit units",()=>{map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
 const fitAll=button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
-const globe=button(bar,"Globe",()=>{map.zoom=map.minimumZoom;draw();},"globe");
 const fitBounds=button(bar,"Fit bounds",()=>{
   layers[4].checked=true;map.fit(bounds.outline,origin);draw();
 },"screen-full");
@@ -133,9 +152,14 @@ button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
-  enter.hidden=fitUnits.hidden=fitAll.hidden=globe.hidden=editing;
+  enter.hidden=fitUnits.hidden=fitAll.hidden=editing;
   enter.disabled=!items.some(m=>m.unit&&get(m.section,"Type"));
-  back.hidden=reset.hidden=poseLabel.hidden=!editing;
+  back.hidden=reset.hidden=poseLabel.hidden=tools.hidden=waterLabel.hidden=!editing;
+  toolButtons.forEach((b,i)=>{
+    b.setAttribute("aria-pressed",String(["view","translate","rotate"][i]===sceneTool));
+    b.disabled=i>0&&(locked||/^true$/i.test(get(find(doc,selected),"LockPosition")));
+  });
+  axes.update(sceneTool==="view"||toolButtons[1].disabled);
   fitBounds.hidden=editing||!bounds;
   layers.forEach((input,i)=>input.parentElement.hidden=i===4?!bounds:editing&&i!==2);
   canvas.classList.toggle("covered",editing);
@@ -148,7 +172,7 @@ function mode(action?:(p:Point)=>void,message="") {
   hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":"Drag units and waypoints to move   ·   Scroll to zoom");
   if(editing&&!action) {
     const fixed=locked||/^true$/i.test(get(find(doc,selected),"LockPosition"));
-    hint.firstChild.textContent=(fixed?"Position locked":"Drag unit to move · Shift-drag unit to turn")+" · Drag background to orbit · Right-drag to pan";
+    hint.firstChild.textContent=(fixed?"Position locked":"Move or rotate with handles · F to center")+" · Drag background to orbit · Right-drag to pan";
     el("span",hint,"Sea Power terrain");
   } else el("span",hint,"Natural Earth coastline");
 }
@@ -166,6 +190,8 @@ function showPending() {
   if(row.hidden) notice.textContent="";
 }
 function commit() {
+  const invalid=panel.querySelector<HTMLInputElement>("input:invalid");
+  if(invalid){invalid.reportValidity();return;}
   const changes:Change[]=Array.from(drafts,([key,value])=>({section:selected,key,value}));
   if(positionDraft)changes.push(positionDraft());
   send(changes,selected,true);
@@ -185,7 +211,10 @@ function choose(name:string,pan=false) {
     if(pan)active.focus({preventScroll:true});
   }
   const target=items.find(m=>m.section.name===name);
-  if(target && pan) map.center={lat:target.lat,lon:target.lon};
+  if(target && pan) {
+    map.center={lat:target.lat,lon:target.lon};
+    if(editing)previews.stage?.view("Perspective");
+  }
   draw();
 }
 const units=()=>doc.sections.filter(s=>unitPattern.test(s.name));
@@ -238,6 +267,7 @@ function outline() {
       hover.bind(b,()=>detailsFor(s));
       b.classList.toggle("active",selected===s.name);
       if(unit) {
+        b.oncontextmenu=e=>unitMenu(e,s);
         el("small",b,unit[2].slice(0,1)+unit[3]);
         unitRows.set(s,el("span",b,label));
       }
@@ -258,7 +288,7 @@ function remember() {
 }
 function draw() {
   if(!doc) return;
-  hover.hide();
+  cursor=undefined;hover.hide();
   remember();
   visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
   paintMap();
@@ -330,7 +360,7 @@ canvas.onpointerdown=e=>{
   drag={x:e.offsetX,y:e.offsetY,mark:movable?mark:undefined,start:{...(movable?mark:map.center)},active:false,version};
   canvas.setPointerCapture(e.pointerId);
 };
-canvas.onpointerleave=hover.hide;
+canvas.onpointerleave=()=>{cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
@@ -338,7 +368,9 @@ canvas.onpointermove=e=>{
   if(!drag) {
     const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
     canvas.classList.toggle("over",!!marker);
-    if(!marker||e.buttons||e.pointerType==="touch")hover.hide();
+    cursor=location;
+    if(!marker)elevationTip(e,location);
+    else if(e.buttons||e.pointerType==="touch")hover.hide();
     else hover.show(canvas,marker,()=>marker.index===undefined?detailsFor(marker.section):
       detailView(waypointDetail(doc,marker.section,marker.key,marker.index,infoFor(marker.section))),{x:e.clientX,y:e.clientY});
     return;
@@ -386,10 +418,105 @@ new ResizeObserver(()=>{
   draw();
 }).observe(canvas);
 
-function unitChoices(kind:string) {
-  return catalog.units.filter(u=>u.kinds?.includes(kind.toLowerCase())).map(u=>u.name).sort();
+const menu=contextMenu();
+let copied:ReturnType<typeof copyUnit>,cursor:Point;
+function centerUnit() {
+  const mark=items.find(m=>m.unit&&m.section.name===selected);
+  if(!mark)return;
+  if(editing)previews.stage?.view("Perspective");
+  else {map.center={lat:mark.lat,lon:mark.lon};draw();}
 }
-function newItem() {
+function copy(s:IniSection) {
+  copied=copyUnit(s,origin);
+  if(copied)coords.textContent="Copied "+labelFor(s);
+}
+function paste(p?:Point,copy=copied) {
+  if(!copy||locked||unapplied()||pending)return;
+  const add=(where:Point)=>{
+    try {
+      const result=pasteUnit(doc,copy,where);
+      send(result.changes,result.section);
+    } catch(error) {notice.textContent=error.message;}
+  };
+  if(p&&(Math.abs(p.lat-copy.point.lat)>1e-6||Math.abs(p.lon-copy.point.lon)>1e-6))add(p);
+  else mode(add,"Choose a location for the copy");
+}
+function unitMenu(e:MouseEvent,s:IniSection) {
+  e.preventDefault();
+  if(unapplied()||pending)return;
+  hover.hide();
+  if(selected!==s.name)choose(s.name);
+  const duplicate=copyUnit(s,origin),disabled=/^true$/i.test(get(s,"Disabled")),fixed=/^true$/i.test(get(s,"LockPosition"));
+  const set=(key:string,value:string)=>send([{section:s.name,key,value}]);
+  menu.show(e,labelFor(s),[
+    {title:"Center on unit",shortcut:"F",run:centerUnit,disabled:!duplicate},
+    {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
+    {title:"Copy unit",shortcut:"Ctrl+C",run:()=>copy(s),disabled:!duplicate},
+    {title:"Duplicate…",run:()=>paste(undefined,duplicate),disabled:locked||!duplicate},
+    {title:"Add waypoint…",disabled:locked||!duplicate,run:()=>mode(p=>set("Waypoints",editRoute(get(s,"Waypoints")??"",origin,p,undefined,duplicate.point.height)),"Choose waypoint location")},
+    {title:fixed?"Unlock position":"Lock position",disabled:locked,run:()=>set("LockPosition",fixed?"False":"True")},
+    {title:disabled?"Enable unit":"Disable unit",disabled:locked,run:()=>set("Disabled",disabled?"False":"True")},
+    {title:"Go to source",run:()=>api.postMessage({type:"source",section:s.name})}
+  ]);
+}
+function groundMenu(e:MouseEvent,p:Point) {
+  e.preventDefault();hover.hide();
+  if(!p||pending||unapplied())return;
+  const s=find(doc,selected);
+  const movable=s&&unitPattern.test(s.name)&&placement(s,origin)&&!/^true$/i.test(get(s,"LockPosition"));
+  menu.show(e,geo(p),[
+    {title:"Add unit here…",disabled:locked,run:()=>newItem(p)},
+    {title:"Paste unit here",shortcut:"Ctrl+V",disabled:locked||!copied,run:()=>paste(p)},
+    {title:"Move selected unit here",disabled:locked||!movable,run:()=>send([moved(s,origin,p)])},
+    {title:"Center chart here",run:()=>{if(editing)back.click();map.center=p;draw();}}
+  ]);
+}
+canvas.oncontextmenu=e=>{
+  e.preventDefault();
+  const {offsetX:x,offsetY:y}=e,mark=hit(x,y)??map.labelAt(x,y);
+  if(mark?.unit)unitMenu(e,mark.section);
+  else groundMenu(e,map.inverse(x,y));
+};
+function primary() {
+  const focused=document.activeElement;
+  if(focused?.matches("input,textarea,select,[contenteditable=true]")||focused?.closest(".form,.scenario-menu")||
+    !window.getSelection()?.isCollapsed||pending||addPoint||drafts.size||positionDraft)return;
+  const s=find(doc,selected);
+  return s&&unitPattern.test(s.name)?s:undefined;
+}
+function shortcut(key:string) {
+  const s=primary();if(!s)return false;
+  if(key==="f")centerUnit();
+  else if(key==="c"&&placement(s,origin)&&get(s,"Type"))copy(s);
+  else if(key==="v"&&copied&&!locked)paste(cursor);
+  else return false;
+  return true;
+}
+document.addEventListener("keydown",e=>{
+  if(e.defaultPrevented||e.altKey||e.shiftKey||e.repeat)return;
+  const key=e.key.toLowerCase();
+  if(((e.ctrlKey||e.metaKey)?key==="c"||key==="v":key==="f")&&shortcut(key))e.preventDefault();
+});
+// VS Code may forward its Copy/Paste commands as clipboard events.
+document.addEventListener("copy",e=>{if(shortcut("c"))e.preventDefault();});
+document.addEventListener("paste",e=>{if(shortcut("v"))e.preventDefault();});
+function elevationTip(e:PointerEvent,p:Point) {
+  cursor=p;
+  if(!p||e.buttons||e.pointerType==="touch"||addPoint)return hover.hide();
+  const owner=e.target as HTMLElement;
+  hover.show(owner,p,()=>{
+    const card=detailView({title:"Terrain",subtitle:geo(p),rows:[["Elevation","Loading…"]]});
+    void previews.terrain.get(p).then(patch=>{
+      if(!card.isConnected)return;
+      const metres=patch?.sample(p,true);
+      card.querySelector("dt").textContent=metres<0?"Water depth":"Elevation";
+      card.querySelector("dd").textContent=metres===undefined?"Unavailable":Math.round(Math.abs(metres)).toLocaleString()+" m";
+    });
+    return card;
+  },{x:e.clientX,y:e.clientY});
+}
+
+function newItem(location?:Point) {
   editing=false;updateTools();mode();main.classList.remove("no-inspector");
   previews.hide("inspector");viewport.querySelector(".unit-visual")?.remove();panel.replaceChildren();
   el("h3",panel,"Add to scenario");
@@ -401,7 +528,10 @@ function newItem() {
     fields.replaceChildren();mode();
     const unit=kinds.includes(kind.value),formation=kind.value==="Formation";
     side.hidden=["Trigger","Side"].includes(kind.value);
-    const name=input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name",unit?unitChoices(kind.value):[]);
+    const choices=unit?types(catalog.units,kind.value):[];
+    const name=unit&&choices.length?picker(fields,"Unit type",choices,"",()=>{}):
+      input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
+    if(location)el("p",fields,"At "+geo(location));
     const members:string[]=[];
     if(formation) {
       el("p",fields,"Select the leader first.");
@@ -418,7 +548,7 @@ function newItem() {
       } catch(e) {notice.textContent=e.message;}
     }
     const place=unit||["PatrolZone","Zone","Symbol","Anchor"].includes(kind.value);
-    button(fields,place?"Place on map":"Add "+kind.value,()=>place?mode(submit,"Click the map to place "+kind.value):submit(map.center),"add").className="primary";
+    button(fields,place&&!location?"Place on map":"Add "+kind.value,()=>place&&!location?mode(submit,"Click the map to place "+kind.value):submit(location??map.center),"add").className="primary";
     button(fields,"Cancel",()=>{mode();inspect();});
   }
   kind.onchange=side.onchange=update;update();
@@ -477,46 +607,12 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string) {
     if(value) button(list,/\|Loop$/i.test(value)?"Stop looping":"Loop",()=>set(/\|Loop$/i.test(value)?value.slice(0,-5):value+"|Loop"),"sync");
   }
 }
-const conditionTypes=["Time","OnMissionStart","UnitDestroyed","UnitsInTheArea","UnitDetected","UnitClassified","UnitDamageState","TriggerCompleted","VariableCheck","HasNoUnitsOfType","NoIncomingWeapons","UnitsAreOutOfAmmo","AircraftRecovered","Generic"];
-function choices(s:IniSection,key:string,value:string) {
-  if(symbolKind(s)) {
-    if(/^kind$/i.test(key))return symbolKinds;
-    if(/^side$/i.test(key))return iconSides;
-    if(/^domain$/i.test(key))return domains;
-    if(/^(border)?color$/i.test(key))return symbolColors;
-    if(/^fillstyle$/i.test(key))return ["Fill","PlusPattern","Crosshatch","CrosshatchLeft","CrosshatchRight"];
-  }
-  if(/^type$/i.test(key)&&unitPattern.test(s.name))return unitChoices(unitPattern.exec(s.name)[2]);
-  if(/^condition_.*type$/i.test(key))return conditionTypes;
-  if(/^(true|false)$/i.test(value))return ["True","False"];
-  if(/^side$|taskforce$|_victory$/i.test(key))return sides(doc);
-  if(/^relations$/i.test(s.name))return ["Friendly","Hostile","Neutral"];
-  if(/^(homebase|recoverypoint|spawnfrom|despawnat|action_units|.*_units)$/i.test(key))return units().map(s=>s.name);
-  if(/^WindDirection$/i.test(key))return ["N","NE","E","SE","S","SW","W","NW"];
-  if(/^Clouds$/i.test(key))return ["Clear","Scattered","Broken","Overcast"];
-  if(/^CrewSkill$/i.test(key))return ["Green","Trained","Seasoned","Veterans","Ultra"];
-  return [];
-}
-
 function unitActions(parent:HTMLElement,s:IniSection) {
   const tools=el("details",parent);el("summary",tools,"Unit actions");
   const disabled=/^true$/i.test(get(s,"Disabled"));
   button(tools,disabled?"Enable":"Disable",()=>send([{section:s.name,key:"Disabled",value:disabled?"False":"True"}]));
   const loc=placement(s,origin);
-  if(loc && get(s,"Type"))button(tools,"Duplicate",()=>{
-    const [,side,kind]=unitPattern.exec(s.name);
-    mode(p=>{
-      const canonical=kinds.find(k=>k.toLowerCase()===kind.toLowerCase());
-      const result=createItem(doc,canonical,side,get(s,"Type"),p);
-      const changes=result.changes.filter(c=>c.section==="Mission");
-      for(const k of s.keys) {
-        if(/^(GeoPosition|RelativePositionInNM|RelativePositionInKm|RandomSpawnCenter|Waypoints|TaskForceModeAnchor|TaskForceModePlaceholderUnit)$/i.test(k.name))continue;
-        changes.push({section:result.section,key:k.name,value:k.value});
-      }
-      changes.push({section:result.section,key:"GeoPosition",value:geo(p)+","+loc.point.height});
-      send(changes,result.section);
-    },"Place a copy of this unit without its route or attachments");
-  },"copy");
+  if(loc&&get(s,"Type"))button(tools,"Duplicate",()=>paste(undefined,copyUnit(s,origin)),"copy");
   const remove=button(tools,"Remove unit",()=>{
     if(remove.textContent!=="Confirm removal") {remove.textContent="Confirm removal";return;}
     if(unapplied())return;
@@ -525,16 +621,18 @@ function unitActions(parent:HTMLElement,s:IniSection) {
 }
 function triggerForm(parent:HTMLElement,s:IniSection) {
   const box=el("details",parent);box.open=true;
-  el("summary",box,"Conditions and actions");
+  el("summary",box,"Add condition or action");
   if(!get(s,"Condition_Type")) {
     const row=el("div",box,"","row"),op=select(row,["AND","OR","AND NOT"],"Combine");
     const type=select(row,conditionTypes,"Condition type");
+    for(const option of type.options)option.text=pretty(option.value);
     button(row,"Add condition",()=>send(addCondition(s,type.value,op.value,map.center)),"add",false);
   }
   const options=["Action_Units","Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
     "Action_ObjectivesCompleted","Action_Victory","Action_EndMission",...sides(doc).map(side=>"Action_"+side+"_Message")];
   const row=el("div",box,"","row");
   const key=select(row,options.filter(k=>get(s,k)===undefined),"Action");
+  for(const option of key.options)option.text=pretty(option.value.slice(7));
   button(row,"Add action",()=>{
     if(key.value)send([{section:s.name,key:key.value,value:/EndMission|SetEnabledStatus/.test(key.value)?"True":""}]);
   },"add",false);
@@ -580,47 +678,127 @@ function inspect(keep=false) {
   else viewport.querySelector(".unit-visual")?.remove();
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
-  if(!locked&&/^Trigger\d+$/i.test(section))triggerForm(box,s);
   if(unit || /^CivilianRoute/i.test(section))routeForm(box,s,"Waypoints");
   if(get(s,"Action_UnitWaypoints"))routeForm(box,s,"Action_UnitWaypoints");
   const set=(key:string,value:string)=>send([{section,key,value}]);
   const details=el("details",box);details.open=true;
-  el("summary",details,"Properties");
-  for(const k of s.keys) {
-    if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))continue;
-    const label=el("div",details,"","property");
-    const row=el("div",label,"","row"),caption=el("span",row,k.name);
+  const title=el("summary",details,"Properties");
+  const data={doc,catalog:catalog.units,label:labelFor};
+  const groups=new Map<string,HTMLElement>();
+  const groupFor=(id:string,name:string)=>{
+    if(groups.has(id))return groups.get(id);
+    const panel=el("details",box,"","condition");panel.open=true;
+    el("summary",panel,name);
+    groups.set(id,panel);
+    return panel;
+  };
+  // Keep the source keys as accessible names. Only the visible labels lose
+  // the repeated Condition_<id>_ or Action_ prefix.
+  const stage=(key:string,value:string)=>{
+    const original=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
+    const name=original?.name??key;
+    if(value===(original?.value??"")&&!drafts.has(name))return;
+    if(value===original?.value)drafts.delete(name);else drafts.set(name,value);
+  };
+  const dependent=new Map<string,HTMLElement>();
+  function renderField(k:{name:string;value:string}) {
+    if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))return;
+    const part=conditionField(s,k.name),action=/^Trigger\d+$/i.test(section)&&/^Action_/i.test(k.name);
+    const parent=part?groupFor(part.prefix,pretty(part.name)):action?groupFor("action","Actions"):
+      /^ConditionsCompleted$/i.test(k.name)?groupFor("expression","Combine conditions"):details;
+    const label=el("div",parent,"","property");
+    if(unit&&/^(variantreference|squadronreference|homebase|recoverypoint)$/i.test(k.name)) {
+      dependent.get(k.name)?.replaceWith(label);
+      dependent.set(k.name,label);
+    }
+    const field=part?.field??(action?k.name.slice(7):k.name);
+    const row=el("div",label,"","row"),caption=el("span",row,pretty(field));
+    caption.title=k.name;
     const help=fieldHelp[k.name.toLowerCase()];
     if(help && (unit||k.name.toLowerCase()!=="type")) {
       caption.className="explain";
       hover.bind(caption,()=>detailView({title:k.name,description:help,rows:[],note:s.name}));
     }
-    const long=k.value.length>45||/Waypoints|Description|Message|_Formation\d+$/.test(k.name);
-    const edit=long?el("textarea",label):input(label,"",k.name,choices(s,k.name,k.value));
-    edit.value=k.value;edit.ariaLabel=k.name;edit.readOnly=locked;
-    if(!locked) {
-      const apply=pendingRow.querySelector("button");
-      edit.oninput=()=>{
-        if(edit.value===k.value)drafts.delete(k.name);else drafts.set(k.name,edit.value);
-        showPending();
-        preview?.dispatchEvent(new Event("paint-icon"));
-        details.querySelector("summary").textContent=drafts.size?"Properties · "+drafts.size+" pending":"Properties";
-      };
-      edit.onkeydown=e=>{if(e.key==="Enter"&&(!long||e.ctrlKey)){e.preventDefault();apply.click();}};
+    const update=(value:string)=>{
+      if(/^RecoveryPoint$/i.test(k.name)) {
+        stage(k.name,value.startsWith("HomeBase:")?"":value);
+        stage("HomeBase",value.startsWith("HomeBase:")?value.slice(9):"");
+      } else if(unit&&/^HomeBase$/i.test(k.name)) {
+        stage(k.name,value);
+        if(value&&get(s,"RecoveryPoint")!==undefined)stage("RecoveryPoint","");
+      } else stage(k.name,value);
+      if(unit&&/^(type|recoverypoint|homebase)$/i.test(k.name)) {
+        const fields=/^type$/i.test(k.name)?/^(variant|squadron)reference$/i:/^(recoverypoint|homebase)$/i;
+        for(const field of s.keys)if(fields.test(field.name)&&field.name!==k.name)renderField(field);
+      }
+      if(part&&/^type$/i.test(field)) {
+        for(const key of Array.from(drafts.keys()))if(key.startsWith(part.prefix)&&get(s,key)===undefined&&key!==k.name)drafts.delete(key);
+        if(value!==get(s,k.name))for(const [key,defaultValue] of Object.entries(conditionDefaults(value,map.center))) {
+          if(get(s,part.prefix+key)===undefined)drafts.set(part.prefix+key,defaultValue);
+        }
+        // Redraw this condition only, preserving unrelated edits and scroll.
+        parent.querySelectorAll(".property").forEach(row=>row.remove());
+        for(const field of s.keys)if(conditionField(s,field.name)?.prefix===part.prefix)renderField(field);
+        for(const [name,value] of drafts)if(name.startsWith(part.prefix)&&get(s,name)===undefined)renderField({name,value});
+      }
+      if(part&&/^damageconditionmode$/i.test(field)) {
+        const threshold=parent.querySelector<HTMLElement>(".threshold");
+        if(threshold)threshold.hidden=value!=="IntegrityBelow";
+      }
+      showPending();
+      preview?.dispatchEvent(new Event("paint-icon"));
+      title.textContent=drafts.size?"Properties · "+drafts.size+" pending":"Properties";
+    };
+    if(part&&/^damagethresholdpercent$/i.test(field)) {
+      label.classList.add("threshold");
+      label.hidden=!/^IntegrityBelow$/i.test(drafts.get(part.prefix+"DamageConditionMode")||get(s,part.prefix+"DamageConditionMode")||"IntegrityBelow");
+    }
+    const context=dependent.has(k.name)&&drafts.size?
+      {...s,keys:s.keys.map(entry=>({...entry,value:drafts.get(entry.name)??entry.value}))}:s;
+    propertyControl(label,row,data,context,k.name,drafts.get(k.name)??k.value,locked,update,commit);
+    if(!locked&&get(s,k.name)!==undefined) {
       const del=button(row,"Remove "+k.name,()=>{
         if(del.textContent==="Remove?")set(k.name,null);
         else del.textContent="Remove?";
       },"trash",false);
     }
   }
+  for(const k of s.keys)renderField(k);
+  if(!locked&&/^Trigger\d+$/i.test(section))triggerForm(box,s);
   if(!locked) {
     const known=catalog.fields[sectionGroup(section)]??[];
     const extra=el("div",box,"","extra");el("strong",extra,"Add property");
-    const key=input(extra,"","Property",known.filter(k=>get(s,k)===undefined));
-    const value=input(extra,"","Value");
+    const more=unit?["Type","VariantReference","SquadronReference","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading","Disabled"]:[];
+    const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined));
+    const container=el("div",extra);
+    let readValue:()=>string;
+    const refresh=()=>{
+      container.replaceChildren();
+      const field=key.value.trim();
+      const options=properties(data,s,field);
+      if(/^(Disabled|LockPosition|UnlimitedFuel|AircraftRecovery|TaskForceModeAnchor|TaskForceModePlaceholderUnit)$/i.test(field)) {
+        const flag=el("input",el("label",container,pretty(field)));
+        flag.type="checkbox";flag.ariaLabel=field;
+        readValue=()=>flag.checked?"True":"False";
+      } else if(options.length) {
+        const choice=picker(container,field,options,"",()=>{});
+        readValue=()=>choice.value;
+      } else {
+        const control=input(container,"","Value");
+        readValue=()=>control.value;
+      }
+    };
+    key.oninput=refresh;refresh();
     button(extra,"Add property",()=>{
-      if(get(s,key.value.trim())!==undefined) throw Error("This property is already listed.");
-      set(key.value.trim(),value.value);
+      const field=key.value.trim(),value=readValue();
+      if(get(s,field)!==undefined) throw Error("This property is already listed.");
+      if(/^recoverypoint$/i.test(field)) {
+        const home=value.startsWith("HomeBase:");
+        const changes=[{section,key:field,value:home?"":value}];
+        if(home||get(s,"HomeBase"))changes.push({section,key:"HomeBase",value:home?value.slice(9):""});
+        send(changes);
+      }
+      else set(field,value);
     },"add");
   }
   if(keep)box.scrollTop=scroll??0;
@@ -658,6 +836,7 @@ window.addEventListener("message",({data})=>{
   if(data.error&&version===data.version&&(drafts.size||positionDraft)) {
     pending=false;notice.textContent=data.error;return;
   }
+  menu.close();
   const stale=!pending&&(drafts.size||positionDraft);
   drafts.clear();positionDraft=undefined;
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
@@ -685,7 +864,7 @@ window.addEventListener("message",({data})=>{
   selected=find(doc,data.focus||selected)?.name??mission?.name??doc.sections[0]?.name;
   items=marks(doc,origin,labelFor);
   if(initial&&saved) {map.center=saved.center;map.zoom=map.limitZoom(saved.zoom);}
-  else if(initial)map.fit(items.filter(m=>m.unit),origin);
+  else if(initial)map.fit(deploymentFocus(items.filter(m=>m.unit),bounds),origin);
   if(editing) {
     const mark=items.find(m=>m.unit&&m.section.name===selected);
     if(mark)map.center={lat:mark.lat,lon:mark.lon};

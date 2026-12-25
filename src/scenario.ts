@@ -214,6 +214,24 @@ export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Po
   return {changes,section};
 }
 
+// A snapshot survives a source edit but never retains a live section or a
+// reference to its existing formation. Allocate IDs against the destination.
+export function copyUnit(s:IniSection,origin?:Point) {
+  const pose=placement(s,origin),id=unitPattern.exec(s.name);
+  if(!pose||!id||!get(s,"Type"))return;
+  const skip=/^(GeoPosition|RelativePositionInNM|RelativePositionInKm|RandomSpawnCenter|Waypoints|TaskForceModeAnchor|TaskForceModePlaceholderUnit)$/i;
+  return {kind:kinds.find(k=>k.toLowerCase()===id[2].toLowerCase()),side:id[1],type:get(s,"Type"),point:pose.point,
+    fields:s.keys.filter(k=>!skip.test(k.name)).map(k=>({key:k.name,value:k.value}))};
+}
+export function pasteUnit(doc:Scenario,copy:ReturnType<typeof copyUnit>,p:Point) {
+  if(!copy||!valid(p))throw Error("Select a unit and a valid position first.");
+  const {section,changes}=createItem(doc,copy.kind,copy.side,copy.type,p);
+  const entries=changes.filter(c=>c.section==="Mission");
+  for(const field of copy.fields)entries.push({section,...field});
+  entries.push({section,key:"GeoPosition",value:geo(p)+","+copy.point.height});
+  return {section,changes:entries};
+}
+
 // Scenario unit IDs are positional. Never compact a list or orphan a reference silently.
 export function removeUnit(text:string,name:string) {
   const doc=parse(text),s=find(doc,name),id=unitPattern.exec(name);
@@ -233,6 +251,24 @@ export function removeUnit(text:string,name:string) {
   for(const {line} of [s,...s.keys]) lines[line]="";
   return editScenario(lines.join(""),[{section:"Mission",key,value:String(Number(index)-1)}]);
 }
+export function conditionDefaults(type:string,center:Point):Record<string,string> {
+  switch(type) {
+    case "Time":return {Time:"60"};
+    case "UnitsInTheArea":return {PositionNM:"geo,"+geo(center)+",0",AreaRadiusNM:"5",Units:"",MinimumUnits:"1"};
+    case "UnitDamageState":return {DamageConditionMode:"IntegrityBelow",DamageThresholdPercent:"70",Units:"",MinimumUnits:"1"};
+    case "UnitDetected":
+    case "UnitClassified":return {Taskforce:"",Units:"",MinimumUnits:"1"};
+    case "UnitDestroyed":return {Units:"",MinimumUnits:"1"};
+    case "HasNoUnitsOfType":return {Taskforce:"",UnitType:""};
+    case "UnitsAreOutOfAmmo":
+    case "UnitHasNoGuidanceSystems":return {Units:""};
+    case "AircraftRecovered":return {Taskforce:"",UnitTypes:"",RecoveryHost:"",MinimumUnits:"1"};
+    case "TriggerCompleted":
+    case "TriggerFailed":return {Triggers:""};
+    case "VariableCheck":return {Variable:"",CheckType:"IsTrue"};
+    default:return {};
+  }
+}
 export function addCondition(s:IniSection,type:string,operator:string,center:Point) {
   if(!/^Trigger\d+$/i.test(s.name)||get(s,"Condition_Type")!==undefined)
     throw Error("This trigger uses a single unnamed condition. Edit it under Properties.");
@@ -242,10 +278,6 @@ export function addCondition(s:IniSection,type:string,operator:string,center:Poi
   const existing=get(s,"ConditionsCompleted")?.trim();
   if(!existing && s.keys.some(k=>/^Condition_/i.test(k.name)))throw Error("Set ConditionsCompleted before adding another condition.");
   const fields:Record<string,string>={[prefix+"Type"]:type,ConditionsCompleted:(existing?existing+" "+operator+" ":"")+"<"+id+">"};
-  if(type==="Time")fields[prefix+"Time"]="60";
-  if(type==="UnitsInTheArea") {
-    fields[prefix+"PositionNM"]="geo,"+geo(center)+",0";
-    fields[prefix+"AreaRadiusNM"]="5";
-  }
+  for(const [field,value] of Object.entries(conditionDefaults(type,center)))fields[prefix+field]=value;
   return Object.entries(fields).map(([key,value])=>({section:s.name,key,value}));
 }

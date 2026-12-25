@@ -13,6 +13,7 @@ import { detachedMounts, submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
 import { vesselLocalization } from "./vessel-localization";
+import {missionSuggestions as scenarioSuggestions,optionLabel,recoveryPoints} from "./scenario-fields";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
 import {defaultMissingEntries, type MissingEntries} from "./missing-entries";
@@ -106,6 +107,16 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     const tokenStart=valueStart+raw.slice(valueStart,pos.character).match(/^\s*/)[0].length;
     return result(CompletionItemKind.EnumMember,tokenStart,valueEnd,
       deckZoneTypes.filter(t=>!used.has(t.toLowerCase())).map(name=>({name,detail:"Secondary deck zone type"})));
+  }
+  if(group==="mission") {
+    const suggestions=scenarioSuggestions(doc,section,key);
+    if(suggestions.length) {
+      const list=/_unittype$/i.test(key);
+      const from=list?Math.max(start,raw.lastIndexOf(",",pos.character-1)+1):start;
+      const comma=list?raw.indexOf(",",pos.character):-1;
+      return result(CompletionItemKind.EnumMember,from,comma<0?end:comma,
+        suggestions.map(name=>({name,detail:optionLabel(section,key,name)})));
+    }
   }
   const rule = valueRule(group, section.name, key, catalog,section);
   const options = rule && choices(rule.type);
@@ -267,6 +278,10 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
       else if (count > 2147483647) report("count-overflow", DiagnosticSeverity.Error, key.name + " exceeds the largest integer Sea Power can read (2147483647).");
     }
     const kind = unitSection.exec(key.section?.name || "")?.[1].toLowerCase();
+    if (group==="mission" && kind && /^recoverypoint$/i.test(key.name) && key.value &&
+        !doc.modifiers.length && doc.sections.some(s=>/^GameplayAnchors$/i.test(s.name)) &&
+        !recoveryPoints(doc,key.section).some(anchor=>anchor.name.toLowerCase()===key.value.toLowerCase()))
+      report("missing-reference",DiagnosticSeverity.Information,"No registered aircraft recovery point named '"+key.value+"' is available to this side.");
     if (kind && /^type$/i.test(key.name) && allImports?.units.size && /^[\w.-]+$/.test(key.value)) {
       const units = catalog.units.get(key.value.toLowerCase());
       if (!units) report("unknown-unit", DiagnosticSeverity.Information, "Unit ID '" + key.value + "' was not found in the indexed content folders.");

@@ -198,6 +198,7 @@ body.entity {
 
 #edit-camera { display: flex; gap: 4px; margin-top: 7px; }
 #edit-camera button { flex: 1; }
+#edit-camera select { width: auto; min-width: 0; padding: 1px 3px; }
 #edit-camera button, #edit-tools button { padding: 1px 4px; white-space: nowrap; }
 #edit-tools { margin-top: 4px; }
 #transform kbd { font: 11px var(--vscode-editor-font-family,monospace); opacity: .85; padding: 0 3px; border: 1px solid var(--vscode-keybindingLabel-border,var(--line)); border-radius: 3px; }
