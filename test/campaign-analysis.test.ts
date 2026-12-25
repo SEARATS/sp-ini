@@ -2,6 +2,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {TextDocument} from "vscode-languageserver-textdocument";
 import {Catalog} from "../src/catalog";
+import {executeCampaign} from "../src/campaign-execution";
+import {graphData} from "../src/campaign-graph";
 import {campaignProblems} from "../src/campaign-problems";
 import {diagnosticFixes} from "../src/diagnostic-fixes";
 import {completions,diagnostics,inspect} from "../src/features";
@@ -66,6 +68,7 @@ Type=Mission
 MissionFile=missions/two.ini
 [Mission3]
 Type=FreeEvent
+IsUnlocked=False
 Parents=1
 UnlockByVariableAND=ShipLost,IsTrue`;
   const first=`[Environment]
@@ -97,6 +100,78 @@ Condition_Condition1_Variable=ShipLost`;
   assert.equal((await check(campaign,first,second+"\nAction_VariableSet=ShipLost,True")).length,1);
   assert.equal((await check(campaign.replace("PyrrhicVictory","Incomplete"),first.replace("10,31","10,29"))).length,1);
   assert.equal((await check(campaign,first,"")).length,0);
-  const alternate=campaign.replace("AND=ShipLost,IsTrue","OR=ShipLost,IsTrue|Alternate,IsTrue");
+  const airbases="[TaskForceMode]\nEnabled=True\nAirbasesFile=airbases.ini\n"+campaign;
+  const retry=(await check(airbases)).find(p=>p.id===3);
+  assert.equal(retry.issue.code,"campaign-retry");
+  assert.match(retry.issue.message,/#1 \(failed\) → #1 \(completed\) → #3/);
+  const once=airbases.replace("RequiredResult","SingleAttempt=True\nRequiredResult");
+  assert.equal((await check(once)).find(p=>p.id===3).issue.code,"campaign-outcome");
+  const alternate=campaign.replace("AND=ShipLost,IsTrue","OR=ShipLost,IsTrue|ShipLost,IsFalse");
   assert.ok(!(await check(alternate)).some(p=>p.issue.code==="campaign-outcome"));
+});
+
+function explore(entries:string[],missions:string[],settings="") {
+  const doc=parse("[Campaign]\nType=Linear\n"+settings+"\n[Missions]\nNumberOfMissions="+entries.length+
+    entries.map((entry,i)=>"\n[Mission"+(i+1)+"]\nIsUnlocked="+(i?"False":"True")+"\n"+
+      (missions[i]?"Type=Mission\nMissionFile="+i+".ini":"Type=FreeEvent")+"\n"+entry).join(""));
+  return executeCampaign(doc,graphData(doc),new Map(missions.map((m,i)=>[i+1,parse(m)])));
+}
+
+test("two mutually exclusive endings cannot satisfy a join or the campaign victory rule",()=>{
+  const mission=`[Mission]
+[CampaignVariables]
+East=False
+West=False
+[Trigger1]
+Action_EndMission=True
+Action_VariableSet=East,True
+[Trigger2]
+Action_EndMission=True
+Action_VariableSet=West,True`;
+  const both="East,IsTrue|West,IsTrue";
+  const entries=["","Parents=1\nUnlockByVariableAND="+both,"Parents=1\nUnlockByVariableOR="+both];
+  const settings="[TaskForceMode]\nEnabled=True\nVictoryByVariableAND="+both;
+  const r=explore(entries,[mission],settings);
+  assert.deepEqual([...r.reachable],[1,3]);
+  assert.deepEqual(r.findings.map(f=>f.code),["campaign-unreachable","campaign-victory"]);
+  const fixed=explore(entries,[mission.replace("EndMission=True","EndMission=False")],settings);
+  assert.equal(fixed.reachable.size,3);
+  assert.ok(!fixed.findings.some(f=>f.code==="campaign-victory"));
+});
+
+test("snapshots preserve earlier scores, event writes unlock JSON gates and expiry can block a prerequisite",()=>{
+  const missions=["[Mission]\n[CampaignVariables]\nScore=0\n[Trigger1]\nAction_VariableAdd=Score,2",
+    "[Mission]\n[Trigger1]\nAction_VariableSet=Score,7","[Mission]"];
+  const entries=["","Parents=1\nUnlockByVariableAND=Score,NumberGreaterThan,1",
+    "Parents=2\nExpiresAfterMissionComplete=2",
+    'Parents=2\nUnlockByVariableAND=Score,NumberEqual,7\nOnCompleteActionJSON={"setPersistentOnComplete":[{"key":"read","value":"Yes"}]}',
+    'Parents=3\nUnlockConditionsJSON={"completedMissions":[4],"persistentEquals":[{"key":"read","value":"Yes"}]}\nUnlockVariablesMission=1\nUnlockByVariableAND=Score,NumberEqual,2'];
+  const r=explore(entries,missions);
+  assert.deepEqual([...r.reachable],[1,2,4,5]);
+  assert.deepEqual(r.findings.filter(f=>!f.hint).map(f=>[f.id,f.code]),[[3,"campaign-expired"]]);
+  entries[4]=entries[4].replace("UnlockVariablesMission=1","UnlockVariablesMission=2");
+  assert.equal(explore(entries,missions).reachable.has(5),false);
+});
+
+test("a victory trigger cannot follow a terminal trigger and require opposing objective actions",()=>{
+  const r=explore([""],[`[Mission]
+PlayerTaskforce=Blue
+[Trigger1]
+Action_ObjectivesFailed=port
+Action_EndMission=True
+[Trigger2]
+Condition_Previous_Type=TriggerCompleted
+Condition_Previous_Triggers=Trigger1
+ConditionsCompleted=<Previous>
+Action_ObjectivesCompleted=port
+Action_Victory=Blue`]);
+  assert.deepEqual(r.findings.map(f=>f.code),["campaign-objectives","campaign-victory"]);
+});
+
+test("point out a route with no successor even when another outcome unlocks the next entry",()=>{
+  const r=explore(["","Parents=1\nUnlockByVariableAND=Go,IsTrue"],[
+    "[Mission]\n[CampaignVariables]\nGo=True\n[Trigger1]\nAction_VariableSet=Go,False"
+  ]);
+  assert.deepEqual([...r.reachable],[1,2]);
+  assert.deepEqual(r.findings.map(f=>f.code),["campaign-dead-end"]);
 });

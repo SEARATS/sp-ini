@@ -1,7 +1,7 @@
 import {DiagnosticSeverity as Severity,Range,type Diagnostic,type DiagnosticRelatedInformation as Related} from "vscode-languageserver/node";
 import {normalize,type Catalog,type CatalogFile} from "./catalog";
 import {campaignFolder,campaignPath} from "./campaign";
-import {campaignOptions} from "./campaign-fields";
+import {executeCampaign} from "./campaign-execution";
 import {graphData,type MissionNode} from "./campaign-graph";
 import {variableUses,type VariableUse} from "./campaign-variables";
 import {field,type parse,type IniSection,type IniEntry} from "./ini";
@@ -26,18 +26,6 @@ function missionDate(doc:Doc) {
   const [year,month,day]=raw.split(",").map(Number);
   const iso=new Date(Date.UTC(year,month-1,day)).toISOString().slice(0,10);
   if(iso===raw.split(",").map(v=>v.trim().padStart(2,"0")).join("-"))return iso;
-}
-
-// Only infer a defeat when the same trigger ends the mission for the enemy.
-// A separate defeat trigger or an objective score is not enough evidence.
-function defeatOnly(b:Battle,use:VariableUse) {
-  const result=campaignOptions.campaignResult;
-  if(result.indexOf(b.node.result)<result.indexOf("PyrrhicVictory"))return false;
-  const mission=b.doc.sections.find(s=>/^mission$/i.test(s.name));
-  const enemy=field(mission,"enemytaskforce")?.value.toLowerCase();
-  const trigger=b.doc.sections.find(s=>s.name===use.section&&s.keys.some(k=>k.line===use.line));
-  return enemy&&/^trigger\d+$/i.test(use.section)&&field(trigger,"action_victory")?.value.toLowerCase()===enemy&&
-    field(trigger,"action_endmission")?.value.toLowerCase()==="true";
 }
 
 // Keep style hints and generic schema suggestions in the source editor.
@@ -85,29 +73,18 @@ export async function campaignProblems(doc:Doc,uri:string,index:Catalog,read:(fi
     if(!ignoredRules(doc.lines[k.line]).includes(code))
       problems.push({id,uri,issue:{source:"Sea Power INI",code,severity,message,range:keyRange(k),relatedInformation}});
   }
-  const victory=doc.sections.some(s=>/^taskforcemode$/i.test(s.name)&&field(s,"victorybyvariableand")?.value);
-  for(const node of graph.entries) {
-    const section=sections.get(node.line);
-    if(victory||node.unlocked||field(section,"unlockconditionsjson")||field(section,"unlockvariablesmission"))continue;
-    if(field(section,"unlockbyvariableand")&&field(section,"unlockbyvariableor"))continue;
-    for(const gate of section.keys.filter(k=>/^unlockbyvariable(and|or)$/i.test(k.name))) {
-      if(/or$/i.test(gate.name)&&gate.value.includes("|"))continue;
-      for(const term of gate.value.split("|")) {
-        const test=/^([^,]+),\s*Is(True|False)\s*$/i.exec(term.trim());
-        if(!test)continue;
-        const key=test[1].trim().toLowerCase(),desired=test[2].toLowerCase();
-        const candidates=writes.get(key)??[];
-        if(candidates.length!==1)continue;
-        const {battle:b,use}=candidates[0];
-        if(!node.parents.includes(b.node.id)||use.value.toLowerCase()!==desired||!defeatOnly(b,use))continue;
-        if(local.uses.some(u=>u.name.toLowerCase()===key&&u.role!=="Read")||
-            battles.some(m=>m.uses.some(u=>u.role==="Default"&&u.name.toLowerCase()===key&&u.value.toLowerCase()===desired)))continue;
-        add(node.id,gate,"campaign-outcome",Severity.Warning,
-          "Entry #"+node.id+" requires "+use.name+"="+use.value+". Only "+use.section+" in #"+b.node.id+" sets this value. It ends the mission"+
-          " in defeat, below the required "+b.node.result+". This branch may be unreachable.",
-          reference(b,use),related(uri,keyRange(field(b.section,"requiredresult")),"Minimum result for #"+b.node.id));
-      }
-    }
+  const byMission=new Map(battles.map(b=>[b.node.id,b]));
+  const run=executeCampaign(doc,graph,new Map(battles.map(b=>[b.node.id,b.doc])),cancelled);
+  if(cancelled())return [];
+  if(run.limited&&graph.entries.length) {
+    const count=field(doc.sections.find(s=>/^missions$/i.test(s.name)),"numberofmissions");
+    if(count)add(graph.entries[0].id,count,"campaign-analysis-limit",Severity.Information,
+      "Campaign path analysis reached its limit. Reachability diagnostics are unavailable for this campaign.");
+  }
+  for(const result of run.findings) {
+    const links=(result.links??[]).filter(link=>link.key).map(link=>
+      related(byMission.get(link.mission)?.uri??uri,keyRange(link.key),link.label));
+    add(result.id,result.key,result.code,result.hint?Severity.Hint:Severity.Warning,result.message,...links);
   }
   // Don't order independent story branches by their entry numbers.
   const byId=new Map(graph.entries.map(n=>[n.id,n]));

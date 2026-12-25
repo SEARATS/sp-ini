@@ -109,7 +109,7 @@ export function graphData(doc:Doc):CampaignGraph {
       tile:value(s,"tileimagepath_"+locale) || localized("tileimagepath")?.value,
       description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
       name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
-      result:value(s,"requiredresult"),unlocked:/^true$/i.test(value(s,"isunlocked"))};
+      result:value(s,"requiredresult"),unlocked:/^true$/i.test(field(s,"isunlocked")?.value??"True")};
     if (raw && !/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(raw)) node.warnings.push("Invalid Parents list");
     if (!file && (type==="Mission" || type==="FreeEvent")) node.warnings.push("Missing "+(type==="Mission" ? "MissionFile" : "event page"));
     byId.set(id,node);
