@@ -64,14 +64,26 @@ export function missionRows(m:MissionPreview):Detail["rows"] {
   ];
 }
 
+// Keep user-facing names separate from the section and type IDs used for edits.
+export function scenarioLabel(doc:Scenario,s:IniSection,info?:UnitInfo) {
+  const lang=language(doc);
+  if(unitPattern.test(s.name)) {
+    const variant=get(s,"SquadronReference")||get(s,"VariantReference");
+    return get(lang,s.name+"NameOverride")||get(lang,s.name+"ShortNameOverride")||
+      info?.variants?.[variant?.toLowerCase()]||info?.title||get(s,"Type")||s.name;
+  }
+  const key=get(s,"LabelKey");
+  const locale=lang?.name.replace(/^language_/i,"");
+  const translated=key&&lang&&(get(lang,key+"_"+locale)||get(lang,key)||get(lang,key+"_en"));
+  return get(s,"Name")||translated||s.name;
+}
+
 export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
-  const unit=unitPattern.exec(s.name),lang=language(doc);
+  const unit=unitPattern.exec(s.name),title=scenarioLabel(doc,s,info);
   const read=(key:string)=>get(s,key);
   const rows:Detail["rows"]=[];
   if(!unit) {
     const parent=s.name.replace(/_WeaponSystem\d+$/i,"");
-    const label=read("LabelKey");
-    const title=read("Name")||(label&&get(lang,label+"_en"))||s.name;
     if(parent!==s.name)rows.push(["Mounted on",get(find(doc,parent),"Type")]);
     for(const k of s.keys) {
       if(/^name$/i.test(k.name)||!k.value)continue;
@@ -80,10 +92,7 @@ export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
     }
     return {title,subtitle:title!==s.name?s.name:undefined,rows,note:s.keys.length+(s.keys.length===1?" property":" properties")};
   }
-  const [,side,kind]=unit,type=read("Type"),variant=read("VariantReference")||read("SquadronReference");
-  const override=get(lang,s.name+"NameOverride")||get(lang,s.name+"ShortNameOverride");
-  const specific=info?.variants?.[variant?.toLowerCase()];
-  const title=override||specific||info?.title||type||s.name;
+  const [,side,kind]=unit,type=read("Type"),variant=read("SquadronReference")||read("VariantReference");
   const affiliation=role(find(doc,"Mission"),side);
   const loc=placement(s,mapCenter(doc));
   const wp=read("Waypoints"),points=wp?route(wp,mapCenter(doc)).filter(w=>w.point).length:0;
@@ -100,9 +109,9 @@ export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
   return {title,subtitle:join(info?.classification||kinds[kind.toLowerCase()],read("Nation")?.toUpperCase(),side,affiliation==="player"?"Player":affiliation==="enemy"?"Enemy":""),rows,
     note:join(s.name,loc?.legacy?"Legacy position":loc?"GeoPosition":"")};
 }
-export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number):Detail {
+export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number,info?:UnitInfo):Detail {
   const wp=route(get(s,key),mapCenter(doc))[index];
-  return {title:"Waypoint "+(index+1),subtitle:join(s.name,get(s,"Type")),
+  return {title:"Waypoint "+(index+1),subtitle:scenarioLabel(doc,s,info),
     rows:[["Position",wp?.point&&pointText(wp.point)],["Height / depth",wp?.point?.height],
       ["Orders",wp?.suffix.split(/[¦/]/).filter(Boolean).join(" · ")]],note:key};
 }
