@@ -57,7 +57,8 @@ import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, paintTexture, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
 import {manualDefaults} from "./game-settings";
-import {unitCard,unitProfile} from "./unit-card";
+import {iconKeys} from "./scenario-symbols";
+import {artwork,unitCard,unitProfile} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
@@ -127,6 +128,22 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files}:{uri:string;f
   await building;
   const index=catalog;
   return campaignPreviews(index,uri,files,file=>materials.readIni(file),()=>token.isCancellationRequested||index!==catalog);
+});
+// These small NTDS masks are optional. Their archive lookup must not block unit names.
+connection.onRequest("seapower/scenarioIcons",async()=>{
+  await building;
+  const index=catalog;
+  const file=index.preferred(index.paths.get("ui/minimap.ini")??[])[0]?.file;
+  const ini=file&&await materials.readIni(file);
+  const ntds=ini?.sections.find(s=>/^ntds$/i.test(s.name));
+  const custom=/^false$/i.test(field(ntds,"usespriteatlas")?.value);
+  const result:Record<string,string>={};
+  await Promise.all(iconKeys.map(async key=>{
+    const resource=custom&&field(ntds,key.replace("_",""))?.value;
+    const png=await artwork(resource||"ui/minimap/minimap_icons/"+key,index,materials,stock).catch(()=>undefined);
+    if(png)result[key]=png;
+  }));
+  return result;
 });
 connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}={})=>{
   await building;
