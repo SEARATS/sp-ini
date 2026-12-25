@@ -15,13 +15,14 @@ export type StockIndex = {
 };
 
 let index:Promise<StockIndex>;
-export async function stockIndex(sizes:number[]) {
+export async function stockIndex(sizes:number[],source?:string) {
   // Only a prediction. Archive stamps and deferred validation remain authoritative.
-  index ??= readFile(join(__dirname,"../dist/stock-preview-index.json.gz"))
+  const load=(file:string)=>readFile(file)
     .then(bytes=>promisify(gunzip)(bytes))
     .then(bytes=>JSON.parse(bytes.toString("utf8")) as StockIndex)
     .catch(()=>undefined);
-  const value=await index;
+  if (!source) index ??= load(join(__dirname,"../dist/stock-preview-index.json.gz"));
+  const value=await (source ? load(source) : index);
   if (value?.sizes?.length===3 && value.sizes.every((size,i)=>size===sizes[i])) return value;
 }
 

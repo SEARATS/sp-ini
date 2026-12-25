@@ -12,7 +12,7 @@ test("convert legacy offsets at high latitude across the date line without touch
   assert.equal(changes.length,1);
   const next=editScenario(text,changes);
   assert.equal(next,text.replace(old,"  GeoPosition  =  -55,-179.5,Deep   // keep"));
-  assert.deepEqual(conversions(parse(next)),{changes:[],skipped:[]});
+  assert.deepEqual(conversions(parse(next)),{changes:[],skipped:[],reasons:new Map()});
 });
 test("moving either position format writes a single GeoPosition and retains altitude",()=>{
   for(const row of ["GeoPosition=1,2,23000","RelativePositionInNM=2,23000,1"]) {
@@ -64,6 +64,8 @@ test("new units, triggers, formations, zones and objectives keep their counts an
   const trigger=find(doc,"Trigger1");
   const updated=parse(editScenario(text,addCondition(trigger,"UnitsInTheArea","AND",p)));
   assert.equal(get(find(updated,"Trigger1"),"ConditionsCompleted"),"<Condition1> AND <Condition2>");
+  const grouped=addCondition(find(updated,"Trigger1"),"UnitsInTheArea","OR",p,true);
+  assert.equal(grouped.find(c=>c.key==="ConditionsCompleted").value,"(<Condition1> AND <Condition2>) OR <Condition3>");
   assert.equal(get(find(updated,"Trigger1"),"Condition_Condition2_PositionNM"),"geo,54,12,0");
   assert.throws(()=>editScenario(text,[{section:"Mission",key:"Name",value:"x\n[Section]"}]));
 });

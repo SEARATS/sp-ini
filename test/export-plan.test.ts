@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { exportCategories, exportRows, objExportHierarchy, planExport } from "../src/export-plan";
-import { assignPaths, type ModelNode } from "../src/hierarchy";
+import { exportRoot, exportCategories, exportRows, objExportHierarchy, planExport } from "../src/export-plan";
+import { assignPaths, rebindExport, type ModelNode } from "../src/hierarchy";
 import manifest from "../package.json";
 import { meshFlagSetting } from "../src/mesh-flags";
 import { modelTags } from "../src/model-tags";
@@ -11,6 +11,18 @@ const all = new Set(exportCategories);
 const flags = manifest.contributes.configuration.properties[meshFlagSetting].default;
 const node = (name: string, mesh: string, x: number, children: ModelNode[] = []): ModelNode =>
   ({id:name, name, mesh, path:"", position:[x,0,0], children});
+
+test("regeneration keeps donor identity and preserves divider-like mesh names",()=>{
+  const roots=objExportHierarchy("o -fin\no -fin",new Map());
+  const plan=planExport("a/demo.obj",roots,all,new Map(),"");
+  assert.match(plan.note,/Repeated OBJ/);
+  assert.match(plan.after,/\[Part_-fin\]\nMesh=-fin/);
+  assert.equal(planExport("a/demo.obj",roots,all,new Map(),plan.after).after,plan.after);
+  const legacy=planExport("demo.obj",roots,all,new Map(),"").after;
+  assert.equal(rebindExport(legacy,"a/demo.obj",exportRoot),plan.after);
+  assert.equal(rebindExport(plan.after,"b/demo.obj",exportRoot),undefined);
+  assert.throws(()=>planExport("b/demo.obj",objExportHierarchy("o Deck",new Map()),all,new Map(),plan.after));
+});
 
 test("stock-style section IDs retain exact FBX mesh references and parent links", () => {
   for (const [unit,parent,child,section,subsection] of [

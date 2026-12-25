@@ -103,6 +103,8 @@ test("campaign checks distinguish events, bad paths, count fixes and broken bran
   assert.ok(codes(sequence+"\n[Mission1]").includes("campaign-duplicate"));
   assert.ok(codes(sequence.replace("Parents=1, 2","Parents=1, 9")).includes("missing-reference"));
   assert.ok(codes(sequence.replace("Parents=1, 2","Parents=1|2")).includes("campaign-parents"));
+  for(const [id,issue] of [["3","campaign-cycle"],["99","campaign-unlock"],['"2"',"campaign-unlock"]])
+    assert.ok(codes(sequence.replace("Parents=1",'UnlockConditionsJSON={"completedMissions":['+id+']}')).includes(issue));
   assert.ok(codes(sequence.replace("Parents=1","Parents=3")).includes("campaign-cycle"));
   assert.ok(codes(sequence.replace("Parents=1","Parents=2")).includes("campaign-cycle"));
   assert.ok(!codes(sequence.replace("UnlockVariablesMission=1","UnlockVariablesMission=3")).includes("campaign-cycle"));

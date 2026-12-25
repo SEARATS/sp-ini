@@ -108,6 +108,7 @@ test("omission fixes target the correct header and round-trip through the form e
   assert.equal(edit(source,{...property,kind:"addProperty",value:"Minor"}),source+"\nArmorType=Minor");
 });
 test("the add picker suggests missing keys for the section and file family, case-insensitively",()=>{
+  assert.throws(()=>edit("[Hull]",{kind:"addSection",line:0,name:"hUll"}),/already exists/);
   const catalog=new Catalog();
   for (const [rel,extra] of [["vessels/base.ini","ASW_Capability=8"],["aircraft/base.ini","AirOnly=1"]]) {
     catalog.add({uri:"file:///"+rel,rel,source:"Vanilla"},parse("[AI]\nRadar_Capability=TBD\n"+extra+"\n[FlightDeck]\nLaunchDelay=1"));

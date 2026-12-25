@@ -3,7 +3,9 @@ import {gunzipSync} from "node:zlib";
 import {isBlurhashValid} from "blurhash";
 import assert from "node:assert/strict";
 
-const data=JSON.parse(gunzipSync(readFileSync("dist/stock-preview-index.json.gz"),{maxOutputLength:64*1024*1024}));
+const read=file=>JSON.parse(gunzipSync(readFileSync(file),{maxOutputLength:64*1024*1024}));
+const data=read(process.argv[2] || "dist/stock-preview-index.json.gz");
+const previous=process.argv[3] && read(process.argv[3]);
 const hash=value=>typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
 const blur=value=>typeof value==="string" && value[0]==="|" && isBlurhashValid(value).result;
 const card=value=>Array.isArray(value) && value.length===6 && blur(value[0]) && value.slice(1).every(Number.isFinite) &&
@@ -12,6 +14,15 @@ assert.deepEqual(Object.keys(data).sort(),["gallery","materials","meshes","sizes
 assert.ok(data.sizes.length===3 && data.sizes.every(n=>Number.isSafeInteger(n) && n>0));
 for (const tab of ["hulls","aircraft","ground","statics","munitions","parts","assemblies"]) {
   const rows=data.gallery[tab];
+  const count=rows.filter(row=>row[2]).length;
+  console.log(tab,count,"previews for",rows.length,"cards");
+  assert.equal(new Set(rows.map(row=>row[3])).size,rows.length,"Duplicate card identity in "+tab);
+  const prior=previous?.gallery?.[tab];
+  if (prior && JSON.stringify(previous.sizes)===JSON.stringify(data.sizes)) {
+    const before=prior.filter(row=>row[2]).length;
+    if (count<before || rows.length<prior.length)
+      console.warn("Preview coverage decreased in "+tab+" (previously "+before+" of "+prior.length+").");
+  }
   assert.ok(rows.length && rows.some(row=>row[2]) && rows.every(row=>row.length===4 && typeof row[3]==="string" && row[3].length>0 &&
     typeof row[0]==="string" && typeof row[1]==="string" && (row[2]===null || card(row[2]))),tab);
 }

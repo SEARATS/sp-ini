@@ -102,7 +102,7 @@ function watchCompanion(context:vscode.ExtensionContext) {
       if (e.contentChanges.length) diagnostics.delete(e.document.uri);
     }));
   let disposed=false, reading=false;
-  let session:string|undefined;
+  let session:string|undefined,unpairedSince=0;
   let latest:{text:string;tooltip:string;expires:number}|undefined;
   context.subscriptions.push(vscode.workspace.onDidSaveTextDocument(async doc=>{
     if (doc.uri.scheme!=="file" || !session) return;
@@ -118,6 +118,12 @@ function watchCompanion(context:vscode.ExtensionContext) {
     reading=false;
     if (disposed) return;
     const {state}=frame;
+    // A heartbeat and its receipts are written separately. Keep a confirmed
+    // session across a torn read, but never carry it into idle or offline.
+    if (session && !frame.session && / · (watching|reloaded|failed)$/.test(state)) {
+      unpairedSince ||= Date.now();
+      if (Date.now()-unpairedSince<5000) return;
+    } else unpairedSince=0;
     if (session!==frame.session) diagnostics.clear();
     if (session!==frame.session || (latest && latest.expires<Date.now())) latest=undefined;
     session=frame.session;
@@ -254,7 +260,7 @@ async function activate(context) {
   context.subscriptions.push(
     registerScenarioActions(),
     registerCampaignEditor(context,(params,token)=>client.sendRequest("seapower/campaignPreviews",params,token),indexed.event),
-    registerEventEditor(context,options));
+    registerEventEditor(context,options,indexed.event));
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();
   context.subscriptions.push(meshIndex);
   context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event,
@@ -316,21 +322,34 @@ async function activate(context) {
   const watchers=new Map<string,vscode.FileSystemWatcher>();
   let timer:ReturnType<typeof setTimeout>;
   const queued=new Set<string>();
-  let full=false,paintOnly=true;
+  let full=false,paintOnly=true,firstChange=0,watchBusy=false;
+  const flush=async()=>{
+    if (watchBusy || !queued.size) return;
+    const changed=full ? undefined : [...queued], selective=paintOnly;
+    queued.clear();
+    firstChange=0;
+    full=false;
+    paintOnly=true;
+    watchBusy=true;
+    try {await rebuild(changed,selective);}
+    catch (error) {client.error("Rebuilding content index",error);}
+    finally {
+      watchBusy=false;
+      if (queued.size) scheduleFlush();
+    }
+  };
+  function scheduleFlush() {
+    clearTimeout(timer);
+    timer=setTimeout(flush,Math.min(500,Math.max(0,firstChange+2000-Date.now())));
+  }
   function schedule(root:string,uri:vscode.Uri,kind:"create"|"change"|"delete") {
     const change=contentChange(relative(root,uri.fsPath),kind);
     if (!change) return;
     full ||= change==="tree";
     paintOnly &&= change==="paint";
+    firstChange ||= Date.now();
     queued.add(uri.fsPath);
-    clearTimeout(timer);
-    timer=setTimeout(()=>{
-      const changed=full ? undefined : [...queued], selective=paintOnly;
-      queued.clear();
-      full=false;
-      paintOnly=true;
-      void rebuild(changed,selective).catch(error=>client.error("Rebuilding content index",error));
-    },500);
+    if (!watchBusy) scheduleFlush();
   }
   // String globs only receive workspace events. Bind to the same search roots
   // the server resolved, including installs discovered from a loose INI.
@@ -349,6 +368,7 @@ async function activate(context) {
       watchers.set(dir,watcher);
     }
   }),{dispose(){
+    queued.clear();
     clearTimeout(timer);
     for (const watcher of watchers.values()) watcher.dispose();
     watchers.clear();

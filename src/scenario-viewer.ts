@@ -12,7 +12,7 @@ import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
-import {copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,valid,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,shiftedSpawn,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={selected:string;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
@@ -105,7 +105,8 @@ const badge=button(header,"Review",()=>{
   const first=review.values().next().value;
   if(first)choose(first,true);
 },"warning");
-let review=new Set<string>();
+let review=new Set<string>(), reasons=new Map<string,string>();
+let keepSpawn=true;
 button(header,"Source",()=>api.postMessage({type:"source",section:selected}),"go-to-file");
 const save=button(header,"Save",()=>{if(!unapplied())api.postMessage({type:"save"});},"save",false);
 button(header,"Test in Sea Power",()=>{if(!unapplied())api.postMessage({type:"play"});},"play",false);
@@ -178,7 +179,8 @@ function mode(action?:(p:Point)=>void,message="") {
   } else el("span",hint,"Natural Earth coastline");
 }
 const drafts=new Map<string,string>();
-let positionDraft:(()=>Change)|undefined;
+let positionDraft:{lat:string;lon:string;height:string}|undefined;
+let conflict:{text:string;locked:boolean;version:number}|undefined;
 function unapplied() {
   if(!drafts.size&&!positionDraft)return false;
   main.classList.remove("no-inspector");
@@ -194,12 +196,24 @@ function commit() {
   const invalid=panel.querySelector<HTMLInputElement>("input:invalid");
   if(invalid){invalid.reportValidity();return;}
   const changes:Change[]=Array.from(drafts,([key,value])=>({section:selected,key,value}));
-  if(positionDraft)changes.push(positionDraft());
+  if(positionDraft) {
+    const {lat,lon,height}=positionDraft;
+    if(!lat.trim()||!lon.trim())throw Error("Enter latitude and longitude.");
+    changes.push(moved(find(doc,selected),origin,{lat:Number(lat),lon:Number(lon)},height.trim()));
+  }
   send(changes,selected,true);
 }
 function send(changes:Change[],focus=selected,applying=false) {
   if(!applying&&unapplied())return;
-  if(locked || !changes.length || pending) return;
+  if(locked || conflict || !changes.length || pending) return;
+  const move=changes.find(c=>c.rename==="GeoPosition");
+  if(move && keepSpawn && !changes.some(c=>/^RandomSpawnCenter$/i.test(c.key))) {
+    const s=find(doc,move.section),raw=get(s,"RandomSpawnCenter");
+    if(raw) {
+      const [lat,lon]=move.value.split(",").map(Number);
+      changes.push({section:s.name,key:"RandomSpawnCenter",value:shiftedSpawn(raw,placement(s,origin).point,{lat,lon})});
+    }
+  }
   pending=true;mode();api.postMessage({type:"edit",changes,focus,version});
 }
 function choose(name:string,pan=false) {
@@ -244,7 +258,7 @@ function outline() {
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category) continue;
     if(q && ![s.name,labelFor(s),unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
-    const label=unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
+    const label=group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
   }
@@ -435,7 +449,7 @@ function paste(p?:Point,copy=copied) {
   if(!copy||locked||unapplied()||pending)return;
   const add=(where:Point)=>{
     try {
-      const result=pasteUnit(doc,copy,where);
+      const result=pasteUnit(doc,copy,where,keepSpawn);
       send(result.changes,result.section);
     } catch(error) {notice.textContent=error.message;}
   };
@@ -561,15 +575,11 @@ function positionForm(parent:HTMLElement,s:IniSection) {
   button(head,"Center on unit",()=>{map.center=loc.point;if(editing)previews.stage?.view("Perspective");draw();},"target",false);
   const row=el("div",box,"","row");
   const coord=(label:string,value:string)=>input(el("label",row,label),value,label);
-  const lat=coord("Latitude",format(loc.point.lat)),lon=coord("Longitude",format(loc.point.lon)),h=coord(/submarine/i.test(section)?"Depth":"Height",loc.point.height);
-  const change=()=>{
-    const p={lat:Number(lat.value),lon:Number(lon.value)};
-    if(!lat.value.trim()||!lon.value.trim()||!valid(p))throw Error("Use latitude ±90 and longitude ±180.");
-    return moved(s,origin,p,h.value.trim());
-  };
+  const lat=coord("Latitude",positionDraft?.lat??format(loc.point.lat)),lon=coord("Longitude",positionDraft?.lon??format(loc.point.lon)),
+    h=coord(/submarine/i.test(section)?"Depth":"Height",positionDraft?.height??loc.point.height);
   for(const i of [lat,lon,h]) {
     i.readOnly=locked;i.oninput=()=>{
-      positionDraft=lat.value===format(loc.point.lat)&&lon.value===format(loc.point.lon)&&h.value===loc.point.height?undefined:change;
+      positionDraft=lat.value===format(loc.point.lat)&&lon.value===format(loc.point.lon)&&h.value===loc.point.height?undefined:{lat:lat.value,lon:lon.value,height:h.value};
       showPending();
     };
     i.onkeydown=e=>{if(e.key==="Enter"&&positionDraft)panel.querySelector<HTMLButtonElement>(".pending button").click();};
@@ -578,7 +588,13 @@ function positionForm(parent:HTMLElement,s:IniSection) {
   if(loc.legacy) {
     const change=conversions(doc).changes.find(c=>c.section===section);
     if(change)button(box,"Convert to GeoPosition",()=>send([change]),"replace").className="primary";
-    else el("p",box,"Random spawn settings are present. Only the base position changes when moved. Check the spawn center and range under Properties.","warning");
+  }
+  if(s.keys.some(k=>/^RandomSpawn(Center|Range|Direction)$/i.test(k.name))) {
+    const label=el("label",box,"","row"),toggle=el("input",label);
+    toggle.type="checkbox";toggle.checked=keepSpawn;
+    toggle.onchange=()=>{keepSpawn=toggle.checked;};
+    label.append("Move or copy the spawn area with units");
+    label.title="When cleared, moves keep the original spawn center and copies have a fixed position.";
   }
 }
 function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,value:string)=>void) {
@@ -737,7 +753,14 @@ function triggerForm(parent:HTMLElement,s:IniSection) {
     const row=el("div",box,"","row"),op=select(row,["AND","OR","AND NOT"],"Combine");
     const type=select(row,conditionTypes,"Condition type");
     for(const option of type.options)option.text=pretty(option.value);
-    button(row,"Add condition",()=>send(addCondition(s,type.value,op.value,map.center)),"add",false);
+    const label=el("label",box,"","row"),whole=el("input",label);
+    whole.type="checkbox";label.append("Group existing expression");
+    label.hidden=!get(s,"ConditionsCompleted");
+    const expression=el("code",box),changes=()=>addCondition(s,type.value,op.value,map.center,whole.checked);
+    const refresh=()=>{try{expression.textContent=changes().find(c=>c.key==="ConditionsCompleted").value;}
+      catch(e){expression.textContent=e.message;}};
+    whole.onchange=op.onchange=type.onchange=refresh;refresh();
+    button(row,"Add condition",()=>send(changes()),"add",false);
   }
   const options=["Action_Units","Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
     "Action_ObjectivesCompleted","Action_Victory","Action_EndMission",...sides(doc).map(side=>"Action_"+side+"_Message")];
@@ -779,9 +802,12 @@ function inspect(keep=false) {
   const heading=el("h3",panel,s.name);
   if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,heading);
   const pendingRow=el("div",panel,"","pending");
-  pendingRow.hidden=true;
-  button(pendingRow,"Apply changes",commit,"check").className="primary";
-  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;notice.textContent="";inspect(true);},"discard");
+  pendingRow.hidden=!drafts.size&&!positionDraft;
+  const apply=button(pendingRow,"Apply changes",commit,"check");
+  apply.className="primary";apply.disabled=locked||!!conflict;
+  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;notice.textContent="";
+    if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
+    else inspect(true);},"discard");
   const box=el("div",panel,"","scroll form");
   const unit=unitPattern.test(section);
   if(/^Mission$/i.test(section))missionSummary(box);
@@ -790,7 +816,7 @@ function inspect(keep=false) {
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
   const formations=s.keys.filter(k=>listField(section,k.name)?.mode==="formation");
-  formations.forEach((k,i)=>formationForm(box,k.name,k.value,value=>{
+  formations.forEach((k,i)=>formationForm(box,k.name,drafts.get(k.name)??k.value,value=>{
     stage(k.name,value);showPending();
   },commit,i<2));
   const routes=routeFields(s);
@@ -954,12 +980,31 @@ window.addEventListener("message",({data})=>{
     if(!drafts.size&&!positionDraft&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;
   }
-  if(data.error&&version===data.version&&(drafts.size||positionDraft)) {
-    pending=false;notice.textContent=data.error;return;
-  }
+  receiveDocument(data);
+});
+function receiveDocument(data:{version:number;text:string;locked:boolean;error?:string;focus?:string;applied?:boolean}) {
+  if(data.version<(conflict?.version??version))return;
+  const keepDraft=(drafts.size||positionDraft) && !data.applied;
+  if(pending && !data.error && !data.applied && data.version===version)return;
+  if(keepDraft) {
+    pending=false;
+    if(data.error)notice.textContent=data.error;
+    if(!conflict && data.version===version && data.locked===locked)return;
+    const next=parse(data.text),before=find(doc,selected),after=find(next,selected);
+    const changed=!after || next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
+      [...drafts.keys()].some(k=>get(before,k)!==get(after,k)) ||
+      (positionDraft && (JSON.stringify(placement(before,origin)?.point)!==JSON.stringify(placement(after,mapCenter(next))?.point) ||
+        get(before,"RandomSpawnCenter")!==get(after,"RandomSpawnCenter")));
+    if(changed||conflict||data.locked||next.modifiers.length||!find(next,"Mission")) {
+      conflict=data;
+      const apply=panel.querySelector<HTMLButtonElement>(".pending .primary");
+      if (apply) apply.disabled=true;
+      notice.textContent="Source changed or became read-only. Copy any needed draft values before discarding to reload.";
+      return;
+    }
+  } else {drafts.clear();positionDraft=undefined;}
   menu.close();
-  const stale=!pending&&(drafts.size||positionDraft);
-  drafts.clear();positionDraft=undefined;
+  if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
   pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;
   if(initial&&saved) {
@@ -971,8 +1016,8 @@ window.addEventListener("message",({data})=>{
   locked=data.locked||!!doc.modifiers.length||!mission;
   title.textContent=get(find(doc,"Language_en"),"Name")||"Scenario";
   notice.textContent=data.error||(!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
-  if(stale) notice.textContent="The source changed. Review current values before editing again.";
-  const {changes,skipped}=conversions(doc);
+  const {changes,skipped,reasons:causes}=conversions(doc);
+  reasons=causes;
   add.disabled=save.disabled=locked;
   convert.hidden=locked||!changes.length;
   convert.lastChild.textContent="Convert "+changes.length+" positions";
@@ -991,5 +1036,5 @@ window.addEventListener("message",({data})=>{
     if(mark)map.center={lat:mark.lat,lon:mark.lon};
   }
   mode();outline();inspect(retain);draw();
-});
+}
 api.postMessage({type:"ready"});

@@ -46,6 +46,11 @@ jobs:
       - uses: pnpm/action-setup@v6
         with:
           version: 11.23.0
+      - name: Check Workshop editor CLI dependency
+        shell: pwsh
+        run: |
+          git submodule update --init external/sp-cli
+          ./scripts/build-workshop-editor.ps1 -CheckOnly
       - id: version
         shell: bash
         run: echo "tag=v$(node -p 'require("./package.json").version')" >> "$GITHUB_OUTPUT"

@@ -70,6 +70,8 @@ export function campaignResource(raw:string) {
   return rel;
 }
 
+export const raster=/\.(?:png|jpe?g|webp|gif|bmp)$/i;
+
 export function imageKey(source:string) {
   return /^\{Binding\s+(?:DataContext\.)?Assets\[([^\]]+)\](?:,\s*ElementName=\w+)?\}$/.exec(source)?.[1] ?? source;
 }

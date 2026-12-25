@@ -15,7 +15,8 @@ import {type StockIndex,type StarterLists} from "../src/stock-index";
 
 async function bake(data:string,stock:StockAssets) {
   stock.directory=data;
-  await stock.prepare(true);
+  const file=process.argv[3] || "dist/stock-preview-index.json.gz";
+  await stock.prepare(true,file);
   const catalog=await buildCatalog([{dir:join(data,"StreamingAssets/original"),source:"Vanilla"}]);
   const materials=new Materials(()=>undefined);
   await new KitTemplates(catalog,materials).expand(true,()=>false);
@@ -54,7 +55,6 @@ async function bake(data:string,stock:StockAssets) {
     rows.sort((a,b)=>compare(a[0],b[0]) || compare(a[1],b[1]));
     console.log(tab,rows.filter(row=>row[2]).length,"previews for",rows.length,"cards");
   }
-  const file="dist/stock-preview-index.json.gz";
   const index:StockIndex=JSON.parse(gunzipSync(await readFile(file)).toString());
   index.gallery=lists;
   await writeFile(file+".tmp",gzipSync(JSON.stringify(index)));

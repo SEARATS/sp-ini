@@ -146,6 +146,6 @@ def generate(data, output):
 
 
 if __name__ == "__main__":
-    output = Path("dist/stock-preview-index.json.gz")
+    output = Path(sys.argv[2] if len(sys.argv) > 2 else "dist/stock-preview-index.json.gz")
     output.parent.mkdir(exist_ok=True)
     generate(Path(sys.argv[1]), output)

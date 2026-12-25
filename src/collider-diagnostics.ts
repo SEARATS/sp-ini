@@ -35,7 +35,7 @@ async function colliderMatches(doc:ReturnType<typeof parse>,catalog:Catalog,mesh
   const models=doc.sections.find(s=>/^models$/i.test(s.name));
   if (!models || doc.modifiers.length || models.source || !doc.sections.some(s=>/^colliders$/i.test(s.name)) ||
       new Set(doc.sections.map(s=>s.name.toLowerCase())).size!==doc.sections.length) return issues;
-  const targets=entityParts(doc,new Set()).filter(({part,mesh})=>part.meshCollider && !part.primitive &&
+  const targets=entityParts(doc,new Set()).filter(({part,mesh})=>part.meshCollider && !part.inactiveReason && !part.primitive &&
     mesh?.value && (line===undefined || mesh.line===line) && !mesh.source && !mesh.section.source && !mesh.repeated && !/[{}]/.test(mesh.value) &&
     !ignoredRules(doc.lines[mesh.line]).includes(code));
   if (!targets.length) return issues;
@@ -70,9 +70,12 @@ export async function colliderDiagnostics(doc:ReturnType<typeof parse>,catalog:C
   const issues:Diagnostic[]=[];
   for (const {mesh,match} of await colliderMatches(doc,catalog,meshes,stock,current)) {
     const extra=(match.delta*100).toFixed(2);
+    const action=replacementRegistration(doc,mesh,"\n")
+      ? "Review the fit and bindings before replacing it."
+      : "Shape suggestion only. Check hull, parent, kinematic and list bindings before converting manually.";
     issues.push({code,source:"Sea Power INI",severity:DiagnosticSeverity.Information,
       range:Range.create(mesh.line,mesh.valueStart,mesh.line,mesh.valueStart+mesh.value.length),
-      message:"A "+match.fields.Collider+" closely matches this convex mesh collider (+"+extra+"% volume). Review the fit and bindings before replacing it."});
+      message:"A "+match.fields.Collider+" closely matches this convex mesh collider (+"+extra+"% volume). "+action});
   }
   return issues;
 }

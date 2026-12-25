@@ -22,7 +22,8 @@ export function previewServer(previews:Map<string,LivePreview>) {
   const read={readOnlyHint:true,openWorldHint:false};
   function run(key:string,action:Action) {
     const panel=previews.get(key);
-    if (!panel?.info().visible) throw Error("Show the Visual Preview tab first, then list previews again.");
+    if (!panel) throw Error("Preview no longer exists in this window. Call list_previews again.");
+    if (!panel.info().visible) throw Error("Show the Visual Preview tab first, then list previews again.");
     if (!panel.info().ready) throw Error("Preview is refreshing. Retry when ready.");
     return panel.run(action);
   }

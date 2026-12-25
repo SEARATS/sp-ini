@@ -11,7 +11,7 @@ function fixture() {
   const index=new Catalog();
   index.filesByUri.set(uriKey(uri),{uri,rel:"campaign.ini",source:"Workspace"});
   index.sourceRanks.set("Workspace",0);index.sourceRanks.set("Vanilla",1);
-  for(const rel of ["art/intro.xml","art/map.jpg","art/news.png","images/map.png","images/unused.jpg","slides/flag.png"]) {
+  for(const rel of ["art/intro.xml","art/map.jpg","art/news.png","images/map.png","images/unused.jpg","slides/f&g.webp"]) {
     index.assets.set(rel,["Vanilla","Workspace"].map(source=>({
       name:rel,line:0,start:0,file:{source,rel,uri:"file:///"+source+"/"+rel}
     })));
@@ -43,12 +43,12 @@ NewspaperDate_en=June 4`));
   let calls=0;
   const pages=await eventPreviews(result,async path=>{
     calls++;assert.equal(path,"file:///Workspace/art/intro.xml");
-    return '<Grid><Image Source="{Binding Assets[Map]}"/><ImageBrush ImageSource="{Binding DataContext.Assets[flag], ElementName=CampaignBookRoot}"/></Grid>';
+    return '<Grid><Image Source="{Binding Assets[Map]}"/><ImageBrush ImageSource="{Binding DataContext.Assets[f&amp;g.webp], ElementName=CampaignBookRoot}"/></Grid>';
   },s=>s,()=>false);
   assert.equal(calls,1);
   assert.equal(pages[1].tile,"file:///Workspace/art/news.png");
   assert.deepEqual(pages[1].images,[["map","file:///Workspace/images/map.png"]]);
-  assert.deepEqual(pages[2].images,[["flag","file:///Workspace/slides/flag.png"],["map","file:///Workspace/art/map.jpg"]]);
+  assert.deepEqual(pages[2].images,[["f&g","file:///Workspace/slides/f&g.webp"],["map","file:///Workspace/art/map.jpg"]]);
   assert.equal(pages[3].xml,undefined);
 });
 

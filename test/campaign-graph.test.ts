@@ -52,6 +52,8 @@ test("campaign layout shows forks, joins, events and conditions without turning 
 });
 
 test("JSON conditions stay distinct and take part in cycle detection",()=>{
+  const future=campaign.replace("Parents=2, 3",'UnlockConditionsJSON={"completedMissions":[5]}');
+  assert.throws(()=>apply(future,nextEntry),/cycle/);
   const text=campaign.replace("Parents=2, 3",'Parents=3\nUnlockConditionsJSON={"completedMissions":[2,3],"persistentEquals":[{"key":"Flag","value":"True"}]}');
   const {entries}=graphData(parse(text));
   assert.deepEqual(entries[3].required,[3,2]);
@@ -175,6 +177,9 @@ test("editing events preserves custom asset folders and leaves unrelated article
   assert.match(story,/AssetsPath_en=campaigns\/trial\/custom\nFilePath_de=/);
   assert.match(story,/FilePath_en=campaigns\/trial\/page.xaml/);
   assert.match(story,/   # preserve/);
+  const moved=apply(story,{kind:"update",id:2,changes:{englishAssets:"campaigns/trial/images"}});
+  assert.equal(graphData(parse(moved)).entries[1].assets,"campaigns/trial/images");
+  assert.throws(()=>apply(story,{kind:"update",id:2,changes:{englishAssets:"campaigns/../images"}}));
   const news=apply(story,{kind:"update",id:3,changes:{headline:"Dispatch",body:"At sea",parents:[1,2]}});
   const third=graphData(parse(news)).entries[2];
   assert.equal(third.headline,"Dispatch");

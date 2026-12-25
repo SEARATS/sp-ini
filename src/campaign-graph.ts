@@ -5,7 +5,7 @@ type Doc=ReturnType<typeof parse>;
 export interface MissionNode {
   id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
   englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
-  assets?:string; tile?:string; newspaperDate?:string;
+  locale?:string; englishAssets?:string; assets?:string; tile?:string; newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
 }
 export interface CampaignGraph {
@@ -14,7 +14,7 @@ export interface CampaignGraph {
 interface EntryValues {
   type:"Mission"|"FreeEvent"|"NewspaperEvent";name:string;
   description?:string;note?:string;specialNote?:string;
-  file?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
+  file?:string;englishAssets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
 }
 export type NewEntry=EntryValues & {kind:"append"};
 export type UpdateEntry={kind:"update";id:number;changes:Partial<Omit<EntryValues,"type">>};
@@ -39,7 +39,9 @@ function noteLines(note:string) {
 }
 
 // Keep JSON conditions separate from editable Parents. A mission can be in both.
-function unlockRules(s:IniSection,parents:number[]) {
+export function unlockRules(s:IniSection) {
+  const raw=field(s,"parents")?.value ?? "";
+  const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
   const required=new Set(parents),conditions:string[]=[],warnings:string[]=[];
   for (const k of s.keys) {
     if (!k.value) continue;
@@ -56,16 +58,24 @@ function unlockRules(s:IniSection,parents:number[]) {
     else if (/^unlockconditionsjson$/i.test(k.name)) {
       try {
         const rules=JSON.parse(k.value);
-        for (const id of rules.completedMissions ?? []) if (Number.isSafeInteger(id) && id>0) {
+        if (!rules || typeof rules!=="object" || Array.isArray(rules)) throw Error();
+        const {completedMissions=[],persistentEquals=[]}=rules;
+        if (!Array.isArray(completedMissions) || !Array.isArray(persistentEquals)) throw Error();
+        for (const id of completedMissions) {
+          if (!Number.isSafeInteger(id) || id<1) {warnings.push("Invalid mission ID in UnlockConditionsJSON");continue;}
           required.add(id);
           conditions.push("Completed #"+id+" (JSON)");
         }
-        for (const pair of rules.persistentEquals ?? []) conditions.push(pair.key+" = "+pair.value);
+        for (const pair of persistentEquals) {
+          if (typeof pair?.key!=="string" || !pair.key || !["string","boolean","number"].includes(typeof pair.value))
+            throw Error();
+          conditions.push(pair.key+" = "+pair.value);
+        }
         if (Object.keys(rules).some(key=>!["completedMissions","persistentEquals"].includes(key))) conditions.push(k.value);
       } catch {warnings.push("Invalid UnlockConditionsJSON");}
     }
   }
-  return {conditions,required:[...required],warnings};
+  return {parents,conditions,required:[...required],warnings:[...new Set(warnings)]};
 }
 
 const section=(doc:Doc,name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name);
@@ -92,8 +102,7 @@ export function graphData(doc:Doc):CampaignGraph {
     const page=localized("filepath");
     const file=type==="Mission" ? value(s,"missionfile") : page?.value || "";
     const locale=page?.name.slice("filepath_".length).toLowerCase() || "en";
-    const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
-    const node:MissionNode={id,line:s.line,type,file,parents,...unlockRules(s,parents),
+    const node:MissionNode={id,line:s.line,type,file,locale,englishAssets:value(s,"assetspath_en"),...unlockRules(s),
       englishName:value(s,"name_en"),englishFile:value(s,type==="Mission" ? "missionfile" : "filepath_en"),
       headline:value(s,"newspaperarticle1headline_en"),body:value(s,"newspaperarticle1body_en"),
       newspaperDate:value(s,"newspaperdate_en"),assets:value(s,"assetspath_"+locale) || value(s,"assetspath_en"),
@@ -160,6 +169,12 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
       fields.set("FilePath_en",file);
     }
   }
+  if (type==="FreeEvent" && node && input.englishAssets!==undefined) {
+    const dir=input.englishAssets.trim().replaceAll("\\","/").replace(/\/+$/,"");
+    if (dir && (!/^campaigns\/[^,|]+$/i.test(dir) || dir.split("/").some(part=>!part || part===".." || part===".")))
+      throw Error("Choose an artwork folder under campaigns/.");
+    text("AssetsPath_en",dir,"artwork folder");
+  }
   if (type==="Mission") {
     if (input.result!==undefined) {
       if (!campaignOptions.campaignResult.includes(input.result)) throw Error("Invalid mission result.");
@@ -177,7 +192,7 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
     if (node?.warnings.includes("Invalid Parents list")) throw Error("Fix the Parents list in the INI first.");
     if (!Array.isArray(parents) || new Set(parents).size!==parents.length || parents.some(id=>!entries.some(n=>n.id===id)))
       throw Error("Choose distinct prerequisites from this campaign.");
-    if (node) checkCycle(entries,node.id,parents);
+    checkCycle(entries,node?.id ?? entries.length+1,parents);
     fields.set("Parents",parents.join(","));
   }
   return fields;

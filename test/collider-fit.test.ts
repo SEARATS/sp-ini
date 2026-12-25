@@ -53,22 +53,36 @@ test("only registered MeshCollider entries are eligible for fitting",()=>{
   assert.equal(body.part.meshCollider,true);
   assert.equal(body.part.kinematic,true);
   assert.equal(seat.part.meshCollider,undefined);
+  const warnings=new Set<string>();
+  const edited=parse(doc.lines.join("\n").replace("[Colliders]","[Colliders]\nNumberOfMeshColliders=0")+"\nScale=2,,3");
+  const [,inactive,active]=entityParts(edited,warnings);
+  assert.equal(inactive.part.visible,false);
+  assert.match(inactive.part.inactiveReason,/NumberOfMeshColliders=0/);
+  assert.equal(active.part.visible,true);
+  assert.deepEqual(active.part.scale,[1,1,1]);
+  assert.ok(warnings.has("Invalid scale in [Seat]"));
 });
 test("fits translated and rotated box and round-trips the draft into mirrored preview coordinates",()=>{
-  const shape=new BoxGeometry(3,2,1).rotateX(.32).rotateZ(.76).translate(-3,5,7).toNonIndexed();
-  const points=shape.getAttribute("position");
-  const fit=colliderFit(points.array);
-  assert.equal(fit.best.type,"Box");
-  assert.ok(fit.nearPerfect);
-  assert.ok(fit.delta<1e-5);
-  assert.ok(Math.abs(fit.volume-6)<1e-5);
-  const draft=colliderDraft("Cabin",[fit.best],["Cabin_fit_1"]);
-  assert.match(draft,/^\[Cabin_fit_1_2\]/);
-  const doc=parse("[Models]\n[Colliders]\nCollider1=Cabin_fit_1_2\n"+draft);
-  const {part}=entityParts(doc,new Set())[1],node=new Group();
-  transform(node,part.position,part.rotation);
-  for (let i=0;i<points.count;i++) assert.ok(contains({type:"Box",size:new Vector3(...part.scale),
-    center:node.position,rotation:node.quaternion},new Vector3().fromBufferAttribute(points,i)));
+  const radians=Math.PI/180;
+  for (const [volume,shape] of [
+    [6,new BoxGeometry(3,2,1).rotateX(.32).rotateZ(.76).translate(-3,5,7).toNonIndexed()],
+    [1600,new BoxGeometry(200,2,4).applyQuaternion(new Quaternion().setFromEuler(
+      new Euler(89.98*radians,10*radians,305*radians,"YXZ"))).toNonIndexed()]
+  ] as const) {
+    const points=shape.getAttribute("position");
+    const fit=colliderFit(points.array);
+    assert.equal(fit.best.type,"Box");
+    assert.ok(fit.nearPerfect);
+    assert.ok(fit.delta<1e-5);
+    assert.ok(Math.abs(fit.volume/volume-1)<1e-5);
+    const draft=colliderDraft("Cabin",[fit.best],["Cabin_fit_1"]);
+    assert.match(draft,/^\[Cabin_fit_1_2\]/);
+    const doc=parse("[Models]\n[Colliders]\nCollider1=Cabin_fit_1_2\n"+draft);
+    const {part}=entityParts(doc,new Set())[1],node=new Group();
+    transform(node,part.position,part.rotation);
+    for (let i=0;i<points.count;i++) assert.ok(contains({type:"Box",size:new Vector3(...part.scale),
+      center:node.position,rotation:node.quaternion},new Vector3().fromBufferAttribute(points,i)));
+  }
 });
 test("fits the sphere by diameter, without treating a coarse approximation as exact",()=>{
   const points=new SphereGeometry(2,32,20).translate(1,2,3).getAttribute("position");

@@ -20,7 +20,7 @@ export async function siblingModels(anchor: CatalogFile) {
   }));
 }
 
-export async function entityResourceSources(doc: ReturnType<typeof parse>, uri:string, catalog:Catalog, overrides:Record<string,string> = {}, blenderPath?:string) {
+export async function entityResourceSources(doc: ReturnType<typeof parse>, _uri:string, catalog:Catalog, overrides:Record<string,string> = {}, blenderPath?:string) {
   const models = doc.sections.find(s=>/^models$/i.test(s.name));
   const groups = new Map<string,SourceFile[]>(), choices:ModelSourceChoice[] = [];
   let blender: string | undefined, needsBlender = false;

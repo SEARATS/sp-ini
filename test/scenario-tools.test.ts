@@ -47,6 +47,8 @@ MapCenterLongitude=-40
 Type=test
 RelativePositionInNM=1,10000,2
 Heading=80
+RandomSpawnCenter=1,0,2
+RandomSpawnRange=3,5
 TaskForceModeAnchor=True
 Waypoints=geo,10,-40,10000`;
   const original=parse(text);
@@ -54,13 +56,16 @@ Waypoints=geo,10,-40,10000`;
   assert.ok(copy);
   let updated=text;
   for(const i of [2,3]) {
-    const next=pasteUnit(parse(updated),copy,{lat:10,lon:i});
+    const next=pasteUnit(parse(updated),copy,{lat:10,lon:i},i===3);
     updated=editScenario(updated,next.changes);
     const doc=parse(updated),unit=find(doc,next.section);
     assert.equal(next.section,"Taskforce1Aircraft"+i);
     assert.equal(get(find(doc,"Mission"),"NumberOfTaskforce1Aircraft"),String(i));
     assert.equal(get(unit,"GeoPosition"),"10,"+i+",10000");
     assert.equal(get(unit,"Heading"),"80");
+    assert.equal(get(unit,"RandomSpawnRange"),i===3?"3,5":undefined);
+    if (i===2) assert.equal(get(unit,"RandomSpawnCenter"),undefined);
+    else assert.ok(Math.abs(Number(get(unit,"RandomSpawnCenter").split(",")[0])-43*60)<.01);
     assert.equal(get(unit,"Type"),"test");
     for(const id of ["Waypoints","TaskForceModeAnchor","RelativePositionInNM"])assert.equal(get(unit,id),undefined);
   }

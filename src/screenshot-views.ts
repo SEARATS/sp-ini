@@ -1,4 +1,4 @@
-import {parse,field,unitSection} from "./ini";
+import {parse,field,unitKind} from "./ini";
 
 const limits={
   yaw:[35,-360,360], pitch:[12,-89,89], distance:[300,1,100000], fov:[42,5,120],
@@ -15,7 +15,7 @@ export function screenshotViews(text:string) {
   const doc=parse(text);
   const defaults=doc.sections.find(s=>/^ScreenshotDefaults$/i.test(s.name));
   const standalone=!doc.sections.some(s=>/^(models|submodels|colliders)$/i.test(s.name) ||
-    unitSection.test(s.name) || /^general$/i.test(s.name) && field(s,"unittype")) &&
+    unitKind(s) || /^general$/i.test(s.name) && field(s,"unittype")) &&
     !doc.modifiers.some(m=>/^(copy|alias|extend|prepend)$/.test(m.name));
   for (const section of doc.sections) {
     const name=/^Screenshot\.([\w-]{1,64})$/i.exec(section.name)?.[1];

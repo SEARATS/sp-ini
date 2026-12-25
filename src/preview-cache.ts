@@ -21,6 +21,7 @@ export class AssetCache {
   private memory = new Map<string, { value: unknown; size: number }>();
   private memorySize = 0;
   private free = 0;
+  private reconcile:ReturnType<typeof setTimeout>;
   private maintenance = Promise.resolve();
 
   constructor(private directory: string, private budget: number) {}
@@ -109,6 +110,10 @@ export class AssetCache {
       await fs.writeFile(temp, stored);
       await fs.rename(temp, file);
       await this.account(stored.length);
+      // Other windows write here too. Reconcile once after a burst of writes.
+      clearTimeout(this.reconcile);
+      this.reconcile=setTimeout(()=>void this.account(0,true),5000);
+      this.reconcile.unref();
     } catch { /* Cache failures must not prevent rendering. */ }
     finally { await fs.unlink(temp).catch(() => {}); }
     return result;

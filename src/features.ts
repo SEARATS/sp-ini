@@ -7,7 +7,7 @@ import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscod
 import { family, normalize, submodelNames } from "./catalog";
 import { misplacedKey, placementCode } from "./section-placement";
 import {deckZoneTypes} from "./entity-model";
-import { directives, isPlacementField, sectionDetail, sectionGroup, unitSection } from "./ini";
+import { directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
 import { materialProperties } from "./material-properties";
 import { detachedMounts, submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
@@ -36,7 +36,7 @@ function closeSpelling(a, b) {
 }
 
 function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
-  const raw = doc.lines[pos.line] || "";
+  let raw = doc.lines[pos.line] || "";
   const before = raw.slice(0, pos.character);
   const section = doc.sections.findLast(s => s.line <= pos.line);
   const group = family(uri, doc);
@@ -53,6 +53,7 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     return result(CompletionItemKind.File, start, next < 0 ? raw.trimEnd().length : next, [...catalog.paths.values()].flat());
   }
   if (/(?:;|#|(?<!:)\/\/)/.test(before)) return;
+  raw=activeText(raw);
   if (before.trimStart().startsWith("[")) {
     let schemas = [...catalog.sections.values()].map(groups => groups.get(group)).filter(Boolean);
     if (group==="linear campaign") schemas=[...campaignSections(doc),...schemas.filter(s=>!missionId.test(s.name))];
@@ -80,9 +81,9 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
       [...priority,...keys], equals < 0 ? "=" : "");
   }
   const key = raw.slice(0, equals).trim().toLowerCase();
-  const kind = unitSection.exec(section.name)?.[1].toLowerCase();
+  const kind = unitKind(section);
   const start = equals + 1 + before.slice(equals + 1).match(/^\s*/)[0].length;
-  const end = equals + 1 + raw.slice(equals + 1).split(/;|#|(?<!:)\/\//, 1)[0].trimEnd().length;
+  const end = equals + 1 + raw.slice(equals + 1).trimEnd().length;
   if (group==="linear campaign") {
     if (missionId.test(section.name) && missionLink.test(key)) {
       const refs=missionSuggestions(doc,uri,section,key,raw,start,end,pos.character);
@@ -127,7 +128,7 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     return result(CompletionItemKind.Reference, start, end, units);
   }
   if (key === "homebase" && kind) return result(CompletionItemKind.Reference, start, end,
-    doc.sections.filter(s => unitSection.test(s.name)).map(s => asSection(s, uri)));
+    doc.sections.filter(s => unitKind(s)).map(s => asSection(s, uri)));
   const entry = doc.entries.find(e => e.line === pos.line);
   if (!entry) return;
   const token = tokens(entry.value, entry.valueStart).find(t => t.start <= pos.character && pos.character <= t.end);
@@ -277,7 +278,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
       if (count < 0) report("negative-count", DiagnosticSeverity.Error, key.name + " must be zero or greater.");
       else if (count > 2147483647) report("count-overflow", DiagnosticSeverity.Error, key.name + " exceeds the largest integer Sea Power can read (2147483647).");
     }
-    const kind = unitSection.exec(key.section?.name || "")?.[1].toLowerCase();
+    const kind = unitKind(key.section);
     if (group==="mission" && kind && /^recoverypoint$/i.test(key.name) && key.value &&
         !doc.modifiers.length && doc.sections.some(s=>/^GameplayAnchors$/i.test(s.name)) &&
         !recoveryPoints(doc,key.section).some(anchor=>anchor.name.toLowerCase()===key.value.toLowerCase()))
