@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {symbolKind,symbolKinds,iconSides,domains,iconKey,symbolColors,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
 import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
@@ -43,7 +44,34 @@ const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
   if(visual)visual.ariaLabel=labelFor(s)+" preview";
   return visual;
 };
-const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,infoFor(s)),visualFor("hover",s));
+const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,infoFor(s)),visualFor("hover",s)??symbolPreview(s));
+
+function symbolPreview(s:IniSection) {
+  const kind=symbolKind(s);
+  if(kind!=="uniticon"&&kind!=="threatarrow")return;
+  const card=document.createElement("div");
+  card.className="symbol-preview";
+  const icon=el("canvas",card);
+  icon.width=96;icon.height=96;
+  const caption=el("span",card);
+  const paint=()=>{
+    const mission=find(doc,"Mission");
+    const edited={...s,keys:s.keys.map(k=>({...k,value:s.name===selected&&card.closest('aside')?drafts.get(k.name)??k.value:k.value}))};
+    const side=affiliation(edited,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"));
+    const c=icon.getContext("2d"),ink=symbolColor(edited,side);
+    c.clearRect(0,0,96,96);c.save();c.translate(48,48);
+    if(symbolKind(edited)==="threatarrow") {
+      c.scale(2.3,2.3);drawArrow(c,get(edited,"Bearing"),ink);
+      caption.textContent="Threat arrow · "+(get(edited,"Bearing")||"0")+"°";
+    } else if(symbolKind(edited)==="uniticon") {
+      map.icons.draw(c,iconKey(edited,side),ink,78);
+      caption.textContent=[get(edited,"Side")||side,get(edited,"Domain")||"Surface"].join(" · ");
+    } else caption.textContent=get(edited,"Kind");
+    c.restore();
+  };
+  card.addEventListener("paint-icon",paint);paint();
+  return card;
+}
 let catalog:{units:UnitInfo[];fields:Record<string,string[]>}={units:[],fields:{}};
 let pending=false,addPoint:((p:Point)=>void)|undefined;
 const header=el("header",document.body);
@@ -70,7 +98,7 @@ const tree=el("div",nav,"","scroll");
 const center=el("section",main),bar=el("div",center,"","bar");
 button(bar,"Fit units",()=>{map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
 button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"globe");
-const layers=["Routes","Areas","Labels"].map(name=>{
+const layers=["Routes","Areas","Labels","Symbols"].map(name=>{
   const label=el("label",bar),check=el("input",label);check.type="checkbox";check.checked=true;check.onchange=draw;label.append(name);return check;
 });
 const canvas=el("canvas",center);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
@@ -132,7 +160,7 @@ function updateUnitRow(s:IniSection,span:HTMLElement) {
 function unitHeading(s:IniSection,heading:HTMLElement) {
   heading.className="unit-heading";
   heading.textContent=labelFor(s);
-  el("small",heading,s.name);
+  if(heading.textContent!==s.name)el("small",heading,s.name);
 }
 const searchable=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 function outline() {
@@ -193,12 +221,12 @@ function draw() {
   if(!doc) return;
   hover.hide();
   remember();
-  visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:layers[1]).checked);
+  visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
   paintMap();
 }
 function paintMap() {
   const mission=find(doc,"Mission");
-  map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked);
+  map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
 }
 function zoom(factor:number,x=map.width/2,y=map.height/2) {
   const before=map.inverse(x,y);
@@ -265,7 +293,9 @@ canvas.onpointerup=()=>{
       const value=m.index!==undefined?editRoute(raw,origin,m,m.index):
         /_PositionNM$/i.test(key)?"geo,"+geo(m)+","+(raw.split(",")[/^geo,/i.test(raw)?3:1]||"0"):
         geo(m)+(raw.split(",").length===3?","+raw.split(",")[2]:"");
-      send([{section:s.name,key,value}]);
+      const changes=[{section:s.name,key,value}];
+      if(/^geopoint1$/i.test(key)&&duplicateAnchor(s))changes.push({section:s.name,key:"GeoPoint",value});
+      send(changes);
     }
   } catch(e) {notice.textContent=e.message;Object.assign(m,d.start);draw();}
 };
@@ -369,6 +399,13 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string) {
 }
 const conditionTypes=["Time","OnMissionStart","UnitDestroyed","UnitsInTheArea","UnitDetected","UnitClassified","UnitDamageState","TriggerCompleted","VariableCheck","HasNoUnitsOfType","NoIncomingWeapons","UnitsAreOutOfAmmo","AircraftRecovered","Generic"];
 function choices(s:IniSection,key:string,value:string) {
+  if(symbolKind(s)) {
+    if(/^kind$/i.test(key))return symbolKinds;
+    if(/^side$/i.test(key))return iconSides;
+    if(/^domain$/i.test(key))return domains;
+    if(/^(border)?color$/i.test(key))return symbolColors;
+    if(/^fillstyle$/i.test(key))return ["Fill","PlusPattern","Crosshatch","CrosshatchLeft","CrosshatchRight"];
+  }
   if(/^type$/i.test(key)&&unitPattern.test(s.name))return unitChoices(unitPattern.exec(s.name)[2]);
   if(/^condition_.*type$/i.test(key))return conditionTypes;
   if(/^(true|false)$/i.test(value))return ["True","False"];
@@ -446,10 +483,10 @@ function missionSummary(box:HTMLElement) {
 }
 function inspect(keep=false) {
   const section=selected,s=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
-  const preview=visualFor("inspector",s);
+  const preview=visualFor("inspector",s)??(s&&symbolPreview(s));
   panel.replaceChildren();if(!s)return;
   const heading=el("h3",panel,s.name);
-  if(unitPattern.test(s.name))unitHeading(s,heading);
+  if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,heading);
   const pendingRow=el("div",panel,"","pending");
   pendingRow.hidden=true;
   button(pendingRow,"Apply changes",commit,"check").className="primary";
@@ -483,6 +520,7 @@ function inspect(keep=false) {
       edit.oninput=()=>{
         if(edit.value===k.value)drafts.delete(k.name);else drafts.set(k.name,edit.value);
         showPending();
+        preview?.dispatchEvent(new Event("paint-icon"));
         details.querySelector("summary").textContent=drafts.size?"Properties · "+drafts.size+" pending":"Properties";
       };
       edit.onkeydown=e=>{if(e.key==="Enter"&&(!long||e.ctrlKey)){e.preventDefault();apply.click();}};
@@ -506,6 +544,13 @@ function inspect(keep=false) {
 }
 window.addEventListener("message",({data})=>{
   if(data.type==="unitImage")return previews.receive(data);
+  if(data.icons) {
+    void map.icons.load(data.icons).then(()=>{
+      if(doc)paintMap();
+      for(const card of document.querySelectorAll(".symbol-preview"))card.dispatchEvent(new Event("paint-icon"));
+    });
+    return;
+  }
   if(data.catalog) {
     const active=panel.querySelector(".unit-visual");
     if(catalog.units.length)previews.reset();
@@ -534,7 +579,7 @@ window.addEventListener("message",({data})=>{
   pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;
   if(initial&&saved) {
     selected=saved.selected;group.value=saved.filter;search.value=saved.query;
-    layers.forEach((layer,i)=>layer.checked=saved.layers[i]);
+    layers.forEach((layer,i)=>layer.checked=saved.layers[i]??true);
   }
   const mission=find(doc,"Mission");
   locked=data.locked||!!doc.modifiers.length||!mission;

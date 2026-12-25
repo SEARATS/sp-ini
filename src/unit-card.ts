@@ -8,7 +8,7 @@ import {field} from "./entity-model";
 import {Materials} from "./materials";
 import {StockAssets} from "./stock-assets";
 
-async function artwork(resource:string, catalog:Catalog, materials:Materials, stock:StockAssets) {
+export async function artwork(resource:string, catalog:Catalog, materials:Materials, stock:StockAssets) {
   if (!resource) return;
   const stem=normalize(resource).replace(/\.(?:png|jpe?g)$/,"");
   const files=["png","jpg","jpeg"].flatMap(ext=>[stem,"assets/resources/"+stem].flatMap(key=>catalog.assets.get(key+"."+ext) || []));

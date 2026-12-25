@@ -75,7 +75,8 @@ export function scenarioLabel(doc:Scenario,s:IniSection,info?:UnitInfo) {
   const key=get(s,"LabelKey");
   const locale=lang?.name.replace(/^language_/i,"");
   const translated=key&&lang&&(get(lang,key+"_"+locale)||get(lang,key)||get(lang,key+"_en"));
-  return get(s,"Name")||translated||s.name;
+  const arrow=/^threatarrow$/i.test(get(s,"Kind"))&&"Threat arrow · "+(get(s,"Bearing")||"0")+"°";
+  return get(s,"Name")||translated||arrow||s.name;
 }
 
 export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
@@ -118,6 +119,12 @@ export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number
 
 // Shown on labels, so help never obscures the field being edited.
 export const fieldHelp:Record<string,string>={
+  domain:"Chooses the tactical map symbol for a ship, aircraft, submarine or ground contact.",
+  bearing:"Clockwise degrees from north. Rotates a threat arrow or area on the map.",
+  visiblein:"Map views where Sea Power displays this symbol. The editor shows all views together.",
+  lockposition:"Prevents the symbol from being dragged on the map.",
+  fillstyle:"Pattern drawn inside the marked area.",
+  fillopacity:"Fill opacity from 0 (transparent) to 1 (solid).",
   type:"The unit definition used by this placement. Start typing to choose from indexed units of the same kind.",
   variantreference:"Selects a variant of the unit. Name overrides in the mission take precedence in this editor.",
   squadronreference:"Selects the aircraft squadron for this placement.",

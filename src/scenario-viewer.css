@@ -47,6 +47,8 @@ nav button .codicon{float:right;color:var(--subtle)}
 h3{margin:0;overflow-wrap:anywhere;padding:12px}
 .unit-heading{display:flex;align-items:baseline;justify-content:space-between;gap:4px 8px;flex-wrap:wrap;text-transform:none;font-size:13px;letter-spacing:normal}
 .unit-heading small{font-weight:400}
+.symbol-preview{display:flex;gap:10px;align-items:center;margin:8px 0 12px}
+.symbol-preview canvas,.sp-detail .symbol-preview canvas{width:48px;height:48px;flex:none;display:block;margin:0;background:#102333;cursor:default;border-radius:4px}
 canvas{width:100%;min-height:0;flex:1;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 canvas.over{cursor:pointer}

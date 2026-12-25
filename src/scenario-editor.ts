@@ -93,7 +93,7 @@ function scenarioImages(doc:vscode.TextDocument,web:vscode.Webview,request:Scene
   }
   return {load,cancel,dispose(){for(const id of tasks.keys())cancel(id);}};
 }
-export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>,indexed:vscode.Event<void>,request:SceneRequest) {
+export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>,indexed:vscode.Event<void>,request:SceneRequest,icons:()=>Promise<unknown>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=(uri?:vscode.Uri)=>vscode.commands.executeCommand("vscode.openWith",uri??vscode.window.activeTextEditor?.document.uri,view);
   return vscode.Disposable.from(
@@ -147,7 +147,12 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
         const config=vscode.workspace.onDidChangeConfiguration(e=>{
           if(e.affectsConfiguration("files") || e.affectsConfiguration("seapowerIni")) void refresh();
         });
-        const names=()=>void catalog().then(data=>web.postMessage({catalog:data}),()=>undefined);
+        let generation=0;
+        const names=()=>{
+          const id=++generation;
+          void catalog().then(data=>id===generation&&web.postMessage({catalog:data}),()=>undefined);
+          void icons().then(data=>id===generation&&web.postMessage({icons:data}),()=>undefined);
+        };
         const reload=indexed(names);
         const messages=web.onDidReceiveMessage(async msg=>{
           if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
@@ -173,7 +178,7 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
           } catch(e) {await refresh(e.message);}
           finally {applying=false;}
         });
-        panel.onDidDispose(()=>{messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
+        panel.onDidDispose(()=>{generation++;messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
         const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
         web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
