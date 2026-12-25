@@ -1,3 +1,5 @@
+import type {EventPreview} from "./campaign-events";
+import {parsePage,renderPage} from "./event-render";
 import type {MissionNode} from "./campaign-graph";
 import {detailView} from "./editor-hover";
 import {missionRows,totalUnits,type MissionPreview,type Detail} from "./scenario-details";
@@ -33,7 +35,7 @@ function deployment(m:MissionPreview,small:boolean) {
   return canvas;
 }
 
-export function missionCard(target:HTMLElement,m:MissionPreview,loading:boolean,small:boolean) {
+function missionCard(target:HTMLElement,m:MissionPreview,loading:boolean,small:boolean) {
   target.replaceChildren();
   const image=deployment(m,small);
   if(image)target.append(image);
@@ -59,9 +61,65 @@ export function missionCard(target:HTMLElement,m:MissionPreview,loading:boolean,
   target.append(caption);
 }
 
-export function entryHover(n:MissionNode,m:MissionPreview,loading:boolean) {
+
+// A viewBox fits portrait and landscape pages at any graph zoom. The page is
+// inert so clicks, drag gestures and keyboard focus still belong to the card.
+function storyPreview(event:EventPreview) {
+  const root=parsePage(event.xml);
+  const page=renderPage(root,new Map(),new Map(event.images));
+  const ns="http://www.w3.org/2000/svg";
+  const frame=document.createElementNS(ns,"svg"),body=document.createElementNS(ns,"foreignObject");
+  frame.setAttribute("viewBox","0 0 "+page.width+" "+page.height);
+  frame.setAttribute("preserveAspectRatio","xMidYMid meet");
+  body.setAttribute("width",String(page.width));body.setAttribute("height",String(page.height));
+  page.paper.inert=true;
+  body.append(page.paper);frame.append(body);
+  requestAnimationFrame(()=>{if(frame.isConnected)page.fit();});
+  return frame;
+}
+
+function eventImage(n:MissionNode,event:EventPreview,loading:boolean) {
+  const box=document.createElement("div");
+  box.className="event-image";
+  if(n.type==="NewspaperEvent") {
+    const paper=document.createElement("div"),date=document.createElement("span");
+    const title=document.createElement("strong"),body=document.createElement("span");
+    paper.className="newspaper";
+    date.textContent=n.newspaperDate;
+    title.textContent=(n.headline||n.name).replaceAll("\\n"," ");
+    body.textContent=(n.body||n.description).replaceAll("\\n"," ");
+    paper.append(date,title,body);box.append(paper);
+    return box;
+  }
+  let error=event?.error;
+  if(event?.xml) {
+    try {
+      box.append(storyPreview(event));
+      return box;
+    } catch {error="Invalid story page";}
+  }
+  if(event?.tile) {
+    const tile=document.createElement("img");
+    tile.alt="Campaign tile";tile.src=event.tile;
+    box.append(tile);
+  }
+  const status=document.createElement("span");
+  status.className="map-status";
+  status.textContent=error||(loading?"Loading story…":n.file?"Story page unavailable":"No page linked");
+  box.append(status);
+  return box;
+}
+
+export function entryCard(target:HTMLElement,n:MissionNode,m:MissionPreview,event:EventPreview,loading:boolean) {
+  if(n.type==="Mission")missionCard(target,m,loading,target.classList.contains("thumbnail"));
+  else target.replaceChildren(eventImage(n,event,loading));
+}
+
+export function entryHover(n:MissionNode,m:MissionPreview,event:EventPreview,loading:boolean) {
   const mission=n.type==="Mission";
-  const rows:Detail["rows"]=m?missionRows(m):[];
+  const rows:Detail["rows"]=mission&&m?missionRows(m):[];
+  const eventNode=n.type==="FreeEvent"||n.type==="NewspaperEvent";
+  const preview=mission?deployment(m,false):eventNode?eventImage(n,event,loading):undefined;
   if(mission)rows.push(["Minimum result",n.result&&n.result!=="Incomplete"?n.result.replace(/([a-z])([A-Z])/g,"$1 $2"):"No minimum"]);
   if(n.unlocked)rows.push(["Access","Initially unlocked"]);
   if(n.required.length)rows.push(["Requires",n.required.map(i=>"#"+i).join(", ")]);
@@ -73,5 +131,5 @@ export function entryHover(n:MissionNode,m:MissionPreview,loading:boolean) {
   const kind=mission?"Mission":n.type==="NewspaperEvent"?"Newspaper":"Story page";
   const subtitle=mission&&!m?(loading&&n.file?"Loading scenario…":n.file?"Scenario unavailable":"No scenario linked"):m?.name!==n.name?m?.name:"";
   return detailView({title:n.name,subtitle:[kind+" "+n.id,subtitle].filter(Boolean).join(" · "),
-    rows,description:(m?.description||n.description||n.headline||n.body)?.replaceAll("\\n"," "),note:n.file},deployment(m,false));
+    rows,description:(m?.description||n.description)?.replaceAll("\\n"," "),note:n.file},preview);
 }

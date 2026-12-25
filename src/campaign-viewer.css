@@ -63,6 +63,24 @@ main:active{cursor:grabbing}
 .thumbnail,.open-map{display:flex;flex-direction:column;align-items:stretch;width:100%;gap:2px}
 .thumbnail{height:84px;flex:none;justify-content:center}
 .thumbnail canvas{width:100%;height:66px}
+.event-image{position:relative;display:grid;place-items:center;width:100%;overflow:hidden;pointer-events:none;background:var(--vscode-editor-background,#1e1e1e);color:var(--dim);text-align:center}
+.thumbnail .event-image{height:84px}
+.event-image>svg,.event-image>img{display:block;width:100%;height:auto;max-height:295px;object-fit:contain}
+.thumbnail .event-image>svg,.thumbnail .event-image>img{height:84px}
+.sp-detail .event-image{margin-top:8px}
+.sp-detail .event-image>svg,.sp-detail .event-image>img{max-height:min(260px,40vh)}
+.event-image foreignObject>div{background:white;overflow:hidden;color:black;font:14px/1.15 Arial,sans-serif;text-align:left;white-space:normal;overflow-wrap:normal}
+.event-image [data-index]{position:relative;min-width:0;min-height:0}
+.event-image .missing{background:#8883;color:#888;outline:1px dashed #888}
+.event-image>img+.map-status{position:absolute;bottom:0;background:#000b;color:white;width:100%;line-height:20px}
+.event-preview{display:block;width:100%;margin:8px 0;padding:2px;white-space:normal}
+.newspaper{width:100%;height:100%;background:#f2eee4;color:#28231e;font:14px/1.3 Georgia,serif;text-align:left;padding:12px 14px;overflow-wrap:anywhere}
+.newspaper span,.newspaper strong{display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;-webkit-line-clamp:6}
+.newspaper span:first-child{font:11px/1.6 var(--vscode-font-family,sans-serif);-webkit-line-clamp:1;text-align:right}
+.newspaper strong{font-size:1.45em;line-height:1.05;border-top:3px double;border-bottom:1px solid;padding:4px 0;margin-bottom:5px;-webkit-line-clamp:2}
+.thumbnail .newspaper{padding:4px 7px;font-size:10px}
+.thumbnail .newspaper span:first-child{font-size:9px}
+.thumbnail .newspaper strong{font-size:13px;padding:2px 0;margin-bottom:2px}
 .map-caption,.map-status,.map-legend{font-size:11px;line-height:16px;color:var(--dim)}
 .card[aria-pressed=true] .map-caption,.card[aria-pressed=true] .map-status{color:inherit}
 .map-status{align-self:center;line-height:48px}

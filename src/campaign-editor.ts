@@ -1,6 +1,7 @@
 import * as vscode from "vscode";
 import {randomUUID} from "node:crypto";
 import {basename} from "node:path";
+import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
 import {newStoryPath} from "./story-path";
 import {storyPage} from "./story-page";
@@ -18,7 +19,14 @@ export async function campaignReadOnly(document:vscode.TextDocument) {
   return vscode.workspace.fs.stat(uri).then(stat=>!!(stat.permissions & vscode.FilePermission.Readonly),()=>true);
 }
 
-type LoadPreviews=(params:{uri:string;files:string[]},token:vscode.CancellationToken)=>Promise<unknown>;
+async function readPage(path:string) {
+  const uri=vscode.Uri.parse(path);
+  const text=vscode.workspace.textDocuments.find(d=>d.uri.toString()===uri.toString())?.getText();
+  if((text?.length??(await vscode.workspace.fs.stat(uri)).size)>1024*1024)throw Error("Page too large");
+  return text??Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
+}
+
+type LoadPreviews=(params:CampaignRequest,token:vscode.CancellationToken)=>Promise<CampaignResponse>;
 export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.openCampaign",(resource?:vscode.Uri)=>{
@@ -34,19 +42,33 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
       const preference="campaign.nodeDetails";
       let busy=false,disposed=false;
-      let missions:string[]=[];
+      let missions:string[]=[],events:EventLink[]=[];
+      let imageRoots="";
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
       function previews(delay=150) {
         clearTimeout(timer);
         request?.cancel();
-        if(!missions.length || disposed)return;
+        if(disposed || (!missions.length && !events.length))return;
         timer=setTimeout(async()=>{
           const pending=request=new vscode.CancellationTokenSource();
           const version=document.version;
           try {
-            const previews=await load({uri:uri.toString(),files:missions},pending.token).catch(()=>({}));
-            if(!disposed && !pending.token.isCancellationRequested && version===document.version)
-              await web.postMessage({type:"previews",previews,version});
+            const cancelled=()=>disposed||pending.token.isCancellationRequested||version!==document.version;
+            const result=await load({uri:uri.toString(),files:missions,events},pending.token)
+              .catch(()=>({missions:{},events:[],images:{}}));
+            const roots=new Map<string,vscode.Uri>();
+            const pages=await eventPreviews(result,readPage,path=>{
+              const image=vscode.Uri.parse(path),root=vscode.Uri.joinPath(image,"..");
+              roots.set(root.toString(),root);
+              return web.asWebviewUri(image).toString();
+            },cancelled);
+            if(cancelled())return;
+            const key=[...roots.keys()].sort().join("\n");
+            if(imageRoots!==key) {
+              web.options={enableScripts:true,localResourceRoots:[dist,...roots.values()]};
+              imageRoots=key;
+            }
+            await web.postMessage({type:"previews",previews:result.missions,pages,version});
           } finally {
             pending.dispose();
             if(request===pending) request=undefined;
@@ -56,7 +78,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const refresh=indexed(()=>previews(0));
       function changed(doc:vscode.TextDocument) {
         const name=basename(doc.uri.path).toLowerCase();
-        if(missions.some(file=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
+        if([...missions,...events.map(e=>e.file)].some(file=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
       }
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
@@ -66,6 +88,8 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
         await web.postMessage({data,base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
         missions=data.entries.filter(n=>n.type==="Mission"&&n.file).map(n=>n.file);
+        events=data.entries.filter(n=>n.type==="FreeEvent"||n.type==="NewspaperEvent")
+          .map(({id,file,assets,tile})=>({id,file,assets,tile}));
         previews(0);
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
@@ -154,7 +178,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       });
       const nonce=randomUUID(),asset=(name:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,name));
       web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${web.cspSource}; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("campaign-viewer.css")}"></head>
         <body><script nonce="${nonce}" src="${asset("campaign-viewer.js")}"></script></body></html>`;

@@ -1,0 +1,44 @@
+import {imageKey,pageElements} from "./event-xml";
+import type {MissionNode} from "./campaign-graph";
+import type {MissionPreview} from "./scenario-details";
+
+export type EventLink=Pick<MissionNode,"id"|"file"|"assets"|"tile">;
+export type CampaignRequest={uri:string;files:string[];events:EventLink[]};
+export type CampaignResponse={
+  missions:Record<string,MissionPreview>;
+  events:{id:number;page?:string;tile?:string;folders:string[]}[];
+  images:Record<string,[string,string][]>;
+};
+export type EventPreview={xml?:string;tile?:string;images:[string,string][];error?:string};
+
+// Resolve image bindings against the page's own art folders. Never turn an
+// arbitrary Source attribute into a request, even for a local file.
+export async function eventPreviews(result:CampaignResponse,read:(uri:string)=>Promise<string>,
+    image:(uri:string)=>string,cancelled:()=>boolean) {
+  const previews:Record<number,EventPreview>={};
+  const pages=new Map<string,{xml:string;keys:Set<string>}>();
+  for(const {id,page,tile,folders} of result.events) {
+    if(cancelled())break;
+    const preview:EventPreview=previews[id]={images:[],tile:tile&&image(tile)};
+    if(!page)continue;
+    try {
+      if(!pages.has(page)) {
+        const xml=await read(page),keys=new Set<string>();
+        for(const element of pageElements(xml)) {
+          for(const key of ["Source","ImageSource"]) {
+            const span=element.fields.get(key);
+            if(span)keys.add(imageKey(xml.slice(span.start,span.end)).toLowerCase().replace(/\.(png|jpe?g)$/,""));
+          }
+        }
+        pages.set(page,{xml,keys});
+      }
+      const {xml,keys}=pages.get(page);
+      preview.xml=xml;
+      const remaining=new Set(keys);
+      for(const folder of folders)for(const [key,uri] of Object.hasOwn(result.images,folder)?result.images[folder]:[]) {
+        if(remaining.delete(key))preview.images.push([key,image(uri)]);
+      }
+    } catch {preview.error="Cannot preview this story page";}
+  }
+  return previews;
+}
