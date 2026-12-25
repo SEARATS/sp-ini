@@ -135,7 +135,7 @@ function checkCycle(entries:MissionNode[],target:number,parents:number[]) {
 }
 
 // Share validation across the two forms. Omitted fields are left byte-for-byte intact.
-function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],node?:MissionNode) {
+function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],node?:MissionNode,art?:string) {
   const fields=new Map<string,string>();
   if (!campaignOptions.campaignEntry.includes(type)) throw Error("Invalid campaign entry.");
   const text=(key:string,raw:string,label:string,required=false)=>{
@@ -156,7 +156,7 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
       fields.set("MissionFile",file);
     } else {
       if (!/\.x(?:a)?ml$/i.test(file)) throw Error("Choose an XML or XAML page.");
-      if (!node) fields.set("AssetsPath_en",file.slice(0,file.lastIndexOf("/")));
+      if (!node) fields.set("AssetsPath_en",art || file.slice(0,file.lastIndexOf("/")));
       fields.set("FilePath_en",file);
     }
   }
@@ -183,13 +183,13 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
   return fields;
 }
 
-export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string) {
+export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art?:string) {
   const {entries,notice,canAppend}=graphData(doc);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
   if (action.kind==="append") {
     if (!canAppend) throw Error("Check [Missions] and the entry numbers before adding a mission.");
-    const fields=entryFields(action.type,action,entries);
+    const fields=entryFields(action.type,action,entries,undefined,art);
     const lines=["[Mission"+(entries.length+1)+"]",...noteLines(action.note),"Type="+action.type];
     for (const [key,val] of fields) if (val) lines.push(key+"="+val);
     const count=field(section(doc,"missions"),"numberofmissions");

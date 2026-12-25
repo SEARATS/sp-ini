@@ -6,6 +6,7 @@ export type EventLink=Pick<MissionNode,"id"|"file"|"assets"|"tile">;
 export type CampaignRequest={uri:string;files:string[];events:EventLink[]};
 export type CampaignResponse={
   missions:Record<string,MissionPreview>;
+  stationery?:[string,string][];
   events:{id:number;page?:string;tile?:string;folders:string[]}[];
   images:Record<string,[string,string][]>;
 };
