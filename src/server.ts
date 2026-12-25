@@ -1,3 +1,4 @@
+import {TerrainReader} from "./scenario-dem";
 import {campaignPreviews,unitInfo} from "./scenario-index";
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
@@ -129,6 +130,11 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files}:{uri:string;f
   const index=catalog;
   return campaignPreviews(index,uri,files,file=>materials.readIni(file),()=>token.isCancellationRequested||index!==catalog);
 });
+let terrain:TerrainReader;
+connection.onRequest("seapower/scenarioTerrain",async grid=>{
+  await building;
+  return terrain?.patch(grid).catch(()=>undefined);
+});
 // These small NTDS masks are optional. Their archive lookup must not block unit names.
 connection.onRequest("seapower/scenarioIcons",async()=>{
   await building;
@@ -223,6 +229,7 @@ function refresh(paths?:string[]) {
       if (changes.pending) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
+      terrain=vanilla&&new TerrainReader(path.join(vanilla.dir,"terrain","data"));
       catalogCache.scheduleSave();
       indexes=nextIndexes;
       const next=catalog=indexes.full;

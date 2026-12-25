@@ -1,6 +1,7 @@
 import type {EntityScene} from "./entity-model";
 import type {IniSection} from "./ini";
-import {KitStage} from "./kitbash-stage";
+import {ScenarioStage,type Placement} from "./scenario-stage";
+import {TerrainSource} from "./scenario-landscape";
 import {drawCardPreview,type CardBlur} from "./preview-blur";
 import {scenarioUnit} from "./scenario";
 
@@ -17,13 +18,15 @@ class UnitView {
   private hint=document.createElement("canvas");
   private image=new Image();
   private tools=document.createElement("div");
-  private stage?:KitStage;
+  stage?:ScenarioStage;
+  private placement:Placement;
+  private editing=false;
   private frame=0;
   private ready=false;
   private generation=0;
   job?:Job;
 
-  constructor(private slot:Slot) {
+  constructor(private slot:Slot,private terrain:TerrainSource) {
     this.root.className="unit-visual";
     this.root.role="group";
     this.host.className="unit-stage";
@@ -59,13 +62,16 @@ class UnitView {
     this.status.classList.add("loading");
     this.status.textContent="Loading 3D";
   }
-  show(job:Job,blur?:CardBlur) {
+  show(job:Job,placement:Placement,editing:boolean,blur?:CardBlur) {
+    this.placement=placement;
+    this.editing=editing;
     if(this.job!==job) {
       this.clear();
       this.job=job;
       if(job.picture)this.picture();
       if(job.finished)void this.model();
     }
+    this.stage?.configure(placement,editing);
     if(blur&&!this.ready&&this.image.hidden&&this.hint.hidden) {
       try { drawCardPreview(this.hint,blur);this.hint.hidden=false; }
       catch { /* A stale gallery hint must not prevent the real preview. */ }
@@ -90,7 +96,8 @@ class UnitView {
     let painted=false;
     try {
       if(job.model?.parts?.length) {
-        this.stage??=new KitStage(this.host,()=>{});
+        this.stage??=new ScenarioStage(this.host,this.terrain);
+        this.stage.configure(this.placement,this.editing);
         this.host.querySelector("canvas").ariaLabel=this.slot==="hover"?"3D preview":this.host.title;
         painted=await this.stage.setUnit(job.model);
       }
@@ -125,10 +132,15 @@ class UnitView {
 export class UnitPreviews {
   private sequence=0;
   private jobs=new Map<number,Job>();
-  private views={hover:new UnitView("hover"),inspector:new UnitView("inspector")};
-  constructor(private send:(message:unknown)=>void) {}
+  readonly terrain:TerrainSource;
+  private views:Record<Slot,UnitView>;
+  constructor(private send:(message:unknown)=>void) {
+    this.terrain=new TerrainSource(send);
+    this.views={hover:new UnitView("hover",this.terrain),inspector:new UnitView("inspector",this.terrain)};
+  }
+  get stage(){return this.views.inspector.stage;}
 
-  show(slot:Slot,s:IniSection,version:number,blur?:CardBlur) {
+  show(slot:Slot,s:IniSection,version:number,placement:Placement,editing:boolean,blur?:CardBlur) {
     const unit=scenarioUnit(s);
     if(!unit) { this.hide(slot);return; }
     const key=JSON.stringify(unit);
@@ -141,7 +153,7 @@ export class UnitPreviews {
       this.send({type:"unitImage",ticket:job.ticket,version,section:s.name});
     }
     clearTimeout(job.release);
-    return view.show(job,blur);
+    return view.show(job,placement,editing,blur);
   }
   receive(reply:Reply) {
     const job=this.jobs.get(reply.ticket);
@@ -172,6 +184,7 @@ export class UnitPreviews {
       job.release=window.setTimeout(()=>this.release(job),200);
   }
   reset() {
+    this.terrain.clear();
     for(const view of Object.values(this.views))view.clear();
     for(const job of this.jobs.values())this.release(job);
   }

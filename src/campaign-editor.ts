@@ -112,7 +112,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
               const target=refs[0].uri.with({fragment:""});
               if (/\.x(?:a)?ml$/i.test(target.path))
                 await vscode.commands.executeCommand("vscode.openWith",target,"seapower-ini.eventPage",{viewColumn:vscode.ViewColumn.Beside,preview:false});
-              else await vscode.commands.executeCommand("vscode.openWith",target,"seapower-ini.scenario",{viewColumn:vscode.ViewColumn.Beside,preview:false});
+              else await vscode.commands.executeCommand("vscode.openWith",target,"seapower-ini.entity",{viewColumn:vscode.ViewColumn.Beside,preview:false});
             }
             return;
           }

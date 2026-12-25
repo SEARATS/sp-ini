@@ -53,6 +53,15 @@ canvas{width:100%;min-height:0;flex:1;cursor:grab;touch-action:none}
 canvas:active{cursor:grabbing}
 canvas.over{cursor:pointer}
 canvas.picking{cursor:crosshair}
+.viewport{position:relative;overflow:hidden;min-height:0;flex:1;display:flex}
+.viewport>canvas.covered{visibility:hidden}
+.viewport>.unit-visual{position:absolute;inset:0;margin:0;height:100%;border:0;border-radius:0}
+.scene-status,.scene-tags button{position:absolute;background:#081621cc;color:#edf6ff;border-radius:2px;font-size:11px;padding:3px 6px}
+.scene-status{bottom:6px;left:6px;pointer-events:none}
+.scene-tags button{transform:translate(-50%,-110%);border-bottom:2px solid #a8d3ff}
+.scene-tags button:hover{background:#09243d}
+.scene-name{margin-left:auto;font-weight:600}
+.bar [hidden]{display:none}
 .bar{flex-wrap:wrap;gap:4px}
 .bar label:first-of-type{margin-left:auto}
 .form{padding:10px 12px 30px}
