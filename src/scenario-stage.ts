@@ -4,6 +4,7 @@ import {TransformControls} from "three/addons/controls/TransformControls.js";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
 import {assembledEntity,waitForTextures} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
+import {unitTopView} from "./preview-camera";
 import {metresPerUnit} from "./unit-context";
 import {Landscape,TerrainSource} from "./scenario-landscape";
 import {local,world,spacing,chunk,type Elevation} from "./scenario-terrain";
@@ -53,6 +54,7 @@ export class ScenarioStage {
   private frame=0;
   private size=120;
   private rise=14;
+  private topView=false;
   private place:Placement;
   private editing=false;
   private pointer?:{id:number;startX:number;startY:number;grab:Vector3;heading?:number;point?:Point};
@@ -79,6 +81,7 @@ export class ScenarioStage {
     this.controls.maxDistance=46000;
     this.controls.maxPolarAngle=Math.PI/2-.009;
     this.controls.screenSpacePanning=false;
+    this.controls.addEventListener("start",()=>{this.topView=false;});
     this.controls.addEventListener("change",this.render);
     this.observer.observe(host);
     this.canvas.addEventListener("pointerdown",this.begin,true);
@@ -221,7 +224,7 @@ export class ScenarioStage {
       this.unavailable=false;
       if(previous?.name!==place.name)this.view("Perspective");
     }
-    if(!editing)this.recenter();
+    if(!editing&&!this.topView)this.recenter();
     this.tags.replaceChildren();
     if(editing&&place.point)for(const m of place.nearby) {
       const {x,z}=this.offset(m.point);
@@ -235,6 +238,7 @@ export class ScenarioStage {
     }
     this.position();
     if(resize)this.view("Perspective");
+    else if(!editing&&this.topView&&previous?.heading!==place.heading)this.view("Top");
     this.syncTool();
     this.render();
   }
@@ -275,17 +279,24 @@ export class ScenarioStage {
     this.controls.update();
   }
   view(angle:"Perspective"|"Side"|"Top") {
-    this.recenter();
-    const yaw=this.unit.rotation.y+Math.PI/2+(angle==="Perspective" ? .23 : 0);
-    const direction=angle==="Top"?new Vector3(0,1,.00001):
-      new Vector3(Math.sin(yaw),angle==="Side" ? .03 : .185,Math.cos(yaw)).normalize();
-    const ratio=Math.max(.65,this.host.clientWidth/Math.max(1,this.host.clientHeight));
+    this.topView=angle==="Top";
+    const ratio=Math.max(1,this.host.clientWidth)/Math.max(1,this.host.clientHeight);
     this.camera.aspect=ratio;
-    const distance=this.size*(angle==="Top"?2.35:2.55/Math.min(1.9,ratio));
-    this.camera.position.copy(this.controls.target).addScaledVector(direction,distance);
+    if(this.topView) {
+      const {target,direction,distance}=unitTopView(this.unit,this.surfaces,this.camera);
+      this.controls.target.copy(target);
+      this.camera.position.copy(target).addScaledVector(direction,distance);
+    } else {
+      this.recenter();
+      const yaw=this.unit.rotation.y+Math.PI/2+(angle==="Perspective" ? .23 : 0);
+      const direction=new Vector3(Math.sin(yaw),angle==="Side" ? .03 : .185,Math.cos(yaw)).normalize();
+      const distance=this.size*2.55/Math.max(.65,Math.min(1.9,ratio));
+      this.camera.position.copy(this.controls.target).addScaledVector(direction,distance);
+    }
     this.controls.update();this.render();
   }
   zoom(factor:number) {
+    this.topView=false;
     const t=this.controls.target;
     this.camera.position.sub(t).multiplyScalar(1/factor).add(t);
     this.controls.update();this.render();
@@ -301,6 +312,7 @@ export class ScenarioStage {
       const w=this.host.clientWidth,h=this.host.clientHeight;
       if(!w||!h||!this.place||!this.unit.children.length)return;
       this.loadTerrain();
+      if(this.topView&&this.camera.aspect!==w/h)this.view("Top");
       if(this.camera.aspect!==w/h) {
         const target=this.controls.target;
         const ratio=(a:number)=>Math.max(.65,Math.min(1.9,a));
@@ -392,6 +404,7 @@ export class ScenarioStage {
   };
   private escape=(e:KeyboardEvent)=>{if(e.key==="Escape")this.cancel();};
   clearUnit() {
+    this.topView=false;
     cancelAnimationFrame(this.hoverFrame);
     this.cancel();this.gizmo.detach();this.gizmo.enabled=false;this.loading=this.terrain=undefined;
     this.landscape.clear();this.tags.replaceChildren();
