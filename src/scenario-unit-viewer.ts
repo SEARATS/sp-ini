@@ -59,11 +59,10 @@ class UnitView {
     this.status.classList.add("loading");
     this.status.textContent="Loading 3D";
   }
-  show(job:Job,name:string,blur?:CardBlur) {
+  show(job:Job,blur?:CardBlur) {
     if(this.job!==job) {
       this.clear();
       this.job=job;
-      this.root.ariaLabel=name+" preview";
       if(job.picture)this.picture();
       if(job.finished)void this.model();
     }
@@ -142,7 +141,7 @@ export class UnitPreviews {
       this.send({type:"unitImage",ticket:job.ticket,version,section:s.name});
     }
     clearTimeout(job.release);
-    return view.show(job,unit.shotUnit,blur);
+    return view.show(job,blur);
   }
   receive(reply:Reply) {
     const job=this.jobs.get(reply.ticket);

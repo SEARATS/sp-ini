@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {Catalog,uriKey} from "../src/catalog";
 import {campaignPreviews,unitInfo} from "../src/scenario-index";
-import {missionPreview,sectionDetail,totalUnits,waypointDetail} from "../src/scenario-details";
+import {missionPreview,scenarioLabel,sectionDetail,totalUnits,waypointDetail} from "../src/scenario-details";
 import {scenarioUnit} from "../src/scenario";
 import type {StarterLists} from "../src/stock-index";
 import {Projection} from "../src/scenario-geography";
@@ -78,6 +78,25 @@ test("hover names follow mission override, variant, class and INI fallback order
   assert.equal(sectionDetail(plain,plain.sections[0],info).title,"Hull 2");
   assert.equal(sectionDetail(plain,plain.sections[0],{...info,variants:{}}).title,"Demo class");
   assert.equal(sectionDetail(plain,plain.sections[0]).title,"demo");
+});
+
+test("map and waypoint names resolve mission labels and localized air and sea variants",()=>{
+  const doc=parse([
+    "[Language_en]","BlueVessel1NameOverride=MV Río Gualeguay","BlueVessel1ShortNameOverride=Río Gualeguay",
+    "BlueVessel2ShortNameOverride=Supply ship","Zone1Label_en=Escort group",
+    "[BlueVessel1]","Type=demo","VariantReference=Variant1","[BlueVessel2]","Type=demo",
+    "[BlueVessel3]","Type=demo","VariantReference=variant1","Waypoints=0,0,0",
+    "[BlueAircraft1]","Type=plane","SquadronReference=Squadron2","[Zone1]","LabelKey=Zone1Label"
+  ].join("\n"));
+  const ship={name:"demo",kinds:["vessel"],title:"Demo class",variants:{variant1:"Hércules D-1"}};
+  const plane={name:"plane",kinds:["aircraft"],title:"Canberra",variants:{squadron2:"Canberra B.62 G2B"}};
+  const [,first,second,third,flight,zone]=doc.sections;
+  assert.equal(scenarioLabel(doc,first,ship),"MV Río Gualeguay");
+  assert.equal(scenarioLabel(doc,second,ship),"Supply ship");
+  assert.equal(scenarioLabel(doc,third,ship),"Hércules D-1");
+  assert.equal(waypointDetail(doc,third,"Waypoints",0,ship).subtitle,"Hércules D-1");
+  assert.equal(scenarioLabel(doc,flight,plane),"Canberra B.62 G2B");
+  assert.equal(scenarioLabel(doc,zone),"Escort group");
 });
 
 test("campaign previews use the winning indexed mission and refresh from the open document",async()=>{

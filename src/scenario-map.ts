@@ -4,18 +4,18 @@ import type {IniSection} from "./ini";
 
 const drawCoast=coastline(require("world-atlas/land-10m.json"));
 export type Mark=Point & {section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
-export function marks(doc:Scenario,origin:Point) {
+export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string) {
   const result:Mark[]=[];
   for(const section of doc.sections) {
     const loc=unitPattern.test(section.name)&&placement(section,origin);
-    if(loc) result.push({...loc.point,section,key:loc.entry.name,unit:true,label:get(section,"Type")||section.name});
+    if(loc) result.push({...loc.point,section,key:loc.entry.name,unit:true,label:labelFor(section)});
     for(const {name:key,value} of section.keys) {
       if(/^(?:Action_Unit)?Waypoints$/i.test(key) && !/^PatrolZone/i.test(section.name)) {
         for(const {index,point} of route(value,origin)) if(point) result.push({...point,index,section,key});
       } else if(/^GeoPoint\d*$|^Center$|_PositionNM$/i.test(key)) {
         if(/_PositionNM$/i.test(key)&&get(section,key.replace(/PositionNM$/i,"PositionRelativeTo")))continue;
         const p=position(value.replace(/^geo,/i,""),origin,/_PositionNM$/i.test(key)&&!/^geo,/i.test(value));
-        if(p) result.push({...p,section,key,label:get(section,"Name")||section.name});
+        if(p) result.push({...p,section,key,label:labelFor(section)});
       }
     }
   }
@@ -97,18 +97,36 @@ export class Chart extends Projection {
     c.setLineDash([]);
     this.labels=[];
     const occupied=points.map(p=>{const {x,y}=this.project(p);return [x-9,x+9,y-9];});
-    const ordered=points.slice().sort((a,b)=>Number(b.section.name===selected)-Number(a.section.name===selected));
+    const priority=(m:Mark)=>Number(m.section.name===selected)*2+Number(!!m.unit);
+    const ordered=points.slice().sort((a,b)=>priority(b)-priority(a));
+    const named=new Set<IniSection>();
     for(const m of ordered) {
       const {x,y}=this.project(m),active=m.section.name===selected;
-      if(!m.label || (!labels&&!active) || x<0 || x>w || y<0 || y>h) continue;
+      if(!m.label || named.has(m.section) || (!labels&&!active) || x<0 || x>w || y<0 || y>h) continue;
       c.font=(active?"bold ":"")+"12px Segoe UI, sans-serif";
-      const size=c.measureText(m.label).width+10,l=x+size+15>w?x-size-12:x+12;
-      const t=[y-11,y-30,y+10].find(t=>!occupied.some(([a,b,d])=>a<l+size && l<b && Math.abs(d-t)<20));
-      if(t===undefined) continue;
-      occupied.push([l,l+size,t]);
-      this.labels.push({mark:m,left:l,right:l+size,top:t});
-      c.fillStyle="#071421db";c.fillRect(l,t,size,19);
-      c.fillStyle=active?"#fff":color(m.section);c.fillText(m.label,l+5,t+14);
+      const size=c.measureText(m.label).width+10;
+      // Try either side of the marker, then fan out with a short leader in a convoy.
+      const offsets=active||m.unit?[0,-22,22,-44,44,-66,66]:[0,-22,22];
+      for(const offset of offsets) {
+        const t=y+offset-10;
+        if(t<2||t+21>h)continue;
+        const positions=[x+15,x-size-15];
+        if(offset)positions.push(x-size/2);
+        const l=positions.find(l=>l>=2&&l+size<=w-2&&
+          !occupied.some(([a,b,d])=>a<l+size+2 && l<b+2 && Math.abs(d-t)<21));
+        if(l===undefined)continue;
+        named.add(m.section);
+        occupied.push([l,l+size,t]);
+        this.labels.push({mark:m,left:l,right:l+size,top:t});
+        const ink=active?"#ffffff":color(m.section);
+        if(offset) {
+          c.beginPath();c.moveTo(x,y);c.lineTo(Math.max(l,Math.min(x,l+size)),t+10);
+          c.strokeStyle=ink+"a0";c.lineWidth=1;c.stroke();
+        }
+        c.fillStyle="#071421db";c.fillRect(l,t,size,19);
+        c.fillStyle=ink;c.fillText(m.label,l+5,t+14);
+        break;
+      }
     }
     for(const m of ordered.reverse()) {
       const {x,y}=this.project(m),active=m.section.name===selected;

@@ -1,7 +1,7 @@
 import "./scenario-viewer.css";
 import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
-import {fieldHelp,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
+import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {addCondition,find,get,format,geo,mapCenter,valid,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
@@ -35,9 +35,15 @@ let doc:Scenario,origin:Point,version:number,locked=false,selected="Mission",ser
 const previews=new UnitPreviews(message=>api.postMessage(message));
 window.addEventListener("pagehide",()=>previews.dispose());
 const hover=editorHover(()=>previews.hide("hover"));
-let names=new Map<string,UnitInfo>();
-const infoFor=(s:IniSection)=>names.get(get(s,"Type")?.toLowerCase());
-const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,infoFor(s)),previews.show("hover",s,version,infoFor(s)?.blur));
+let names:Map<string,UnitInfo>|undefined;
+const infoFor=(s:IniSection)=>names?.get(get(s,"Type")?.toLowerCase());
+const labelFor=(s:IniSection)=>!names&&unitPattern.test(s.name) ? get(s,"Type")||s.name : scenarioLabel(doc,s,infoFor(s));
+const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
+  const visual=previews.show(slot,s,version,infoFor(s)?.blur);
+  if(visual)visual.ariaLabel=labelFor(s)+" preview";
+  return visual;
+};
+const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,infoFor(s)),visualFor("hover",s));
 let catalog:{units:UnitInfo[];fields:Record<string,string[]>}={units:[],fields:{}};
 let pending=false,addPoint:((p:Point)=>void)|undefined;
 const header=el("header",document.body);
@@ -117,9 +123,22 @@ function choose(name:string,pan=false) {
 }
 const units=()=>doc.sections.filter(s=>unitPattern.test(s.name));
 const legacy=(s:IniSection)=>s.keys.some(k=>oldKey.test(k.name));
+const unitRows=new Map<IniSection,HTMLElement>();
+function updateUnitRow(s:IniSection,span:HTMLElement) {
+  const label=labelFor(s);
+  span.textContent=label;
+  span.parentElement.ariaLabel=label+" · "+s.name;
+}
+function unitHeading(s:IniSection,heading:HTMLElement) {
+  heading.className="unit-heading";
+  heading.textContent=labelFor(s);
+  el("small",heading,s.name);
+}
+const searchable=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
 function outline() {
   hover.hide();
-  const scroll=tree.scrollTop;tree.replaceChildren();
+  const scroll=tree.scrollTop;tree.replaceChildren();unitRows.clear();
+  const q=searchable(search.value.trim());
   const groups=new Map<string,IniSection[]>();
   for(const s of doc.sections) {
     const unit=unitPattern.exec(s.name);
@@ -127,8 +146,7 @@ function outline() {
       /^(CivilianRoute|PatrolZone)|_WeaponSystem/i.test(s.name)?"Operations":
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category) continue;
-    const q=search.value.toLowerCase();
-    if(q && ![s.name,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t.toLowerCase().includes(q)))continue;
+    if(q && ![s.name,labelFor(s),unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
     const label=unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
@@ -144,15 +162,18 @@ function outline() {
     const summary=el("summary",folder,name);el("small",summary,String(sections.length));
     for(const s of sections) {
       const unit=unitPattern.exec(s.name);
-      const label=/^Language_/i.test(s.name)?s.name:unit ? get(find(doc,"Language_en"),s.name+"NameOverride")||get(s,"Type"):get(s,"Name");
+      const label=/^Language_/i.test(s.name)?s.name:labelFor(s);
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
-      const b=button(folder,caption,()=>choose(s.name,true));
+      const b=button(folder,caption,()=>choose(s.name,true),"",!unit);
       b.dataset.section=s.name;
       b.setAttribute("aria-label",caption===s.name?s.name:caption+" · "+s.name);
       hover.bind(b,()=>detailsFor(s));
       b.classList.toggle("active",selected===s.name);
-      if(unit) {b.prepend(Object.assign(document.createElement("small"),{textContent:unit[2].slice(0,1)+unit[3]}));}
+      if(unit) {
+        el("small",b,unit[2].slice(0,1)+unit[3]);
+        unitRows.set(s,el("span",b,label));
+      }
       if(review.has(s.name))el("span",b,"","codicon codicon-warning");
       else if(legacy(s))el("span",b,"","codicon codicon-history");
     }
@@ -173,6 +194,9 @@ function draw() {
   hover.hide();
   remember();
   visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:layers[1]).checked);
+  paintMap();
+}
+function paintMap() {
   const mission=find(doc,"Mission");
   map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked);
 }
@@ -219,7 +243,7 @@ canvas.onpointermove=e=>{
     canvas.classList.toggle("over",!!marker);
     if(!marker||e.buttons||e.pointerType==="touch")hover.hide();
     else hover.show(canvas,marker,()=>marker.index===undefined?detailsFor(marker.section):
-      detailView(waypointDetail(doc,marker.section,marker.key,marker.index)),{x:e.clientX,y:e.clientY});
+      detailView(waypointDetail(doc,marker.section,marker.key,marker.index,infoFor(marker.section))),{x:e.clientX,y:e.clientY});
     return;
   }
   if(!drag.active && Math.hypot(x-drag.x,y-drag.y)<4)return;
@@ -274,7 +298,7 @@ function newItem() {
       for(const s of units().filter(s=>unitPattern.exec(s.name)[1]===side.value)) {
         const label=el("label",fields),check=el("input",label);check.type="checkbox";
         check.onchange=()=>check.checked?members.push(s.name):members.splice(members.indexOf(s.name),1);
-        label.append(s.name+" · "+get(s,"Type"));
+        label.append(labelFor(s)+" · "+s.name);
       }
     }
     function submit(p:Point) {
@@ -332,7 +356,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string) {
     if(!point)continue;
     const row=el("div",list,"","row");
     const waypoint=button(row,(index+1)+"   "+geo(point),()=>{map.center=point;draw();},"location");
-    hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index)));
+    hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s))));
     if(!locked) {
       button(row,"Reposition",()=>mode(p=>set(editRoute(value,origin,p,index)),"Choose a new waypoint location"),"move",false);
       button(row,"Remove waypoint",()=>set(editRoute(value,origin,null,index)),"close",false);
@@ -422,9 +446,10 @@ function missionSummary(box:HTMLElement) {
 }
 function inspect(keep=false) {
   const section=selected,s=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
-  const preview=previews.show("inspector",s,version,infoFor(s)?.blur);
+  const preview=visualFor("inspector",s);
   panel.replaceChildren();if(!s)return;
-  el("h3",panel,s.name);
+  const heading=el("h3",panel,s.name);
+  if(unitPattern.test(s.name))unitHeading(s,heading);
   const pendingRow=el("div",panel,"","pending");
   pendingRow.hidden=true;
   button(pendingRow,"Apply changes",commit,"check").className="primary";
@@ -486,10 +511,16 @@ window.addEventListener("message",({data})=>{
     if(catalog.units.length)previews.reset();
     catalog=data.catalog;
     names=new Map(catalog.units.map(u=>[u.name.toLowerCase(),u]));
-    if(active) {
-      const s=find(doc,selected);
-      previews.show("inspector",s,version,infoFor(s)?.blur);
-    }
+    if(!doc)return;
+    // The dictionary can arrive after the user has started dragging or editing.
+    // Rename existing marks and buttons in place to preserve focus and position.
+    for(const m of items)if(m.index===undefined)m.label=labelFor(m.section);
+    paintMap();
+    if(search.value)outline();
+    else unitRows.forEach((span,s)=>updateUnitRow(s,span));
+    const heading=panel.querySelector<HTMLElement>(".unit-heading");
+    if(heading)unitHeading(find(doc,selected),heading);
+    if(active)visualFor("inspector",find(doc,selected));
     hover.refresh();
     if(!drafts.size&&!positionDraft&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;
@@ -521,7 +552,7 @@ window.addEventListener("message",({data})=>{
   badge.title=locked?"Edit a local copy to make changes":"Show units that need manual review";
   if(group.value==="Legacy positions"&&!changes.length&&!skipped.length || group.value==="Needs review"&&!skipped.length)group.value="Units";
   selected=find(doc,data.focus||selected)?.name??mission?.name??doc.sections[0]?.name;
-  items=marks(doc,origin);
+  items=marks(doc,origin,labelFor);
   if(initial&&saved) {map.center=saved.center;map.zoom=saved.zoom;}
   else if(initial)map.fit(items.filter(m=>m.unit),origin);
   mode();outline();inspect(retain);draw();
