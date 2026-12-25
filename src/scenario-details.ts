@@ -9,6 +9,7 @@ export interface UnitInfo {
   title?:string;
   classification?:string;
   flightDeck?:boolean;
+  loadouts?:string[];
   variants?:Record<string,string>;
   blur?:import("./preview-blur").CardBlur;
 }

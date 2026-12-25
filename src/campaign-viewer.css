@@ -97,6 +97,14 @@ main:active{cursor:grabbing}
 .meta{color:var(--dim);font-size:12px;line-height:16px}
 .meta i:first-child{color:var(--tone)}
 .meta .codicon{font-size:14px}
+.problem-count{margin-left:auto;display:inline-flex;align-items:center;gap:3px;font-size:12px;flex:none}
+.severity-1{color:var(--vscode-problemsErrorIcon-foreground,#f48771)}
+.severity-2{color:var(--vscode-problemsWarningIcon-foreground,var(--warn))}
+.severity-3,.severity-4{color:var(--vscode-problemsInfoIcon-foreground,var(--dim))}
+.problem{padding:5px 14px 8px;border-bottom:1px solid var(--line)}
+.problem p{display:block;padding:2px 0}
+.problem button.filename{display:inline-block;white-space:normal;max-width:100%;padding-right:8px}
+.problem button:hover{text-decoration:underline}
 .card[aria-pressed=true] .meta,.card[aria-pressed=true] i:first-child{color:inherit}
 .name{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;overflow:hidden;font-size:13px;line-height:16px;overflow-wrap:anywhere}
 .detail{display:flex;align-items:center;gap:6px;font-size:12px;color:var(--dim);line-height:17px}
@@ -109,9 +117,10 @@ main:active{cursor:grabbing}
 .note-fields .row{padding:0}
 .notes{white-space:pre-wrap;color:inherit}
 .description{padding:4px 0}
+.node:has(.plus) .meta{padding-right:20px}
 .plus{position:absolute;top:3px;right:4px;padding:2px;visibility:hidden}
 .node:hover .plus,.node:focus-within .plus,.card[aria-pressed=true]+.plus{visibility:visible}
-.card[aria-pressed=true]+.plus{color:var(--selected)}
+.card[aria-pressed=true]+.plus,.card[aria-pressed=true] .problem-count{color:var(--selected)}
 aside{width:clamp(264px,23vw,326px);border-left:1px solid var(--line);background:var(--panel);color:var(--vscode-sideBar-foreground,var(--fg));overflow:auto}
 .bar{padding:0 12px;min-height:35px}
 .bar>:first-child{margin-right:auto}
@@ -132,7 +141,7 @@ code{font:12px/1.55 var(--vscode-editor-font-family,Consolas,monospace)}
 .actions button:hover:enabled,.secondary:hover:enabled{background:var(--vscode-button-secondaryHoverBackground,#454545)}
 .nav{flex:1;width:100%;justify-content:flex-start;text-align:left;gap:10px;padding:4px 12px;border-radius:0;font-size:12px}
 .row{padding-right:8px}
-.nav span:last-child,.check{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.nav span:nth-child(2),.check{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .index{min-width:22px;text-align:right;color:var(--dim);font-family:var(--vscode-editor-font-family,Consolas,monospace)}
 .check{margin:10px 0 0}
 body.vscode-dark input[type=checkbox],body.vscode-high-contrast input[type=checkbox]{color-scheme:dark}

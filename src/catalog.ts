@@ -1,3 +1,4 @@
+import {MissionLoadouts} from "./mission-loadouts";
 import {excluded,excludedDirectory,contentFile} from "./content-files";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
@@ -70,6 +71,7 @@ function getOrCreate(map, key, make) {
 }
 
 class Catalog {
+  readonly loadouts=new MissionLoadouts();
   readonly vanillaUsage = new VanillaUsage();
   readonly dllMods:DllMods;
   constructor(settings?:DllSettings) { this.dllMods=new DllMods(settings); }
@@ -172,6 +174,7 @@ class Catalog {
     this.filesByUri.set(uriKey(file.uri), file);
     const target = doc.modifiers.find(m => ["extend", "prepend"].includes(m.name));
     const targets = target ? target.args.split(",").map(s => normalize(s.trim())) : [normalize(file.rel)];
+    this.loadouts.add(this.rank(file.source),normalize(file.rel),targets,doc);
     for (const rel of targets) {
       const vessel=vesselDictionary.exec(target && !rel.includes("/") ? path.posix.join(path.posix.dirname(normalize(file.rel)),rel) : rel);
       if (vessel) {
@@ -371,6 +374,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       if (guid) catalog.addTextureGuid(guid,batch[i]);
     });
   }
+  if (analysis) analysis.index.sourceRanks=catalog.sourceRanks;
   await cache?.begin(new Set(files.map(file=>file.full)));
   for (let pos = 0; pos < files.length; pos += 24) {
     const batch = files.slice(pos, pos + 24);
@@ -399,7 +403,6 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
   }
   if (analysis) {
     const target=analysis.index;
-    target.sourceRanks=catalog.sourceRanks;
     for (const [key,file] of catalog.filesByUri) if (!analysis.excludes(file.full)) target.filesByUri.set(key,file);
     for (const map of ["assets","mirrorModels","mirrorMeshes"] as const) {
       for (const [key,refs] of catalog[map]) {

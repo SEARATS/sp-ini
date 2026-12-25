@@ -70,6 +70,16 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
     if (group==="linear campaign" && name==="missions" && !partial && !doc.modifiers.length) {
       const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       issues.push(...compareList(keys,{count:"NumberOfMissions",item:"Mission",keys:/^mission([1-9]\d*)$/i},false,headers));
+    } else if(group==="mission"&&name==="mission"&&!doc.modifiers.length) {
+      const sides=new Map<string,string>();
+      for(const key of keys) {
+        const side=/^(Taskforce\d+|Blue|Red|Neutral)_(?:NumberOfFormations|Formation\d+)$/i.exec(key.name)?.[1];
+        if(side)sides.set(side.toLowerCase(),side);
+      }
+      for(const side of sides.values()) {
+        const item=side+"_Formation";
+        issues.push(...compareList(keys,{count:side+"_NumberOfFormations",item,keys:new RegExp("^"+item+"([1-9]\\d*)$","i"),defaultCount:0},false));
+      }
     } else if (name === "flightdeck") {
       const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       for (const list of deckLists) {

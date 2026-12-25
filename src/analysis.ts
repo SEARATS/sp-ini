@@ -1,3 +1,4 @@
+import {campaignProblems} from "./campaign-problems";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -109,6 +110,10 @@ export async function checkGeometry(doc:ReturnType<typeof parse>,uri:string,inde
 export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,
     stock?:StockAssets,precision?:number,materials=new Materials(()=>undefined),geometry:"include"|"defer"="include") {
   const result=diagnostics(doc,index.checked,uri,missing,index.full,precision);
+  if(family(uri,doc)==="linear campaign") {
+    const problems=await campaignProblems(doc,uri,index.checked,file=>materials.readIni(file));
+    result.push(...problems.map(p=>p.issue));
+  }
   result.push(...await searchArcDiagnostics(doc,uri,index.checked,materials));
   const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
   const loose=await looseObjDiagnostics(doc,index.checked,meshes,packed);
