@@ -43,7 +43,8 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
 // Match Go to Definition's campaign-relative path and content-root precedence.
 // Reads go through the same open-buffer and stamped file cache as the unit editor.
 export async function campaignPreviews(catalog:Catalog,uri:string,files:string[],
-    read:(file:CatalogFile)=>Promise<Scenario|undefined>,cancelled=()=>false) {
+    read:(file:CatalogFile)=>Promise<Scenario|undefined>,cancelled=()=>false,
+    onIni?:(file:string,uri:string,doc:Scenario)=>void) {
   const folder=campaignFolder(uri,catalog);
   const result:Record<string,MissionPreview>={};
   for(const file of new Set(files)) {
@@ -53,6 +54,7 @@ export async function campaignPreviews(catalog:Catalog,uri:string,files:string[]
     const ref=catalog.preferred(catalog.paths.get(path)??[])[0];
     if(!ref)continue;
     const doc=await read(ref.file).catch(()=>undefined);
+    if(doc)onIni?.(file,ref.file.uri,doc);
     const preview=doc&&missionPreview(doc);
     if(preview)result[file]=preview;
   }
@@ -61,7 +63,7 @@ export async function campaignPreviews(catalog:Catalog,uri:string,files:string[]
 
 // Resolve only indexed assets, in the same source order as Go to Definition.
 // A whole campaign often shares one art folder. Send its directory once.
-export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[]) {
+export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[],pageFiles:string[]=[]) {
   const folder=campaignFolder(uri,catalog),wanted=new Set<string>();
   const images:CampaignResponse["images"]=Object.create(null);
   const relative=(raw:string)=>{
@@ -86,5 +88,10 @@ export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[])
     const image=lookup(relative(path))??lookup(normalize(path));
     if(image)stationery.push([path,image]);
   }
-  return {events,images,stationery};
+  const pageUris:[string,string][]=[];
+  for(const file of new Set(pageFiles)) {
+    const path=relative(file),url=path&&/\.x(?:a)?ml$/i.test(path)&&lookup(path);
+    if(url)pageUris.push([file,url]);
+  }
+  return {events,images,stationery,pageUris};
 }

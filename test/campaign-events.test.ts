@@ -5,6 +5,7 @@ import {graphData} from "../src/campaign-graph";
 import {campaignEventFiles} from "../src/scenario-index";
 import {eventPreviews} from "../src/campaign-events";
 import {parse} from "../src/ini";
+import {variableChanges,variableLinks,variableReport,variableUses} from "../src/campaign-variables";
 
 const uri="file:///mods/campaigns/demo/campaign.ini";
 function fixture() {
@@ -68,4 +69,52 @@ test("story previews reject unsafe paths and declarations, recover on edit, and 
   assert.equal(calls,2);
   assert.deepEqual(fresh[0].images,[]);
   assert.equal(fresh[1].xml,undefined);
+});
+
+test("campaign-wide rename targets name tokens once and keeps per-mission defaults distinct",async()=>{
+  const campaign=`[Campaign]
+Type=Linear
+[CampaignSettings]
+Settings=Flag,Other
+[CampaignSetting_Flag]
+Default=True ; keep
+[Mission1]
+MissionFile=a.ini
+UnlockByVariableAND=Flag,StringEqual,Flag | Flag,IsTrue
+UnlockConditionsJSON={ "persistentEquals": [{"key":"Flag","value":"Flag"}] }
+OnCompleteActionJSON={"setPersistentOnComplete":[{"value":true,"key":"Flag"}]}
+FilePath_en=art.xml
+[Mission2]
+MissionFile=a.ini
+OnCompletePath_de=story.xaml`;
+  const mission=`[CampaignVariables]
+Flag = False   # Flag
+FlagExtra=True
+[Trigger1]
+Condition_X_Variable=Flag
+Action_VariableSet=Flag,Flag|FlagExtra,False
+Name=Flag`;
+  const page='<TextBlock Text="CampaignVariables[Flag]"><!-- CampaignVariables[Flag] -->\r\n<Condition Binding="{Binding CampaignVariables[Flag].Bool}" Other="{Binding CampaignVariables[Flag].Exists}"/></TextBlock>';
+  const files={"campaign.ini":campaign,"a.ini":mission,"art.xml":page,"story.xaml":page};
+  const scan=await variableReport({file:"campaign.ini",uri,...variableUses(parse(campaign),true)},variableLinks(parse(campaign)),
+    [{file:"a.ini",uri:"a.ini",...variableUses(parse(mission))}],[["art.xml","art.xml"],["story.xaml","story.xaml"]],async f=>files[f],()=>false);
+  const index=scan.report.rows.find(r=>r.file==="a.ini"&&r.role==="Default").index;
+  const updates=variableChanges(scan,{kind:"default",index,value:"True"});
+  assert.equal(updates.length,1);
+  assert.equal(updates[0].position.start,7);
+  assert.throws(()=>variableChanges(scan,{kind:"rename",index,value:"flagextra"}),/already/);
+  const edits=variableChanges(scan,{kind:"rename",index,value:"UK_Lift_Lost"});
+  assert.equal(edits.length,13);
+  for(const {file,position:p,text} of edits.reverse()) {
+    const rows=files[file].split("\n"),line=rows[p.line];
+    assert.equal(line.slice(p.start,p.start+p.width),"Flag");
+    rows[p.line]=line.slice(0,p.start)+text+line.slice(p.start+p.width);
+    files[file]=rows.join("\n");
+  }
+  assert.match(files["a.ini"],/UK_Lift_Lost = False   # Flag/);
+  assert.match(files["campaign.ini"],/"key":"UK_Lift_Lost","value":"Flag"/);
+  assert.match(files["a.ini"],/UK_Lift_Lost,Flag\|FlagExtra,False/);
+  assert.equal(files["story.xaml"],page.replaceAll("Binding CampaignVariables[Flag]","Binding CampaignVariables[UK_Lift_Lost]"));
+  scan.report.missing.push("missing.ini");
+  assert.throws(()=>variableChanges(scan,{kind:"rename",index,value:"New"}),/incomplete/);
 });
