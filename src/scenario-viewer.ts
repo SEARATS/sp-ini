@@ -848,7 +848,7 @@ function inspect(keep=false) {
     const parent=part?groupFor(part.prefix,pretty(part.name)):action?groupFor("action","Actions"):
       /^ConditionsCompleted$/i.test(k.name)?groupFor("expression","Combine conditions"):details;
     const label=el("div",parent,"","property");
-    if(unit&&/^(variantreference|squadronreference|homebase|recoverypoint)$/i.test(k.name)) {
+    if(unit&&/^(variantreference|squadronreference|loadoutvariant|homebase|recoverypoint)$/i.test(k.name)) {
       dependent.get(k.name)?.replaceWith(label);
       dependent.set(k.name,label);
     }
@@ -869,7 +869,7 @@ function inspect(keep=false) {
         if(value&&get(s,"RecoveryPoint")!==undefined)stage("RecoveryPoint","");
       } else stage(k.name,value);
       if(unit&&/^(type|recoverypoint|homebase)$/i.test(k.name)) {
-        const fields=/^type$/i.test(k.name)?/^(variant|squadron)reference$/i:/^(recoverypoint|homebase)$/i;
+        const fields=/^type$/i.test(k.name)?/^(?:loadoutvariant|(?:variant|squadron)reference)$/i:/^(recoverypoint|homebase)$/i;
         for(const field of s.keys)if(fields.test(field.name)&&field.name!==k.name)renderField(field);
       }
       if(part&&/^type$/i.test(field)) {
@@ -909,7 +909,7 @@ function inspect(keep=false) {
   if(!locked) {
     const known=catalog.fields[sectionGroup(section)]??[];
     const extra=el("div",box,"","extra");el("strong",extra,"Add property");
-    const more=unit?["Type","VariantReference","SquadronReference","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading","Disabled"]:[];
+    const more=unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading","Disabled"]:[];
     const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined));
     const container=el("div",extra);
     let readValue:()=>string;

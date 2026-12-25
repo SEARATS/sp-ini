@@ -91,6 +91,13 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
         offer("Set "+key.name+" to "+file+".obj",TextEdit.insert({line,character:key.valueStart+file.length},".obj"),true);
       break;
     }
+    case "mission-loadout": {
+      if(group==="mission"&&/^loadoutvariant$/i.test(key.name)) {
+        const invalid=catalog.loadouts.invalid(key.section,key.value);
+        for(const name of invalid?.names??[])replaceValue(name);
+      }
+      break;
+    }
     case "missing-reference":
       for (const fix of deckPointFixes(document,doc,catalog,key,issue)) offer(fix.title,fix.edits);
       break;
