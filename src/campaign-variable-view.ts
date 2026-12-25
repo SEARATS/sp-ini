@@ -1,0 +1,471 @@
+import type {VariableReport,VariableRow} from "./campaign-variables";
+import type {MissionNode} from "./campaign-graph";
+
+function el<K extends keyof HTMLElementTagNameMap>(tag:K,cls="",text="") {
+  const e=document.createElement(tag);
+  e.className=cls;e.textContent=text;
+  return e;
+}
+const icon=(name:string)=>el("i","codicon codicon-"+name);
+const mono=(text:string)=>el("span","var-mono",text);
+const short=(path:string)=>path.split(/[\\/]/).pop();
+function literal(value:string) {
+  return !value?"":/^true$|^false$/i.test(value)?"Boolean":Number.isFinite(Number(value))?"Number":"Text";
+}
+
+function summarize(name:string,uses:VariableRow[]) {
+  const defaults=uses.filter(r=>r.role==="Default"),writes=uses.filter(r=>r.role==="Write");
+  const reads=uses.filter(r=>r.role==="Read");
+  const values=[...new Set(defaults.map(r=>r.value).filter(Boolean))];
+  const types=new Set([...defaults,...writes].map(r=>literal(r.value)).filter(Boolean));
+  const type=types.size>1?"Mixed":[...types][0]||"Unknown";
+  return {name,uses,defaults,writes,reads,values,type};
+}
+type Item=ReturnType<typeof summarize>;
+type Key="name"|"type"|"values"|"writes"|"reads";
+const columns:[Key,string][]=[["name","Variable"],["type","Inferred type"],["values","Default"],["writes","Writes"],["reads","Reads"]];
+
+type Branch={label:string;path:string;depth:number;count:number;writes:number;reads:number;parent?:Branch};
+type TreeNode=Branch|{item:Item;display:string;depth:number;parent?:Branch};
+const natural=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
+
+// Keep the original name for editing. Each part records exactly how much
+// text can be omitted if that shared prefix becomes an actual branch.
+function prefixParts(name:string) {
+  const parts:{label:string;end:number}[]=[];
+  let start=0;
+  for(const m of name.matchAll(/([^_.]+)[_.]+/g)) {
+    if(m.index!==start || m.index+m[0].length===name.length)break;
+    start=m.index+m[0].length;
+    parts.push({label:m[1],end:start});
+  }
+  const tail=name.slice(start);
+  // Mission codes like UK01Defeat and UK07AAirliftDenied have no separator.
+  // Keep the full leaf in a numbered series so Lift10Lost stays readable.
+  const code=/^([A-Z]{2,}\d{2,}[A-Z]?)(?=[A-Z][a-z])/.exec(tail)?.[1];
+  const series=/^([A-Za-z]{2,})(?=\d)/.exec(tail)?.[1];
+  if(code)parts.push({label:code,end:start+code.length});
+  else if(series)parts.push({label:series,end:start});
+  return parts;
+}
+
+function variableTree(rows:Item[],mode:string,groups:Map<string,string>,sort:Key,asc:boolean) {
+  const result:TreeNode[]=[],direction=asc?1:-1;
+  const paths=new Map(rows.map(item=>{
+    const categories=mode==="type"?[item.type]:mode==="custom"?(groups.get(item.name)??"Ungrouped").split("/"):[];
+    return [item,mode==="prefix"?prefixParts(item.name):categories.map(label=>({label:label.trim(),end:0})).filter(p=>p.label)];
+  }));
+  const visit=(items:Item[],depth:number,parent?:Branch)=>{
+    const buckets=new Map<string,Item[]>();
+    for(const item of items) {
+      const label=paths.get(item)[depth]?.label;
+      if(!label)continue;
+      if(!buckets.has(label))buckets.set(label,[]);
+      buckets.get(label).push(item);
+    }
+    const branches:Branch[]=[];
+    for(const [label,children] of buckets) {
+      if(children.length<2)continue;
+      const path=(parent?.path??mode)+"/"+label;
+      const writes=children.reduce((n,v)=>n+v.writes.length,0);
+      const reads=children.reduce((n,v)=>n+v.reads.length,0);
+      branches.push({label,path,depth,count:children.length,reads,writes,parent});
+    }
+    branches.sort((a,b)=>{
+      const names=natural.compare(a.label,b.label);
+      if(sort==="writes"||sort==="reads")return direction*(a[sort]-b[sort])||names;
+      return sort==="name"||sort===mode?direction*names:names;
+    });
+    for(const branch of branches) {
+      result.push(branch);
+      visit(buckets.get(branch.label),depth+1,branch);
+    }
+    for(const item of items) {
+      const path=paths.get(item);
+      if(buckets.get(path[depth]?.label)?.length>1)continue;
+      result.push({item,depth,parent,display:item.name.slice(path[depth-1]?.end??0)});
+    }
+  };
+  visit(rows,0);
+  return result;
+}
+
+function highlighted(text:string,terms:string[]) {
+  const span=mono(""),lower=text.toLowerCase();
+  let at=0;
+  while(at<text.length) {
+    const hit=terms.map(word=>({word,index:lower.indexOf(word,at)}))
+      .filter(m=>m.index>=0).sort((a,b)=>a.index-b.index||b.word.length-a.word.length)[0];
+    if(!hit)break;
+    span.append(text.slice(at,hit.index),el("mark","",text.slice(hit.index,hit.index+hit.word.length)));
+    at=hit.index+hit.word.length;
+  }
+  span.append(text.slice(at));
+  return span;
+}
+
+export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void,
+    change:(edit:{kind:string;index:number;value:string;all:boolean},revision:number)=>void) {
+  const root=el("div","var-view"),left=el("div","var-left"),right=el("div","var-right");
+  const search=el("input"),scope=el("select"),usage=el("select"),info=el("span","stats");
+  search.type="search";search.placeholder="Find a variable";search.setAttribute("aria-label",search.placeholder);
+  scope.setAttribute("aria-label","Filter by entry");usage.setAttribute("aria-label","Filter by usage");
+  for(const label of ["All variables","Has writes","No writes","No reads","No default","Different defaults"])
+    usage.add(new Option(label));
+  const tools=el("div","var-tools"),scroll=el("div","var-scroll"),table=el("table"),head=table.createTHead().insertRow();
+  const mode=el("select"),closed=new Set<string>();
+  mode.setAttribute("aria-label","Group variables by");
+  for(const [label,key] of [["Prefix","prefix"],["Type","type"],["Custom groups","custom"]])
+    mode.add(new Option(label,key));
+  let groups=new Map<string,string>(),revision=0,locked=true,revealNext=false;
+  const views=el("div","var-layout");
+  views.setAttribute("role","group");views.setAttribute("aria-label","Variable view");
+  const treeButton=action("Tree","list-tree",()=>switchView(false));
+  const listButton=action("List","list-flat",()=>switchView(true));
+  views.append(treeButton,listButton);
+  let flat=false,revealInTree=false;
+  function switchView(list:boolean) {
+    if(flat===list)return;
+    flat=list;
+    render(true,!flat&&revealInTree);reveal();
+  }
+  const searchClosed=new Set<string>(),collapse=el("button");
+  collapse.hidden=true;
+  table.setAttribute("aria-label","Campaign variables");
+  mode.onchange=()=>{searchClosed.clear();render(true);reveal();};
+  tools.append(views,search,scope,usage,mode,collapse,info);
+  const body=table.createTBody(),empty=el("p","var-empty"),warning=el("details","var-warning");
+  const hint=el("div","var-hint");
+  hint.append(icon("info"),document.createTextNode(""));
+  scroll.append(table,empty);left.append(tools,warning,scroll,hint);root.append(left,right);
+  let pendingEntry:number,data:Item[]=[],selected="",sort:Key="name",asc=true,entries=new Map<number,string>();
+  const headers=new Map<Key,HTMLTableCellElement>();
+  for(const [key,name] of columns) {
+    const th=el("th"),button=el("button","",name);
+    button.append(icon("arrow-up"));
+    button.onclick=()=>{asc=key===sort?!asc:key!=="writes"&&key!=="reads";sort=key;render(true);reveal();};
+    th.append(button);headers.set(key,th);head.append(th);
+  }
+
+
+  const modal=el("dialog","var-dialog"),message=el("p","warning");
+  root.append(modal);
+  let waiting=false,editKind:string,editRevision:number,editedName:string;
+  modal.oncancel=e=>{if(waiting)e.preventDefault();};
+  function action(label:string,glyph:string,run:()=>void,compact=false) {
+    const b=el("button");
+    b.type="button";b.title=label;b.setAttribute("aria-label",label);b.append(icon(glyph));if(!compact)b.append(label);
+    b.onclick=run;return b;
+  }
+  function edit(item:Item,kind:"rename"|"default"|"group",row=item.uses[0]) {
+    const rename=kind==="rename",group=kind==="group";
+    const head=el("div","bar"),fields=el("div","fields"),foot=el("footer"),form=el("form");
+    const heading=el("h2","",group?"Custom group":rename?"Rename variable":"Edit default");
+    head.append(heading,action("Close","close",()=>{if(!waiting)modal.close();},true));
+    const value=group?groups.get(item.name)??"":rename?item.name:row.value;
+    const choices=row.target?.choices?.length?row.target.choices:literal(value)==="Boolean"?["True","False"]:undefined;
+    const control=!rename&&!group&&choices?el("select"):el("input");
+    if(control instanceof HTMLSelectElement) {
+      for(const text of new Set([...choices,value].filter(Boolean)))control.add(new Option(text));
+    } else if(group) {
+      const names=el("datalist");names.id="groupNames";
+      for(const name of new Set(groups.values()))names.append(new Option(name));
+      control.setAttribute("list",names.id);fields.append(names);control.placeholder="e.g. Fleet / Carriers";
+    } else if(!rename&&literal(value)==="Number") {control.type="number";control.step="any";}
+    control.value=value;control.required=!group;control.spellcheck=false;
+    const label=el("label","",group?"Group path":rename?"New name":"Default value");
+    label.append(control);fields.append(mono(item.name),label);
+    const all=el("input");all.type="checkbox";
+    if(group)fields.append(el("small","","Use / for nested groups. Clear the path to remove this assignment. Saved in this workspace."));
+    else {
+      const refs=rename?item.uses:item.defaults;
+      const targets=new Map<string,VariableRow>();
+      for(const ref of refs)targets.set(JSON.stringify([ref.file,ref.line,ref.start]),ref);
+      if(!rename&&targets.size>1) {
+        const option=el("label","check");
+        option.append(all,"Apply to all "+targets.size+" defaults");fields.append(option);
+      }
+      const caption=el("small"),list=el("div","choices var-files");
+      function preview() {
+        const files=new Map<string,VariableRow[]>();
+        for(const ref of rename||all.checked?targets.values():[row]) {
+          if(!files.has(ref.file))files.set(ref.file,[]);
+          files.get(ref.file).push(ref);
+        }
+        caption.textContent=(rename?targets.size+" references across ":"Editing ")+files.size+(files.size===1?" file":" files");
+        list.replaceChildren();
+        for(const [path,uses] of files) {
+          const file=el("div","var-file");
+          file.title=path;
+          file.append(el("span","",path.replace(/^campaigns[\\/][^\\/]+[\\/]/i,"")),
+            mono(rename?String(uses.length):uses.map(u=>u.value||"—").join(", ")));
+          list.append(file);
+        }
+      }
+      fields.append(caption,list);all.onchange=preview;preview();
+    }
+    message.textContent="";
+    const submit=el("button","primary",group?"Save group":rename?"Rename":"Apply");
+    const cancel=el("button","","Cancel");cancel.type="button";cancel.onclick=()=>modal.close();
+    foot.append(cancel,submit);form.append(head,fields,message,foot);
+    editKind=kind;editedName=item.name;editRevision=revision;
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(waiting)return;
+      if(revision!==editRevision) {message.textContent="The campaign changed. Reopen this edit to review it.";return;}
+      waiting=true;cancel.disabled=submit.disabled=true;
+      submit.textContent="Applying…";
+      change({kind,index:row.index,value:control.value.trim(),all:all.checked},editRevision);
+    };
+    modal.setAttribute("aria-label",heading.textContent);
+    modal.replaceChildren(form);modal.showModal();control.focus();
+    if(control instanceof HTMLInputElement)control.select();
+  }
+  function result(reply:{error?:string;renamed?:string;groups?:[string,string][]}) {
+    waiting=false;
+    if(reply.error) {
+      message.textContent=reply.error;
+      for(const b of modal.querySelectorAll<HTMLButtonElement>("footer button"))b.disabled=false;
+      modal.querySelector("footer .primary").textContent="Retry";
+      return;
+    }
+    groups=new Map(reply.groups);
+    modal.close();selected=reply.renamed??editedName;
+    if(reply.renamed){search.value="";revealNext=true;}
+    if(editKind==="group") {flat=false;mode.value="custom";render(false,true);reveal();}
+  }
+
+  let inspected:Item;
+  function inspect(item:Item) {
+    inspected=item;
+    right.replaceChildren();right.scrollTop=0;
+    if(!item)return;
+    const title=el("div","var-title");
+    title.append(icon("symbol-variable"),el("h2","var-mono",item.name));
+    const rename=action("Rename","edit",()=>edit(item,"rename"));
+    rename.disabled=locked;
+    const groupButton=action("Group","folder",()=>edit(item,"group"));
+    groupButton.title=groups.get(item.name)??"Assign a custom group";
+    title.append(rename,groupButton);right.append(title);
+    const values=[...new Set(item.writes.map(r=>r.value).filter(Boolean))];
+    if(values.length) {
+      const line=el("div","var-values");
+      line.append(el("span","stats","Values set"),mono(values.join("  ·  ")));right.append(line);
+    }
+    function group(label:string,uses:VariableRow[],expand=true) {
+      if(!uses.length)return;
+      const area=el("details"),summary=el("summary","",label+" ("+uses.length+")");
+      area.open=expand;area.append(summary);
+      const groups=new Map<string,VariableRow[]>();
+      for(const use of uses) {
+        const key=use.entry?"#"+use.entry:use.file;
+        if(!groups.has(key))groups.set(key,[]);
+        groups.get(key).push(use);
+      }
+      for(const [,rows] of [...groups].sort((a,b)=>(a[1][0].entry??0)-(b[1][0].entry??0))) {
+        const {entry,file}=rows[0];
+        const title=el("div","var-subhead");
+        if(entry && entries.has(entry)) {
+          const link=el("button","var-jump");
+          link.append(el("span","var-id","#"+entry),el("span","",entries.get(entry)),icon("type-hierarchy"));
+          link.title="Show #"+entry+" in graph";link.onclick=()=>jump(entry);
+          title.append(link);
+        } else title.append(icon("file-code"),short(file));
+        area.append(title);
+        for(const row of rows) {
+          const source=el("button","var-source");
+          const context=row.role==="Default" && row.reason==="CampaignVariables" ? short(row.file) :
+            row.section==="XML" ? short(row.file)+" · "+row.reason :
+            row.role==="Read"&&!/^mission\d+$/i.test(row.section) ? row.reason+" · "+row.section : row.reason;
+          source.title="Open "+row.file+" on line "+(row.line+1)+"\n["+row.section+"] "+row.reason+" "+row.value;
+          source.onclick=()=>open(row);
+          source.append(el("span","var-reason",context),mono(row.value||"—"),el("span","var-line",String(row.line+1)),icon("go-to-file"));
+          if(row.role==="Default"&&!locked) {
+            const line=el("div","var-default");
+            line.append(source,action("Edit default in "+short(row.file),"edit",()=>edit(item,"default",row),true));
+            area.append(line);
+          } else area.append(source);
+        }
+      }
+      right.append(area);
+    }
+    group("Defaults",item.defaults,item.defaults.length<=3||item.values.length>1);
+    group("Writes",item.writes);
+    group("Reads",item.reads);
+  }
+
+  function render(keepInspector=false,showSelection=false) {
+    const query=search.value.trim().toLowerCase(),terms=query.split(/\s+/).filter(Boolean),id=Number(scope.value);
+    hint.lastChild.textContent=id?"Showing variables used by #"+id+". Counts and references cover the whole campaign.":
+      "Values come from campaign files. Defaults can differ between missions.";
+    const rows=data.filter(v=>terms.every(term=>v.name.toLowerCase().includes(term)) && (!id || v.uses.some(u=>u.entry===id)) &&
+      [true,!!v.writes.length,!v.writes.length,!v.reads.length,!v.defaults.length,v.values.length>1][usage.selectedIndex]);
+    rows.sort((a,b)=>{
+      const cmp=sort==="writes"||sort==="reads" ? a[sort].length-b[sort].length :
+        natural.compare(String(a[sort]),String(b[sort]));
+      return (asc?cmp:-cmp)||natural.compare(a.name,b.name);
+    });
+    for(const [key,th] of headers) {
+      th.setAttribute("aria-sort",sort===key?asc?"ascending":"descending":"none");
+      th.querySelector("i").className="codicon codicon-arrow-"+(asc?"up":"down");
+    }
+    const active=rows.find(v=>v.name===selected)??(keepInspector&&rows.includes(inspected)?inspected:rows[0]);
+    treeButton.setAttribute("aria-pressed",String(!flat));
+    listButton.setAttribute("aria-pressed",String(flat));
+    mode.hidden=flat;
+    const tree=variableTree(rows,flat?"flat":mode.value,groups,sort,asc);
+    const folded=query?searchClosed:closed;
+    const branches=tree.filter((n):n is Branch=>"path" in n);
+    const activeNode=tree.find(n=>"item" in n&&n.item===active);
+    const parents=new Set<Branch>();
+    for(let p=activeNode?.parent;p;p=p.parent) {
+      parents.add(p);
+      if(showSelection||(!query&&revealInTree))folded.delete(p.path);
+    }
+    if(!flat&&!query)revealInTree=false;
+    const expand=branches.some(n=>folded.has(n.path));
+    collapse.hidden=!branches.length;
+    collapse.title=expand?"Expand all":"Collapse all";
+    collapse.setAttribute("aria-label",collapse.title);
+    collapse.replaceChildren(icon(expand?"expand-all":"collapse-all"));
+    collapse.onclick=()=>{
+      for(const n of branches)if(expand)folded.delete(n.path);else folded.add(n.path);
+      render(true);
+    };
+    info.textContent=rows.length===data.length?String(data.length):rows.length+" / "+data.length;
+    table.setAttribute("role",flat?"grid":"treegrid");
+    const prior=body.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.key:undefined;
+    body.replaceChildren();if(!keepInspector||inspected!==active)inspect(active);
+    empty.hidden=!!rows.length;
+    empty.textContent=data.length?"No variables match these filters.":"No campaign variables found.";
+    const elements=new Map<Branch,HTMLTableRowElement>();
+    let current:HTMLTableRowElement,restore:HTMLTableRowElement;
+    for(const node of tree) {
+      const parent=elements.get(node.parent);
+      if(node.parent&&(!parent||folded.has(node.parent.path)))continue;
+      const row=body.insertRow(),name=row.insertCell();
+      row.tabIndex=-1;
+      row.dataset.key="path" in node?node.path:"item:"+node.item.name;
+      if(row.dataset.key===prior)restore=row;
+      if(!flat)row.setAttribute("aria-level",String(node.depth+1));
+      const line=el("div","var-name");
+      for(let level=0;level<node.depth;level++)line.append(el("span","var-guide"));
+      name.append(line);
+      if("path" in node) {
+        const expanded=!folded.has(node.path);
+        elements.set(node,row);
+        row.className="var-branch";
+        row.setAttribute("aria-expanded",String(expanded));
+        row.classList.toggle("var-ancestor",parents.has(node));
+        if(!expanded&&parents.has(node))current=row;
+        line.append(icon(expanded?"chevron-down":"chevron-right"),icon(expanded?"folder-opened":"folder"),
+          highlighted(node.label,terms),el("span","var-size",String(node.count)));
+        name.title=node.path.split("/").slice(1).join(" / ")+" · "+node.count+" variables";
+        row.insertCell();row.insertCell();
+        for(const total of [node.writes,node.reads]) {
+          const cell=row.insertCell();cell.textContent=String(total);
+          cell.title="Total for "+node.count+" variables";
+        }
+        row.onclick=()=>{
+          if(expanded)folded.add(node.path);else folded.delete(node.path);
+          row.focus({preventScroll:true});render(true);
+        };
+      } else {
+        const v=node.item,type=row.insertCell(),value=row.insertCell();
+        const glyph=icon(({Boolean:"symbol-boolean",Number:"symbol-number",Text:"symbol-string"})[v.type]??"symbol-variable");
+        line.append(glyph,highlighted(node.display,terms));name.title=v.name;
+        name.setAttribute("aria-label",v.name);
+        type.textContent=v.type==="Unknown"?"—":v.type;
+        value.append(mono(v.values.length>2?v.values.length+" values":v.values.join(" / ")||"—"));
+        value.title=v.values.join(", ")||"No explicit default found";
+        row.dataset.kind=v.type;
+        for(const count of [v.writes.length,v.reads.length]) {
+          const cell=row.insertCell();cell.textContent=String(count);if(!count)cell.className="var-zero";
+        }
+        row.setAttribute("aria-selected",String(active===v));
+        if(active===v)current=row;
+        row.onclick=()=>{
+          body.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
+          for(const ancestor of body.querySelectorAll(".var-ancestor"))ancestor.classList.remove("var-ancestor");
+          for(let p=node.parent;p;p=p.parent)elements.get(p).classList.add("var-ancestor");
+          selected=v.name;revealInTree=flat||!!query;
+          row.setAttribute("aria-selected","true");inspect(v);row.focus({preventScroll:true});
+        };
+      }
+      row.onfocus=()=>{
+        const previous=body.querySelector<HTMLElement>('[tabindex="0"]');
+        if(previous)previous.tabIndex=-1;
+        row.tabIndex=0;
+      };
+      row.onkeydown=e=>{
+        const branch="path" in node;
+        const index=row.sectionRowIndex;
+        let target:HTMLTableRowElement;
+        switch(e.key) {
+          case "ArrowUp":target=body.rows[index-1];break;
+          case "ArrowDown":target=body.rows[index+1];break;
+          case "Home":target=body.rows[0];break;
+          case "End":target=body.rows[body.rows.length-1];break;
+          case "ArrowLeft":
+            if(branch&&!folded.has(node.path))row.click();else target=parent;
+            break;
+          case "ArrowRight":
+            if(branch&&folded.has(node.path))row.click();else if(branch)target=body.rows[index+1];
+            break;
+          case "Enter":case " ": row.click();break;
+          case "F2":if(!branch&&!locked)edit(node.item,"rename");break;
+          default:return;
+        }
+        e.preventDefault();
+        if(target) {
+          if(target.hasAttribute("aria-selected"))target.click();else target.focus({preventScroll:true});
+          target.scrollIntoView({block:"nearest"});
+        }
+      };
+    }
+    const tabStop=restore??current??body.rows[0];
+    if(tabStop)tabStop.tabIndex=0;
+    restore?.focus({preventScroll:true});
+  }
+  search.oninput=scope.onchange=usage.onchange=()=>{pendingEntry=undefined;searchClosed.clear();scroll.scrollTop=0;render();};
+  search.onkeydown=e=>{if(e.key==="Enter")body.querySelector<HTMLElement>('[tabindex="0"]')?.focus();};
+  warning.hidden=true;
+  empty.textContent="Reading campaign variables…";
+  function reveal() {
+    body.querySelector('[aria-selected="true"],.var-ancestor[aria-expanded="false"]')?.scrollIntoView({block:"nearest"});
+  }
+  return {root,search,reveal,result,
+    filter(entry?:number) {
+      pendingEntry=entry;
+      search.value="";usage.selectedIndex=0;scope.value=String(entry??"");
+      scroll.scrollTop=0;render();
+    },
+    update(report:VariableReport,nodes:MissionNode[],next:number,readOnly:boolean,assignments:[string,string][]) {
+      revision=next;locked=readOnly;groups=new Map(assignments);
+      const byName=new Map<string,VariableRow[]>();
+      for(const row of report.rows) {
+        if(!byName.has(row.name))byName.set(row.name,[]);
+        byName.get(row.name).push(row);
+      }
+      data=Array.from(byName,([name,uses])=>summarize(name,uses));
+      entries=new Map(nodes.map(n=>[n.id,n.name]));
+      const prior=pendingEntry?String(pendingEntry):scope.value;pendingEntry=undefined;
+      scope.replaceChildren(new Option("All entries",""));
+      for(const [id,name] of entries)scope.add(new Option("#"+id+"  "+name,String(id)));
+      if(entries.has(Number(prior)))scope.value=prior;
+      warning.replaceChildren();warning.hidden=!report.missing.length&&!report.partial.length;
+      if(!warning.hidden) {
+        warning.append(el("summary","","Partial results · "+(report.missing.length+report.partial.length)+" files"));
+        for(const file of report.missing)warning.append(el("p","","Unavailable · "+file));
+        for(const file of report.partial)warning.append(el("p","","Directives or incomplete rules · "+file));
+      }
+      const first=!selected;
+      if(first)selected=(data.find(v=>v.values.length>1&&v.writes.length&&v.reads.length)??
+        data.find(v=>v.writes.length&&v.reads.length)??data[0])?.name??"";
+      const top=right.scrollTop;
+      render(false,revealNext);right.scrollTop=top;
+      if(first||revealNext)reveal();revealNext=false;
+      return data.length;
+    }
+  };
+}

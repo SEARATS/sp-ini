@@ -1,11 +1,14 @@
 import {imageKey,pageElements,raster} from "./event-xml";
+import type {VariableFile} from "./campaign-variables";
 import type {MissionNode} from "./campaign-graph";
 import type {MissionPreview} from "./scenario-details";
 
 export type EventLink=Pick<MissionNode,"id"|"file"|"assets"|"tile">;
-export type CampaignRequest={uri:string;files:string[];events:EventLink[]};
+export type CampaignRequest={uri:string;files:string[];events:EventLink[];pageFiles?:string[]};
 export type CampaignResponse={
   missions:Record<string,MissionPreview>;
+  variableFiles?:VariableFile[];
+  pageUris?:[string,string][];
   stationery?:[string,string][];
   events:{id:number;page?:string;tile?:string;folders:string[]}[];
   images:Record<string,[string,string][]>;

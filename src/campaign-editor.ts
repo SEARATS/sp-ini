@@ -1,8 +1,10 @@
 import * as vscode from "vscode";
 import {randomUUID} from "node:crypto";
-import {basename} from "node:path";
+import {basename,isAbsolute,relative,sep} from "node:path";
+import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
+import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
 import {storyArt} from "./event-templates";
 import {storyPage} from "./story-page";
@@ -27,6 +29,50 @@ async function readPage(path:string) {
   return text??Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8");
 }
 
+
+class StaleVariables extends Error {}
+
+// Build one text-only workspace edit. Recheck the variable index, including
+// files without hits, so a new dependency or collision can't be silently missed.
+export async function applyVariableEdit(document:vscode.TextDocument,scan:VariableScan,action:VariableAction,current:()=>boolean) {
+  const changes=variableChanges(scan,action);
+  const changed=new Set(changes.map(c=>c.uri)),opened=new Map<string,vscode.TextDocument>();
+  const versions=new Map<vscode.TextDocument,number>(),edit=new vscode.WorkspaceEdit();
+  const root=vscode.workspace.getWorkspaceFolder(document.uri)?.uri??vscode.Uri.joinPath(document.uri,"..");
+  const stale=()=>{throw new StaleVariables("Campaign files changed. Reopen this edit to review the updated references.");};
+  if(await campaignReadOnly(document))throw Error("The campaign is read-only.");
+  const base=await realpath(root.fsPath);
+  for(const source of scan.sources) {
+    const key=source.uri,uri=vscode.Uri.parse(key);
+    if(!changed.has(key)||opened.has(key))continue;
+    const rel=uri.scheme==="file"?relative(base,await realpath(uri.fsPath)):"..";
+    if(isAbsolute(rel)||rel===".."||rel.startsWith(".."+sep))
+      throw Error("The campaign references "+source.file+" outside this workspace. Create a local override first.");
+    const doc=await vscode.workspace.openTextDocument(uri);
+    if(await campaignReadOnly(doc))throw Error(source.file+" is read-only. Create an editable local copy first.");
+    opened.set(key,doc);versions.set(doc,doc.version);
+  }
+  const checked=new Set<string>();
+  for(const source of scan.sources) {
+    if(checked.has(source.uri)||(!changed.has(source.uri)&&action.kind!=="rename"&&!action.all))continue;
+    if(!current())stale();
+    checked.add(source.uri);
+    const uri=vscode.Uri.parse(source.uri);
+    const doc=opened.get(source.uri)??vscode.workspace.textDocuments.find(d=>d.uri.toString()===uri.toString());
+    if(doc&&!versions.has(doc))versions.set(doc,doc.version);
+    const text=doc?.getText()??Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8").replace(/^\uFEFF/,"");
+    const fresh=/\.x(?:a)?ml$/i.test(source.file)?{uses:pageVariables(text),partial:false}:
+      variableUses(parse(text),source.uri===document.uri.toString());
+    if(!!source.partial!==!!fresh.partial||JSON.stringify(source.uses)!==JSON.stringify(fresh.uses))stale();
+  }
+  for(const {uri,position:{line,start,width},text,insert} of changes) {
+    const doc=opened.get(uri),eol=doc.eol===vscode.EndOfLine.CRLF?"\r\n":"\n";
+    edit.replace(doc.uri,new vscode.Range(line,start,line,start+width),insert?eol+"Default="+text:text);
+  }
+  if(!current()||[...versions].some(([doc,version])=>doc.isClosed||doc.version!==version))stale();
+  if(!await vscode.workspace.applyEdit(edit))throw Error("VS Code could not apply the variable changes.");
+}
+
 type LoadPreviews=(params:CampaignRequest,token:vscode.CancellationToken)=>Promise<CampaignResponse>;
 export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
@@ -41,14 +87,16 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const {uri}=document,web=panel.webview;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
-      const preference="campaign.nodeDetails";
+      const preference="campaign.nodeDetails",groupsKey="campaign.variableGroups."+uri.toString();
       let busy=false,disposed=false;
-      let missions:string[]=[],events:EventLink[]=[];
+      let links:ReturnType<typeof variableLinks>=[],events:EventLink[]=[];
+      let local:VariableFile,revision=0,scan:VariableScan;
       let imageRoots="",artRevision=0;
       let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
       function previews(delay=150) {
         clearTimeout(timer);
+        scan=undefined;
         request?.cancel();
         if(disposed)return;
         timer=setTimeout(async()=>{
@@ -56,7 +104,8 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           const version=document.version;
           try {
             const cancelled=()=>disposed||pending.token.isCancellationRequested||version!==document.version;
-            const result:CampaignResponse=await load({uri:uri.toString(),files:missions,events},pending.token)
+            const files=links.map(l=>l.file),pageFiles=files.filter(f=>/\.x(?:a)?ml$/i.test(f));
+            const result:CampaignResponse=await load({uri:uri.toString(),files:files.filter(f=>/\.ini$/i.test(f)),events,pageFiles},pending.token)
               .catch(()=>({missions:{},events:[],images:{}}));
             const roots=new Map<string,vscode.Uri>();
             const url=(path:string)=>{
@@ -64,7 +113,12 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
               roots.set(root.toString(),root);
               return web.asWebviewUri(image).with({query:"v="+artRevision}).toString();
             };
-            const pages=await eventPreviews(result,readPage,url,cancelled);
+            const texts=new Map<string,Promise<string>>();
+            const read=(path:string)=>{
+              if(!texts.has(path))texts.set(path,readPage(path));
+              return texts.get(path);
+            };
+            const pages=await eventPreviews(result,read,url,cancelled);
             if(cancelled())return;
             stationery=new Map(result.stationery?.map(([path,uri])=>[path,url(uri)]));
             const key=[...roots.keys()].sort().join("\n");
@@ -73,6 +127,13 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
               imageRoots=key;
             }
             await web.postMessage({type:"previews",previews:result.missions,pages,stationery:[...stationery],version});
+            if(cancelled()||!local)return;
+            const next=await variableReport(local,links,result.variableFiles??[],result.pageUris??[],read,cancelled);
+            if(cancelled())return;
+            scan=next;
+            if(context.extensionMode===vscode.ExtensionMode.Development)
+              console.info("Campaign variables",new Set(scan.report.rows.map(row=>row.name)).size,"names,",scan.locations.length,"uses,",scan.report.missing.length,"unavailable files");
+            await web.postMessage({type:"variables",report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
           } finally {
             pending.dispose();
             if(request===pending) request=undefined;
@@ -82,16 +143,17 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const refresh=indexed(()=>{artRevision++;previews(0);});
       function changed(doc:vscode.TextDocument) {
         const name=basename(doc.uri.path).toLowerCase();
-        if([...missions,...events.map(e=>e.file)].some(file=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
+        if(links.some(({file})=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
       }
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
         const locked=await campaignReadOnly(document);
-        const data=graphData(parse(document.getText()));
+        const doc=parse(document.getText()),data=graphData(doc);
         const version=document.version;
-        await web.postMessage({data,base,details,locked:locked || !!data.notice,version,error,focus});
+        await web.postMessage({data,base,details,previewVariables:context.extensionMode===vscode.ExtensionMode.Development,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
-        missions=data.entries.filter(n=>n.type==="Mission"&&n.file).map(n=>n.file);
+        local={file:"campaign.ini",uri:uri.toString(),...variableUses(doc,true)};
+        links=variableLinks(doc);
         events=data.entries.filter(n=>n.type==="FreeEvent"||n.type==="NewspaperEvent")
           .map(({id,file,assets,tile})=>({id,file,assets,tile}));
         previews(0);
@@ -107,6 +169,48 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
         if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
+        if(msg.type==="variableEdit") {
+          let error="",renamed:string,stale=false;
+          const change=msg.change;
+          const current=()=>!disposed&&msg.version===document.version&&msg.revision===revision&&!!scan;
+          if(busy||!current())return web.postMessage({type:"variableResult",error:"The campaign changed. Reopen the edit to review it."});
+          busy=true;
+          try {
+            const selected=scan.locations[change.index];
+            if(!selected)throw Error("Variable no longer available.");
+            const groups=new Map(context.workspaceState.get<[string,string][]>(groupsKey,[]));
+            if(change.kind==="group") {
+              const group=change.value.trim();
+              if(group)groups.set(selected.name,group);else groups.delete(selected.name);
+              await context.workspaceState.update(groupsKey,[...groups]);
+            } else {
+              await applyVariableEdit(document,scan,change,current);
+              if(change.kind==="rename") {
+                renamed=change.value.trim();
+                if(groups.has(selected.name)) {
+                  groups.set(renamed,groups.get(selected.name));groups.delete(selected.name);
+                  await context.workspaceState.update(groupsKey,[...groups]);
+                }
+              }
+            }
+          } catch(e) {error=e.message;stale=e instanceof StaleVariables;}
+          finally {busy=false;}
+          await web.postMessage({type:"variableResult",error,renamed,groups:context.workspaceState.get(groupsKey,[])});
+          if(stale||!current()||(!error&&change.kind!=="group"))await update();
+          return;
+        }
+        if (msg.type==="variableSource") {
+          const loc=scan?.locations[msg.index];
+          if(!loc || revision!==msg.revision || msg.version!==document.version)return;
+          try {
+            const source=await vscode.workspace.openTextDocument(vscode.Uri.parse(loc.uri));
+            const start=loc.start;
+            if(loc.line>=source.lineCount||source.lineAt(loc.line).text.length<start+loc.width) {previews(0);throw Error("Variable moved. Refreshing the list.");}
+            await vscode.window.showTextDocument(source,{viewColumn:vscode.ViewColumn.Beside,preview:true,
+              selection:new vscode.Range(loc.line,start,loc.line,start+loc.width)});
+          } catch(error) {void vscode.window.showWarningMessage(error.message);}
+          return;
+        }
         if (msg.type==="browse") {
           const page=msg.entryType==="FreeEvent";
           const [file]=await vscode.window.showOpenDialog({defaultUri:dir,canSelectMany:false,
