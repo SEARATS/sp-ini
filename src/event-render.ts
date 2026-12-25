@@ -94,7 +94,8 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     style.backgroundColor=color(get("Background") || get("Fill"));
     style.color=color(get("Foreground") || get("TextElement.Foreground"));
     const family=get("FontFamily") || get("TextElement.FontFamily");
-    if (/^[\w -]+$/.test(family)) style.fontFamily='"'+family+'",Arial,sans-serif';
+    if(family==="/Assets/Resources/ui/fonts/#Special Elite")style.fontFamily='"Special Elite","Courier New",monospace';
+    else if (/^[\w -]+$/.test(family)) style.fontFamily='"'+family+'",Arial,sans-serif';
     if (get("FontSize") || get("TextElement.FontSize")) style.fontSize=px(get("FontSize") || get("TextElement.FontSize"));
     if (get("LineHeight")) style.lineHeight=px(get("LineHeight"));
     if (get("FontWeight") || tag==="Bold") style.fontWeight=get("FontWeight")==="SemiBold" ? "600" : get("FontWeight") || "bold";
@@ -127,8 +128,12 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
         if (scale>0) child.style.transform="scale("+scale+")";
       });
     } else if (text) {
-      if (tag==="TextBlock") style.whiteSpace=get("TextWrapping").startsWith("Wrap") ? "pre-wrap" : "pre";
-      if (get("Text")) node.textContent=get("Text");
+      if (tag==="TextBlock") {
+        const wrap=get("TextWrapping").startsWith("Wrap");
+        style.whiteSpace=wrap?"pre-wrap":"pre";
+        if(wrap)style.overflowWrap="anywhere";
+      }
+      if (get("Text")) node.textContent=get("Text").replace(/^\{\}\{/,"{");
     } else if (tag==="Image") {
       const key=imageKey(get("Source")),url=imageURL(get("Source"));
       const img=node as HTMLImageElement;

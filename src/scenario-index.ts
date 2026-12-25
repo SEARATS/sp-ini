@@ -1,3 +1,4 @@
+import {stationeryPaths} from "./event-templates";
 import {posix} from "node:path";
 import type {CampaignResponse,EventLink} from "./campaign-events";
 import {campaignFolder,campaignPath} from "./campaign";
@@ -80,5 +81,10 @@ export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[])
     const dir=posix.dirname(key);
     if(wanted.has(dir))(images[dir]??=[]).push([posix.basename(key).replace(raster,""),lookup(key)]);
   }
-  return {events,images};
+  const stationery:[string,string][]=[];
+  for(const path of stationeryPaths) {
+    const image=lookup(relative(path))??lookup(normalize(path));
+    if(image)stationery.push([path,image]);
+  }
+  return {events,images,stationery};
 }

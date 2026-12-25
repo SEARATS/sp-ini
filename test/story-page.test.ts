@@ -3,10 +3,11 @@ import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import * as os from "node:os";
 import * as path from "node:path";
-import {templates} from "../src/event-templates";
+import {sampleStory} from "../src/story-copy";
+import {templates,storyArt,stationeryPaths} from "../src/event-templates";
 import {storyPage} from "../src/story-page";
 import {newStoryPath} from "../src/story-path";
-import {pageElements} from "../src/event-xml";
+import {encodeXml,pageElements} from "../src/event-xml";
 import {graphEdit,graphData} from "../src/campaign-graph";
 import {parse} from "../src/ini";
 
@@ -38,6 +39,45 @@ test("every vanilla inspiration generates an attributed, editable starter withou
   }
   assert.equal(sources.size,109);
 });
+
+test("every style creates a filled page, binds only reusable stock art and keeps custom images local",()=>{
+  const variants=new Set<string>();
+  for(const t of templates)for(const ref of t.sources) {
+    variants.add(ref.variant);
+    const choice={id:t.id,source:ref.path,stock:true};
+    const {name,description}=sampleStory(ref.variant);
+    const xml=storyPage(choice,"");
+    assert.ok(xml.includes(encodeXml(name))&&xml.includes(encodeXml(description)),ref.path);
+    assert.doesNotMatch(xml,/ImagePlaceholder|\[(?:DATE|Location|TIME|Count)\]|Describe what|Add details|here\./);
+    assert.doesNotMatch(xml,/CommandParameter=|https?:\/\/(?!schemas\.microsoft\.com)|data:image/i);
+    assert.ok(pageElements(xml).length>6);
+    const names=[...xml.matchAll(/x:Name="([^"]+)"/g)].map(m=>m[1]);
+    assert.equal(names.length,new Set(names).size,ref.file);
+    const art=storyArt(choice);
+    const used=[...xml.matchAll(/Source="\{Binding Assets\[([^\]]+)\]\}"/g)].map(m=>m[1]);
+    assert.deepEqual(new Set(used),new Set(art?.keys),ref.file);
+    if(art)for(const path of art.paths)assert.ok(stationeryPaths.includes(path)&&path.startsWith(art.dir+"/"));
+    if(t.photo) {
+      const custom={...choice,image:"my_photo"};
+      assert.equal(storyArt(custom),undefined);
+      assert.deepEqual([...storyPage(custom,name).matchAll(/Source="\{Binding Assets\[([^\]]+)\]\}"/g)].map(m=>m[1]),["my_photo"]);
+    }
+  }
+  assert.equal(variants.size,28);
+});
+
+test("the new page stays in the mod while its stock stationery resolves through AssetsPath",()=>{
+  const t=templates.find(t=>t.id==="certificate");
+  const choice={id:t.id,source:t.sources[0].path,stock:true};
+  const base="campaigns/demo",file=base+"/art/award.xml";
+  const [edit]=graphEdit(parse(""),{kind:"append",type:"FreeEvent",name:"Award",file,parents:[],unlocked:true},
+    "\n",base,storyArt(choice).dir);
+  const entry=graphData(parse(edit.text)).entries[0];
+  assert.equal(entry.assets,"campaigns/linear-campaign-proto-1/art");
+  assert.equal(entry.file,file);
+  assert.match(storyPage(choice,"Award"),/Assets\[Navy_Cross\]/);
+});
+
 
 test("template selection validates the source, image binding and user-supplied XML text",()=>{
   const t=templates[0],choice={id:t.id,source:t.sources[0].path};

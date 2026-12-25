@@ -439,7 +439,7 @@ new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
   if(msg.type==="previews") {
-    if(msg.version===version) {previews=msg.previews;pages=msg.pages??{};loading=false;fillPreviews();}
+    if(msg.version===version) {previews=msg.previews;pages=msg.pages??{};dialog.stationery(msg.stationery??[]);loading=false;fillPreviews();}
     return;
   }
   dialog.receive(msg);

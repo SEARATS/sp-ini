@@ -4,6 +4,7 @@ import {basename} from "node:path";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
 import {newStoryPath} from "./story-path";
+import {storyArt} from "./event-templates";
 import {storyPage} from "./story-page";
 import {graphData,graphEdit,type GraphAction} from "./campaign-graph";
 import {referenceLocked} from "./reference-access";
@@ -44,31 +45,34 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       let busy=false,disposed=false;
       let missions:string[]=[],events:EventLink[]=[];
       let imageRoots="";
+      let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
       function previews(delay=150) {
         clearTimeout(timer);
         request?.cancel();
-        if(disposed || (!missions.length && !events.length))return;
+        if(disposed)return;
         timer=setTimeout(async()=>{
           const pending=request=new vscode.CancellationTokenSource();
           const version=document.version;
           try {
             const cancelled=()=>disposed||pending.token.isCancellationRequested||version!==document.version;
-            const result=await load({uri:uri.toString(),files:missions,events},pending.token)
+            const result:CampaignResponse=await load({uri:uri.toString(),files:missions,events},pending.token)
               .catch(()=>({missions:{},events:[],images:{}}));
             const roots=new Map<string,vscode.Uri>();
-            const pages=await eventPreviews(result,readPage,path=>{
+            const url=(path:string)=>{
               const image=vscode.Uri.parse(path),root=vscode.Uri.joinPath(image,"..");
               roots.set(root.toString(),root);
               return web.asWebviewUri(image).toString();
-            },cancelled);
+            };
+            const pages=await eventPreviews(result,readPage,url,cancelled);
             if(cancelled())return;
+            stationery=new Map(result.stationery?.map(([path,uri])=>[path,url(uri)]));
             const key=[...roots.keys()].sort().join("\n");
             if(imageRoots!==key) {
               web.options={enableScripts:true,localResourceRoots:[dist,...roots.values()]};
               imageRoots=key;
             }
-            await web.postMessage({type:"previews",previews:result.missions,pages,version});
+            await web.postMessage({type:"previews",previews:result.missions,pages,stationery:[...stationery],version});
           } finally {
             pending.dispose();
             if(request===pending) request=undefined;
@@ -148,7 +152,9 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           current();
           const edit=new vscode.WorkspaceEdit();
           const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
-          const changes=graphEdit(doc,action,eol,base);
+          const art=msg.template&&storyArt(msg.template);
+          if(art&&art.paths.some(path=>!stationery.has(path)))throw Error("The selected stationery is no longer indexed. Review the preview and retry.");
+          const changes=graphEdit(doc,action,eol,base,art?.dir);
           if (msg.template) {
             if (action.kind!=="append" || action.type!=="FreeEvent" || uri.scheme!=="file")
               throw Error("Templates are available for new local story pages.");

@@ -77,4 +77,46 @@ export const templates=[
     examples("record","Combat record",{pacific:["event_task_force_77_combat_record"],argentina:["final_results_0_en"],uk:["final_results_en"]}))
 ];
 
-export interface TemplateChoice {id:string;source:string;image?:string}
+export interface TemplateChoice {id:string;source:string;image?:string;stock?:boolean}
+export type Inspiration=typeof templates[number]["sources"][number];
+
+// Sea Power resolves bindings through one AssetsPath per language. Keep custom
+// images local, and only reference reusable stationery from the installed game.
+function art(folder:Campaign,...keys:string[]) {
+  const dir="campaigns/"+campaigns[folder]+"/art";
+  return {dir,keys,paths:keys.map(key=>dir+"/"+key+".png")};
+}
+export function stationery(s:Inspiration) {
+  switch(s.variant) {
+    case "intro":case "ending":return art("uk","moon_falklands_map");
+    case "weekly":case "cover":return art("uk","moon_falklands_map","moon_paper_wear");
+    case "chapter":return art("linear","00_campaign_background");
+    case "map": {
+      const dir="campaigns/"+campaigns.linear+"/missions/03 Mind the Gap_briefing";
+      return {dir,keys:["AtlanticFar"],paths:[dir+"/AtlanticFar.png"]};
+    }
+    case "broadsheet":
+      if(s.file==="END_N_newspaper_en")return art("argentina","harwich_times_masthead","umbra_print_grain");
+      return s.campaign==="argentina"?art("argentina","umbra_print_grain"):
+      art("linear",s.campaign==="linear"?"washington_times_herald_logo":"world_news_logo");
+    case "gazette":return art("linear","07_ru_newspaper_header");
+    case "tabloid":return art("uk","moon_paper_wear","moon_falklands_map");
+    case "broadcast":return art("linear","world_news_logo","00_campaign_background");
+    case "wire":case "flash":case "field":return art("argentina","moon_paper_wear");
+    case "guidance":return art("uk","umbra_print_grain");
+    case "citation":return art("linear","Navy_Cross","Seal_of_the_United_States_Department_of_the_Navy");
+    case "record":return s.campaign==="pacific"?art("pacific","tg773_scoreboard_header","tg773_scoreboard_results"):
+      art("uk","moon_falklands_map");
+    case "intercept":case "orders":case "intel":case "sitrep":return art("pacific","bkg_paper");
+  }
+}
+export const stationeryPaths=[...new Set(templates.flatMap(t=>t.sources.flatMap(s=>stationery(s)?.paths??[])))];
+export function inspiration(choice:TemplateChoice) {
+  const template=templates.find(t=>t.id===choice.id);
+  const source=template?.sources.find(s=>s.path===choice.source);
+  if(!source)throw Error("Choose a story template and a matching vanilla reference.");
+  return source;
+}
+export function storyArt(choice:TemplateChoice) {
+  return choice.stock&&!choice.image?.trim()?stationery(inspiration(choice)):undefined;
+}

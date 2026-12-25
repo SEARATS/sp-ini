@@ -140,10 +140,11 @@ input[type=checkbox]{color-scheme:light dark;width:14px;height:14px;flex:none;ac
 dialog{max-height:94vh;padding:0;border:1px solid var(--vscode-widget-border,var(--line));border-radius:5px;color:var(--vscode-quickInput-foreground,var(--fg));background:var(--vscode-quickInput-background,#252526);box-shadow:0 6px 28px var(--vscode-widget-shadow,#0007);width:min(465px,94vw)}
 dialog::backdrop{background:#0004}
 
-dialog.templated{width:min(915px,95vw)}
-.templated .story-body{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr)}
+dialog.templated{width:min(1140px,95vw)}
+.templated .story-body{display:grid;grid-template-columns:minmax(320px,39%) minmax(0,1fr)}
 #story-preview{align-self:start;position:sticky;top:0;padding:14px 12px;display:grid;gap:14px;background:var(--panel);border-left:1px solid var(--line)}
 #story-preview h2,#story-preview small{padding-inline:8px}
+#art-credit{overflow-wrap:anywhere}
 #credit{display:block;overflow-wrap:anywhere;color:var(--fg)}
 #sample{position:relative;overflow:clip;pointer-events:none}
 #sample>div{box-shadow:0 2px 8px #0005;color:black;font:14px/1.15 Arial,sans-serif}
