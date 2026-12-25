@@ -1,4 +1,5 @@
 import "./campaign-viewer.css";
+import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
 import {entryHover,entryCard} from "./campaign-preview";
 import type {EventPreview} from "./campaign-events";
@@ -8,7 +9,7 @@ import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 
-type State={map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type State={variables?:boolean;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -112,14 +113,36 @@ const add=button("New entry","add",()=>create());
 const mapButton=button("Toggle minimap","map",()=>{showMap=!showMap;size();},true);
 const source=button("Open campaign.ini","go-to-file",()=>send("source"),true);
 search.type="search";search.placeholder="Find a mission or event";search.setAttribute("aria-label",search.placeholder);
-header.append(el("i","codicon codicon-type-hierarchy"),title,stats,search,tools,add,source);
+let variableRevision=0,showVariables=false;
+const variables=variableView(
+  row=>api.postMessage({type:"variableSource",index:row.index,revision:variableRevision,version}),
+  id=>{changeView(false);select(id,true);},
+  (change,revision)=>api.postMessage({type:"variableEdit",change,revision,version})
+);
+const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView(false));
+const varsTab=button("Variables","symbol-variable",()=>changeView(true)),total=el("span","var-count");
+varsTab.append(total);tabs.append(graphTab,varsTab);
+header.append(title,stats,tabs,search,tools,add,source);
+function changeView(enabled:boolean) {
+  hover.hide();
+  showVariables=enabled;
+  variables.root.hidden=!enabled;area.hidden=search.hidden=tools.hidden=enabled;
+  add.hidden=enabled||locked;
+  header.classList.toggle("variables-active",enabled);
+  graphTab.setAttribute("aria-pressed",String(!enabled));
+  varsTab.setAttribute("aria-pressed",String(enabled));
+  if(!enabled)size();
+  else variables.reveal();
+  remember();
+}
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
 notice.setAttribute("role","status");status.setAttribute("role","status");
 tools.append(button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
   button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
 sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
-document.body.append(header,notice,area,menu);
+variables.root.hidden=true;
+document.body.append(header,notice,area,variables.root,menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -135,7 +158,7 @@ function checkValues() {
   return keys;
 }
 function remember() {
-  api.setState({map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({variables:showVariables,map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -144,7 +167,7 @@ function edit(action:GraphAction) {
   if (!locked) send("edit",selected,action);
 }
 function overview() {
-  if (!plan) return;
+  if (!plan || showVariables) return;
   box.setAttribute("x",String((stage.scrollLeft-sheet.offsetLeft)/zoom));
   box.setAttribute("y",String((stage.scrollTop-sheet.offsetTop)/zoom));
   box.setAttribute("width",String(stage.clientWidth/zoom));
@@ -302,6 +325,8 @@ function inspect() {
     outcome.onchange=()=>edit({kind:"RequiredResult",id:n.id,value:outcome.value});
     caption.append(outcome);props.append(caption);
   }
+  const refs=button("Variables in this entry","symbol-variable",()=>{changeView(true);variables.filter(n.id);});
+  refs.className="var-entry";props.append(refs);
   noteEditor(n);
   const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
   if (!n.required.length) before.append(el("p","","None"));
@@ -409,6 +434,10 @@ search.onkeydown=e=>{
   if (results.length) select(results[(results.findIndex(n=>n.id===selected)+1)%results.length].id,true);
 };
 document.addEventListener("keydown",e=>{
+  if(showVariables) {
+    if((e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();variables.search.focus();variables.search.select();}
+    return;
+  }
   if (!dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
 });
 stage.onscroll=overview;
@@ -438,6 +467,12 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  if(msg.type==="variableResult"){variables.result(msg);return;}
+  if(msg.type==="variables"&&msg.version===version) {
+    variableRevision=msg.revision;
+    total.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
+    return;
+  }
   if(msg.type==="previews") {
     if(msg.version===version) {previews=msg.previews;pages=msg.pages??{};dialog.stationery(msg.stationery??[]);loading=false;fillPreviews();}
     return;
@@ -461,7 +496,7 @@ window.addEventListener("message",e=>{
   }
   title.textContent=graph.title;title.title=graph.title;
   stats.textContent=locked ? "Read-only" : graph.entries.length+" entries";
-  add.hidden=locked;add.disabled=!graph.canAppend;
+  add.hidden=locked||showVariables;add.disabled=!graph.canAppend;
   add.title=graph.canAppend ? "New entry" : "Check NumberOfMissions and numbering first";
   notice.textContent=(dialog.open ? "" : msg.error) || graph.notice || (!graph.entries.length ? "No entries yet." : "");
   draw();inspect();highlight();
@@ -475,5 +510,6 @@ window.addEventListener("message",e=>{
     stage.scrollBy((next.x-prior.x)*zoom,(next.y-prior.y)*zoom);
   }
   overview();
+  if(first)changeView(saved?.variables??msg.previewVariables??false);
 });
 api.postMessage({type:"ready"});
