@@ -30,7 +30,7 @@ async function geometry(source:string,stock:StockAssets) {
 
 test("unresolved packed mesh stays invisible and its two-field fix uses the real owning prefab",async()=>{
   const requests:string[]=[];
-  const stock={read:async(kind,name,scope)=>{
+  const stock={read:async(kind,_name,scope)=>{
     if (kind==="MeshOwners") return [correct];
     if (kind==="MeshExists") return scope===correct;
     if (kind==="MeshGeometry") {
@@ -53,7 +53,7 @@ test("unresolved packed mesh stays invisible and its two-field fix uses the real
 
 test("primary mesh takes precedence over a valid alternate",async()=>{
   const requested=[];
-  const stock={read:async(kind,name,scope)=>{
+  const stock={read:async(_kind,_name,scope)=>{
     requested.push(scope);
     return {positions:Buffer.from(new Float32Array([0,0,0,1,0,0,0,1,0]).buffer).toString("base64"),uvs:Buffer.alloc(24).toString("base64")};
   }} as StockAssets;

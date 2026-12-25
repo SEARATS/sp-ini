@@ -149,6 +149,8 @@ export class ResourceRegistry {
   private verified=new Map<string,string>();
   private latest=new Map<string,string>();
   private predictions=new Map<string,Promise<unknown>>();
+  private verificationFailures=0;
+  get verification() {return {pending:this.queued.size,failed:this.verificationFailures};}
   private queued=new Map<string,()=>Promise<void>>();
   private active=0;
   private timer?:NodeJS.Timeout;
@@ -220,7 +222,7 @@ export class ResourceRegistry {
       while (!this.active && this.queued.size) {
         const [key,check]=this.queued.entries().next().value;
         this.queued.delete(key);
-        await check().catch(()=>{});
+        await check().catch(()=>{this.verificationFailures++;});
       }
     })().finally(()=>{this.checking=undefined;this.schedule();});
     await this.checking;

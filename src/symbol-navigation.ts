@@ -4,7 +4,7 @@ import { basename, posix } from "node:path";
 import { DocumentHighlightKind, ErrorCodes, Range, ResponseError, SymbolKind } from "vscode-languageserver/node";
 import type { Location, Position, SymbolInformation, TextDocumentEdit } from "vscode-languageserver";
 import { Catalog, uriKey, type CatalogFile as File, type IndexedRef as Ref } from "./catalog";
-import { isColliderBinding, isColliderDeclaration, parse, unitSection, type IniEntry } from "./ini";
+import { isColliderBinding, isColliderDeclaration, parse, unitKind, type IniEntry } from "./ini";
 import {missionLink,missionId} from "./campaign";
 import { domainFor, isMesh, reference, referenceContext, tokens } from "./references";
 import type { MeshFiles } from "./meshes";
@@ -89,7 +89,7 @@ export class SymbolNavigation {
   typeDefinitions(uri: string, pos: Position): Location[] {
     const doc = this.buffers.get(uriKey(uri))?.doc;
     const section = doc?.sections.findLast(s => s.line <= pos.line);
-    const key = unitSection.test(section?.name ?? "") ? "type" : /^(weapon|sensor|combat)system\d+$/i.test(section?.name ?? "") ? "systemname" : undefined;
+    const key = unitKind(section) ? "type" : /^(weapon|sensor|combat)system\d+$/i.test(section?.name ?? "") ? "systemname" : undefined;
     const entry = key && section.keys.find(k => k.name.toLowerCase() === key);
     if (!entry || (pos.line !== section.line && pos.line !== entry.line)) return [];
     return this.targets(entry, entry.value, referenceContext(doc, uri, this.live)).map(ref => ({

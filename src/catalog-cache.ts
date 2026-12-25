@@ -21,7 +21,7 @@ export class CatalogCache {
   misses=0;
   constructor(private directory?:string, private limit=16*1024*1024) {
     // Bump when the parsed INI representation changes.
-    if (directory) this.path=join(directory,"ini-docs-v1.gz");
+    if (directory) this.path=join(directory,"ini-docs-v2.gz");
   }
 
   async begin(paths:Set<string>) {
@@ -49,9 +49,12 @@ export class CatalogCache {
   }
 
   private changed?:Set<string>;
+  private lastFullCheck=Date.now();
   // Only trust unchanged paths after a full pass in this process.
   useChanges(paths?:Set<string>) {
-    this.changed=this.loaded && paths ? new Set([...paths].map(pathKey)) : undefined;
+    // Periodically reconcile on the next rebuild in case a watcher missed a change.
+    this.changed=this.loaded && paths && Date.now()-this.lastFullCheck<300_000 ? new Set([...paths].map(pathKey)) : undefined;
+    if (!this.changed) this.lastFullCheck=Date.now();
   }
 
   async read(full:string) {

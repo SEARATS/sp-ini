@@ -37,7 +37,7 @@ test("persistent documents survive restarts and replay in current source order a
   await rm(files[0]);
   assert.deepEqual(await build(),await buildCatalog(roots));
   assert.equal(cache.misses,1);
-  await writeFile(join(dir,"ini-docs-v1.gz"),"corrupt");
+  await writeFile(join(dir,"ini-docs-v2.gz"),"corrupt");
   cache=new CatalogCache(dir);
   assert.deepEqual(await build(),await buildCatalog(roots));
   assert.equal(cache.misses,1);

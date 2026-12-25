@@ -251,7 +251,7 @@ export function assembledEntity(scene: EntityScene, manager: LoadingManager, mes
   }
   for (const part of scene.parts) {
     nodes.set(part.id,partNode(part));
-    rows.set(part.id,{name:part.name,meshName:part.meshName,entityId:part.id,children:[],parts:[],
+    rows.set(part.id,{name:part.inactiveReason ? part.name+" (inactive)" : part.name,meshName:part.meshName,entityId:part.id,children:[],parts:[],
       colliderStyle:part.collider ? colliderColor(part) : undefined});
   }
   for (const part of scene.parts) {

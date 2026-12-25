@@ -21,6 +21,15 @@ test("indexes stock and mod definitions, including extensions and overlapping un
   await fs.writeFile(path.join(roots[2].dir, "nations.ini"), "[Nations]\nSouth_Africa=South Africa");
   const catalog = await buildCatalog(roots);
   const uri = "file:///missions/demo.ini";
+  const custom=parse("[Sides]\nSide1=Argentina|ARG\n[ArgentinaVessel1]\nType=shared");
+  assert.equal(exact(inspect(custom,uri,{line:3,character:6},catalog))[0].file.rel,"vessels/shared.ini");
+  for (const marker of ["//","#",";"]) {
+    const line="Uni  "+marker+" Disabled=2",pos={line:1,character:3};
+    const context=inspect(parse("[General]\n"+line),"file:///vessels/shared.ini",pos,catalog);
+    const items=completions(context,pos);
+    const edit=(Array.isArray(items)?items:items.items).find(item=>item.label==="UnitType").textEdit;
+    assert.equal(edit.newText+line.slice(edit.range.end.character),"UnitType=  "+marker+" Disabled=2");
+  }
   const mission = parse("[Taskforce1Vessel42]\r\nType=shared // comment\r\nType=missing");
   const lookup = (doc, line, character) => inspect(doc, uri, { line, character }, catalog);
   for (const [name,file] of [["South_Africa","nations.ini"],["Custom_Nation","layout.ini"]]) {

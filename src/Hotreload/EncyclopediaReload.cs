@@ -13,6 +13,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
     private string previewUnit = "";
     private float reloadAfter;
     private float retryUntil;
+    private bool reconcile;
 
     private readonly CompanionStatus status = new();
 
@@ -50,13 +51,20 @@ public sealed class EncyclopediaReload : MonoBehaviour
         }
         while (watcher.Errors.TryDequeue(out var error)) Debug.LogWarning($"[Hotreload] Watcher: {error}");
         var now = Time.realtimeSinceStartup;
+        bool received = watcher.TakeReconcile();
+        bool starting = !reconcile && pending.Count == 0;
+        reconcile |= received;
         while (watcher.Changes.TryDequeue(out var change))
         {
             pending[change.FullPath] = change.RelativePath;
-            reloadAfter = now + DebounceSeconds;
-            retryUntil = now + 3f;
+            received = true;
         }
-        if (pending.Count == 0 || now < reloadAfter || !Singleton<RenderPosition>.InstanceExists()
+        if (received)
+        {
+            if (starting) retryUntil = now + 3f;
+            reloadAfter = Math.Min(now + DebounceSeconds, retryUntil);
+        }
+        if ((!reconcile && pending.Count == 0) || now < reloadAfter || !Singleton<RenderPosition>.InstanceExists()
             || !Singleton<ResourceLoader>.InstanceExists() || !Singleton<LoadScreen>.InstanceExists()
             || Singleton<LoadScreen>.Instance.cameraObject.enabled) return;
         var render = Singleton<RenderPosition>.Instance;
@@ -70,6 +78,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
             status.Complete("failed", "File still locked. Save again to retry.");
             Debug.LogWarning("[Hotreload] File still locked. Save again to retry.");
             pending.Clear();
+            reconcile = false;
             return;
         }
         status.Begin(pending.Keys);
@@ -80,6 +89,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
         {
             Application.logMessageReceived -= status.Observe;
             pending.Clear();
+            reconcile = false;
         }
     }
 
@@ -87,7 +97,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
     {
         var changed = new HashSet<string>(pending.Values, StringComparer.OrdinalIgnoreCase);
         bool iniChanged = changed.Any(path => LocalModWatcher.HasExtension(path, ".ini"));
-        if (iniChanged)
+        if (reconcile || iniChanged)
         {
             IniHandler.invalidateModifierRegistry();
             IniHandler.invalidateCache();
@@ -106,6 +116,8 @@ public sealed class EncyclopediaReload : MonoBehaviour
         Singleton<ResourceLoader>.Instance.PurgeFileBackedResources(key =>
         {
             string path = ResourcePath(key);
+            if (reconcile && (LocalModWatcher.HasExtension(path, ".ini") || LocalModWatcher.HasExtension(path, ".obj")
+                || LocalModWatcher.HasExtension(path, ".mtl") || LocalModWatcher.IsImage(path))) return true;
             if (changed.Contains(path) || (objDependencyChanged && LocalModWatcher.HasExtension(path, ".obj"))) return true;
             if (!imageChanged || !LocalModWatcher.HasExtension(path, ".ini")) return false;
             var material = Utils.openIniFile("", path, logErrors: false);
@@ -113,7 +125,7 @@ public sealed class EncyclopediaReload : MonoBehaviour
                 && material.GetSectionKeyValues("Textures").Any(texture => changed.Contains(ResourcePath(texture.Value)));
         });
         SpawnTemplateCache.Remove(name);
-        if (changed.Any(path => path.StartsWith("language_", StringComparison.OrdinalIgnoreCase)
+        if (reconcile || changed.Any(path => path.StartsWith("language_", StringComparison.OrdinalIgnoreCase)
             && path.IndexOf("/aircraft_names/", StringComparison.OrdinalIgnoreCase) >= 0)) AircraftEditorCaches.RefreshNames();
         unit.ReloadUnit();
         var replacement = render.SelectedObject;
@@ -156,5 +168,6 @@ public sealed class EncyclopediaReload : MonoBehaviour
         mission = null;
         previewUnit = "";
         pending.Clear();
+        reconcile = false;
     }
 }

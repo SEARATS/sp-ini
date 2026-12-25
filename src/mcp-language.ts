@@ -1,3 +1,5 @@
+import {watch,type FSWatcher} from "node:fs";
+import {contentChange} from "./content-files";
 import {fork} from "node:child_process";
 import {realpath,stat,readFile} from "node:fs/promises";
 import * as path from "node:path";
@@ -38,7 +40,15 @@ export function languageSession(root:string) {
   void ready.catch(()=>{}); // Calls below await the original promise, including any startup error.
   // Opening buffers affects reference resolution. Serialize the whole open/request/close transaction.
   let tail=Promise.resolve();
-  let library:KitPart[];
+  let library:KitPart[],generation=1,dirty=false,watcher:FSWatcher;
+  // Pin pagination to the current list. Rebuild lazily at the next search,
+  // without making callers rescan for every document or every page.
+  try {
+    watcher=watch(root,{recursive:true,persistent:false},(kind,file)=>{
+      if (!file || contentChange(file,kind==="rename"?"create":"change")) dirty=true;
+    });
+    watcher.on("error",()=>{dirty=true;watcher.close();});
+  } catch { /* refresh_index remains available on unsupported filesystems. */ }
   let scan:{summary:string;issues:unknown[]};
   async function query(method:string,args:Record<string,any>,signal:AbortSignal) {
     signal.throwIfAborted();
@@ -53,10 +63,15 @@ export function languageSession(root:string) {
         signal.throwIfAborted();
         return scan;
       }
-      if (method==="seapower/rebuild") {
-        scan=undefined;
-        library=undefined;
-        return await send(method,{options,folders:[{uri,name:path.basename(root)}]});
+      if (method==="seapower/rebuild" || (method==="seapower/kitLibrary" && dirty && !args.offset)) {
+        dirty=false;
+        try {
+          const result=await send("seapower/rebuild",{options,folders:[{uri,name:path.basename(root)}]});
+          scan=undefined;
+          library=undefined;
+          generation++;
+          if (method==="seapower/rebuild") return result;
+        } catch(error) {dirty=true;throw error;}
       }
       if (method==="workspace/symbol") return await send(method,{query:args.query});
       if (method==="seapower/kitLibrary") {
@@ -108,6 +123,7 @@ export function languageSession(root:string) {
       tail=job.then(()=>{},()=>{});
       return job;
     },
-    close(){rpc.dispose();if (!child.killed) child.kill();}
+    get generation(){return generation;},
+    close(){watcher?.close();rpc.dispose();if (!child.killed) child.kill();}
   };
 }

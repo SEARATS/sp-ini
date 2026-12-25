@@ -99,6 +99,7 @@ class Materials {
     const hit=this.documents.get(file.uri);
     if (hit?.stamp===stamp) return hit.value as T;
     const value=await fs.readFile(file.full,"utf8").then(decode,()=>undefined);
+    if (value===undefined) return;
     if (this.documents.size>=96) this.documents.delete(this.documents.keys().next().value);
     this.documents.set(file.uri,{stamp,value});
     return value;
@@ -143,6 +144,7 @@ class Materials {
     const image=await (this.derived ? this.derived.resources.pixels(JSON.stringify(["pixels",file.uri,maxSize]),stamp,pixels,()=>{
       if (this.cache.get(key)?.stamp===stamp) this.cache.delete(key);
     }) : pixels()).catch(()=>undefined);
+    if (!image) return;
     if (this.cache.size >= 24) this.cache.delete(this.cache.keys().next().value);
     this.cache.set(key, {stamp,image});
     return image;

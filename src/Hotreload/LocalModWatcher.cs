@@ -9,6 +9,8 @@ internal sealed class LocalModWatcher : IDisposable
         { ".png", ".jpg", ".jpeg", ".dds", ".tga", ".bmp", ".gif", ".webp" };
 
     internal ConcurrentQueue<(string FullPath, string RelativePath)> Changes { get; } = new();
+    private int reconcile;
+    internal bool TakeReconcile() => Interlocked.Exchange(ref reconcile, 0) != 0;
     internal ConcurrentQueue<string> Errors { get; } = new();
     internal static bool IsImage(string path) => Images.Contains(Path.GetExtension(path));
     internal static bool HasExtension(string path, string extension) =>
@@ -25,13 +27,17 @@ internal sealed class LocalModWatcher : IDisposable
                 watcher = new FileSystemWatcher(root)
                 {
                     IncludeSubdirectories = true,
-                    NotifyFilter = NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
+                    NotifyFilter = NotifyFilters.DirectoryName | NotifyFilters.FileName | NotifyFilters.LastWrite | NotifyFilters.Size
                 };
                 watcher.Changed += Changed;
                 watcher.Created += Changed;
                 watcher.Deleted += Changed;
                 watcher.Renamed += (_, e) => { Queue(e.OldFullPath); Queue(e.FullPath); };
-                watcher.Error += (_, e) => Errors.Enqueue($"{root}: {e.GetException().Message}");
+                watcher.Error += (_, e) =>
+                {
+                    Errors.Enqueue($"{root}: {e.GetException().Message}");
+                    Interlocked.Exchange(ref reconcile, 1);
+                };
                 watcher.EnableRaisingEvents = true;
                 watchers.Add(watcher);
             }
@@ -41,11 +47,20 @@ internal sealed class LocalModWatcher : IDisposable
                 Errors.Enqueue($"{root}: {ex.Message}");
             }
 
-            void Changed(object sender, FileSystemEventArgs e) => Queue(e.FullPath);
-            void Queue(string path)
+            void Changed(object sender, FileSystemEventArgs e) => Queue(e.FullPath, e.ChangeType);
+            void Queue(string path, WatcherChangeTypes kind = WatcherChangeTypes.Renamed)
             {
+                // A directory move may have no per-file events. A deleted path
+                // cannot be statted. Include plain and version-suffixed folders.
+                if (kind != WatcherChangeTypes.Changed && Directory.Exists(path))
+                {
+                    Interlocked.Exchange(ref reconcile, 1);
+                    return;
+                }
                 if (HasExtension(path, ".ini") || (!iniOnly && (HasExtension(path, ".obj") || HasExtension(path, ".mtl") || IsImage(path))))
                     Changes.Enqueue((path, Path.GetRelativePath(root, path).Replace('\\', '/')));
+                else if (kind == WatcherChangeTypes.Deleted && (!Path.HasExtension(path) || char.IsDigit(Path.GetExtension(path)[1])))
+                    Interlocked.Exchange(ref reconcile, 1);
             }
         }
     }

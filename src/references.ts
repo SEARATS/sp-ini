@@ -1,9 +1,9 @@
 import { posix as path } from "node:path";
-import { field, isColliderBinding, isColliderDeclaration, tokens, unitSection } from "./ini";
+import { field, isColliderBinding, isColliderDeclaration, tokens, unitKind } from "./ini";
 import {campaignFolder,campaignPath,missionId,missionLink} from "./campaign";
 import { family, normalize, submodelNames, uriKey, type IndexedRef } from "./catalog";
 
-const explicitFile = /\.(?:ini|png|jpe?g|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|xaml|json|txt)$/i;
+const explicitFile = /\.(?:ini|png|jpe?g|webp|gif|bmp|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|xaml|json|txt)$/i;
 const unitDirs = { aircraft: "aircraft", helicopter: "aircraft", vessel: "vessels", submarine: "vessels", landunit: "land_units", biologic: "biologic" };
 
 export function materialFolder(section,models) {
@@ -77,10 +77,10 @@ function domainFor(section, key) {
   if (/^ammunition\d*$/i.test(key)) return "ammunition";
   if (/^animationfile_?\d+$/i.test(key)) return "animations";
   if (/^opticalview$/i.test(name) && /^(views|default|defaultview)$/i.test(key)) return "optical_views";
-  const unit = unitSection.exec(name);
+  const unit = unitKind(section);
   if (unit && /^(variantreference|squadronreference)$/i.test(key)) {
     const id = section.keys.find(k => /^type$/i.test(k.name))?.value.toLowerCase();
-    if (id) return unitDirs[unit[1].toLowerCase()] + "/" + id + (/^variant/i.test(key) ? "_variants" : "_squadrons");
+    if (id) return unitDirs[unit] + "/" + id + (/^variant/i.test(key) ? "_variants" : "_squadrons");
   }
 }
 
@@ -127,8 +127,8 @@ function reference(entry, token, ctx) {
       || /^(box|sphere)$/i.test(token))) return {refs:[]};
     return {refs:ctx.locals.get(value) ?? ctx.inheritedColliders.filter(r=>r.name.toLowerCase()===value)};
   }
-  const unit = unitSection.exec(entry.section?.name || "");
-  if (unit && /^type$/i.test(key)) return { refs: (ctx.catalog.units.get(value) || []).filter(ref => ref.kinds.includes(unit[1].toLowerCase())) };
+  const unit = unitKind(entry.section);
+  if (unit && /^type$/i.test(key)) return { refs: (ctx.catalog.units.get(value) || []).filter(ref => ref.kinds.includes(unit)) };
   const modelRoot = /^(resourcesroot|rootmesh)$/i.test(key);
   if (modelRoot && entry.value?.split(",").slice(1).some(flag=>flag.trim()===token)) return {refs:[]};
   const material = /^(resourcesmaterial|material)$/i.test(key);

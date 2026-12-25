@@ -62,5 +62,6 @@ test("card loading finishes both mesh and paint without waiting for other cards"
   await new Promise(resolve=>setImmediate(resolve));
   assert.equal(queue.images.get("slow"),"delayed geometry");
   assert.equal(queue.painted.get("slow"),false);
+  assert.match(queue.paintErrors.get("slow"),/missing texture/);
   assert.equal(queue.painting,"");
 });

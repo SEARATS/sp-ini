@@ -1,4 +1,4 @@
-import {imageKey} from "./event-xml";
+import {imageKey,raster} from "./event-xml";
 
 // Interpret a small, inert subset of campaign XAML. Nothing from the document
 // becomes HTML, a URL, an event handler, a style sheet or an executable binding.
@@ -48,7 +48,7 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
   }
   const width=dimension("Width",1000),height=dimension("Height",1200);
   function imageURL(source:string) {
-    const key=imageKey(source),url=images.get(key.toLowerCase().replace(/\.(png|jpe?g|webp|gif|bmp)$/,""));
+    const key=imageKey(source),url=images.get(key.toLowerCase().replace(raster,""));
     if (!url) missing.add(key);
     return url;
   }

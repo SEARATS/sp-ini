@@ -138,9 +138,9 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   const web=panel.webview;
   const pictures=scenarioImages(doc,web,request);
   web.options={enableScripts:true,localResourceRoots:[dist]};
-  const refresh=async(error="",focus?:string)=>{
+  const refresh=async(error="",focus?:string,applied=false)=>{
     const locked=await campaignReadOnly(doc);
-    await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus});
+    await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus,applied});
   };
   let applying=false;
   const update=vscode.workspace.onDidChangeTextDocument(e=>{
@@ -180,7 +180,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       } else if(msg.type==="edit") {
         applying=true;
         await apply(doc,msg.version,msg.changes);
-        await refresh("",msg.focus);
+        await refresh("",msg.focus,true);
       }
     } catch(e) {await refresh(e.message);}
     finally {applying=false;}
