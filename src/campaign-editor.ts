@@ -54,20 +54,21 @@ export async function applyVariableEdit(document:vscode.TextDocument,scan:Variab
   }
   const checked=new Set<string>();
   for(const source of scan.sources) {
-    if(checked.has(source.uri)||(!changed.has(source.uri)&&action.kind!=="rename"&&!action.all))continue;
+    if(checked.has(source.uri)||(!changed.has(source.uri)&&action.kind==="default"&&!action.all))continue;
     if(!current())stale();
     checked.add(source.uri);
     const uri=vscode.Uri.parse(source.uri);
     const doc=opened.get(source.uri)??vscode.workspace.textDocuments.find(d=>d.uri.toString()===uri.toString());
     if(doc&&!versions.has(doc))versions.set(doc,doc.version);
     const text=doc?.getText()??Buffer.from(await vscode.workspace.fs.readFile(uri)).toString("utf8").replace(/^\uFEFF/,"");
-    const fresh=/\.x(?:a)?ml$/i.test(source.file)?{uses:pageVariables(text),partial:false}:
+    const fresh:Pick<VariableFile,"uses"|"partial"|"insertion">=/\.x(?:a)?ml$/i.test(source.file)?{uses:pageVariables(text),partial:false}:
       variableUses(parse(text),source.uri===document.uri.toString());
     if(!!source.partial!==!!fresh.partial||JSON.stringify(source.uses)!==JSON.stringify(fresh.uses))stale();
+    if(action.kind==="create"&&changed.has(source.uri)&&JSON.stringify(source.insertion)!==JSON.stringify(fresh.insertion))stale();
   }
   for(const {uri,position:{line,start,width},text,insert} of changes) {
     const doc=opened.get(uri),eol=doc.eol===vscode.EndOfLine.CRLF?"\r\n":"\n";
-    edit.replace(doc.uri,new vscode.Range(line,start,line,start+width),insert?eol+"Default="+text:text);
+    edit.replace(doc.uri,new vscode.Range(line,start,line,start+width),insert?eol+"Default="+text:text.replaceAll("\n",eol));
   }
   if(!current()||[...versions].some(([doc,version])=>doc.isClosed||doc.version!==version))stale();
   if(!await vscode.workspace.applyEdit(edit))throw Error("VS Code could not apply the variable changes.");
@@ -177,7 +178,8 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           busy=true;
           try {
             const selected=scan.locations[change.index];
-            if(!selected)throw Error("Variable no longer available.");
+            if(!selected&&change.kind!=="create")throw Error("Variable no longer available.");
+            if(change.kind==="create"&&graphData(parse(document.getText())).notice)throw Error("Resolve the campaign warnings before adding variables.");
             const groups=new Map(context.workspaceState.get<[string,string][]>(groupsKey,[]));
             if(change.kind==="group") {
               const group=change.value.trim();

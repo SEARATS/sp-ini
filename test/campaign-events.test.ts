@@ -118,3 +118,34 @@ Name=Flag`;
   scan.report.missing.push("missing.ini");
   assert.throws(()=>variableChanges(scan,{kind:"rename",index,value:"New"}),/incomplete/);
 });
+
+test("add a campaign variable only to selected mission files, including shared and empty missions",async()=>{
+  const campaign=parse([
+    "[TaskForceMode]","PortsFile=ports.ini","[Mission1]","Type=FreeEvent","FilePath_en=note.xml",
+    ...["a.ini","b.ini","a.ini","c.ini","absent.ini"].map((file,i)=>"[Mission"+(i+2)+"]\nType=Mission\nMissionFile="+file)
+  ].join("\n"));
+  const source={"a.ini":"[CampaignVariables]\nFlag=True ; keep\n\n[Trigger1]\nName=Intro",
+    "b.ini":"[General]\nTitle=B\n","c.ini":"[CampaignVariables]\n","ports.ini":"[Ports]"};
+  const scan=await variableReport({file:"campaign.ini",uri,...variableUses(campaign,true)},variableLinks(campaign),
+    Object.entries(source).map(([file,text])=>({file,uri:file,...variableUses(parse(text))})),
+    [["note.xml","note.xml"]],async()=>"<Page/>",()=>false);
+  assert.deepEqual(scan.report.missions.map(m=>m.entries),[[2,4],[3],[5],[6]]);
+  const create={kind:"create" as const,name:"UK_Supply",value:"3",missions:[0,1,0]};
+  const edits=variableChanges(scan,create);
+  assert.deepEqual(edits.map(e=>e.file),["a.ini","b.ini"]);
+  for(const {file,position:p,text} of edits) {
+    const lines=source[file].split("\n");
+    assert.equal(p.start,lines[p.line].length);
+    lines[p.line]+=text;
+    source[file]=lines.join("\n");
+  }
+  assert.equal(source["a.ini"],"[CampaignVariables]\nFlag=True ; keep\nUK_Supply=3\n\n[Trigger1]\nName=Intro");
+  assert.equal(source["b.ini"],"[General]\nTitle=B\n\n[CampaignVariables]\nUK_Supply=3\n");
+  assert.throws(()=>variableChanges(scan,{...create,name:"flag"}),/already/);
+  assert.throws(()=>variableChanges(scan,{...create,missions:[0,3]}),/available/);
+  assert.throws(()=>variableChanges(scan,{...create,missions:[]}),/at least one/);
+  assert.throws(()=>variableChanges(scan,{...create,value:"1\nFlag=False"}),/single-line/);
+  const extend={...create,index:0,name:"Flag",value:"False"};
+  assert.throws(()=>variableChanges(scan,extend),/already defined/);
+  assert.equal(variableChanges(scan,{...extend,missions:[2]})[0].text,"\nFlag=False");
+});

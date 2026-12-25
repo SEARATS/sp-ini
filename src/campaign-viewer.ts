@@ -122,12 +122,13 @@ const variables=variableView(
 const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView(false));
 const varsTab=button("Variables","symbol-variable",()=>changeView(true)),total=el("span","var-count");
 varsTab.append(total);tabs.append(graphTab,varsTab);
-header.append(title,stats,tabs,search,tools,add,source);
+header.append(title,stats,tabs,search,tools,add,variables.addButton,source);
 function changeView(enabled:boolean) {
   hover.hide();
   showVariables=enabled;
   variables.root.hidden=!enabled;area.hidden=search.hidden=tools.hidden=enabled;
   add.hidden=enabled||locked;
+  variables.addButton.hidden=!enabled;
   header.classList.toggle("variables-active",enabled);
   graphTab.setAttribute("aria-pressed",String(!enabled));
   varsTab.setAttribute("aria-pressed",String(enabled));
