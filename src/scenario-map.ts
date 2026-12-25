@@ -1,3 +1,4 @@
+import {TacticalIcons,affiliation,iconKey,drawArrow,drawRegion,drawLine,symbolKind,symbolColor,duplicateAnchor} from "./scenario-symbols";
 import {coastline,Projection} from "./scenario-geography";
 import {get,wrap,format,position,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
 import type {IniSection} from "./ini";
@@ -8,11 +9,13 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
   const result:Mark[]=[];
   for(const section of doc.sections) {
     const loc=unitPattern.test(section.name)&&placement(section,origin);
+    const alias=duplicateAnchor(section);
     if(loc) result.push({...loc.point,section,key:loc.entry.name,unit:true,label:labelFor(section)});
     for(const {name:key,value} of section.keys) {
       if(/^(?:Action_Unit)?Waypoints$/i.test(key) && !/^PatrolZone/i.test(section.name)) {
         for(const {index,point} of route(value,origin)) if(point) result.push({...point,index,section,key});
       } else if(/^GeoPoint\d*$|^Center$|_PositionNM$/i.test(key)) {
+        if(alias&&/^geopoint$/i.test(key))continue;
         if(/_PositionNM$/i.test(key)&&get(section,key.replace(/PositionNM$/i,"PositionRelativeTo")))continue;
         const p=position(value.replace(/^geo,/i,""),origin,/_PositionNM$/i.test(key)&&!/^geo,/i.test(value));
         if(p) result.push({...p,section,key,label:labelFor(section)});
@@ -22,11 +25,12 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
   return result;
 }
 export class Chart extends Projection {
-  private labels:{mark:Mark;left:number;right:number;top:number}[]=[];
+  readonly icons=new TacticalIcons();
+  private labels:{mark:Mark;left:number;right:number;top:number;bottom:number}[]=[];
   labelAt(x:number,y:number) {
-    return this.labels.find(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.top+19)?.mark;
+    return this.labels.find(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.bottom)?.mark;
   }
-  draw(points:Mark[],selected:string,player:string,enemy:string,labels:boolean,origin?:Point,areas=true) {
+  draw(points:Mark[],selected:string,player:string,enemy:string,labels:boolean,origin?:Point,areas=true,classification?:(s:IniSection)=>string) {
     const canvas=this.canvas,{width:w,height:h,zoom}=this,ratio=window.devicePixelRatio;
     if(canvas.width!==Math.round(w*ratio)) canvas.width=Math.round(w*ratio);
     if(canvas.height!==Math.round(h*ratio)) canvas.height=Math.round(h*ratio);
@@ -42,10 +46,8 @@ export class Chart extends Projection {
       const b=(top-y)*dy;c.moveTo(0,b);c.lineTo(w,b);if(Math.abs(y)<=90)c.fillText(format(y)+"°",5,b-4);
     }
     c.stroke();
-    const color=(s:IniSection)=>{
-      const side=unitPattern.exec(s.name)?.[1]??get(s,"Side")??get(s,"Taskforce");
-      return side===player?"#67c4ff":side===enemy||side==="Hostile"?"#ff887f":side?"#79ddbd":"#e1ba74";
-    };
+    const side=(s:IniSection)=>affiliation(s,player,enemy);
+    const color=(s:IniSection)=>symbolColor(s,side(s));
     const paths=new Map<IniSection,Mark[]>();
     for(const m of points) {
       if(!paths.has(m.section)) paths.set(m.section,[]);
@@ -64,7 +66,14 @@ export class Chart extends Projection {
       for(const key of new Set(group.filter(m=>m.index!==undefined).map(m=>m.key)))
         poly(group.filter(m=>m.unit||m.key===key));
       const corners=group.filter(m=>/^GeoPoint\d+$/i.test(m.key));
-      if(corners.length) poly(corners,corners.length>=3);
+      const kind=symbolKind(s);
+      if(kind==="line") {
+        const path=corners.sort((a,b)=>Number(a.key.slice(8))-Number(b.key.slice(8)));
+        const curve=position(get(s,"CurvePoint1"));
+        drawLine(c,s,path.map(p=>this.project(p)),symbolColor(s,side(s),true),curve&&this.project(curve));
+        continue;
+      }
+      if(corners.length&&!kind) poly(corners,corners.length>=3);
       for(const m of group) {
         if(active && areas && m.unit && get(s,"RandomSpawnRange")) {
           const raw=get(s,"RandomSpawnCenter");
@@ -80,6 +89,13 @@ export class Chart extends Projection {
           }
         }
         if(m.index!==undefined || m.unit) continue;
+        if(kind) {
+          const {x,y}=this.project(m);
+          if(["circle","rectangle","oval"].includes(kind)) {
+            c.save();c.translate(x,y);drawRegion(c,s,kind,zoom,side(s));c.restore();
+          }
+          continue;
+        }
         if(/^center$/i.test(m.key)&&get(s,"AreaPoints")) {
           const offsets=get(s,"AreaPoints").split("|").map(v=>position(v)).filter(Boolean);
           poly(offsets.map(p=>({lat:p.lat+m.lat,lon:p.lon+m.lon})),true);
@@ -96,35 +112,39 @@ export class Chart extends Projection {
     }
     c.setLineDash([]);
     this.labels=[];
-    const occupied=points.map(p=>{const {x,y}=this.project(p);return [x-9,x+9,y-9];});
+    const occupied=points.map(p=>{const {x,y}=this.project(p);return [x-9,x+9,y-9,y+9];});
     const priority=(m:Mark)=>Number(m.section.name===selected)*2+Number(!!m.unit);
     const ordered=points.slice().sort((a,b)=>priority(b)-priority(a));
     const named=new Set<IniSection>();
     for(const m of ordered) {
       const {x,y}=this.project(m),active=m.section.name===selected;
       if(!m.label || named.has(m.section) || (!labels&&!active) || x<0 || x>w || y<0 || y>h) continue;
-      c.font=(active?"bold ":"")+"12px Segoe UI, sans-serif";
-      const size=c.measureText(m.label).width+10;
+      const kind=symbolKind(m.section);
+      // Uncaptioned arrows and icons are already identified by their shape.
+      if(kind&&kind!=="label"&&!active&&(m.label===m.section.name||kind==="threatarrow"&&m.label.startsWith("Threat arrow · ")))continue;
+      const font=kind==="label"?Math.min(24,Math.max(10,Number(get(m.section,"FontSize"))||14)):12;
+      c.font=(active?"bold ":"")+font+"px "+(/^handwritten$/i.test(get(m.section,"Font"))?"Segoe Print, cursive":"Segoe UI, sans-serif");
+      const size=c.measureText(m.label).width+10,height=font+7;
       // Try either side of the marker, then fan out with a short leader in a convoy.
       const offsets=active||m.unit?[0,-22,22,-44,44,-66,66]:[0,-22,22];
       for(const offset of offsets) {
-        const t=y+offset-10;
-        if(t<2||t+21>h)continue;
+        const t=y+offset-Math.ceil(height/2);
+        if(t<2||t+height+2>h)continue;
         const positions=[x+15,x-size-15];
         if(offset)positions.push(x-size/2);
         const l=positions.find(l=>l>=2&&l+size<=w-2&&
-          !occupied.some(([a,b,d])=>a<l+size+2 && l<b+2 && Math.abs(d-t)<21));
+          !occupied.some(([a,b,d,e])=>a<l+size+2 && l<b+2 && t<e+2 && t+height+2>d));
         if(l===undefined)continue;
         named.add(m.section);
-        occupied.push([l,l+size,t]);
-        this.labels.push({mark:m,left:l,right:l+size,top:t});
+        occupied.push([l,l+size,t,t+height]);
+        this.labels.push({mark:m,left:l,right:l+size,top:t,bottom:t+height});
         const ink=active?"#ffffff":color(m.section);
         if(offset) {
-          c.beginPath();c.moveTo(x,y);c.lineTo(Math.max(l,Math.min(x,l+size)),t+10);
+          c.beginPath();c.moveTo(x,y);c.lineTo(Math.max(l,Math.min(x,l+size)),t+height/2);
           c.strokeStyle=ink+"a0";c.lineWidth=1;c.stroke();
         }
-        c.fillStyle="#071421db";c.fillRect(l,t,size,19);
-        c.fillStyle=ink;c.fillText(m.label,l+5,t+14);
+        c.fillStyle="#071421db";c.fillRect(l,t,size,height);
+        c.fillStyle=ink;c.fillText(m.label,l+5,t+font+2);
         break;
       }
     }
@@ -132,14 +152,28 @@ export class Chart extends Projection {
       const {x,y}=this.project(m),active=m.section.name===selected;
       c.save();c.translate(x,y);c.lineWidth=1.5;
       if(active&&m.index===undefined) {c.strokeStyle="#fff";c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.stroke();}
-      c.strokeStyle="#091724";c.fillStyle=color(m.section);c.beginPath();
-      if(m.unit) {
-        c.rotate((Number(get(m.section,"Heading"))||0)*Math.PI/180);
-        c.moveTo(0,-10);c.lineTo(7,7);c.lineTo(0,4);c.lineTo(-7,7);c.closePath();
-      } else if(m.index!==undefined) c.arc(0,0,active?5:3,0,Math.PI*2);
-      else c.rect(-5,-5,10,10);
-      c.fill();c.stroke();c.restore();
+      const ink=color(m.section),kind=symbolKind(m.section);
+      c.setLineDash([]);c.strokeStyle="#091724";c.fillStyle=ink;
+      if(m.unit||kind==="uniticon") {
+        const heading=Number(get(m.section,"Heading"));
+        if(m.unit&&Number.isFinite(heading)) {
+          c.save();c.rotate(heading*Math.PI/180);
+          c.strokeStyle=ink;c.beginPath();c.moveTo(0,-9);c.lineTo(0,-19);c.stroke();c.restore();
+        }
+        c.fillStyle="#091724dc";c.beginPath();c.arc(0,0,10,0,Math.PI*2);c.fill();
+        this.icons.draw(c,iconKey(m.section,side(m.section),classification?.(m.section)),ink,m.unit?21:25);
+      } else if(kind==="threatarrow")drawArrow(c,get(m.section,"Bearing"),ink);
+      else {
+        c.beginPath();
+        if(m.index!==undefined)c.arc(0,0,active?5:3,0,Math.PI*2);
+        else if(kind==="label"||kind==="line")c.arc(0,0,active?4:2,0,Math.PI*2);
+        else if(kind)c.arc(0,0,4,0,Math.PI*2);
+        else c.rect(-5,-5,10,10);
+        c.fill();c.stroke();
+      }
+      c.restore();
     }
+    c.font="12px Segoe UI, sans-serif";
     const nm=10**Math.floor(Math.log10(120/zoom)),length=nm*zoom;
     c.fillStyle="#c1d2da";c.fillRect(14,h-15,length,2);c.fillText(format(nm)+" nm",14,h-21);
   }
