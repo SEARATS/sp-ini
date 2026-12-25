@@ -7,7 +7,7 @@ import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscod
 import { family, normalize, submodelNames } from "./catalog";
 import { misplacedKey, placementCode } from "./section-placement";
 import {deckZoneTypes} from "./entity-model";
-import { directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
+import { field, directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
 import { materialProperties } from "./material-properties";
 import { detachedMounts, submodelOrder } from "./submodel-order";
 import { countDiagnostics } from "./count-diagnostics";
@@ -110,6 +110,12 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
       deckZoneTypes.filter(t=>!used.has(t.toLowerCase())).map(name=>({name,detail:"Secondary deck zone type"})));
   }
   if(group==="mission") {
+    if(key==="loadoutvariant"&&(kind==="aircraft"||kind==="helicopter")) {
+      const type=field(section,"type")?.value;
+      const loads=catalog.loadouts.choices(type);
+      if(loads.length)return result(CompletionItemKind.EnumMember,start,end,
+        loads.map(name=>({name,detail:type+" loadout"})));
+    }
     const suggestions=scenarioSuggestions(doc,section,key);
     if(suggestions.length) {
       const list=/_unittype$/i.test(key);
@@ -279,6 +285,10 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
       else if (count > 2147483647) report("count-overflow", DiagnosticSeverity.Error, key.name + " exceeds the largest integer Sea Power can read (2147483647).");
     }
     const kind = unitKind(key.section);
+    if (group==="mission" && (kind==="aircraft"||kind==="helicopter") && /^loadoutvariant$/i.test(key.name) && !key.repeated) {
+      const invalid=catalog?.loadouts.invalid(key.section,key.value);
+      if(invalid)report("mission-loadout",DiagnosticSeverity.Warning,invalid.type+" does not list '"+key.value+"' in AvailableLoadouts.");
+    }
     if (group==="mission" && kind && /^recoverypoint$/i.test(key.name) && key.value &&
         !doc.modifiers.length && doc.sections.some(s=>/^GameplayAnchors$/i.test(s.name)) &&
         !recoveryPoints(doc,key.section).some(anchor=>anchor.name.toLowerCase()===key.value.toLowerCase()))

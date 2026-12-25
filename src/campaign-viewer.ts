@@ -119,6 +119,79 @@ const variables=variableView(
   id=>{changeView(false);select(id,true);},
   (change,revision)=>api.postMessage({type:"variableEdit",change,revision,version})
 );
+type Finding={
+  id:number;message:string;code:string;severity:number;
+  targets:{index:number;line:number;file:string;label:string}[];
+};
+const findings=new Map<number,Finding[]>(),problems=el("details"),problemCount=el("span","var-count");
+const showProblems=button("Problems","issues",()=>{
+  select();
+  panel.classList.add("open");
+  problems.open=true;
+  panel.scrollTop=0;
+  problems.querySelector("summary")?.focus();
+});
+showProblems.append(problemCount);
+showProblems.hidden=true;
+
+function badge(id:number,meta:Element) {
+  meta.querySelector(".problem-count")?.remove();
+  const items=findings.get(id);
+  if(!items)return;
+  const severity=Math.min(...items.map(i=>i.severity));
+  const span=el("span","problem-count severity-"+severity);
+  span.append(el("span","codicon codicon-"+(severity===1?"error":severity===2?"warning":"info")),String(items.length));
+  span.title=[...new Set(items.map(i=>i.message))].join("\n");
+  span.setAttribute("aria-label",items.length+" problems");
+  meta.append(span);
+}
+
+function listProblems() {
+  const items=selected?findings.get(selected):[...findings.values()].flat();
+  problems.replaceChildren();
+  problems.hidden=!items?.length;
+  if(problems.hidden)return;
+  problems.append(el("summary","","Problems ("+items.length+")"));
+  if(!selected) {
+    for(const id of findings.keys()) {
+      const row=nav(id);
+      badge(id,row);
+      problems.append(row);
+    }
+    return;
+  }
+  const groups=new Map<string,Finding[]>();
+  for(const item of items) {
+    if(!groups.has(item.message))groups.set(item.message,[]);
+    groups.get(item.message).push(item);
+  }
+  for(const [message,group] of groups) {
+    const row=el("section","problem");
+    const text=el("p","severity-"+group[0].severity,message);
+    text.title=group[0].code;
+    row.append(text);
+    for(const {targets} of group)for(const t of targets) {
+      const title=t.file+":"+(t.line+1);
+      const link=button(t.label?t.label+" · "+title:group.length>1?"Line "+(t.line+1):title,"",()=>
+        api.postMessage({type:"problemSource",index:t.index,revision:variableRevision,version}));
+      link.className="filename";link.title=title;
+      row.append(link);
+    }
+    problems.append(row);
+  }
+}
+function updateProblems(items:Finding[]) {
+  findings.clear();
+  for(const item of items) {
+    if(!findings.has(item.id))findings.set(item.id,[]);
+    findings.get(item.id).push(item);
+  }
+  showProblems.hidden=!items.length;
+  problemCount.textContent=String(items.length);
+  for(const [id,b] of cards)badge(id,b.querySelector(".meta"));
+  listProblems();
+}
+
 const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView(false));
 const varsTab=button("Variables","symbol-variable",()=>changeView(true)),total=el("span","var-count");
 varsTab.append(total);tabs.append(graphTab,varsTab);
@@ -138,7 +211,7 @@ function changeView(enabled:boolean) {
 }
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
 notice.setAttribute("role","status");status.setAttribute("role","status");
-tools.append(button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
+tools.append(showProblems,button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
   button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
 sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
@@ -282,7 +355,9 @@ function inspect() {
   panel.classList.toggle("open",!!n);
   const head=el("div","bar");
   head.append(el("span","",n ? "[Mission"+n.id+"]" : "Campaign"));
-  panel.append(head);
+  panel.append(head,problems);
+  problems.open=true;
+  listProblems();
   if (!n) {
     const branch=group("Branch points"),joins=group("Joins");
     for (const item of graph.entries) {
@@ -401,6 +476,7 @@ function draw() {
     if (n.unlocked) meta.append(el("i","codicon codicon-unlock"));
     if (n.conditions.length) meta.append(el("i","codicon codicon-filter"));
     if (n.warnings.length) meta.append(el("i","warning codicon codicon-warning"));
+    badge(n.id,meta);
     b.append(meta,el("span","name",n.name),...details.get(n.id));
     if(showPreview(n))b.append(preview(el("span","thumbnail"),n));
     bindEntry(b,n);
@@ -471,6 +547,7 @@ window.addEventListener("message",e=>{
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
+    updateProblems(msg.problems??[]);
     total.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
     return;
   }
@@ -487,6 +564,7 @@ window.addEventListener("message",e=>{
     if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);
   }
   pages={};
+  updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
   if (first) {
@@ -511,6 +589,6 @@ window.addEventListener("message",e=>{
     stage.scrollBy((next.x-prior.x)*zoom,(next.y-prior.y)*zoom);
   }
   overview();
-  if(first)changeView(saved?.variables??msg.previewVariables??false);
+  if(first)changeView(saved?.variables??false);
 });
 api.postMessage({type:"ready"});

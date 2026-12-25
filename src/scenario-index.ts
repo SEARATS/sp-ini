@@ -36,7 +36,8 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
       if(label&&label!==title)variants[key]=label;
     }
     const blur=file.source==="Vanilla"&&file.rel?pictures.get(normalize(file.rel)):undefined;
-    return {name,kinds,title,classification,variants,blur,flightDeck};
+    const loadouts=catalog.loadouts.choices(id);
+    return {name,kinds,title,classification,variants,blur,flightDeck,...loadouts.length?{loadouts}:{}};
   });
 }
 

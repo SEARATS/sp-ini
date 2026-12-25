@@ -1,4 +1,5 @@
 import {TerrainReader} from "./scenario-dem";
+import {campaignProblems} from "./campaign-problems";
 import {variableUses,type VariableFile} from "./campaign-variables";
 import type {CampaignRequest} from "./campaign-events";
 import {campaignEventFiles,campaignPreviews,unitInfo} from "./scenario-index";
@@ -66,7 +67,7 @@ import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
 import {campaignStarter,missionLink} from "./campaign";
-import { completions, documentLinks, exact, inspect, location, source, symbols } from "./features";
+import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
 import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
 import {formValues,type FormValueRequest} from "./ini-form-values";
 import {formSuggestions} from "./ini-form";
@@ -81,9 +82,10 @@ const stock = new StockAssets();
 connection.onShutdown(async () => {stock.close();await catalogCache?.save();});
 process.on('exit', () => stock.close());
 const meshes = new MeshFiles(uri => openModels.get(uriKey(uri)));
-const materials = new Materials(uri => {
+function openIni(uri:string) {
   for (const [key, doc] of parsed) if (uriKey(key) === uriKey(uri)) return doc;
-},stock);
+}
+const materials = new Materials(openIni,stock);
 let catalog = new Catalog(), options, folders;
 let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
@@ -131,9 +133,19 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],page
   await building;
   const index=catalog,cancelled=()=>token.isCancellationRequested||index!==catalog;
   const variableFiles:VariableFile[]=[];
+  const loaded=new Map<string,ReturnType<typeof parse>>();
   const missions=await campaignPreviews(index,uri,files,file=>materials.readIni(file),cancelled,
-    (file,uri,doc)=>variableFiles.push({file,uri,...variableUses(doc)}));
-  return {missions,variableFiles,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
+    (file,uri,doc)=>{
+      loaded.set(uri,doc);
+      variableFiles.push({file,uri,...variableUses(doc)});
+    });
+  const file=index.filesByUri.get(uriKey(uri));
+  const campaign=openIni(uri)??(file&&await materials.readIni(file));
+  const checked=indexes.checked;
+  const problems=campaign&&!cancelled()&&(!file||!indexes.excludes(file.full))?
+    await campaignProblems(campaign,uri,checked,async f=>loaded.get(f.uri)??materials.readIni(f),
+      (doc,src)=>diagnostics(doc,checked,src,missing,index,options.exportPrecision),cancelled):[];
+  return {missions,variableFiles,problems,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
 });
 let terrain:TerrainReader;
 connection.onRequest("seapower/scenarioTerrain",async grid=>{
@@ -746,6 +758,15 @@ documents.onDidOpen(({document}) => {
   void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
 documents.onDidSave(({document}) => scanned.delete(uriKey(document.uri)));
+// Unsaved mission edits can change the outcome of an open campaign.
+function refreshCampaigns(changed:string) {
+  if(!changed.startsWith("file:"))return;
+  const filename=path.basename(fileURLToPath(changed)).toLowerCase();
+  for(const [uri,doc] of parsed) {
+    if(uri!==changed&&/\/campaign\.ini$/i.test(uri)&&doc.entries.some(k=>
+        /^missionfile$/i.test(k.name)&&path.posix.basename(normalize(k.value))===filename))void publish(uri);
+  }
+}
 function refreshObjUsers(key:string) {
   for (const [uri,doc] of parsed) {
     const models=doc.sections.find(s=>/^models$/i.test(s.name));
@@ -764,6 +785,7 @@ documents.onDidChangeContent(({ document }) => {
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
+  refreshCampaigns(document.uri);
   invalidateNavigation();
   publish(document.uri);
 });
@@ -776,6 +798,7 @@ documents.onDidClose(({ document }) => {
     return;
   }
   parsed.delete(document.uri);
+  refreshCampaigns(document.uri);
   invalidateNavigation();
   connection.sendDiagnostics({ uri: document.uri, diagnostics: scanned.get(uriKey(document.uri))?.diagnostics || [] });
 });
