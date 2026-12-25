@@ -140,6 +140,8 @@ UnlockByVariableAND=Missing,IsTrue`;
   graphIssues.sort((a,b)=>a.issue.range.start.line-b.issue.range.start.line);
   assert.deepEqual(graphIssues.map(p=>[p.id,p.issue.code,p.issue.range.start.line]),
     [[2,"count-too-large",3],[1,"campaign-duplicate",8],[2,"campaign-unreachable",16]]);
+  assert.equal(graphIssues[0].issue.severity,Severity.Hint);
+  assert.equal(graphIssues[0].issue.data.count,2);
   const batch=await campaignProblems(doc,uri,index,read);
   assert.deepEqual(batch.map(p=>p.issue.code),["campaign-unreachable"]);
   for(const invalid of [text.replace("Name_ja=Opening","Parents=2"),text.replace("Mission2","Mission3"),
