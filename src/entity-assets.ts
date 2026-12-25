@@ -70,7 +70,7 @@ export async function entityAssets(...args:Parameters<typeof buildEntity>) {
   finally {finish();}
 }
 
-async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash", onGeometry?:(done:number,total:number,scene:EntityScene)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
+async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: Catalog, meshes: MeshFiles, materials: Materials, stock: StockAssets, paint: Appearance, resources: Awaited<ReturnType<typeof entityResourceSources>>, signal:AbortSignal, emit?: (chunk:EntityChunk)=>Promise<void>, watch?:(uri:string)=>void, mode?:SectionTargets|"silhouette"|"kitbash"|"scenario", onGeometry?:(done:number,total:number,scene:EntityScene)=>void, checkLods=false, stage?:(message:string)=>Promise<void>) {
   const hover=typeof mode==="object" ? mode : undefined;
   const warnings = new Set<string>();
   const definitions = entityParts(doc,warnings), models = definitions[0].mesh?.section || doc.sections.find(s=>/^models$/i.test(s.name));
@@ -136,6 +136,7 @@ async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: 
     const {part,mesh,material}=definition;
     signal.throwIfAborted();
     if (mode==="kitbash" && part.collider) return;
+    if (mode==="scenario" && (part.collider || part.visible===false)) return;
     if (mode==="silhouette" && !silhouettePart(part)) return;
     if (hoverSection==="colliders" && !part.collider) return;
     if (hoverSection && part.id!=="models" && !hover.roles.has(part.id) &&
@@ -273,6 +274,14 @@ async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: 
     for (const definition of queue) {
       await loadGeometry(definition);
       if (onGeometry && drawable(definition)) onGeometry(++done,total,scene);
+    }
+    // Small 3D viewers need the painted model hierarchy but no simulation overlays.
+    if (mode==="scenario") {
+      await textureWork;
+      signal.throwIfAborted();
+      if(textureFailure)throw textureFailure;
+      scene.parts=parts.filter(p=>!p.collider);
+      return scene;
     }
     if (mode==="kitbash") {
       scene.parts=scene.parts.filter(part=>!part.collider);

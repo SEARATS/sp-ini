@@ -7,6 +7,7 @@ export interface UnitInfo {
   title?:string;
   classification?:string;
   variants?:Record<string,string>;
+  blur?:import("./preview-blur").CardBlur;
 }
 export type Detail={title:string;subtitle?:string;description?:string;rows:[string,string][];note?:string};
 export type MissionPreview={

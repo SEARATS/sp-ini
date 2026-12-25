@@ -2,11 +2,22 @@ import {campaignFolder,campaignPath} from "./campaign";
 import {normalize,type Catalog,type CatalogFile} from "./catalog";
 import {missionPreview,type MissionPreview,type UnitInfo} from "./scenario-details";
 import type {Scenario} from "./scenario";
+import type {StarterLists} from "./stock-index";
 
-export function unitInfo(catalog:Catalog,locale="en"):UnitInfo[] {
+export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):UnitInfo[] {
+  const pictures=new Map<string,UnitInfo["blur"]>();
+  for(const tab of ["hulls","aircraft","ground","statics"] as const) {
+    for(const [,,blur,key] of gallery?.[tab]??[]) {
+      if(!blur||!key)continue;
+      try {
+        const [kind,rel]=JSON.parse(key);
+        if(kind==="unit")pictures.set(normalize(rel),blur);
+      } catch { /* Optional prediction from a different release. */ }
+    }
+  }
   const code=locale.toLowerCase().split("-")[0],language=({zh:"cn",vi:"vn"})[code]||code;
   return Array.from(catalog.units.values(),refs=>{
-    const {name,kinds}=catalog.preferred(refs)[0],id=name.toLowerCase();
+    const {name,kinds,file}=catalog.preferred(refs)[0],id=name.toLowerCase();
     const dictionary=kinds.some(k=>["aircraft","helicopter"].includes(k))?"aircraft_names":
       kinds.includes("landunit")?"land_units_names":kinds.includes("biologic")?"biologic_names":"vessel_names";
     const english=catalog.cardDictionaries.get("language_en/"+dictionary)?.get(id);
@@ -20,7 +31,8 @@ export function unitInfo(catalog:Catalog,locale="en"):UnitInfo[] {
       const label=text.split(",")[0].trim();
       if(label&&label!==title)variants[key]=label;
     }
-    return {name,kinds,title,classification,variants};
+    const blur=file.source==="Vanilla"&&file.rel?pictures.get(normalize(file.rel)):undefined;
+    return {name,kinds,title,classification,variants,blur};
   });
 }
 

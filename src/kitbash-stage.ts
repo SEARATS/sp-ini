@@ -4,7 +4,7 @@ import {placeOrbitCamera} from "./preview-camera";
 import {AmbientLight,Box3,DirectionalLight,DoubleSide,Group,HemisphereLight,LoadingManager,Mesh,
   MeshPhongMaterial,OrthographicCamera,Raycaster,RepeatWrapping,Scene,SRGBColorSpace,Texture,TextureLoader,Vector2,Vector3,WebGLRenderer} from "three";
 import {OrbitControls} from "three/addons/controls/OrbitControls.js";
-import {assembledEntity,entityGeometry} from "./entity-viewer";
+import {assembledEntity,entityGeometry,waitForTextures} from "./entity-viewer";
 import type {EntityScene} from "./entity-model";
 import type {KitGeometry,KitPaint,KitMember} from "./kitbash-assets";
 
@@ -86,6 +86,8 @@ export class KitStage {
     if (hit) this.onPick(hit.object.userData.partId);
   };
   private releaseModel() {
+    for(const texture of this.unitTextures)texture.dispose();
+    this.unitTextures=[];
     const shapes=new Set(this.surfaces.map(m=>m.geometry));
     for (const shape of this.extraShapes) shapes.add(shape);
     this.extraShapes.clear();
@@ -147,6 +149,43 @@ export class KitStage {
     this.anchors=new Map([["mesh",group]]);surface.userData.partId="mesh";group.add(surface);
     this.selected="";this.solo=false;this.install(group,new Map([["mesh",blurHash]]));
     if (data.digest) this.shapes.set(data.digest,surface.geometry);
+  }
+  // The scenario renderer receives final, variant-specific entity materials.
+  // Leave them intact instead of switching to the kit browser's paint slots.
+  private unitTextures:Texture[]=[];
+  async setUnit(scene:EntityScene) {
+    if(!scene?.parts.some(p=>p.visible!==false && !p.collider && p.geometry!==undefined))return false;
+    const view=assembledEntity(scene,new LoadingManager());
+    this.releaseModel();
+    this.unitTextures=view.textures;
+    this.anchors=view.nodes;
+    this.model=view.model;
+    this.scene.add(view.model);
+    const hidden=new Set(scene.parts.filter(p=>p.visible===false || p.collider).map(p=>p.id));
+    view.model.traverse(node=>{
+      if(!(node instanceof Mesh))return;
+      node.visible=!hidden.has(node.userData.partId);
+      for(const material of [node.material].flat()) {
+        material.side=DoubleSide;material.shininess=24;
+      }
+      this.surfaces.push(node as Surface);
+    });
+    await waitForTextures(view.textures);
+    if(this.disposed||view.model!==this.model)return false;
+    this.view("Perspective");
+    this.renderer.render(this.scene,this.camera);
+    return true;
+  }
+  clearUnit() {
+    this.releaseModel();
+    this.anchors.clear();
+    this.model=new Group();
+  }
+  orbit(seconds:number) {
+    this.controls.autoRotate=true;
+    this.controls.autoRotateSpeed=.55;
+    this.controls.update(seconds);
+    this.controls.autoRotate=false;
   }
   setHull(scene:EntityScene) {
     const view=assembledEntity(scene,new LoadingManager());

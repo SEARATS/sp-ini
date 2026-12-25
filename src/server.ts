@@ -57,7 +57,7 @@ import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, paintTexture, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
 import {manualDefaults} from "./game-settings";
-import {unitCard} from "./unit-card";
+import {unitCard,unitProfile} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
@@ -130,7 +130,7 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files}:{uri:string;f
 });
 connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}={})=>{
   await building;
-  const units=unitInfo(catalog,locale);
+  const units=unitInfo(catalog,locale,await stock.starterLists().catch(()=>undefined));
   const fields=[...catalog.sections].flatMap(([group,schemas])=>{
     const schema=schemas.get("mission");
     return schema ? [[group,[...schema.keys.values()].map(k=>k.name)]] : [];
@@ -590,13 +590,18 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const reader=request.render ? materials.forPreview(watch,meshes.previewCache,!!request.progressToken) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
+    if (request.scenarioPreview) return;
     if (!request.render) return {...choices,modelSources:[]};
     if (selecting && !token.isCancellationRequested)
       await connection.sendProgress(progress,request.progressToken,{kind:"choices",choices:{...choices,modelSources:[]}});
     throw Error("Missing model definition for "+choices.entities.find(e=>e.id === choices.entity)?.label);
   }
-  const doc = await entityDocument(sourceText,sourceUri,catalog,reader);
-  const target=request.render && kitTarget(doc,sourceUri,request.uri);
+  if(token.isCancellationRequested)return;
+  const copies=request.scenarioPreview==="picture"?[]:undefined;
+  const doc = await entityDocument(sourceText,sourceUri,catalog,reader,undefined,copies);
+  if(token.isCancellationRequested)return;
+  if(copies&&request.shotUnit)return unitProfile(request.shotUnit.toLowerCase(),choices.appearance||request.appearance,copies,catalog,materials,stock);
+  const target=request.render && !request.scenarioPreview && kitTarget(doc,sourceUri,request.uri);
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
@@ -616,7 +621,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
     await stage?.("Reading model hierarchy…");
-    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods,stage);
+    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,request.scenarioPreview==="model"?"scenario":undefined,undefined,request.checkLods,stage);
     scene.warnings.push(...loadoutWarnings);
     return send ? {...scene,kitTarget:target,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }

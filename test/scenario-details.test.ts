@@ -4,6 +4,8 @@ import {parse} from "../src/ini";
 import {Catalog,uriKey} from "../src/catalog";
 import {campaignPreviews,unitInfo} from "../src/scenario-index";
 import {missionPreview,sectionDetail,totalUnits,waypointDetail} from "../src/scenario-details";
+import {scenarioUnit} from "../src/scenario";
+import type {StarterLists} from "../src/stock-index";
 import {Projection} from "../src/scenario-geography";
 
 const mission=[
@@ -36,6 +38,24 @@ test("mission maps place both formats, count unresolved units and restrict objec
     assert.ok(x>=0&&x<=184&&y>=0&&y<=66);
     assert.ok(Math.abs(map.inverse(x,y).lon-point.lon)<1e-6);
   }
+});
+
+test("scenario images follow the active unit definition, including variant and loadout",()=>{
+  const catalog=new Catalog();
+  catalog.sourceRanks=new Map([["Workspace",0],["Vanilla",1]]);
+  const rel="vessels/demo.ini";
+  const add=(source:string)=>catalog.add({rel,uri:"file:///"+source+"/"+rel,source},parse("[General]\nUnitType=Vessel"));
+  add("Vanilla");
+  const gallery:StarterLists={hulls:[["Demo","Destroyer",["abc",32,500,500,930,430],JSON.stringify(["unit",rel])]],
+    aircraft:[],ground:[],statics:[],munitions:[],parts:[],assemblies:[]};
+  assert.deepEqual(unitInfo(catalog,"en",gallery)[0].blur,gallery.hulls[0][2]);
+  add("Workspace");
+  assert.equal(unitInfo(catalog,"en",gallery)[0].blur,undefined);
+  const doc=parse("[BlueVessel1]\nType=demo\nVariantReference=Variant2\n[RedAircraft2]\nType=plane\nSquadronReference=Squadron3\nLoadoutVariant=CAP\n[Trigger1]\nType=Event");
+  assert.deepEqual(scenarioUnit(doc.sections[0]),{shotUnit:"demo",appearance:"Variant2",loadout:undefined});
+  assert.deepEqual(scenarioUnit(doc.sections[1]),{shotUnit:"plane",appearance:"Squadron3",loadout:"CAP"});
+  assert.equal(scenarioUnit(doc.sections[2]),undefined);
+  assert.equal(scenarioUnit(undefined),undefined);
 });
 
 test("hover names follow mission override, variant, class and INI fallback order",()=>{
