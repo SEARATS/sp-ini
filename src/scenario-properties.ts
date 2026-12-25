@@ -1,3 +1,4 @@
+import {listEditor,listField,orderedList} from "./scenario-lists";
 import type {IniSection} from "./ini";
 import {missionSuggestions,optionLabel,pretty,recoveryPoints} from "./scenario-fields";
 import {find,get,kinds,unitPattern,type Scenario} from "./scenario";
@@ -21,7 +22,10 @@ export function properties(data:Data,s:IniSection,key:string) {
     return {value:t.name,label:title===t.name?t.name:title+" · "+t.name};
   };
   const sameSide=()=>units().filter(t=>t.name!==s.name&&unitPattern.exec(t.name)[1].toLowerCase()===unit?.[1].toLowerCase());
-  if(unit&&/^type$/i.test(key))return types(catalog,unit[2]);
+  if(unit&&/^(Type|DynamicGenerationAllowedTypes)$/i.test(key))return types(catalog,unit[2]);
+  if(/^DynamicGenerationSpawnZone$/i.test(key))return (find(doc,"Zones")?.keys??[])
+    .filter(k=>/^Zone\d+$/i.test(k.name)).map(k=>({value:k.value,label:k.value}));
+  if(/^AllowedUnits$/i.test(key))return types(catalog,get(s,"UnitType")||"Vessel");
   if(unit&&/^recoverypoint$/i.test(key)) {
     return [{value:"",label:"Automatic"},...recoveryPoints(doc,s).map(ref),
       ...sameSide().filter(t=>catalog.some(u=>u.flightDeck&&u.name.toLowerCase()===get(t,"Type")?.toLowerCase()))
@@ -34,12 +38,15 @@ export function properties(data:Data,s:IniSection,key:string) {
       .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
   }
   if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_units|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
-  if(/_unittypes$/i.test(key))return catalog.filter(u=>u.kinds?.some(k=>k==="aircraft"||k==="helicopter"))
-    .map(u=>({value:u.name,label:u.title?u.title+" · "+u.name:u.name}));
-  if(/_(enabletriggers|disabletriggers|triggers)$/i.test(key))return doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&s!==t).map(ref);
-  if(/^action_objectives(completed|failed)$/i.test(key))return doc.sections.filter(t=>/_objectives$/i.test(t.name))
+  if(/_unittypes$/i.test(key))return catalog.map(u=>({value:u.name,label:u.title?u.title+" · "+u.name:u.name}));
+  if(/_(enabletriggers|disabletriggers|reactivatetriggers|triggers)$/i.test(key))return doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&s!==t).map(ref);
+  if(/^action_objectives(completed|failed|cancel)$/i.test(key))return doc.sections.filter(t=>/_objectives$/i.test(t.name))
     .flatMap(t=>t.keys.map(k=>({value:k.name,label:get(find(doc,"Language_en"),"Objective_"+k.name)||k.name})));
   let options=missionSuggestions(doc,s,key);
+  if(/^VisibleIn$/i.test(key))options=["CampaignMap","BriefingMap","Mission","None"];
+  if(/^AllowedUnitTypes$/i.test(key))options=["Vessel","Submarine","Helicopter","Aircraft","Land"];
+  if(/^Weather$/i.test(key))options=["Thunderstorm","Rain","Snow","Fog"];
+  if(/^SpawnDifficulty$/i.test(key))options=["Easy","Moderate","Difficult"];
   if(symbolKind(s)) {
     if(/^kind$/i.test(key))options=symbolKinds;
     if(/^side$/i.test(key)&&symbolKind(s)==="uniticon")options=iconSides;
@@ -75,8 +82,8 @@ export function picker(parent:HTMLElement,title:string,options:Option[],value:st
   list.onchange=()=>{value=list.value;change(value);};
   return list;
 }
-function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean) {
-  const selected=new Map(value.split(",").map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
+function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean,separator:string) {
+  const selected=new Map(value.split(separator).map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
   const all=new Map(options.map(o=>[o.value.toLowerCase(),o]));
   for(const [id,token] of selected)if(!all.has(id))all.set(id,{value:token,label:token});
   const list=add(parent,"details");list.className="ref-picker";
@@ -87,11 +94,15 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
   const choices=add(list,"div");choices.className="scroll";
   for(const [id,item] of all) {
     const label=add(choices,"label");label.title=item.value;
-    const input=add(label,"input");input.type="checkbox";input.checked=selected.has(id);input.disabled=locked;
+    const input=add(label,"input");input.type="checkbox";input.value=item.value;input.checked=selected.has(id);input.disabled=locked;
     label.append(item.label);
     input.onchange=()=>{
+      if(input.checked&&/^VisibleIn$/i.test(key)) {
+        if(id==="none")selected.clear();else selected.delete("none");
+        for(const box of choices.querySelectorAll("input"))if(box!==input&&(id==="none"||box.value.toLowerCase()==="none"))box.checked=false;
+      }
       if(input.checked)selected.set(id,item.value);else selected.delete(id);
-      refresh();change([...selected.values()].join(","));
+      refresh();change([...selected.values()].join(separator));
     };
   }
   search.oninput=()=>{for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());};
@@ -107,8 +118,13 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
     box.onchange=()=>change(box.checked?"True":"False");
     return;
   }
-  if(options.length&&/_(units|triggers|enabletriggers|disabletriggers|objectivescompleted|objectivesfailed|unittypes)$|^attached(units|airbases)$/i.test(key)) {
-    multiple(parent,key,options,value,change,locked);return;
+  const field=listField(section.name,key);
+  if(field) {
+    listEditor(parent,row,key,value,locked,change,apply,(body,current,update)=>{
+      if(field.mode==="choices"&&options.length)multiple(body,key,options,current,update,locked,field.separator);
+      else orderedList(body,key,field,options,current,update,locked);
+    });
+    return;
   }
   if(options.length) {
     const initial=/^recoverypoint$/i.test(key)&&!value&&get(section,"HomeBase")?"HomeBase:"+get(section,"HomeBase"):value;
