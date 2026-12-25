@@ -96,10 +96,12 @@ test("numeric branch links use the chosen token, with reverse references and a n
 test("campaign checks distinguish events, bad paths, count fixes and broken branches",()=>{
   const small=sequence.replace("Missions=3","Missions=2");
   const count=issues(small).find(i=>i.code==="count-too-small");
+  assert.equal(count.severity,2);
   assert.equal(count.data.count,3);
   const document=TextDocument.create(uri,"seapower-ini",1,small);
   assert.equal(diagnosticFixes(document,parse(small),indexed(),count,false)[0].title,"Set NumberOfMissions to 3");
-  assert.ok(codes(sequence.replace("Mission2","Mission4")).includes("count-too-large"));
+  const gap=issues(sequence.replace("Mission2","Mission4")).find(i=>i.code==="count-too-large");
+  assert.equal(gap.severity,2);
   assert.ok(codes(sequence+"\n[Mission1]").includes("campaign-duplicate"));
   assert.ok(codes(sequence.replace("Parents=1, 2","Parents=1, 9")).includes("missing-reference"));
   assert.ok(codes(sequence.replace("Parents=1, 2","Parents=1|2")).includes("campaign-parents"));
