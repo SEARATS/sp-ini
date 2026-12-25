@@ -18,7 +18,8 @@ export async function campaignReadOnly(document:vscode.TextDocument) {
   return vscode.workspace.fs.stat(uri).then(stat=>!!(stat.permissions & vscode.FilePermission.Readonly),()=>true);
 }
 
-export function registerCampaignEditor(context:vscode.ExtensionContext) {
+type LoadPreviews=(params:{uri:string;files:string[]},token:vscode.CancellationToken)=>Promise<unknown>;
+export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.openCampaign",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -32,14 +33,45 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
       const preference="campaign.nodeDetails";
-      let busy=false;
+      let busy=false,disposed=false;
+      let missions:string[]=[];
+      let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
+      function previews(delay=150) {
+        clearTimeout(timer);
+        request?.cancel();
+        if(!missions.length || disposed)return;
+        timer=setTimeout(async()=>{
+          const pending=request=new vscode.CancellationTokenSource();
+          const version=document.version;
+          try {
+            const previews=await load({uri:uri.toString(),files:missions},pending.token).catch(()=>({}));
+            if(!disposed && !pending.token.isCancellationRequested && version===document.version)
+              await web.postMessage({type:"previews",previews,version});
+          } finally {
+            pending.dispose();
+            if(request===pending) request=undefined;
+          }
+        },delay);
+      }
+      const refresh=indexed(()=>previews(0));
+      function changed(doc:vscode.TextDocument) {
+        const name=basename(doc.uri.path).toLowerCase();
+        if(missions.some(file=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
+      }
+      const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
         const locked=await campaignReadOnly(document);
         const data=graphData(parse(document.getText()));
-        await web.postMessage({data,base,details,locked:locked || !!data.notice,version:document.version,error,focus});
+        const version=document.version;
+        await web.postMessage({data,base,details,locked:locked || !!data.notice,version,error,focus});
+        if(version!==document.version||disposed)return;
+        missions=data.entries.filter(n=>n.type==="Mission"&&n.file).map(n=>n.file);
+        previews(0);
       }
       const changes=vscode.workspace.onDidChangeTextDocument(e=>{
-        if (e.document===document && e.contentChanges.length && !busy) void update();
+        if(!e.contentChanges.length)return;
+        if(e.document!==document)changed(e.document);
+        else if(!busy)void update();
       });
       const configs=vscode.workspace.onDidChangeConfiguration(e=>{
         if (e.affectsConfiguration("files",uri) || e.affectsConfiguration("seapowerIni",uri)) void update();
@@ -116,7 +148,10 @@ export function registerCampaignEditor(context:vscode.ExtensionContext) {
           } catch (e) {void vscode.window.showWarningMessage("Created the story page, but could not open it. "+e.message);}
         }
       });
-      panel.onDidDispose(()=>{messages.dispose();changes.dispose();configs.dispose();});
+      panel.onDidDispose(()=>{
+        disposed=true;clearTimeout(timer);request?.cancel();refresh.dispose();closed.dispose();
+        messages.dispose();changes.dispose();configs.dispose();
+      });
       const nonce=randomUUID(),asset=(name:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,name));
       web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">

@@ -47,7 +47,7 @@ async function play(doc:vscode.TextDocument,context:vscode.ExtensionContext) {
   const {stdout}=await promisify(execFile)(cli,["launch","--scenario",doc.fileName,"--timeout","120","--format","json","--confirm"],{windowsHide:true,timeout:135000});
   if(JSON.parse(stdout).ok!==true) throw Error("Sea Power did not confirm the launch.");
 }
-export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>) {
+export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>,indexed:vscode.Event<void>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=(uri?:vscode.Uri)=>vscode.commands.executeCommand("vscode.openWith",uri??vscode.window.activeTextEditor?.document.uri,view);
   return vscode.Disposable.from(
@@ -100,11 +100,13 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
         const config=vscode.workspace.onDidChangeConfiguration(e=>{
           if(e.affectsConfiguration("files") || e.affectsConfiguration("seapowerIni")) void refresh();
         });
+        const names=()=>void catalog().then(data=>web.postMessage({catalog:data}),()=>undefined);
+        const reload=indexed(names);
         const messages=web.onDidReceiveMessage(async msg=>{
           try {
             if(msg.type==="ready") {
               await refresh();
-              void catalog().then(data=>web.postMessage({catalog:data}),()=>undefined);
+              names();
             } else if(msg.type==="source") {
               const line=find(parse(doc.getText()),msg.section)?.line??0;
               await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:doc.lineAt(line).range});
@@ -122,7 +124,7 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
           } catch(e) {await refresh(e.message);}
           finally {applying=false;}
         });
-        panel.onDidDispose(()=>{messages.dispose();update.dispose();config.dispose();});
+        panel.onDidDispose(()=>{messages.dispose();update.dispose();config.dispose();reload.dispose();});
         const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
         web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">

@@ -1,3 +1,4 @@
+import {campaignPreviews,unitInfo} from "./scenario-index";
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
 import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
@@ -122,9 +123,14 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
-connection.onRequest("seapower/scenarioCatalog",async()=>{
+connection.onRequest("seapower/campaignPreviews",async({uri,files}:{uri:string;files:string[]},token)=>{
   await building;
-  const units=[...catalog.units.values()].map(([{name,kinds}])=>({name,kinds}));
+  const index=catalog;
+  return campaignPreviews(index,uri,files,file=>materials.readIni(file),()=>token.isCancellationRequested||index!==catalog);
+});
+connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}={})=>{
+  await building;
+  const units=unitInfo(catalog,locale);
   const fields=[...catalog.sections].flatMap(([group,schemas])=>{
     const schema=schemas.get("mission");
     return schema ? [[group,[...schema.keys.values()].map(k=>k.name)]] : [];

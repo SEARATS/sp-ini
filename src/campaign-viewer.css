@@ -60,6 +60,17 @@ main:active{cursor:grabbing}
 .link.cycle{stroke:var(--warn);stroke-dasharray:5 4}
 #error{fill:var(--warn)}
 .node{position:absolute}
+.thumbnail,.open-map{display:flex;flex-direction:column;align-items:stretch;width:100%;gap:2px}
+.thumbnail{height:84px;flex:none;justify-content:center}
+.thumbnail canvas{width:100%;height:66px}
+.map-caption,.map-status,.map-legend{font-size:11px;line-height:16px;color:var(--dim)}
+.card[aria-pressed=true] .map-caption,.card[aria-pressed=true] .map-status{color:inherit}
+.map-status{align-self:center;line-height:48px}
+.open-map{margin:7px 0;padding:3px;white-space:normal;gap:5px}
+.open-map canvas{width:100%;height:auto}
+.map-legend{display:flex;flex-wrap:wrap;column-gap:10px}
+.map-legend i{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:5px}
+.open-map .map-caption{text-align:left}
 .card{display:flex;flex-direction:column;align-items:stretch;gap:2px;width:100%;height:100%;padding:4px 9px;white-space:normal;text-align:left;background:var(--vscode-editorWidget-background,#252526);border:1px solid var(--vscode-widget-border,color-mix(in srgb,var(--fg) 28%,var(--bg)));border-radius:2px}
 .card:enabled:hover{background:var(--hover);border-color:var(--wire)}
 .card[aria-pressed=true],.card[aria-pressed=true]:hover{background:var(--selection);color:var(--selected);border-color:var(--accent)}
@@ -151,6 +162,10 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 }
 @media(max-width:720px){
   .mini,aside:not(.open){display:none}
+  .open-map{display:grid;grid-template-columns:minmax(124px,34%) 1fr;align-items:center;column-gap:12px}
+  .open-map canvas,.open-map .map-status{grid-row:span 2}
+  .open-map .map-legend{align-self:end}
+  .open-map .map-caption{align-self:start}
   .area{flex-direction:column}
   aside{border-left:0;border-top:1px solid var(--line);width:100%;max-height:36vh}
   header{flex-wrap:wrap;gap:6px}
