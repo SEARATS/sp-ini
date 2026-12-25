@@ -210,7 +210,7 @@ test("prefab scales are world-relative through helpers while INI overrides stay 
   const catalog=new Catalog(),stock=new StockAssets();
   for (const part of parts) catalog.kitParts.set(part.id,part);
   stock.directory="fixture";
-  t.mock.method(stock,"read",async(kind,name)=>{
+  t.mock.method(stock,"read",async(kind,_name)=>{
     assert.equal(kind,"MeshHierarchy");
     return [{path:"frame",scale:[.5,.5,.5]},{path:"panel",scale:[.25,.25,.25]},{path:"trim",scale:[10,10,10]}];
   });

@@ -25,7 +25,7 @@ import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
-import {stat,realpath} from "node:fs/promises";
+import {readFile,stat,realpath} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
@@ -201,7 +201,40 @@ async function publish(uri:string) {
   geometryPending.set(uri,timer);
 }
 
+// Revisit only files which had workspace diagnostics. Use the disk snapshot
+// and yield between files so edits and newer index generations can interrupt.
+async function recheckScanned(revision:number) {
+  if (!scanned.size || revision!==scanRevision) return;
+  const index=indexes,reader=new Materials(()=>undefined),models=new MeshFiles();
+  for (const [key,previous] of scanned) {
+    if (revision!==scanRevision) return;
+    const {uri}=previous,file=fileURLToPath(uri);
+    const text=index.excludes(file) ? undefined : await readFile(file,"utf8").catch(()=>undefined);
+    const diagnostics=text===undefined ? [] : /\.mat$/i.test(file) ? unityPropertyDiagnostics(text)
+      : await checkIni(parse(text),uri,index,missing,models,stock,options.exportPrecision,reader);
+    if (revision!==scanRevision) return;
+    if (scanned.get(key)!==previous) continue;
+    if (!diagnostics.length) scanned.delete(key);
+    else {
+      scanned.set(key,{uri,diagnostics});
+      if (!documents.all().some(d=>uriKey(d.uri)===key)) connection.sendDiagnostics({uri,diagnostics});
+    }
+  }
+}
+
 function refresh(paths?:string[]) {
+  // Scan results can depend on any indexed file, even when their own INI
+  // is untouched. Never restore a snapshot from a previous catalog on close.
+  scanRevision++;
+  if (scanned.size) {
+    const opened=new Set(documents.all().map(doc=>uriKey(doc.uri)));
+    for (const [key,result] of scanned) {
+      if (result.diagnostics.length && !opened.has(key)) connection.sendDiagnostics({uri:result.uri,diagnostics:[]});
+      result.diagnostics=[];
+    }
+    // Vanilla analysis uses an isolated catalog, separate from the workspace.
+    if (lastScanScope!==false) scanned.clear();
+  }
   changes.add(paths);
   if (!building) building = (async () => {
     let summary;
@@ -234,12 +267,15 @@ function refresh(paths?:string[]) {
       terrain=vanilla&&new TerrainReader(path.join(vanilla.dir,"terrain","data"));
       catalogCache.scheduleSave();
       indexes=nextIndexes;
+      void recheckScanned(scanRevision).catch(error=>connection.console.warn(String(error)));
       const next=catalog=indexes.full;
       invalidateNavigation();
       documents.all().forEach(doc=>void publish(doc.uri));
       const total = [...next.counts.values()].reduce((sum, count) => sum + count, 0);
       summary = "Indexed " + total + " INIs and " + next.units.size + " unit IDs.";
       if (next.skipped) summary += " Skipped " + next.skipped + " unreadable files.";
+      const {pending,failed}=meshes.previewCache.resources.verification;
+      if (pending || failed) connection.console.info("Preview verification: "+pending+" queued, "+failed+" failed since startup.");
       connection.console.info(summary);
     } while (!summary);
     return summary;
@@ -343,6 +379,7 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
   options.missingEntries=settings;
   missing=new MissingEntries(settings);
   parsed.forEach((_,uri)=>publish(uri));
+  if (lastScanScope!==undefined) void scan(lastScanScope).catch(error=>connection.console.warn(String(error)));
 });
 let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:KitTemplates;
 function ensureKitAssets(index:Catalog) {
@@ -657,9 +694,6 @@ connection.onRequest("seapower/rebuild", params => {
   if (params) {
     if (JSON.stringify(options.imports)!==JSON.stringify(params.options.imports) || JSON.stringify(folders.map(f=>f.uri))!==JSON.stringify(params.folders.map(f=>f.uri))) {
       lastScanScope = undefined;
-      scanRevision++;
-      for (const {uri} of scanned.values()) if (!documents.get(uri)) connection.sendDiagnostics({uri,diagnostics:[]});
-      scanned.clear();
     }
     options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries);
   }
@@ -682,7 +716,7 @@ let lastScanScope: boolean | undefined;
 connection.onNotification("seapower/exportPrecision", (precision: number) => {
   options.exportPrecision = precision;
   parsed.forEach((_,uri) => void publish(uri));
-  if (lastScanScope !== undefined) void scan(lastScanScope);
+  if (lastScanScope !== undefined) void scan(lastScanScope).catch(error=>connection.console.warn(String(error)));
 });
 connection.onRequest("seapower/analyze", ({vanilla}: {vanilla: boolean}, token) => scan(vanilla, token));
 async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) {

@@ -1,5 +1,5 @@
 import {addMaterialEdit} from "./material-paint-ui";
-import {registerPreviewMcp} from "./preview-mcp-host";
+import {previewQueries,registerPreviewMcp} from "./preview-mcp-host";
 import type {LivePreview} from "./preview-mcp";
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
@@ -264,7 +264,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               <button id="fit-open">Open INI</button>
             </div>
             <textarea readonly rows="5" aria-label="Primitive collider INI draft"></textarea>
-            <button id="fit-copy">Copy draft</button>
+            <button id="fit-copy">Copy primitive sections</button>
             <div id="fit-note"></div>
           </div>
       </section>` : ""}
@@ -630,9 +630,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       let loadoutIds:string[]=[];
       const previewId=String(++nextPreview);
-      let sequence=0;
-      let reply: (message:{id:number;error?:string;result?:unknown})=>void;
       const ready=()=>panel.visible && !timer && renderedVersion===serial && editVersion===document.version;
+      const queries=previewQueries(panel.webview,()=>serial,ready);
       if(!fitPage) live.set(previewId,{
         info:()=>({file:vscode.workspace.asRelativePath(document.uri,true),visible:panel.visible,
           ready:ready(),entity,loadout,loadouts:loadoutIds}),
@@ -649,27 +648,12 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             }
             return {loadout,ready:ready()};
           }
-          if(reply) throw Error("Another preview request is running.");
-          const version=serial,id=++sequence;
-          return new Promise((resolve,reject)=>{
-            const fail=(error:string)=>reply?.({id,error});
-            const timeout=setTimeout(()=>fail("Preview timed out."),15000);
-            reply=message=>{
-              if(message.id!==id) return;
-              clearTimeout(timeout);
-              reply=undefined;
-              if(message.error) reject(Error(message.error));
-              else if(version!==serial || !ready()) reject(Error("Preview changed. Retry."));
-              else resolve(message.result);
-            };
-            void panel.webview.postMessage({type:"previewQuery",action,version,id})
-              .then(ok=>{if(!ok) fail("Preview is hidden.");},()=>fail("Preview closed."));
-          });
+          return queries.run(action);
         }
       });
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(async message => {
-        if(message.type==="previewResult") {reply?.(message);return;}
+        if(message.type==="previewResult") {queries.receive(message);return;}
         if (!fitPage && message.type==="openUnitCard") {
           void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
           return;
@@ -871,7 +855,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       });
       panel.onDidDispose(()=>{
         live.delete(previewId);
-        reply?.({id:sequence,error:"Preview closed."});
+        queries.dispose();
         search?.cancel();search?.dispose();previews.cancel();previews.dispose();
         placement?.cancel();placement?.dispose();
         lodChanges.dispose();kitSubscription?.dispose();

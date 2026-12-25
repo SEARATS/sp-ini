@@ -3,10 +3,19 @@
 param(
     [string]$Vsix,
     [string]$VSCodiumZip,
+    [switch]$CheckOnly,
     [string]$OutputDirectory
 )
 $ErrorActionPreference = 'Stop'
 $root = Split-Path $PSScriptRoot -Parent
+$cli = Join-Path $root 'external/sp-cli'
+if (!(Test-Path "$cli/src/Shared/PortableEditor.cs") -or
+    !(Test-Path "$cli/scripts/pack-portable-editor.ps1") -or
+    !(Select-String -Path "$cli/scripts/pack-portable-editor.ps1" -Pattern '\$OutputDirectory' -Quiet) -or
+    !(Select-String -Path "$cli/src/SeaPower.Cli/CliCommand.cs" -Pattern 'bake-screenshots' -Quiet)) {
+    throw 'The sp-cli checkout lacks portable editor or screenshot support. Check the pinned submodule revision.'
+}
+if ($CheckOnly) { return }
 $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 if (!$Vsix) { $Vsix = "$root/seapower-ini-$version.vsix" }
 if (!$OutputDirectory) { $OutputDirectory = "$root/dist/dev/WorkshopEditor" }

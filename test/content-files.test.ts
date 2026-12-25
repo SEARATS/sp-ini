@@ -43,6 +43,10 @@ test("classify loose references and collapse nested watches without matching sib
   }
   for (const name of ["../other/file.ini","mod/.git/config.ini","mod/node_modules/code.json","a.tmp"])
     assert.equal(contentChange(name,"change"),undefined);
+  assert.equal(contentChange("mod/assets/obj/boat.obj","create"),"file");
+  assert.equal(contentChange("mod/build/obj/generated.ini","change"),undefined);
+  assert.equal(contentChange("Ural Pack v1.2","create"),"tree");
+  assert.equal(contentChange("art/title.webp","change"),"paint");
   assert.equal(contentChange("mod/assets/models","create"),"tree");
   assert.equal(contentChange("mod/assets/models","delete"),"tree");
 });

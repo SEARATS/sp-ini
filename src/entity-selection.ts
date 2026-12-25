@@ -1,7 +1,7 @@
 import { posix as path } from "node:path";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { Materials } from "./materials";
-import { IniSection, sectionDetail, unitSection } from "./ini";
+import { IniSection, sectionDetail, unitKind } from "./ini";
 import { field, expandEntityIni } from "./entity-model";
 
 export interface Choice { id: string; label: string }
@@ -54,11 +54,11 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
   const filename = path.basename(patch?.args.trim() || decodeURIComponent(new URL(uri).pathname));
   const companion = !request.shotUnit && /_(variants|squadrons)\.ini$/i.exec(filename);
   const baseName = request.shotUnit || filename.replace(/(?:_(?:variants|squadrons))?\.ini$/i,"");
-  const entries = doc.sections.filter(s => unitSection.test(s.name));
+  const entries = doc.sections.filter(s => unitKind(s));
   const entities: Choice[] = entries.length ? entries.map(s => ({id:s.name,label:s.name+" · "+(field(s,"type")?.value || "missing Type")})) : [{id:baseName,label:baseName}];
   const entity = entities.find(e=>e.id === request.entity) || entities[0];
   const declaration = entries.find(s=>s.name === entity.id);
-  const kind = declaration && unitSection.exec(declaration.name)[1].toLowerCase();
+  const kind = declaration && unitKind(declaration);
   const unit = field(declaration,"type")?.value || baseName;
   function sibling(fileUri: string, name: string) {
     const current = catalog.filesByUri.get(uriKey(fileUri));

@@ -138,7 +138,8 @@ class MeshFiles {
     const stat=await fs.stat(file.full).catch(()=>undefined);
     if (!stat) return;
     const key=[file.uri,stat.size,stat.mtimeMs,stat.ctimeMs];
-    if (/\.obj$/i.test(file.full)) key.push("merged-obj-v1");
+    if (/\.obj$/i.test(file.full)) key.push("merged-obj-v2");
+    else key.push("disk-v2");
     return key;
   }
 
@@ -152,7 +153,9 @@ class MeshFiles {
     // A Blender file can link external assets. Open documents can contain unsaved geometry.
     const key = !blend && await this.previewKey(file);
     let loading:Promise<ReturnType<typeof parseObj>>;
-    const model = () => loading ??= this.model(file,blend);
+    // A warm object list may be used long after this document was opened
+    // for editing. Persistent cache fills must keep reading the disk version.
+    const model = () => loading ??= this.model(file,blend,!!key);
     const names = async () => (await model())?.objects.filter(o=>o.faces.length).map(o=>o.name);
     const drawable = key ? await this.previewCache.meshes.get(["objects",...key],names) : await names();
     if (!drawable?.length) return;
@@ -171,8 +174,8 @@ class MeshFiles {
     };
   }
 
-  async model(file, blend?: {blender:string;signal:AbortSignal}) {
-    const doc = this.openDocument(file.uri);
+  async model(file, blend?: {blender:string;signal:AbortSignal},diskOnly=false) {
+    const doc = diskOnly ? undefined : this.openDocument(file.uri);
     const stamp = doc ? undefined : await fs.stat(file.full).catch(() => null);
     if (!stamp && !doc) return;
     const version = doc ? "open:" + doc.version : [stamp.mtimeMs,stamp.ctimeMs,stamp.size,blend?.blender].join(":");
@@ -194,7 +197,7 @@ class MeshFiles {
     return model;
   }
 
-  candidates(doc,entry,ctx,all=false) {
+  candidates(doc,entry,ctx) {
     const catalog=ctx.catalog;
     if (!entry) return [];
     if (!isMesh(entry, ctx.meshColliders)) return [];
@@ -202,7 +205,7 @@ class MeshFiles {
     return modelResources(entry.section,models).flatMap(r=>resourceFiles(catalog,r));
   }
   async resolve(doc, uri, entry, catalog, ctx = referenceContext(doc, uri, catalog), modelsByUri?: Map<string, Promise<ReturnType<typeof parseObj>>>, all = false) {
-    const refs=this.candidates(doc,entry,ctx,all);
+    const refs=this.candidates(doc,entry,ctx);
     const result = [];
     for (const { file } of refs) {
       let loading = modelsByUri?.get(file.uri);

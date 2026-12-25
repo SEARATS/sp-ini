@@ -67,7 +67,7 @@ export class StockAssets {
   }
   private process?: ChildProcessWithoutNullStreams;
   private id = 0;
-  private pending = new Map<number, (value: unknown) => void>();
+  private pending = new Map<number, (value: unknown,error?:string) => void>();
   private cache = new Map<string, Promise<unknown>>();
 
   close() {
@@ -92,8 +92,8 @@ export class StockAssets {
     createInterface({input: child.stdout}).on("line", line => {
       if (child !== this.process) return;
       try {
-        const {id, value} = JSON.parse(line);
-        this.pending.get(id)?.(value);
+        const {id, value, error} = JSON.parse(line);
+        this.pending.get(id)?.(value,error);
         this.pending.delete(id);
       } catch { stop(); }
     });
@@ -101,7 +101,7 @@ export class StockAssets {
   }
 
   // The first card can arrive before any archive request starts the reader.
-  async prepare(useIndex=false) {
+  async prepare(useIndex=false,source?:string) {
     const directory = this.directory;
     if (!directory) return;
     const stamps = await Promise.all(["resources.assets", "resources.assets.resS", "globalgamemanagers"].map(async file => {
@@ -112,8 +112,9 @@ export class StockAssets {
     const stamp = [directory,...stamps].join("|");
     if (stamp !== this.stamp) { this.close(); this.stamp = stamp; }
     if ((useIndex || this.previewCache?.directory) && !this.index) {
-      const index=await stockIndex(stamps.map(s=>Number(s?.split("/")[1])));
+      const index=await stockIndex(stamps.map(s=>Number(s?.split("/")[1])),source);
       if (this.stamp!==stamp) return;
+      if (source && !index) throw Error("Staged preview index is unreadable or does not match the game files.");
       this.index=index;
     }
     return {stamp,stamps,directory};
@@ -130,13 +131,18 @@ export class StockAssets {
     const {directory,stamp,stamps}=ready;
     const key = JSON.stringify([kind,name,scope]);
     if (!this.cache.has(key)) {
+      let failed=false;
       const read=()=>{
         if (this.directory!==directory || this.stamp!==stamp) return Promise.resolve(undefined);
         const child=this.process || this.start(directory),id=++this.id;
         return new Promise<unknown>(resolve=>{
           // A full inventory reads every model before returning one response.
           const timer=setTimeout(()=>{if (this.process===child) this.close();},kind==="MeshInventory" || kind==="MeshInventoryPage"?300000:90000);
-          this.pending.set(id,value=>{clearTimeout(timer);resolve(value);});
+          this.pending.set(id,(value,error)=>{
+            clearTimeout(timer);
+            if (error) {failed=true;invalidate();}
+            resolve(value);
+          });
           child.stdin.write(JSON.stringify({id,kind,name,scope})+"\n");
         });
       };
@@ -158,9 +164,9 @@ export class StockAssets {
       } else result=read();
       if (this.cache.size >= 18) this.cache.delete(this.cache.keys().next().value);
       this.cache.set(key, result);
-      if (kind==="MeshInventoryPage") void result.then(value=>{
-        if (!value && this.cache.get(key)===result) this.cache.delete(key);
-      });
+      void result.then(value=>{
+        if (failed || kind==="MeshInventoryPage" && !value) invalidate();
+      },invalidate);
     }
     return await this.cache.get(key) as StockTypes[K];
   }

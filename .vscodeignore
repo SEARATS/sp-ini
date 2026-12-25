@@ -23,3 +23,6 @@ dist/icon.svg
 .gitmodules
 external/**
 docs/hotreload/**
+AGENTS.md
+docs/code-review-*/**
+dist/stock-preview-index-*.json.gz

@@ -1,5 +1,5 @@
 import * as vscode from "vscode";
-import type {LivePreview,listen} from "./preview-mcp";
+import type {Action,LivePreview,listen} from "./preview-mcp";
 
 export function registerPreviewMcp(context:vscode.ExtensionContext,previews:Map<string,LivePreview>) {
   let session:ReturnType<typeof listen> | undefined;
@@ -24,10 +24,44 @@ export function registerPreviewMcp(context:vscode.ExtensionContext,previews:Map<
         if(session!==pending) return;
         const config={command:"node",args:[context.asAbsolutePath("dist/preview-stdio.js")],env:{SP_INI_SESSION:token}};
         await vscode.env.clipboard.writeText(JSON.stringify({mcpServers:{"sp-ini-preview":config}},null,2));
-        void vscode.window.showInformationMessage("Preview MCP configuration copied. Keep this window open and the session key private.");
+        const visible=[...previews.values()].map(p=>p.info()).filter(p=>p.visible);
+        const ready=visible.filter(p=>p.ready).length;
+        void vscode.window.showInformationMessage(
+          "Preview MCP (local stdio) · "+(vscode.workspace.name || "this window")+" · "+ready+" of "+visible.length+
+          " visible previews ready. Configuration copied. Keep the session key private.","Stop Preview MCP"
+        ).then(choice=>{if (choice && session===pending) stop();});
       } catch(error) {
         if(session===pending) stop();
         throw error;
       }
     }));
+}
+
+// Each panel can service one GPU query at a time. A delayed response must
+// never settle a newer query after a timeout, document change or tab close.
+export function previewQueries(web:vscode.Webview,current:()=>number,ready:()=>boolean) {
+  let sequence=0;
+  let reply:(message:{id:number;error?:string;result?:unknown})=>void;
+  return {
+    receive(message:Parameters<typeof reply>[0]) {reply?.(message);},
+    dispose() {reply?.({id:sequence,error:"Preview closed."});},
+    run(action:Action) {
+      if(reply) throw Error("Preview busy. Retry when the current capture or clearance check finishes.");
+      const version=current(),id=++sequence;
+      return new Promise((resolve,reject)=>{
+        const fail=(error:string)=>reply?.({id,error});
+        const timeout=setTimeout(()=>fail("Preview timed out."),15000);
+        reply=message=>{
+          if(message.id!==id) return;
+          clearTimeout(timeout);
+          reply=undefined;
+          if(message.error) reject(Error(message.error));
+          else if(version!==current() || !ready()) reject(Error("Preview changed. Retry."));
+          else resolve(message.result);
+        };
+        void web.postMessage({type:"previewQuery",action,version,id})
+          .then(ok=>{if(!ok) fail("Preview is hidden.");},()=>fail("Preview closed."));
+      });
+    }
+  };
 }

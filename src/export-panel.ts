@@ -5,11 +5,11 @@ import {requireWritableImport} from "./reference-access";
 import { basename, dirname, extname, join } from "node:path";
 import { randomBytes } from "node:crypto";
 import { readBlendPreview } from "./blend-export";
-import { changes, sceneHierarchy } from "./hierarchy";
+import { changes, rebindExport, sceneHierarchy } from "./hierarchy";
 import { readFbx } from "./fbx-reader";
 import { modelTags } from "./model-tags";
 import { specialRoles } from "./export-roles";
-import { exportCategories, exportRows, fitTaggedColliders, objExportHierarchy, planExport, type ExportCategory, type ExportChoice } from "./export-plan";
+import { exportRoot, exportCategories, exportRows, fitTaggedColliders, objExportHierarchy, planExport, type ExportCategory, type ExportChoice } from "./export-plan";
 import { assignMeshMaterials, readMeshOverrides, trackSectionNames, writeExportPreference, type EmptyKeyMode } from "./mesh-sidecar";
 import { orderHierarchy } from "./mesh-order";
 import { checkSidecar, editMeshTags, moveMeshInList, saveMeshTagChanges, watchMeshTags } from "./mesh-tags-ui";
@@ -60,6 +60,8 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   const panel = vscode.window.createWebviewPanel("seapower-ini.export", "Export INI · " + name, vscode.ViewColumn.Active,
     {enableScripts:true, retainContextWhenHidden:true, localResourceRoots:[dist]});
   const web = panel.webview;
+  const sourceName=vscode.workspace.asRelativePath(uri,true).replaceAll("\\","/");
+  let rebinding=false;
   let target: vscode.TextDocument, targetVersion: number, generation = 0, request = 0;
   let plan: ReturnType<typeof planExport>;
   let enabled = new Set<ExportCategory>(exportCategories);
@@ -77,8 +79,12 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
     try {
       const choices = new Map(rows.map(row => [row.path, roles.get(row.path) ?? row.category]));
       const primitives = enabled.has("Collider") ? fitTaggedColliders(rows,() => getGeometry().bounds) : [];
-      plan = planExport(name, roots, enabled, choices, before, distances, primitives,
+      // Use the same source for clipboard, Save As and target updates.
+      const rebound=before && rebindExport(before,sourceName,exportRoot);
+      rebinding=!!rebound;
+      plan = planExport(sourceName, roots, enabled, choices, rebound || before, distances, primitives,
         vscode.workspace.getConfiguration().get<number>(precisionSetting),{smartRenames,emptyKeys});
+      if (rebinding) plan.note="Legacy export identified only by filename. Verify the changes belong to "+sourceName+". "+plan.note;
       if (trackRenames && smartRenames && [...plan.renames.keys()].some(path=>!sectionNames.has(path))) {
         checkSidecar(uri);
         trackSectionNames(uri.fsPath,plan.renames);
@@ -205,6 +211,13 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
         } else if (message.type === "new" && !target) {
           await vscode.window.showTextDocument(await vscode.workspace.openTextDocument({language:"seapower-ini", content:plan.text}));
         } else if (message.type === "apply" && target) {
+          if (rebinding) {
+            const accept="Rebind and apply";
+            const choice=await vscode.window.showWarningMessage(
+              "This export identifies only "+name+". Replace the reviewed sections with those from "+sourceName+"?",
+              {modal:true},accept);
+            if (choice!==accept || message.generation!==generation) return;
+          }
           requireWritableImport(target.uri);
           if (target.isClosed || target.version !== targetVersion) {
             target = await vscode.workspace.openTextDocument(target.uri);

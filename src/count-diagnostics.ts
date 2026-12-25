@@ -1,5 +1,5 @@
 import { DiagnosticSeverity, Range, type Diagnostic } from "vscode-languageserver/node";
-import { type IniEntry, type parse } from "./ini";
+import { colliderLists, type IniEntry, type parse } from "./ini";
 import { validValue } from "./values";
 
 interface IndexedList {
@@ -9,9 +9,6 @@ interface IndexedList {
   defaultCount?: number;
 }
 
-const colliders: IndexedList[] = ["Collider", "MeshCollider"].map(item => ({
-  count: "NumberOf" + item + "s", item, keys: new RegExp("^" + item + "([1-9]\\d*)$", "i"), defaultCount: 0
-}));
 const submodels: IndexedList = {count:"NumberOfSubModels", item:"SubModel", keys:/^submodel([1-9]\d*)$/i, defaultCount:0};
 const animations: IndexedList = {count:"NumberOfAnimations", item:"Animation", keys:/^animation([1-9]\d*)$/i};
 const sequences: IndexedList = {count:"NumberOfSequencesToPlay", item:"Sequence", keys:/^sequence([1-9]\d*)$/i, defaultCount:1};
@@ -81,7 +78,7 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
       }
     } else if (/^deckzone\d+$/.test(name)) issues.push(...compareList(keys,zonePoints,partial));
     else if (name === "colliders") {
-      for (const list of colliders) issues.push(...compareList(keys, list, partial));
+      for (const list of colliderLists) issues.push(...compareList(keys, list, partial));
     } else if (name === "models" && (group === "ammunition" || !sections.has("submodels"))) {
       const list = group === "biologic" ? {...submodels, defaultCount:1} : submodels;
       issues.push(...compareList(keys, list, partial));

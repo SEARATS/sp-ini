@@ -68,7 +68,7 @@ test("standalone preview uses the same primary prefab and effective section as t
   const port=refs.find(p=>p.section==="Port");
   catalog.kitParts.set(port.id,port);
   stock.directory="game";
-  t.mock.method(stock,"read",async(kind,name,scope)=>{
+  t.mock.method(stock,"read",async(kind,_name,scope)=>{
     assert.equal(scope,"ships/workboat/workboat");
     if (kind==="MeshExists") return true;
     if (kind==="MeshHierarchy") return [{path:"wheel",scale:[0.01,0.01,0.01]}];

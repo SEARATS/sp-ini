@@ -25,7 +25,7 @@ test("INI and model context commands share the CLI preview and respect the clipb
       Uri:{joinPath:(uri,...parts)=>path.join(uri.fsPath,...parts),file: value=>({toString:()=>value}),parse: () => model, from: value=>({...value,toString:()=>value.path+"?"+value.query})},
       RelativePattern:class {},
       TabInputCustom:Input,TabInputText:class {},Position:class {},Range:class {},
-      EventEmitter:class {fire() {}}, WorkspaceEdit:class {text: string; replace(uri,range,text){this.text=text;}},
+      EventEmitter:class {fire() {}}, WorkspaceEdit:class {text: string; replace(_uri,_range,text){this.text=text;}},
       commands:{registerCommand:(id,fn)=>commands.set(id,fn),executeCommand:()=>[{uri:model}]},
       env:{clipboard:{writeText:text=>{copied=text;}}},
       window:{activeTextEditor:{document:doc,selection:{active:{line:1}}},
@@ -33,9 +33,9 @@ test("INI and model context commands share the CLI preview and respect the clipb
         createTreeView:(_,options)=>{tree=options.treeDataProvider;return {};},showOpenDialog:()=>[ini],
         showQuickPick:(items,options)=>options.canPickMany ? items.filter(i=>i.picked && picks[0]!=="cancel") : chooser(items,picks.shift()),showTextDocument:d=>{visible=d;},
         showInformationMessage:noop,showErrorMessage:message=>assert.fail(message)},
-      workspace:{getConfiguration:()=>({get:()=>[]}),onDidChangeConfiguration:noop,
+      workspace:{asRelativePath:()=>"ship.fbx",getConfiguration:()=>({get:()=>[]}),onDidChangeConfiguration:noop,
         createFileSystemWatcher:()=>({onDidChange:noop,onDidCreate:noop,onDidDelete:noop,dispose:noop}),
-        registerTextDocumentContentProvider:(scheme,p)=>{provider=p;},onDidCloseTextDocument:noop,
+        registerTextDocumentContentProvider:(_scheme,p)=>{provider=p;},onDidCloseTextDocument:noop,
         openTextDocument:uri=>uri===ini ? doc : provider.provideTextDocumentContent(uri),
         applyEdit:e=>{applied=e.text;return true;}}
     };

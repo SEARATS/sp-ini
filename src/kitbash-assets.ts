@@ -565,7 +565,11 @@ export class KitAssets {
     const key=kitMaterialKey(part);
     if (!this.paints.has(key)) {
       if (this.paints.size>=24) this.paints.delete(this.paints.keys().next().value);
-      this.paints.set(key,this.surface(part).catch(()=>({maps:[],error:"Could not load the donor material."})));
+      const loading=this.surface(part).catch(()=>({maps:[],error:"Could not load the donor material."}));
+      this.paints.set(key,loading);
+      void loading.then(paint=>{
+        if (paint.error && this.paints.get(key)===loading) this.paints.delete(key);
+      });
     }
     return this.paints.get(key);
   }
@@ -743,7 +747,11 @@ export class KitAssets {
     if (request.kind!=="geometry" && this.thumbs.has(imageKey)) return this.thumbs.get(imageKey);
     progress?.work(0,1);
     let paint=request.kind==="texturedThumbnail" && !usesAirbaseRadarAtlas(part) ? await this.paint(part) : undefined;
-    if (paint && !paint.maps.some(Boolean)) return {error:paint.error};
+    if (paint && !paint.maps.some(Boolean)) {
+      // Unpainted parts are valid. Only a failed request needs a retry.
+      if (!part.diffuse && !part.material && paint.error==="Diffuse texture unavailable.") return {};
+      return {error:paint.error};
+    }
     const geometry=await this.geometry(part);
     if (!geometry) return {error:"Geometry unavailable in the indexed model sources."};
     const scale=await this.displayScale(part);

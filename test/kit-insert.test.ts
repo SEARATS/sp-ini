@@ -60,6 +60,10 @@ test("drop creates a list or extends an existing legacy list",()=>{
 });
 test("reject ambiguous models, inconsistent counts and invalid coordinates",()=>{
   for(const s of ["","[Models]\n[Models]","[Models]\nNumberOfSubmodels=5"]) assert.throws(()=>apply(s));
+  for (const list of ["NumberOfSubmodels=1\nNumberOfSubmodels=1\nSubModel1=A","NumberOfSubmodels=1\nSubModel3=A"])
+    assert.throws(()=>apply("[Models]\n[Submodels]\n"+list));
+  for (const mesh of ["Boat #1","Boat;test","Deck//B"])
+    assert.throws(()=>kitInsertion("[Models]",{...part,mesh},[0,0,1],"\n"));
   assert.throws(()=>kitInsertion("[Models]",part,[0,NaN,1],"\n"));
   assert.throws(()=>kitInsertion("[Models]",{...part,mesh:"boat\nMesh=other"},[0,0,1],"\n"));
 });

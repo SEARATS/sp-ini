@@ -67,6 +67,7 @@ test("MCP exposes read-only INI tools over stdio with scoped paths, pagination a
     await client.callTool({name:"refresh_index",arguments:{}});
     const updated=await client.callTool({name:"search_mesh_references",arguments:{query:"Cab"}});
     assert.equal(JSON.parse(updated.content[0].text).total,0);
+    assert.ok(JSON.parse(updated.content[0].text).indexGeneration>results.get("search_mesh_references").indexGeneration);
   } finally {
     await client.close();
   }

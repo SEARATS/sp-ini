@@ -2,7 +2,8 @@ import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildCatalog, Catalog, excluded,family,submodelNames } from "./catalog";
+import {excludedDirectory} from "./content-files";
+import { buildCatalog, Catalog, family,submodelNames } from "./catalog";
 import {entityDocument,readEntityDefinition} from "./entity-selection";
 import {Materials} from "./materials";
 import {sensorAxes} from "./sensor-arcs";
@@ -138,7 +139,7 @@ async function* analysisFiles(directory: string,excludes:(dir:string)=>boolean):
   for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name))) {
     const file = path.join(directory, entry.name);
     if (entry.isFile() && /\.(ini|mat)$/i.test(entry.name)) yield file;
-    else if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) yield* analysisFiles(file,excludes);
+    else if (entry.isDirectory() && !excludedDirectory(entry.name,file)) yield* analysisFiles(file,excludes);
   }
 }
 
@@ -177,7 +178,15 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
         if (isMaterial) materials++;
         const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock,settings.exportPrecision,resolver);
         for (const issue of issues) totals[issue.severity]++;
-        if (issues.length) report(file, issues);
+        // Keep totals exact. Batch analysis of vanilla reference tables can
+        // otherwise emit tens of thousands of identical hints for one file.
+        const precision=vanilla && issues.filter(d=>d.code==="export-precision");
+        if (precision && precision.length>1) {
+          report(file,[...issues.filter(d=>d.code!=="export-precision"),{
+            ...precision[0],code:"export-precision-summary",
+            message:precision.length+" values exceed export precision. Open this file to inspect individual values."
+          }]);
+        } else if (issues.length) report(file, issues);
       }
     }
   } finally { if (!stockReader) stock.close(); }

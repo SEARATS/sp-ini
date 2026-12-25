@@ -13,6 +13,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     <div class="story-body"><div class="fields">
       <label>Type<select id="type"><option value="Mission">Mission</option>
         <option value="FreeEvent">Story page</option><option value="NewspaperEvent">Newspaper</option></select></label>
+      <small id="translation"></small>
       <label>Name<input id="name" required autofocus autocomplete="off"></label>
       <label>Description<textarea id="description" rows="3"></textarea></label>
       <label hidden>Template<select id="template"><option value="">Link an existing or planned page</option></select></label>
@@ -25,6 +26,8 @@ export function entryDialog(post:(message:unknown)=>void) {
           <button id="browse" type="button" class="secondary"><i class="codicon codicon-folder-opened"></i>Browse…</button></div>
         <small>Relative to <span id="folder"></span> or enter a full campaigns/ path.</small>
       </div>
+      <label hidden>English artwork folder<input id="english-assets" spellcheck="false" placeholder="Use page folder">
+        <small>AssetsPath_en stays separate from the page path.</small></label>
       <label>Minimum result<select id="result"></select></label>
       <label>Mission note (shown to players)<textarea id="special" rows="2" placeholder="MissionSpecialNote_en"></textarea></label>
       <label>Headline<input id="headline"></label>
@@ -51,7 +54,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   const get=<T extends HTMLElement>(selector:string)=>dialog.querySelector<T>(selector);
   const input=(key:string)=>get<HTMLInputElement>("#"+key);
   const form=get<HTMLFormElement>("form"),type=get<HTMLSelectElement>("#type"),name=input("name");
-  const file=input("file"),headline=input("headline"),article=input("article"),initial=input("initial");
+  const assets=input("english-assets"),file=input("file"),headline=input("headline"),article=input("article"),initial=input("initial");
   const result=get<HTMLSelectElement>("#result"),choices=get(".choices"),filter=get<HTMLInputElement>("[type=search]");
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
   const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=get<HTMLTextAreaElement>("#description");
@@ -64,6 +67,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     const news=type.value==="NewspaperEvent",mission=type.value==="Mission";
     picker.reset(!current && type.value==="FreeEvent",folder,next);
     get("#path").hidden=news;
+    assets.parentElement.hidden=!current || type.value!=="FreeEvent";
     file.required=!news && (!current || !!current.englishFile);
     headline.required=news && (!current || !!current.headline);
     headline.parentElement.hidden=article.parentElement.hidden=!news;
@@ -87,7 +91,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   dialog.querySelectorAll<HTMLButtonElement>(".cancel").forEach(b=>b.onclick=()=>dialog.close());
   function values() {
     const path=file.value.trim().replaceAll("\\","/");
-    return {name:name.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
+    return {name:name.value,englishAssets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
       file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
       headline:headline.value,body:article.value,result:result.value,note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
   }
@@ -112,6 +116,8 @@ export function entryDialog(post:(message:unknown)=>void) {
       current=entry;next=graph.entries.length+1;
       form.reset();folder=base;version=revision;manuallySet=!!entry;submit.disabled=false;
       get("#new-title").textContent=entry ? "Edit campaign entry" : "New campaign entry";
+      get("#translation").textContent="Editing English fields (_en)."+(entry?.type==="FreeEvent"
+        ? " Preview: "+entry.locale+" · Artwork: "+(entry.assets || "page folder") : "");
       submit.textContent=entry ? "Apply changes" : "Create entry";
       get("#number").textContent="[Mission"+(entry?.id ?? graph.entries.length+1)+"]";
       type.disabled=!!entry;
@@ -120,6 +126,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       name.placeholder=entry && !entry.englishName ? entry.name : "";
       name.value=entry?.englishName ?? "";
       description.value=entry?.description?.replaceAll("\\n","\n") ?? "";
+      assets.value=entry?.englishAssets ?? "";
       file.value=entry?.englishFile ?? "";
       if (file.value.startsWith(folder+"/")) file.value=file.value.slice(folder.length+1);
       headline.value=entry?.headline ?? "";article.value=entry?.body ?? "";

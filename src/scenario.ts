@@ -63,8 +63,18 @@ export function moved(s:IniSection,origin:Point|undefined,target:Point,height?:s
   if (!position(value)) throw Error("Enter a valid altitude or depth.");
   return {section:s.name,key:loc.entry.name,rename:"GeoPosition",value};
 }
+const randomKey=/^RandomSpawn(Center|Range|Direction)$/i;
+export function shiftedSpawn(raw:string,from:Point,target:Point) {
+  const [east,depth,north,...rest]=raw.split(",");
+  if (rest.length || !depth?.trim() || !Number.isFinite(number(east)+number(north)))
+    throw Error("Check the random spawn center before moving the spawn area.");
+  const nm=1653.5697936324739/27.559496;
+  const x=Number(east)+wrap(target.lon-from.lon)*nm;
+  const z=Number(north)+(target.lat-from.lat)*nm;
+  return [format(x),depth,format(z)].join(",");
+}
 export function conversions(doc:Scenario) {
-  const changes:Change[]=[], skipped:string[]=[];
+  const changes:Change[]=[], skipped:string[]=[], reasons=new Map<string,string>();
   const origin=mapCenter(doc);
   const seen=new Set<string>(),duplicates=new Set<string>();
   for(const {name} of doc.sections) {
@@ -72,14 +82,19 @@ export function conversions(doc:Scenario) {
     if(seen.has(id)) duplicates.add(id);
     seen.add(id);
   }
+  const environments=doc.sections.filter(s=>/^environment$/i.test(s.name));
   for (const s of doc.sections) {
     if(!unitPattern.test(s.name) || !s.keys.some(k=>oldKey.test(k.name))) continue;
     const loc=placement(s,origin);
-    if (!loc?.legacy || doc.modifiers.length || !find(doc,"Mission") || duplicates.has(s.name.toLowerCase()) ||
-        s.keys.some(k=>/^RandomSpawn(Center|Range|Direction)$/i.test(k.name))) skipped.push(s.name);
+    const reason=duplicates.has(s.name.toLowerCase())?"Duplicate unit section":
+      get(s,"PositionRelativeTo")?"Position relative to another unit":
+      !origin?(environments.length>1?"Multiple environments · lines "+environments.map(s=>s.line+1).join(", "):"Missing or invalid map center"):
+      !loc?.legacy?"Ambiguous or invalid position":s.keys.some(k=>randomKey.test(k.name))?"Random spawn":
+      doc.modifiers.length || !find(doc,"Mission")?"Check source directives":"";
+    if(reason){skipped.push(s.name);reasons.set(s.name,reason);}
     else changes.push(moved(s,origin,loc.point));
   }
-  return {changes,skipped};
+  return {changes,skipped,reasons};
 }
 export function route(value:string,origin?:Point) {
   return value.split("|").map((raw,index)=>{
@@ -219,15 +234,20 @@ export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Po
 export function copyUnit(s:IniSection,origin?:Point) {
   const pose=placement(s,origin),id=unitPattern.exec(s.name);
   if(!pose||!id||!get(s,"Type"))return;
-  const skip=/^(GeoPosition|RelativePositionInNM|RelativePositionInKm|RandomSpawnCenter|Waypoints|TaskForceModeAnchor|TaskForceModePlaceholderUnit)$/i;
+  const skip=/^(GeoPosition|RelativePositionInNM|RelativePositionInKm|Waypoints|TaskForceModeAnchor|TaskForceModePlaceholderUnit)$/i;
   return {kind:kinds.find(k=>k.toLowerCase()===id[2].toLowerCase()),side:id[1],type:get(s,"Type"),point:pose.point,
     fields:s.keys.filter(k=>!skip.test(k.name)).map(k=>({key:k.name,value:k.value}))};
 }
-export function pasteUnit(doc:Scenario,copy:ReturnType<typeof copyUnit>,p:Point) {
+export function pasteUnit(doc:Scenario,copy:ReturnType<typeof copyUnit>,p:Point,keepSpawn=false) {
   if(!copy||!valid(p))throw Error("Select a unit and a valid position first.");
   const {section,changes}=createItem(doc,copy.kind,copy.side,copy.type,p);
   const entries=changes.filter(c=>c.section==="Mission");
-  for(const field of copy.fields)entries.push({section,...field});
+  for(const field of copy.fields) {
+    if(randomKey.test(field.key)&&!keepSpawn)continue;
+    if(/^RandomSpawnCenter$/i.test(field.key)) {
+      entries.push({section,key:field.key,value:shiftedSpawn(field.value,copy.point,p)});
+    } else entries.push({section,...field});
+  }
   entries.push({section,key:"GeoPosition",value:geo(p)+","+copy.point.height});
   return {section,changes:entries};
 }
@@ -269,7 +289,7 @@ export function conditionDefaults(type:string,center:Point):Record<string,string
     default:return {};
   }
 }
-export function addCondition(s:IniSection,type:string,operator:string,center:Point) {
+export function addCondition(s:IniSection,type:string,operator:string,center:Point,group=false) {
   if(!/^Trigger\d+$/i.test(s.name)||get(s,"Condition_Type")!==undefined)
     throw Error("This trigger uses a single unnamed condition. Edit it under Properties.");
   let n=1;
@@ -277,7 +297,7 @@ export function addCondition(s:IniSection,type:string,operator:string,center:Poi
   const id="Condition"+n,prefix="Condition_"+id+"_";
   const existing=get(s,"ConditionsCompleted")?.trim();
   if(!existing && s.keys.some(k=>/^Condition_/i.test(k.name)))throw Error("Set ConditionsCompleted before adding another condition.");
-  const fields:Record<string,string>={[prefix+"Type"]:type,ConditionsCompleted:(existing?existing+" "+operator+" ":"")+"<"+id+">"};
+  const fields:Record<string,string>={[prefix+"Type"]:type,ConditionsCompleted:(existing?(group?"("+existing+")":existing)+" "+operator+" ":"")+"<"+id+">"};
   for(const [field,value] of Object.entries(conditionDefaults(type,center)))fields[prefix+field]=value;
   return Object.entries(fields).map(([key,value])=>({section:s.name,key,value}));
 }

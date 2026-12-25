@@ -125,7 +125,8 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     status.textContent=batch ? current.length+" suggested changes" : "";
     draft.value=current.map(row=>showRow(row,batch)).join("\n\n");
     const part=!batch && current[0]?.part;
-    note.textContent=[part?.kinematic && "Kinematic mesh.",part?.hullCollider && "Hull collider."].filter(Boolean).join(" ");
+    note.textContent=[part?.kinematic && "Kinematic mesh.",part?.hullCollider && "Hull collider.",
+      current.length && "Shape draft only. Registration, parent and references are unchanged."].filter(Boolean).join(" ");
     note.hidden=!note.textContent;
     for (const node of panel.querySelectorAll<HTMLElement>(".fit-buttons,textarea,#fit-copy")) node.hidden=!current.length;
     draw();
@@ -160,7 +161,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     const button=event.currentTarget as HTMLButtonElement;
     try {await navigator.clipboard.writeText(draft.value);button.textContent="Copied";}
     catch {draft.focus();draft.select();button.textContent="Press Ctrl+C";}
-    window.setTimeout(()=>button.textContent="Copy draft",1500);
+    window.setTimeout(()=>button.textContent="Copy primitive sections",1500);
   };
   function reset(error?:string) {
     window.clearTimeout(pending);
@@ -190,7 +191,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     scan(parts:EntityPart[],surfaces:Map<string,Mesh>) {
       reset();
       names=parts.map(p=>p.name);
-      const targets=parts.filter(p=>p.meshCollider && !p.primitive && p.meshName);
+      const targets=parts.filter(p=>p.meshCollider && !p.inactiveReason && !p.primitive && p.meshName);
       if (!targets.length) {summary.textContent="No mesh colliders in this model.";return;}
       summary.textContent="Checking "+targets.length+" mesh colliders…";
       message.textContent="";
