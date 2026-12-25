@@ -1,5 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {DiagnosticSeverity as Severity} from "vscode-languageserver/node";
 import {TextDocument} from "vscode-languageserver-textdocument";
 import {Catalog} from "../src/catalog";
 import {executeCampaign} from "../src/campaign-execution";
@@ -96,18 +97,58 @@ Condition_Condition1_Variable=ShipLost`;
   assert.deepEqual(found.map(p=>[p.id,p.issue.code]),[[2,"conflicting-duplicate-key"],[3,"campaign-outcome"],[2,"campaign-chronology"]]);
   assert.deepEqual(found[1].issue.relatedInformation.map(r=>[r.location.uri,r.location.range.start.line]),
     [[new URL("missions/one.ini",uri).href,7],[uri,8]]);
-  assert.equal(found[2].issue.severity,4);
+  assert.equal(found[2].issue.severity,Severity.Hint);
   assert.equal((await check(campaign,first,second+"\nAction_VariableSet=ShipLost,True")).length,1);
   assert.equal((await check(campaign.replace("PyrrhicVictory","Incomplete"),first.replace("10,31","10,29"))).length,1);
   assert.equal((await check(campaign,first,"")).length,0);
   const airbases="[TaskForceMode]\nEnabled=True\nAirbasesFile=airbases.ini\n"+campaign;
   const retry=(await check(airbases)).find(p=>p.id===3);
   assert.equal(retry.issue.code,"campaign-retry");
-  assert.match(retry.issue.message,/#1 \(failed\) → #1 \(completed\) → #3/);
+  assert.equal(retry.issue.severity,Severity.Error);
+  assert.match(retry.issue.message,/PyrrhicVictory.*Trigger6.*ShipLost=True.*#1 \(failed\) → #1 \(completed\) → #3/);
+  assert.deepEqual(retry.issue.relatedInformation.map(r=>r.location.range.start.line),[7,11,2]);
+  const direct=await check(airbases.replace("Parents=1\n",""));
+  assert.equal(direct.find(p=>p.issue.code==="campaign-retry").issue.severity,Severity.Hint);
+  assert.ok(!(await check(airbases,first,second+"\nAction_VariableSet=ShipLost,True")).some(p=>p.issue.code==="campaign-retry"));
   const once=airbases.replace("RequiredResult","SingleAttempt=True\nRequiredResult");
   assert.equal((await check(once)).find(p=>p.id===3).issue.code,"campaign-outcome");
   const alternate=campaign.replace("AND=ShipLost,IsTrue","OR=ShipLost,IsTrue|ShipLost,IsFalse");
   assert.ok(!(await check(alternate)).some(p=>p.issue.code==="campaign-outcome"));
+});
+
+test("recoverable numbering errors preserve source diagnostics, graph links and reachability checks",async()=>{
+  const index=new Catalog(),uri="file:///campaigns/test/campaign.ini";
+  const event="[Mission1]\nType=FreeEvent\nIsUnlocked=True";
+  const text=`[Campaign]
+Type=Linear
+[Missions]
+NumberOfMissions=4
+${event}
+Name_en=Intro
+${event}
+Name_ja=Opening
+[Mission2]
+Type=FreeEvent
+IsUnlocked=False
+Parents=1
+UnlockByVariableAND=Missing,IsTrue`;
+  const doc=parse(text),graph=graphData(doc);
+  assert.equal(graph.canAppend,false);
+  assert.match(graph.notice,/Duplicate/);
+  const read=async()=>undefined;
+  const graphIssues=await campaignProblems(doc,uri,index,read,(d,u)=>diagnostics(d,index,u));
+  graphIssues.sort((a,b)=>a.issue.range.start.line-b.issue.range.start.line);
+  assert.deepEqual(graphIssues.map(p=>[p.id,p.issue.code,p.issue.range.start.line]),
+    [[2,"count-too-large",3],[1,"campaign-duplicate",8],[2,"campaign-unreachable",16]]);
+  assert.equal(graphIssues[0].issue.severity,Severity.Hint);
+  assert.equal(graphIssues[0].issue.data.count,2);
+  const batch=await campaignProblems(doc,uri,index,read);
+  assert.deepEqual(batch.map(p=>p.issue.code),["campaign-unreachable"]);
+  for(const invalid of [text.replace("Name_ja=Opening","Parents=2"),text.replace("Mission2","Mission3"),
+    text.replace("NumberOfMissions=4","NumberOfMissions=1")]) {
+    const ambiguous=parse(invalid);
+    assert.equal(executeCampaign(ambiguous,graphData(ambiguous),new Map()).states,0);
+  }
 });
 
 function explore(entries:string[],missions:string[],settings="") {
@@ -148,7 +189,7 @@ test("snapshots preserve earlier scores, event writes unlock JSON gates and expi
     'Parents=3\nUnlockConditionsJSON={"completedMissions":[4],"persistentEquals":[{"key":"read","value":"Yes"}]}\nUnlockVariablesMission=1\nUnlockByVariableAND=Score,NumberEqual,2'];
   const r=explore(entries,missions);
   assert.deepEqual([...r.reachable],[1,2,4,5]);
-  assert.deepEqual(r.findings.filter(f=>!f.hint).map(f=>[f.id,f.code]),[[3,"campaign-expired"]]);
+  assert.deepEqual(r.findings.filter(f=>f.severity!==Severity.Hint).map(f=>[f.id,f.code]),[[3,"campaign-expired"]]);
   entries[4]=entries[4].replace("UnlockVariablesMission=1","UnlockVariablesMission=2");
   assert.equal(explore(entries,missions).reachable.has(5),false);
 });
