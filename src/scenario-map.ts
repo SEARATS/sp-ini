@@ -1,21 +1,8 @@
-import {feature} from "topojson-client";
+import {coastline,Projection} from "./scenario-geography";
 import {get,wrap,format,position,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
 import type {IniSection} from "./ini";
 
-// Natural Earth, public domain. Keep the coastline local to the webview.
-const atlas=require("world-atlas/land-10m.json");
-const land=feature(atlas,atlas.objects.land).features[0].geometry.coordinates.map(polygon=>{
-  const path=new Path2D();
-  let west=180,east=-180,north=-90,south=90;
-  for(const ring of polygon) {
-    for(const [i,[x,y]] of ring.entries()) {
-      west=Math.min(west,x);east=Math.max(east,x);north=Math.max(north,y);south=Math.min(south,y);
-      if(!i) path.moveTo(x,-y);else path.lineTo(x,-y);
-    }
-    path.closePath();
-  }
-  return {path,west,east,north,south};
-});
+const drawCoast=coastline(require("world-atlas/land-10m.json"));
 export type Mark=Point & {section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
 export function marks(doc:Scenario,origin:Point) {
   const result:Mark[]=[];
@@ -34,46 +21,18 @@ export function marks(doc:Scenario,origin:Point) {
   }
   return result;
 }
-export class Chart {
-  center:Point={lat:0,lon:0};
-  zoom=4;
-  get aspect(){return Math.max(.03,Math.cos(this.center.lat*Math.PI/180));}
-  constructor(public canvas:HTMLCanvasElement){}
-  get width(){return this.canvas.clientWidth;}
-  get height(){return this.canvas.clientHeight;}
-  project(p:Point) {
-    return {x:this.width/2+wrap(p.lon-this.center.lon)*this.zoom*this.aspect*60,
-      y:this.height/2+(this.center.lat-p.lat)*this.zoom*60};
-  }
-  inverse(x:number,y:number) {
-    return {lon:wrap(this.center.lon+(x-this.width/2)/(this.zoom*60*this.aspect)),
-      lat:Math.min(90,Math.max(-90,this.center.lat-(y-this.height/2)/(this.zoom*60)))};
-  }
-  fit(points:Point[],origin?:Point) {
-    if(!points.length) {this.center=origin??{lat:0,lon:0};this.zoom=1;return;}
-    const base=points[0].lon,xs=points.map(p=>wrap(p.lon-base)),ys=points.map(p=>p.lat);
-    this.center={lat:(Math.min(...ys)+Math.max(...ys))/2,lon:wrap(base+(Math.min(...xs)+Math.max(...xs))/2)};
-    this.zoom=Math.max(.02,Math.min(15,(this.width*.76)/(60*this.aspect*(Math.max(...xs)-Math.min(...xs))),
-      (this.height*.76)/(60*(Math.max(...ys)-Math.min(...ys)))));
+export class Chart extends Projection {
+  private labels:{mark:Mark;left:number;right:number;top:number}[]=[];
+  labelAt(x:number,y:number) {
+    return this.labels.find(r=>x>=r.left&&x<=r.right&&y>=r.top&&y<=r.top+19)?.mark;
   }
   draw(points:Mark[],selected:string,player:string,enemy:string,labels:boolean,origin?:Point,areas=true) {
-    const {canvas,width:w,height:h,zoom,center}=this,ratio=window.devicePixelRatio;
+    const canvas=this.canvas,{width:w,height:h,zoom}=this,ratio=window.devicePixelRatio;
     if(canvas.width!==Math.round(w*ratio)) canvas.width=Math.round(w*ratio);
     if(canvas.height!==Math.round(h*ratio)) canvas.height=Math.round(h*ratio);
     const c=canvas.getContext("2d");
     c.setTransform(ratio,0,0,ratio,0,0);
-    c.fillStyle="#102333";c.fillRect(0,0,w,h);
-    const dx=zoom*60*this.aspect,dy=zoom*60;
-    const left=center.lon-w/2/dx,right=center.lon+w/2/dx,top=center.lat+h/2/dy,bottom=center.lat-h/2/dy;
-    c.fillStyle="#374a4a";c.strokeStyle="#728784";
-    for(const offset of [-360,0,360]) {
-      c.save();c.translate((offset-left)*dx,top*dy);c.scale(dx,dy);c.lineWidth=.8/dy;
-      for(const item of land) {
-        if(item.east+offset<left||item.west+offset>right||item.south>top||item.north<bottom) continue;
-        c.fill(item.path,"evenodd");c.stroke(item.path);
-      }
-      c.restore();
-    }
+    const {left,right,top,bottom,dx,dy}=drawCoast(c,this);
     c.font="11px Segoe UI, sans-serif";c.fillStyle="#8ca7b8";c.strokeStyle="#a6c4cd20";c.beginPath();
     const step=(scale:number)=>[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,60,90,180].find(n=>n*scale>105)??180;
     for(let x=Math.ceil(left/step(dx))*step(dx);x<right;x+=step(dx)) {
@@ -136,6 +95,7 @@ export class Chart {
       }
     }
     c.setLineDash([]);
+    this.labels=[];
     const occupied=points.map(p=>{const {x,y}=this.project(p);return [x-9,x+9,y-9];});
     const ordered=points.slice().sort((a,b)=>Number(b.section.name===selected)-Number(a.section.name===selected));
     for(const m of ordered) {
@@ -146,6 +106,7 @@ export class Chart {
       const t=[y-11,y-30,y+10].find(t=>!occupied.some(([a,b,d])=>a<l+size && l<b && Math.abs(d-t)<20));
       if(t===undefined) continue;
       occupied.push([l,l+size,t]);
+      this.labels.push({mark:m,left:l,right:l+size,top:t});
       c.fillStyle="#071421db";c.fillRect(l,t,size,19);
       c.fillStyle=active?"#fff":color(m.section);c.fillText(m.label,l+5,t+14);
     }

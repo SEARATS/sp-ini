@@ -250,8 +250,11 @@ async function activate(context) {
   context.subscriptions.push(reloadModels);
   registerHierarchy(context,reloadModels.event);
   registerBlendExport(context);
-  context.subscriptions.push(registerScenarioEditor(context,()=>client.sendRequest("seapower/scenarioCatalog")),registerCampaignEditor(context),registerEventEditor(context,options));
   const indexed = new vscode.EventEmitter<void>();
+  context.subscriptions.push(
+    registerScenarioEditor(context,()=>client.sendRequest("seapower/scenarioCatalog",{locale:vscode.env.language}),indexed.event),
+    registerCampaignEditor(context,(params,token)=>client.sendRequest("seapower/campaignPreviews",params,token),indexed.event),
+    registerEventEditor(context,options));
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();
   context.subscriptions.push(meshIndex);
   context.subscriptions.push(registerUnitCard(context,(params,token)=>client.sendRequest("seapower/entityPreview",params,token),indexed.event,

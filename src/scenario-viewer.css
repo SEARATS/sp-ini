@@ -63,6 +63,7 @@ canvas.picking{cursor:crosshair}
 .position label:last-child{flex:.7}
 .position .row{margin-bottom:6px}
 .position>button{font-size:12px;padding:4px}
+.explain{cursor:help;text-decoration:underline dotted var(--subtle);text-underline-offset:3px}
 .property{margin-bottom:9px}
 .row>span{overflow-wrap:anywhere}
 .property .row button{padding:2px}
