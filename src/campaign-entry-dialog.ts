@@ -14,11 +14,11 @@ export function entryDialog(post:(message:unknown)=>void) {
       <label>Type<select id="type"><option value="Mission">Mission</option>
         <option value="FreeEvent">Story page</option><option value="NewspaperEvent">Newspaper</option></select></label>
       <label>Name<input id="name" required autofocus autocomplete="off"></label>
-      <label>Description<input id="description"></label>
+      <label>Description<textarea id="description" rows="3"></textarea></label>
       <label hidden>Template<select id="template"><option value="">Link an existing or planned page</option></select></label>
       <label hidden id="reference-field">Vanilla reference<select id="reference"></select></label>
       <label hidden>Image name (optional)<input id="image" placeholder="e.g. harbour" autocomplete="off" spellcheck="false">
-        <small>Image in the new page’s folder, without the extension. The preview uses a placeholder.</small></label>
+        <small>Use a file in the page folder, without its extension. A local image replaces the stock artwork.</small></label>
       <div id="path">
         <label for="file" id="file-label"></label>
         <div class="row"><input id="file" required autocomplete="off" spellcheck="false">
@@ -42,7 +42,8 @@ export function entryDialog(post:(message:unknown)=>void) {
     <div id="story-preview" hidden>
       <h2>Template preview</h2>
       <div id="sample"></div>
-      <small>Inspired by <span id="credit"></span></small>
+      <small>Vanilla layout<span id="credit"></span></small>
+      <small id="art-credit"></small>
     </div></div>
     <footer><button type="button" class="secondary cancel">Cancel</button><button class="primary" type="submit">Create entry</button></footer>
   </form>`;
@@ -53,7 +54,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   const file=input("file"),headline=input("headline"),article=input("article"),initial=input("initial");
   const result=get<HTMLSelectElement>("#result"),choices=get(".choices"),filter=get<HTMLInputElement>("[type=search]");
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
-  const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=input("description");
+  const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=get<HTMLTextAreaElement>("#description");
   const picker=storyPicker(dialog);
   let current:MissionNode,original:UpdateEntry["changes"],next:number;
   let version:number,folder:string,request=0,manuallySet=false;
@@ -86,7 +87,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   dialog.querySelectorAll<HTMLButtonElement>(".cancel").forEach(b=>b.onclick=()=>dialog.close());
   function values() {
     const path=file.value.trim().replaceAll("\\","/");
-    return {name:name.value,parents:parents(),unlocked:initial.checked,description:description.value,
+    return {name:name.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
       file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
       headline:headline.value,body:article.value,result:result.value,note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
   }
@@ -105,6 +106,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     post({type:"edit",version,action,template:picker.choice()});
   };
   return {
+    stationery:picker.stationery,
     get open(){return dialog.open;},
     show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode) {
       current=entry;next=graph.entries.length+1;
@@ -117,7 +119,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       name.required=!entry || !!entry.englishName;
       name.placeholder=entry && !entry.englishName ? entry.name : "";
       name.value=entry?.englishName ?? "";
-      description.value=entry?.description ?? "";
+      description.value=entry?.description?.replaceAll("\\n","\n") ?? "";
       file.value=entry?.englishFile ?? "";
       if (file.value.startsWith(folder+"/")) file.value=file.value.slice(folder.length+1);
       headline.value=entry?.headline ?? "";article.value=entry?.body ?? "";
