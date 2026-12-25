@@ -1,3 +1,5 @@
+import {deploymentFocus} from "./scenario-focus";
+import {scenarioBounds} from "./scenario-bounds";
 import type {IniSection} from "./ini";
 import {find,get,geo,mapCenter,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
 
@@ -6,6 +8,7 @@ export interface UnitInfo {
   kinds:string[];
   title?:string;
   classification?:string;
+  flightDeck?:boolean;
   variants?:Record<string,string>;
   blur?:import("./preview-blur").CardBlur;
 }
@@ -14,6 +17,7 @@ export type MissionPreview={
   name:string;description:string;date:string;time:string;weather:string;center?:Point;
   sides:{name:string;role:"player"|"enemy"|"other";count:number}[];
   points:(Point & {side:number;heading?:number})[];
+  focus?:Point[];
   triggers:number;objectives:string[];partial:boolean;
 };
 const language=(doc:Scenario)=>find(doc,"Language_en")??doc.sections.find(s=>/^language_/i.test(s.name));
@@ -51,7 +55,7 @@ export function missionPreview(doc:Scenario):MissionPreview|undefined {
   const time=get(env,"Time")?.split(",").map(part=>part.trim().padStart(2,"0")).join(":")??"";
   const state=get(env,"SeaState");
   return {name:compact(get(lang,"Name")),description:compact(get(lang,"Description")),date,time,
-    weather:join(get(env,"Clouds"),state&&"Sea state "+state),center,points,sides,triggers,objectives,partial:!!doc.modifiers.length};
+    weather:join(get(env,"Clouds"),state&&"Sea state "+state),center,points,focus:deploymentFocus(points,scenarioBounds(doc)),sides,triggers,objectives,partial:!!doc.modifiers.length};
 }
 export const totalUnits=(m:MissionPreview)=>m.sides.reduce((sum,s)=>sum+s.count,0);
 export function missionRows(m:MissionPreview):Detail["rows"] {

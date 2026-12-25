@@ -17,7 +17,7 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
   }
   const code=locale.toLowerCase().split("-")[0],language=({zh:"cn",vi:"vn"})[code]||code;
   return Array.from(catalog.units.values(),refs=>{
-    const {name,kinds,file}=catalog.preferred(refs)[0],id=name.toLowerCase();
+    const {name,kinds,file,flightDeck}=catalog.preferred(refs)[0],id=name.toLowerCase();
     const dictionary=kinds.some(k=>["aircraft","helicopter"].includes(k))?"aircraft_names":
       kinds.includes("landunit")?"land_units_names":kinds.includes("biologic")?"biologic_names":"vessel_names";
     const english=catalog.cardDictionaries.get("language_en/"+dictionary)?.get(id);
@@ -32,7 +32,7 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
       if(label&&label!==title)variants[key]=label;
     }
     const blur=file.source==="Vanilla"&&file.rel?pictures.get(normalize(file.rel)):undefined;
-    return {name,kinds,title,classification,variants,blur};
+    return {name,kinds,title,classification,variants,blur,flightDeck};
   });
 }
 
