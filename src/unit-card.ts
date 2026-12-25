@@ -19,6 +19,18 @@ async function artwork(resource:string, catalog:Catalog, materials:Materials, st
   },async()=>(await stock.read("ResourceTexture",path.basename(stem),stem))?.png);
 }
 
+// Resolve the same profile for the full unit card and the compact scenario viewer.
+export async function unitProfile(id:string,variant:string,copySources:string[],catalog:Catalog,materials:Materials,stock:StockAssets) {
+  const index=/^(?:variant|squadron)([1-9]\d*)$/i.exec(variant)?.[1];
+  for (const unit of [id,...copySources]) {
+    const base="ui/profiles/"+unit.replaceAll("/","_");
+    for (const candidate of index ? [base+"_"+index,base] : [base]) {
+      const image=await artwork(candidate,catalog,materials,stock);
+      if (image) return image;
+    }
+  }
+}
+
 export async function unitCard(request:PreviewRequest, catalog:Catalog, materials:Materials, stock:StockAssets) {
   const {sourceText,sourceUri,paint,...choices}=await selectEntity(request,catalog,materials);
   if (!sourceText) return {...choices,error:"Could not find the selected unit's definition."} as const;
@@ -118,17 +130,7 @@ export async function unitCard(request:PreviewRequest, catalog:Catalog, material
     return {...item,text:[count && count+" ×",item.text].filter(Boolean).join(" ")};
   }));
   const flagPath=catalog.cardDictionaries.get("ui/default/settings_ui_general")?.get("nationflags")?.get(nation?.toLowerCase());
-  async function profileArt() {
-    const index=/^(?:variant|squadron)([1-9]\d*)$/.exec(variant)?.[1];
-    for (const unit of [id,...copySources]) {
-      const base="ui/profiles/"+unit.replaceAll("/","_");
-      for (const candidate of index ? [base+"_"+index,base] : [base]) {
-        const image=await artwork(candidate,catalog,materials,stock);
-        if (image) return image;
-      }
-    }
-  }
-  const [profile,flag,reach]=await Promise.all([profileArt(),artwork(flagPath,catalog,materials,stock),references.resolve()]);
+  const [profile,flag,reach]=await Promise.all([unitProfile(id,variant,copySources,catalog,materials,stock),artwork(flagPath,catalog,materials,stock),references.resolve()]);
   const service=(field(paint.selected,"servicedate") || field(paint.defaults,"servicedate"))?.value.split("|");
   const serviceYears=service && /^[1-9]\d{3}$/.test(service[0]) ? service[0]+" - "+(/^[1-9]\d{3}$/.test(service[1]) ? service[1] : "Present") : undefined;
   return {...choices,serviceYears,installedMounts,topics:references.topics,reach,title:(name(variant) || name("default") || file).split(",")[0],

@@ -57,6 +57,30 @@ test("streamed collider geometry follows the base mesh without reordering scene 
   assert.deepEqual(scene.parts.map(p=>p.id),["models","door","shape","box1"]);
 });
 
+test("scenario previews keep the painted model and omit hidden geometry, colliders and overlays",async t=>{
+  const root=await mkdtemp(join(tmpdir(),"sp-scenario-unit-"));
+  t.after(()=>rm(root,{recursive:true,force:true}));
+  const uri=pathToFileURL(join(root,"ship.ini")).href;
+  const doc=parse("[Models]\nResourcesRoot=body.obj\nResourcesMesh=Body\nResourcesMaterial=hull.ini\n"+
+    "[Submodels]\nSubModel1=Door\n[Door]\nMesh=Door\nIsVisible=False\n[Colliders]\nCollider1=Shape\n[Shape]\nCollider=Frame");
+  await writeFile(join(root,"body.obj"),"o Body\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\no Door\nf 3 2 1\no Frame\nf 2 3 1");
+  await writeFile(join(root,"hull.ini"),"[Shader]\nPath=Diffuse");
+  const paint=new PNG({width:1,height:1});
+  paint.data.set([200,100,50,255]);
+  await writeFile(join(root,"paint.png"),PNG.sync.write(paint));
+  const catalog=await buildCatalog([{dir:root,source:"Workspace"}]);
+  const sources=await entityResourceSources(doc,uri,catalog);
+  const selected=parse("[Variant2]\nLiveryTexture=paint.png").sections[0];
+  const scene=await entityAssets(doc,uri,catalog,new MeshFiles(),new Materials(()=>undefined),undefined,{selected},sources,
+    new AbortController().signal,undefined,undefined,"scenario");
+  assert.deepEqual(scene.parts.map(p=>p.id),["models","door"]);
+  assert.equal(scene.parts[1].geometry,undefined);
+  assert.equal(scene.geometry.length,1);
+  assert.equal(scene.parts[0].texture,0);
+  assert.deepEqual(PNG.sync.read(Buffer.from(scene.textures[0].png,"base64")).data,paint.data);
+  assert.equal(scene.objects,undefined);
+});
+
 test("explicit cutout liveries keep their alpha test without warning about transparency",async t=>{
   const root=await mkdtemp(join(tmpdir(),"sp-livery-"));
   t.after(()=>rm(root,{recursive:true,force:true}));

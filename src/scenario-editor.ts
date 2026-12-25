@@ -5,8 +5,9 @@ import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
 import {campaignReadOnly} from "./campaign-editor";
 import {parse} from "./ini";
+import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
-import {conversions,editScenario,removeUnit,find,starter,type Change} from "./scenario";
+import {conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
 
 const view="seapower-ini.scenario",fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
@@ -47,7 +48,52 @@ async function play(doc:vscode.TextDocument,context:vscode.ExtensionContext) {
   const {stdout}=await promisify(execFile)(cli,["launch","--scenario",doc.fileName,"--timeout","120","--format","json","--confirm"],{windowsHide:true,timeout:135000});
   if(JSON.parse(stdout).ok!==true) throw Error("Sea Power did not confirm the launch.");
 }
-export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>,indexed:vscode.Event<void>) {
+type SceneRequest=(params:PreviewRequest,token:vscode.CancellationToken)=>Promise<unknown>;
+function scenarioImages(doc:vscode.TextDocument,web:vscode.Webview,request:SceneRequest) {
+  const tasks=new Map<number,vscode.CancellationTokenSource>();
+  // Index once per edit. Scrubbing the outline can touch many units in a large mission.
+  const units=new Map<string,ReturnType<typeof scenarioUnit>>();
+  let indexedVersion:number;
+  function resolve(section:string,version:number) {
+    if(doc.isClosed||version!==doc.version||typeof section!=="string")return;
+    if(version!==indexedVersion) {
+      units.clear();
+      for(const s of parse(doc.getText()).sections) {
+        const unit=scenarioUnit(s);
+        if(unit&&!units.has(s.name))units.set(s.name,unit);
+      }
+      indexedVersion=version;
+    }
+    return units.get(section);
+  }
+  function cancel(ticket:number) {
+    tasks.get(ticket)?.cancel();
+    tasks.delete(ticket);
+  }
+  function load(ticket:number,section:string,version:number) {
+    const unit=resolve(section,version);
+    if(!unit||!Number.isSafeInteger(ticket)) {
+      void web.postMessage({type:"unitImage",ticket,kind:"model"});
+      return;
+    }
+    cancel(ticket);
+    const task=new vscode.CancellationTokenSource();
+    tasks.set(ticket,task);
+    // Only derive unit identifiers from the current document. Do not send the
+    // entire scenario (or let the first placement determine the selected unit).
+    const base:PreviewRequest={uri:doc.uri.toString(),text:"",...unit};
+    async function send(kind:"picture"|"model") {
+      const payload=await request({...base,render:kind==="model",scenarioPreview:kind},task.token).catch(()=>undefined);
+      if(tasks.get(ticket)===task)await web.postMessage({type:"unitImage",ticket,kind,payload});
+    }
+    void Promise.allSettled([send("picture"),send("model")]).then(()=>{
+      if(tasks.get(ticket)===task)tasks.delete(ticket);
+      task.dispose();
+    });
+  }
+  return {load,cancel,dispose(){for(const id of tasks.keys())cancel(id);}};
+}
+export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:()=>Promise<unknown>,indexed:vscode.Event<void>,request:SceneRequest) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=(uri?:vscode.Uri)=>vscode.commands.executeCommand("vscode.openWith",uri??vscode.window.activeTextEditor?.document.uri,view);
   return vscode.Disposable.from(
@@ -88,6 +134,7 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
     vscode.window.registerCustomEditorProvider(view,{
       async resolveCustomTextEditor(doc,panel) {
         const web=panel.webview;
+        const pictures=scenarioImages(doc,web,request);
         web.options={enableScripts:true,localResourceRoots:[dist]};
         const refresh=async(error="",focus?:string)=>{
           const locked=await campaignReadOnly(doc);
@@ -103,6 +150,8 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
         const names=()=>void catalog().then(data=>web.postMessage({catalog:data}),()=>undefined);
         const reload=indexed(names);
         const messages=web.onDidReceiveMessage(async msg=>{
+          if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
+          if(msg.type==="cancelUnitImage")return pictures.cancel(msg.ticket);
           try {
             if(msg.type==="ready") {
               await refresh();
@@ -124,10 +173,10 @@ export function registerScenarioEditor(context:vscode.ExtensionContext,catalog:(
           } catch(e) {await refresh(e.message);}
           finally {applying=false;}
         });
-        panel.onDidDispose(()=>{messages.dispose();update.dispose();config.dispose();reload.dispose();});
+        panel.onDidDispose(()=>{messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
         const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
         web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
-        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
+        <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">
         <meta name="viewport" content="width=device-width,initial-scale=1">
         <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("scenario-viewer.css")}"></head>
         <body><script nonce="${nonce}" src="${asset("scenario-viewer.js")}"></script></body></html>`;

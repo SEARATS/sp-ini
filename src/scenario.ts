@@ -8,6 +8,12 @@ export const unitPattern=/^(.+?)(Vessel|Submarine|LandUnit|Helicopter|Aircraft|B
 export const oldKey=/^RelativePositionIn(?:NM|Km)$/i;
 export const get=(s:IniSection,k:string)=>field(s,k.toLowerCase())?.value;
 export const find=(doc:Scenario,name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name.toLowerCase());
+export function scenarioUnit(s?:IniSection) {
+  if(!s||!unitPattern.test(s.name))return;
+  const shotUnit=get(s,"Type");
+  if(!shotUnit)return;
+  return {shotUnit,appearance:get(s,"SquadronReference")||get(s,"VariantReference"),loadout:get(s,"LoadoutVariant")};
+}
 export const wrap=(lon:number)=>((lon+180)%360+360)%360-180;
 export const format=(n:number)=>String(Number(n.toFixed(6)));
 export const geo=(p:Point)=>format(p.lat)+","+format(p.lon);
