@@ -167,6 +167,7 @@ dialog.mission-editor{width:100%;height:100%;max-width:none;max-height:none;marg
 .mission-editor .mission-options .bar{padding-inline:22px}
 .mission-editor .mission-options .bar input{flex-basis:50%;max-width:320px}
 .mission-editor .mission-options .threat select{max-width:150px}
+.mission-options label:has([name=TaskForceModeShipPrepReadyAircraft]){grid-column:1}
 dialog footer .warning{margin-right:auto;overflow-wrap:anywhere}
 dialog footer .warning:empty{display:none}
 @media(min-width:1370px){
@@ -461,6 +462,7 @@ dialog.campaign-config{width:min(640px,96vw)}
 .list-head{flex-wrap:wrap;margin-bottom:4px}
 .list-head>span:first-child{font-weight:500}
 .list-head .var-count{margin-right:auto}
+.list-head>select{width:auto;max-width:100%}
 .list-head button{color:var(--vscode-textLink-foreground,#75beff)}
 .list-head .check{font-size:12px;margin-right:4px}
 .list-rows{max-height:236px;overflow:auto;border:1px solid var(--line);background:var(--bg);border-radius:2px}
@@ -472,6 +474,17 @@ dialog.campaign-config{width:min(640px,96vw)}
 .list-row:focus-within{background:var(--hover)}
 .list-row :is(input,select){flex:1 1 150px;text-overflow:ellipsis}
 .list-row.unit-row>select:first-child{flex:1.5 1 220px}
+.list-row.condition-row{display:grid;grid-template-columns:minmax(0,1.3fr) minmax(130px,.85fr) minmax(0,1fr) auto}
+.condition-row>.codicon{grid-column:-2}
+.condition-row:has(input[hidden]){grid-template-columns:minmax(0,1fr) minmax(130px,34%) auto}
+@container(max-width:510px){
+  .list-row.condition-row,.condition-row:has(input[hidden]){grid-template-columns:minmax(0,1fr) auto}
+  .condition-row>.codicon{grid-row:1}
+  .condition-row>select,.condition-row>input:not(:first-child){grid-column:1}
+}
+#unlock-tests{min-width:0}
+#unlock-tests summary{cursor:pointer}
+#unlock-tests .config-list{margin-top:8px}
 .list-row .reward-count{display:flex;align-items:center;gap:6px;flex:0 0 80px;color:var(--dim)}
 .list-row .reward-count input{width:60px}
 .list-row>.codicon{padding:4px;color:var(--dim);margin-left:auto}

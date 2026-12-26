@@ -16,6 +16,8 @@ const hints:Record<string,string>={
   CommanderNations:"Separate nations with |. Apply to edit each navy and its ranks.",
   CommanderStartingRankLevel:"Use the numeric level listed in Officer ranks.",
   SameNationUnitDiscount:"Fraction of the unit price, e.g. 0.2 for 20%.",
+  TaskForceModeShipPrepReadyAircraft:"Ready across the fleet. Leave both counts blank for no limit.",
+  TaskForceModeShipPrepInProgressAircraft:"Setting either count makes the other default to zero.",
   TaskForceModeDefaultDisposition:"Initial positioning of deployed ships",
   TaskForceModeMissionGenerationType:"Authored uses placed units. Generated deploys the fleet. Replaced fills slots.",
   TaskForceModeDeploymentOptions:"Deployment zones override the selected generation type."
@@ -87,6 +89,9 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
     if(!filter.closest("[hidden]")&&(e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();filter.focus();filter.select();}
     if(e.target===filter&&e.key==="Enter")e.preventDefault();
   };
+  fields.addEventListener("invalid",()=>{
+    if(filter.value){filter.value="";filter.dispatchEvent(new Event("input"));}
+  },true);
   function load(group:ConfigGroup,locked:boolean) {
     const {keys,values,section}=group;
     fields.replaceChildren();filter.value="";filter.hidden=keys.length<10;
@@ -131,14 +136,54 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
       deploymentHint.textContent=zones&&stored!=="Generated"?
         "Deployment zones override "+(stored||"the default mode")+". Choosing another mode disables zones.":hints[deployment];
     }
+    const and="TaskForceModeRearmByVariableAND",or="TaskForceModeRearmByVariableOR";
+    const rearmHint=document.createElement("small");
+    rearmHint.className="warning";
+    function reflectRearm() {
+      const off=/^false$/i.test(valueOf("TaskForceModeRearm"));
+      rearmHint.textContent=off?"Rearming is off. These conditions have no effect.":
+        valueOf(and)&&valueOf(or)?"Both lists are set. The game ignores Any while All has conditions.":"";
+    }
+    function rearm() {
+      const both=!!(values[and]&&values[or]);
+      // The game only reads OR if AND is blank. Keep both editable in existing files.
+      for(const key of both?[and,or]:[values[or]?or:and]) {
+        const match=document.createElement("select");
+        match.ariaLabel="Rearm condition matching";
+        match.add(new Option("All conditions (AND)",and));
+        match.add(new Option("Any condition (OR)",or));
+        match.value=key;match.disabled=locked;
+        function save(value:string) {
+          if(!both)record(match.value===and?or:and,"");
+          record(match.value,value);
+          reflectRearm();
+        }
+        const label=both?(key===and?"Rearm when all match":"Rearm when any match"):"Rearm when";
+        const list=listField(key,label,"conditions",values[key],locked,save);
+        if(!both) {
+          list.label.after(match);
+          match.onchange=()=>{
+            list.raw.name=list.root.dataset.key=match.value;
+            list.label.title=match.value;
+            save(list.raw.value.trim());
+          };
+        }
+        fields.append(list.root);
+      }
+      fields.lastElementChild.append(rearmHint);
+      reflectRearm();
+    }
     function field(key:string) {
+      if(mission&&key===and)return rearm();
+      if(mission&&key===or)return;
       const current=values[key]??"",label=document.createElement("label");
       const ranks=section==="OfficerRanks";
       const type=key==="CommanderDefaultNation"&&values.CommanderNations?values.CommanderNations.split("|").map(n=>n.trim()):
         /^Ribbon_/i.test(section)||ranks?"text":configType(key,current);
       const kind=type==="text"&&!ranks&&listKind(key,current);
       if(kind) {
-        const list=listField(key,labelFor(key),kind,values[key],locked,value=>record(key,value),()=>catalog);
+        const title=key==="VictoryByVariableAND"?"Victory when all match":labelFor(key);
+        const list=listField(key,title,kind,values[key],locked,value=>record(key,value),()=>catalog);
         fields.append(list.root);lists.push(list);return;
       }
       if(type==="threat")return threat(key,({Ship:"Ship",Air:"Air",Sub:"Submarine",Land:"Land"})[key.slice("TaskForceModeThreatProfile".length)]);
@@ -174,6 +219,7 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
       control.oninput=control.onchange=()=>{
         const value=control.value.trim();
         record(key,ranks?value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).join("|"):value);
+        if(key==="TaskForceModeRearm")reflectRearm();
         if(mission&&(key===generation||key===deployment)) {
           if(key===generation&&value!=="Generated"&&/^true$/i.test(valueOf(deployment))) {
             (form.elements.namedItem(deployment) as HTMLSelectElement).value="False";

@@ -24,7 +24,7 @@ const fields:Fields={
     campaignEntry:"Type",campaignResult:"RequiredResult",campaignGeneration:"TaskForceModeMissionGenerationType",
     campaignDisposition:"TaskForceModeDefaultDisposition",
     path:"MissionFile FilePath_en",
-    text:"Parents Name_en MissionSequenceName_en Description_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits TaskForceModeThreatProfileShip TaskForceModeThreatProfileAir TaskForceModeThreatProfileSub TaskForceModeThreatProfileLand TaskForceModeAllowedVesselTypes TaskForceModeAllowedRosterUnits TaskForceModeRequiredUnitType TaskForceModeReplacementSlotAllowedVesselTypes TaskForceModeRibbonAwards TaskForceModeRibbonAwardRules TaskForceModeRearmByVariableAND TaskForceModeAirbaseSection CampaignForcePresets HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter",
+    text:"Parents Name_en MissionSequenceName_en Description_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits TaskForceModeThreatProfileShip TaskForceModeThreatProfileAir TaskForceModeThreatProfileSub TaskForceModeThreatProfileLand TaskForceModeAllowedVesselTypes TaskForceModeAllowedRosterUnits TaskForceModeRequiredUnitType TaskForceModeReplacementSlotAllowedVesselTypes TaskForceModeRibbonAwards TaskForceModeRibbonAwardRules TaskForceModeRearmByVariableAND TaskForceModeRearmByVariableOR TaskForceModeAirbaseSection CampaignForcePresets HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter",
     boolean:"IsUnlocked IsComplete SingleAttempt UseAuthoredNavigation DocumentFollowsGameLanguage TaskForceModeIncludesTaskForce TaskForceModeEnableTaskForceBuilder TaskForceModeRearm TaskForceModeRepair TaskForceModeFinalMission TaskForceModeAirTaskingAvailable TaskForceModeAirbasePrepAvailable TaskForceModeDeploymentOptions TaskForceModeIncludesAirwing TaskForceModeIncludesSubmarine TaskForceModeRequireEntireTaskForce TaskForceModeDeploymentZoneRestrictions DynamicGenerationPersistent HistoricalReinforcementsToReserve",
     integer:"ExpiresAfterMissionComplete OnCompleteForceOpen MinTaskForces MaxTaskForces MinVessels MaxVessels MinSubmarines MaxSubmarines MinHelicopter MaxHelicopter TaskForceModeMaxUnits TaskForceModeLoadoutYearReward TaskForceModeMinFilledReplacementSlots TaskForceModeCommanderIncreaseRank TaskForceModeAirbasePrepReadySlots TaskForceModeAirbasePrepInProgressSlots TaskForceModeShipPrepReadyAircraft TaskForceModeShipPrepInProgressAircraft",
     number:"TaskForceModeCompletionPoints TaskForceModeCompletionCapPoints"
@@ -33,7 +33,7 @@ const fields:Fields={
     path:"RosterFile TheaterOrbatFile FormationsFile CampaignLocalizationFile AirbasesFile PortsFile CommanderSettingsFile",
     boolean:"Enabled EnableCommander EnableMultipleTaskForces UseReserveTaskForce TaskForceRequireFlagship ShipIncludesAirwing PurchaseLoadouts EnableStoresEditor ForceFlagshipMustSurvive TaskForceModeShowDeploymentPanel RepairIncludesRearm",
     number:"StartingPoints PointCap",integer:"MinTaskForces MaxTaskForces MinVessels MaxVessels MaxUnitYear MaxLoadoutYear NewTaskForceNameStartIndex",
-    text:"DefaultTaskForceName TaskForceNameOptions NewTaskForceNameFormat UnitAcquisitionRules DefaultUnitAcquisitionRule TaskForceDifficultyPresets DefaultTaskForceDifficultyPreset"
+    text:"VictoryByVariableAND DefaultTaskForceName TaskForceNameOptions NewTaskForceNameFormat UnitAcquisitionRules DefaultUnitAcquisitionRule TaskForceDifficultyPresets DefaultTaskForceDifficultyPreset"
   },
   DynamicUnitGeneration:{path:"Taskforce2RosterFile"},
   CampaignVariables:{},
@@ -51,6 +51,11 @@ const descriptions:Record<string,string>={
   campaignvariablesmission:"Read variables for the event page from this entry's saved result.",
   filepath_en:"Path to the English story page in XML or XAML.",
   assetspath_en:"Folder containing the story page's images and other assets.",
+  taskforcemoderearmbyvariableand:"Rearm only if all checks pass. This takes priority over the OR list.",
+  taskforcemoderearmbyvariableor:"Rearm if any check passes, unless the AND list is set.",
+  victorybyvariableand:"All checks must pass for task force campaign victory.",
+  taskforcemodeshipprepreadyaircraft:"Fleet-wide ready aircraft limit. Leave both ship prep counts unset for unlimited preparation.",
+  taskforcemodeshipprepinprogressaircraft:"Fleet-wide aircraft in preparation. Defaults to zero if only the ready limit is set.",
   taskforcemodemissiongenerationtype:"Authored uses placed units. Generated deploys the player force. Replaced fills designated ship slots."
 };
 
