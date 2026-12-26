@@ -629,13 +629,17 @@ new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
   if(msg.type==="commander")return commander.receive(msg);
-  if(msg.type==="oob")return order.receive(msg);
+  if(msg.type==="oob") {
+    if(msg.units)dialog.catalog({units:msg.units});
+    return order.receive(msg);
+  }
   if(msg.type==="unitResult"){unitViews.get(msg.tab)?.result(msg);return;}
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
     updateProblems(msg.problems??[]);
     info.update(msg.fleet);
+    dialog.catalog({roster:msg.fleet?.playerRoster??[]});
     for(const {key,count} of subbuttons) {
       count.textContent=String(msg.fleet?.missions.reduce((sum,m)=>sum+m[key].length,0)??0);
       unitViews.get(key).update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
@@ -659,6 +663,7 @@ window.addEventListener("message",e=>{
   updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
   settings.config(msg.config,msg.error);
+  dialog.catalog({groups:msg.config??[]});
   if(view==="settings")settings.update(graph,locked);
   if(view==="commander")commander.open();
   selected=msg.focus ?? (byId(selected) ? selected : undefined);

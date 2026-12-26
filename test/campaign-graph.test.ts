@@ -2,6 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {commanderGroups,editCommander} from "../src/campaign-commander";
+import {listKind,listCatalog,allowedKey,rewardKey} from "../src/campaign-lists";
 import {configGroupsFor} from "../src/campaign-config";
 import {newOob,editOob,linkOob,oobFiles,oobChoices,orderOfBattle} from "../src/campaign-oob";
 import {createItem,editScenario,find,get,starter} from "../src/scenario";
@@ -125,6 +126,26 @@ test("one entry edit applies metadata and settings together, including for new m
   assert.equal(next.force.threats,"Air 3");
   assert.throws(()=>apply(source,{...update,settings:{MinVessels:"5",MaxVessels:"2"}}),/exceeds/);
   assert.throws(()=>apply(source,{...update,id:2,changes:{name:"Story"}}),/group/);
+});
+
+test("list choices combine player roster references with authored and indexed names, retaining empty restrictions",()=>{
+  const roster=parse("[AllowedAircraft]\nusn_p-3c=Squadron14,Squadron31\n[AllowedVessels]\nusn_ddg_kidd=Variant3,Variant4");
+  const text=campaign.replace("[Mission2]",allowedKey+"=usn_ddg_kidd,Variant3,Variant4|mod_vessel\n"+rewardKey+"=usn_p-3c,Squadron14,2|mod_air,Squadron7,5\n[Mission2]");
+  const groups=configGroupsFor(parse(text));
+  const choices=listCatalog(groups,[{name:"USN_DDG_KIDD",title:"Kidd class",kinds:["vessel"],variants:{variant3:"Scott DDG-995"}}],
+    orderOfBattle(roster).rows.flatMap(oobChoices));
+  assert.equal(choices.byId.get("usn_ddg_kidd").source,"Player roster");
+  assert.match(choices.byId.get("usn_ddg_kidd").references.get("variant3").label,/Scott/);
+  assert.equal(choices.byId.get("mod_air").air,true);
+  assert.deepEqual([...choices.byId.get("usn_p-3c").references.keys()],["squadron14","squadron31"]);
+  assert.equal(listKind("Custom","first,a|second,b"),"pipe");
+  assert.equal(listKind("Custom","first,second"),"comma");
+  assert.equal(listKind("Description_en","Blue, green"),undefined);
+  const change={kind:"update" as const,id:1,changes:{},settings:{[allowedKey]:""}};
+  const none=apply(text,change);
+  assert.match(none,/TaskForceModeAllowedRosterUnits=\n/);
+  const all=apply(none,{...change,settings:{[allowedKey]:null}});
+  assert.equal(all,none.replace(allowedKey+"=\n",""));
 });
 
 test("commander defaults and ribbon colors preserve comments and unrelated sections",()=>{

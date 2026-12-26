@@ -1,3 +1,5 @@
+import {listField} from "./campaign-list-view";
+import {listCatalog,listKind,allowedKey,type ListCatalog} from "./campaign-lists";
 import {threatLevel} from "./campaign-settings";
 import {configType,missionGroups,type ConfigGroup,type ConfigAction} from "./campaign-config";
 
@@ -36,7 +38,7 @@ export function configForm(commit:(action:ConfigAction)=>void) {
     apply.hidden=locked;apply.disabled=true;
     error.textContent="";
     dialog.querySelector("h2").textContent=group.title;
-    settings.load(group,locked);
+    fields.removeAttribute("inert");settings.load(group,locked);
     form.onsubmit=e=>{
       e.preventDefault();
       if(!locked&&settings.dirty&&!apply.disabled) {
@@ -50,7 +52,7 @@ export function configForm(commit:(action:ConfigAction)=>void) {
     if(!dialog.open)return;
     if(!submitting) {
       error.textContent="The campaign changed. Close and reopen these settings.";
-      for(const control of fields.querySelectorAll<HTMLInputElement>("input,select,textarea"))control.disabled=true;
+      fields.setAttribute("inert","");
       apply.disabled=true;return;
     }
     submitting=false;
@@ -62,14 +64,20 @@ export function configForm(commit:(action:ConfigAction)=>void) {
 
 // Shared by the standalone settings dialog and the mission pane of the entry editor.
 export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTMLInputElement,changed?:(dirty:boolean)=>void) {
-  const form=dialog.querySelector("form"),dirty=new Map<string,string>();
+  const form=dialog.querySelector("form"),dirty=new Map<string,string|null>();
+  let catalog=listCatalog([],[],[]);
+  const lists:ReturnType<typeof listField>[]=[];
+  function setCatalog(next:ListCatalog) {
+    catalog=next;
+    if(dialog.open)for(const list of lists)list.refresh();
+  }
   filter.oninput=()=>{
     const query=filter.value.trim().toLowerCase().replace(/[\s_]/g,"");
     let group:HTMLElement;
     for(const row of fields.querySelectorAll<HTMLElement>(":scope > *")) {
       if(row.tagName==="H3"){group=row;row.hidden=true;continue;}
       const control=row.querySelector("input,select,textarea");
-      const text=[group?.textContent,row.firstChild?.textContent,control?.getAttribute("name")].join(" ");
+      const text=[group?.textContent,row.firstChild?.textContent,row.dataset.key,control?.getAttribute("name")].join(" ");
       row.hidden=!text.toLowerCase().replace(/[\s_]/g,"").includes(query);
       if(group&&!row.hidden)group.hidden=false;
     }
@@ -82,9 +90,10 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
   function load(group:ConfigGroup,locked:boolean) {
     const {keys,values,section}=group;
     fields.replaceChildren();filter.value="";filter.hidden=keys.length<10;
-    dirty.clear();
-    function record(key:string,value:string) {
-      if(value===(values[key]??""))dirty.delete(key);else dirty.set(key,value);
+    dirty.clear();lists.length=0;
+    function record(key:string,value:string|null) {
+      const initial=values[key]??(key===allowedKey?null:"");
+      if(value===initial)dirty.delete(key);else dirty.set(key,value);
       changed?.(!!dirty.size);
     }
     function heading(title:string) {
@@ -124,16 +133,21 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
     }
     function field(key:string) {
       const current=values[key]??"",label=document.createElement("label");
-      const ranks=section==="OfficerRanks",multi=ranks||key==="RibbonIds";
+      const ranks=section==="OfficerRanks";
       const type=key==="CommanderDefaultNation"&&values.CommanderNations?values.CommanderNations.split("|").map(n=>n.trim()):
         /^Ribbon_/i.test(section)||ranks?"text":configType(key,current);
+      const kind=type==="text"&&!ranks&&listKind(key,current);
+      if(kind) {
+        const list=listField(key,labelFor(key),kind,values[key],locked,value=>record(key,value),()=>catalog);
+        fields.append(list.root);lists.push(list);return;
+      }
       if(type==="threat")return threat(key,({Ship:"Ship",Air:"Air",Sub:"Submarine",Land:"Land"})[key.slice("TaskForceModeThreatProfile".length)]);
       if(mission&&/^(TaskForceMode(Includes(TaskForce|Airwing|Submarine)|RequireEntireTaskForce|EnableTaskForceBuilder))$/.test(key)) {
         const fallback=key.endsWith("TaskForceBuilder")||key.endsWith("IncludesTaskForce");
         flag(key,labelFor(key).replace("Airwing","Air Wing"),current?/^true$/i.test(current):fallback);
         return;
       }
-      const control=Array.isArray(type)?document.createElement("select"):multi||current.length>95||/^(Description|Name_)/.test(key)?document.createElement("textarea"):document.createElement("input");
+      const control=Array.isArray(type)?document.createElement("select"):ranks||current.length>95||/^(Description|Name_)/.test(key)?document.createElement("textarea"):document.createElement("input");
       label.textContent=labelFor(key);
       label.title="["+section+"] "+key;
       control.name=key;control.disabled=locked;
@@ -153,13 +167,13 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
           control.setAttribute("list",list.id);label.append(list);
         }
       } else if(control instanceof HTMLTextAreaElement) {
-        label.className="wide";control.rows=multi?6:3;
-        if(multi)control.wrap="off";
+        label.className="wide";control.rows=ranks?6:3;
+        if(ranks)control.wrap="off";
       }
-      control.value=multi?current.replaceAll("|","\n"):current;
+      control.value=ranks?current.replaceAll("|","\n"):current;
       control.oninput=control.onchange=()=>{
         const value=control.value.trim();
-        record(key,multi?value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).join("|"):value);
+        record(key,ranks?value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).join("|"):value);
         if(mission&&(key===generation||key===deployment)) {
           if(key===generation&&value!=="Generated"&&/^true$/i.test(valueOf(deployment))) {
             (form.elements.namedItem(deployment) as HTMLSelectElement).value="False";
@@ -169,7 +183,7 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
         }
       };
       label.append(control);
-      const help=ranks?"One rank per line. Name, abbreviation, grade, level, insignia path":multi?"One ribbon ID per line":hints[key];
+      const help=ranks?"One rank per line. Name, abbreviation, grade, level, insignia path":hints[key];
       if(help) {
         const hint=key===deployment?deploymentHint:document.createElement("small");hint.textContent=help;label.append(hint);
       }
@@ -186,5 +200,5 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
       reflectZones();
     } else keys.forEach(field);
   }
-  return {load,get dirty(){return dirty.size>0;},values:()=>Object.fromEntries(dirty)};
+  return {load,setCatalog,get dirty(){return dirty.size>0;},values:()=>Object.fromEntries(dirty)};
 }

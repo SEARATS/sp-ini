@@ -3,7 +3,7 @@ import {createHash} from "node:crypto";
 import {parse} from "./ini";
 import {requiredConditions} from "./campaign-effects";
 import {graphData} from "./campaign-graph";
-import {oobGroup,oobChoices} from "./campaign-oob";
+import {oobGroup,oobChoices,oobFiles,orderOfBattle,type OobChoice} from "./campaign-oob";
 import type {VariableFile} from "./campaign-variables";
 import {find,get,unitPattern,placement,mapCenter,sides,createItem,editScenario,editIniSections,valid,geo,type Position,type Point,type Scenario,type Change} from "./scenario";
 import {scenarioLabel,sectionDetail,type UnitInfo} from "./scenario-details";
@@ -26,7 +26,7 @@ export type UnitMission={
   id:number;file:string;ships:CampaignUnit[];aircraft:CampaignUnit[];ground:CampaignUnit[];targets:Record<string,string>;importSides:Record<Kind,string[]>;center?:Point;
   stamp:string;partial:boolean;
 };
-export type Fleet={taskForceMode:boolean;enemyRoster?:EnemyRoster;missions:UnitMission[];pools:UnitPool[];loadouts:Record<string,string[]>};
+export type Fleet={taskForceMode:boolean;playerRoster?:OobChoice[];enemyRoster?:EnemyRoster;missions:UnitMission[];pools:UnitPool[];loadouts:Record<string,string[]>};
 export type UnitChange={
   from:number;section:string;to?:number;side?:string;point?:Point;
   mode:"fixed"|"dynamic"|"keep";hull?:string;altitude?:number;loadout?:string;roster?:string;allowed?:string[];
@@ -206,7 +206,9 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
   }
   const loadouts=Object.fromEntries(units.filter(u=>u.loadouts?.length&&u.kinds.some(k=>/^(aircraft|helicopter)$/i.test(k)))
     .map(u=>[u.name.toLowerCase(),u.loadouts]));
-  return {missions,pools,loadouts,enemyRoster,taskForceMode};
+  const roster=docs.get(oobFiles(campaign).player);
+  const playerRoster=roster&&orderOfBattle(roster).rows.filter(r=>r.side===1).flatMap(oobChoices);
+  return {missions,pools,loadouts,enemyRoster,taskForceMode,playerRoster};
 }
 
 export function selectUnit(fleet:Fleet,action:{from:number;section:string;to?:number}) {
