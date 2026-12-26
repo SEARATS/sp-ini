@@ -5,10 +5,16 @@ import {basename,isAbsolute,relative,sep} from "node:path";
 import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
+import {configGroupsFor} from "./campaign-config";
+import {handleCommander} from "./commander-editor";
+import {handleOob} from "./oob-editor";
+import type {UnitInfo} from "./scenario-details";
+import {selectUnit,unitEdits,rosterEdit,persistenceTargets,persistenceEdits,type Fleet,type UnitAction} from "./campaign-units";
 import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
 import {storyArt} from "./event-templates";
 import {storyPage} from "./story-page";
+import {campaignLanguage} from "./campaign-fields";
 import {graphData,graphEdit,type GraphAction} from "./campaign-graph";
 import {referenceLocked} from "./reference-access";
 import {revealSourceDefinition} from "./source-navigation";
@@ -31,6 +37,59 @@ async function readPage(path:string) {
 }
 
 
+async function checkCampaignFile(document:vscode.TextDocument,uri:vscode.Uri) {
+  const root=vscode.workspace.getWorkspaceFolder(document.uri)?.uri??vscode.Uri.joinPath(document.uri,"..");
+  const rel=uri.scheme==="file"?relative(await realpath(root.fsPath),await realpath(uri.fsPath)):"..";
+  if(isAbsolute(rel)||rel===".."||rel.startsWith(".."+sep))
+    throw Error(uri.fsPath+" is outside this workspace. Create a local override first.");
+}
+
+async function editUnit(document:vscode.TextDocument,fleet:Fleet,scan:VariableScan,action:UnitAction,current:()=>boolean) {
+  if(await campaignReadOnly(document)||graphData(parse(document.getText())).notice)throw Error("This campaign is read-only.");
+  if(action.mode!=="roster"&&action.createLoss&&scan.locations.some(r=>r.name.toLowerCase()===action.loss?.toLowerCase()))
+    throw Error("This variable is already in use. Choose a new name.");
+  const docs=new Map<string,vscode.TextDocument>();
+  async function open(file:string,writable=true) {
+    const ref=scan.sources.find(s=>s.file===file);
+    if(!ref)throw Error("Cannot locate "+file+" in the campaign.");
+    const uri=vscode.Uri.parse(ref.uri);
+    await checkCampaignFile(document,uri);
+    const doc=await vscode.workspace.openTextDocument(uri);
+    if([...docs.values()].includes(doc))throw Error("These entries use the same mission file.");
+    if(writable&&await campaignReadOnly(doc))throw Error("Create an editable copy of "+file+" first.");
+    docs.set(file,doc);
+  }
+  const changes=new Map<string,string>();
+  let result={id:action.from,section:action.section};
+  if(action.mode==="roster") {
+    const {source}=selectUnit(fleet,action),roster=fleet.enemyRoster;
+    if(!roster||roster.problem)throw Error(roster?.problem||"Configure Taskforce2RosterFile first.");
+    await open(source.file,false);
+    await open(roster.file);
+    changes.set(roster.file,rosterEdit(fleet,action,docs.get(source.file).getText(),docs.get(roster.file).getText()));
+  } else if(action.mode==="persist") {
+    for(const {mission} of persistenceTargets(fleet,action))await open(mission.file);
+    const texts=new Map([...docs].map(([file,doc])=>[file,doc.getText()]));
+    for(const [file,text] of persistenceEdits(fleet,action,texts))changes.set(file,text);
+  } else {
+    const {source,target}=selectUnit(fleet,action);
+    await open(source.file,source===target||!!action.createLoss);
+    if(source!==target)await open(target.file);
+    const next=unitEdits(fleet,action,docs.get(source.file).getText(),docs.get(target.file).getText());
+    if(next.source)changes.set(source.file,next.source);
+    changes.set(target.file,next.target);
+    result={id:target.id,section:next.section};
+  }
+  if(!current())throw Error("Campaign changed. Reopen the unit to review it.");
+  const edits=new vscode.WorkspaceEdit();
+  for(const [file,text] of changes) {
+    const doc=docs.get(file);
+    if(text!==doc.getText())edits.replace(doc.uri,new vscode.Range(doc.positionAt(0),doc.positionAt(doc.getText().length)),text);
+  }
+  if(edits.size&&!await vscode.workspace.applyEdit(edits))throw Error("Could not apply the unit changes.");
+  return result;
+}
+
 class StaleVariables extends Error {}
 
 // Build one text-only workspace edit. Recheck the variable index, including
@@ -39,16 +98,12 @@ export async function applyVariableEdit(document:vscode.TextDocument,scan:Variab
   const changes=variableChanges(scan,action);
   const changed=new Set(changes.map(c=>c.uri)),opened=new Map<string,vscode.TextDocument>();
   const versions=new Map<vscode.TextDocument,number>(),edit=new vscode.WorkspaceEdit();
-  const root=vscode.workspace.getWorkspaceFolder(document.uri)?.uri??vscode.Uri.joinPath(document.uri,"..");
   const stale=()=>{throw new StaleVariables("Campaign files changed. Reopen this edit to review the updated references.");};
   if(await campaignReadOnly(document))throw Error("The campaign is read-only.");
-  const base=await realpath(root.fsPath);
   for(const source of scan.sources) {
     const key=source.uri,uri=vscode.Uri.parse(key);
     if(!changed.has(key)||opened.has(key))continue;
-    const rel=uri.scheme==="file"?relative(base,await realpath(uri.fsPath)):"..";
-    if(isAbsolute(rel)||rel===".."||rel.startsWith(".."+sep))
-      throw Error("The campaign references "+source.file+" outside this workspace. Create a local override first.");
+    await checkCampaignFile(document,uri);
     const doc=await vscode.workspace.openTextDocument(uri);
     if(await campaignReadOnly(doc))throw Error(source.file+" is read-only. Create an editable local copy first.");
     opened.set(key,doc);versions.set(doc,doc.version);
@@ -76,7 +131,7 @@ export async function applyVariableEdit(document:vscode.TextDocument,scan:Variab
 }
 
 type LoadPreviews=(params:CampaignRequest,token:vscode.CancellationToken)=>Promise<CampaignResponse>;
-export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>) {
+export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>,catalog:()=>Promise<{units:UnitInfo[]}>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.openCampaign",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -89,10 +144,11 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const {uri}=document,web=panel.webview;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
+      const language=()=>campaignLanguage(vscode.workspace.getConfiguration("seapowerIni",uri).get<string>("campaignLanguage"));
       const preference="campaign.nodeDetails",groupsKey="campaign.variableGroups."+uri.toString();
       let busy=false,disposed=false;
       let links:ReturnType<typeof variableLinks>=[],events:EventLink[]=[];
-      let local:VariableFile,revision=0,scan:VariableScan;
+      let local:VariableFile,revision=0,scan:VariableScan,fleet:Fleet;
       const sources:{uri:string;line:number;start:number;width:number}[]=[];
       function target(uri:string,range:Range,label="") {
         const {line,character:start}=range.start;
@@ -102,6 +158,10 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       let imageRoots="",artRevision=0;
       let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
+      function linked(doc:vscode.TextDocument) {
+        const name=basename(doc.uri.path).toLowerCase();
+        return links.some(({file})=>basename(file.replaceAll("\\","/")).toLowerCase()===name);
+      }
       function previews(delay=150) {
         clearTimeout(timer);
         scan=undefined;
@@ -113,7 +173,11 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           try {
             const cancelled=()=>disposed||pending.token.isCancellationRequested||version!==document.version;
             const files=links.map(l=>l.file),pageFiles=files.filter(f=>/\.x(?:a)?ml$/i.test(f));
-            const result:CampaignResponse=await load({uri:uri.toString(),files:files.filter(f=>/\.ini$/i.test(f)),events,pageFiles},pending.token)
+            // Missions edited in the background may still be plain INIs, outside LSP document sync.
+            const dirtyInis=vscode.workspace.textDocuments
+              .filter(d=>d.isDirty&&d.languageId!=="seapower-ini"&&/\.ini$/i.test(d.uri.path)&&(d===document||linked(d)))
+              .map((d):[string,string]=>[d.uri.toString(),d.getText()]);
+            const result:CampaignResponse=await load({uri:uri.toString(),files:files.filter(f=>/\.ini$/i.test(f)),events,pageFiles,dirtyInis},pending.token)
               .catch(()=>({missions:{},events:[],images:{}}));
             const roots=new Map<string,vscode.Uri>();
             const url=(path:string)=>{
@@ -147,7 +211,13 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
               targets:[target(uri,issue.range),...(issue.relatedInformation??[]).map(({location,message})=>
                 target(location.uri,location.range,message))]
             }));
-            await web.postMessage({type:"variables",problems,report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
+            fleet=result.fleet;
+            for(const mission of fleet?.missions??[]) {
+              const file=scan.sources.find(s=>s.file===mission.file);
+              if(file)for(const unit of [...mission.ships,...mission.aircraft,...mission.ground])
+                unit.index=sources.push({uri:file.uri,line:unit.line,start:unit.start,width:unit.section.length})-1;
+            }
+            await web.postMessage({type:"variables",problems,fleet,report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
           } finally {
             pending.dispose();
             if(request===pending) request=undefined;
@@ -156,15 +226,14 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       }
       const refresh=indexed(()=>{artRevision++;previews(0);});
       function changed(doc:vscode.TextDocument) {
-        const name=basename(doc.uri.path).toLowerCase();
-        if(links.some(({file})=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
+        if(linked(doc))previews();
       }
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
         const locked=await campaignReadOnly(document);
-        const doc=parse(document.getText()),data=graphData(doc);
+        const doc=parse(document.getText()),data=graphData(doc,true,language());
         const version=document.version;
-        await web.postMessage({data,base,details,locked:locked || !!data.notice,version,error,focus});
+        await web.postMessage({data,config:configGroupsFor(doc),base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
         local={file:"campaign.ini",uri:uri.toString(),...variableUses(doc,true)};
         links=variableLinks(doc);
@@ -183,6 +252,40 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
         if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
+        if(msg.type==="oobCatalog") {
+          try {
+            const {units}=await catalog();
+            return web.postMessage({type:"oob",units:units.map(({name,title,kinds,variants})=>({name,title,kinds,variants}))});
+          } catch {return web.postMessage({type:"oob",units:[]});}
+        }
+        if(msg.type==="oob"||msg.type==="commander") {
+          const {type,operation}=msg;
+          if(busy)return web.postMessage({type,error:"An edit is still in progress. Refresh and retry."});
+          busy=true;
+          try {
+            const handle=type==="commander"?handleCommander:handleOob;
+            const state=await handle(document,msg,campaignReadOnly);
+            const note=operation==="link"?"Assignment updated. Save campaign.ini to keep it.":operation==="create"?"Created "+state.file:"";
+            await web.postMessage({type,state,note});
+          } catch(e) {await web.postMessage({type,error:e.message});}
+          finally {
+            busy=false;
+            if(document.version!==msg.version)await update();
+          }
+          return;
+        }
+        if(msg.type==="unitEdit") {
+          const current=()=>!disposed&&!!scan&&!!fleet&&msg.version===document.version&&msg.revision===revision;
+          if(busy||!current())return web.postMessage({type:"unitResult",tab:msg.tab,error:"Campaign changed. Reopen the unit to review it."});
+          busy=true;
+          try {
+            const result=await editUnit(document,fleet,scan,msg.change,current);
+            await web.postMessage({type:"unitResult",tab:msg.tab,...result});
+            previews(0);
+          } catch(e) {await web.postMessage({type:"unitResult",tab:msg.tab,error:e.message});}
+          finally {busy=false;}
+          return;
+        }
         if(msg.type==="variableEdit") {
           let error="",renamed:string,stale=false;
           const change=msg.change;
@@ -244,7 +347,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
             if (msg.version!==document.version || document.isClosed) throw Error("The INI changed. Review the updated graph and retry.");
           };
           current();
-          const doc=parse(document.getText()),data=graphData(doc);
+          const doc=parse(document.getText()),data=graphData(doc,false,language());
           if (msg.type==="source" || msg.type==="file") {
             const node=data.entries.find(n=>n.id===msg.id);
             if (msg.type==="source") {

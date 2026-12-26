@@ -1,3 +1,4 @@
+import {comparisonName,comparisons} from "./variable-checks";
 import type {IniSection} from "./ini";
 import {find,get,kinds,sides,unitPattern,type Scenario} from "./scenario";
 
@@ -16,7 +17,7 @@ export const missionOptions:Record<string,string[]>={
   missionCondition:conditionTypes,
   missionDamage:["IntegrityBelow","AnySensorInoperable","AllSensorsInoperable","AnyWeaponInoperable",
     "AllWeaponsInoperable","AnyPropulsionInoperable","AllPropulsionInoperable"],
-  missionCheck:["IsTrue","IsFalse","BoolEqual","NumberEqual","NumberGreaterThan","NumberLessThan","StringEqual"]
+  missionCheck:Object.keys(comparisons)
 };
 export function missionRule(section:string,key:string) {
   if(unitPattern.test(section)) {
@@ -49,6 +50,9 @@ export function missionSuggestions(doc:Scenario,s:IniSection,key:string):string[
   const fixed=missionOptions[missionRule(s.name,key)];
   if(fixed)return fixed;
   if(/^recoverypoint$/i.test(key))return recoveryPoints(doc,s).map(p=>p.name);
+  if(/^action_unitsfromcondition$/i.test(key))return s.keys
+    .filter(k=>/^condition_.+_type$/i.test(k.name)&&/^unitsinthearea$/i.test(k.value))
+    .map(k=>k.name.slice(10,-5));
   if(/^unitType$|^condition_.*_unittype$/i.test(key))return kinds;
   if(/^side$|taskforce$|_victory$/i.test(key))return sides(doc);
   if(/^relations$/i.test(s.name))return ["Friendly","Hostile","Neutral"];
@@ -69,6 +73,44 @@ export function optionLabel(s:IniSection,key:string,value:string) {
   if(/^Telegraph$/i.test(key)&&/Aircraft\d+$/i.test(s.name)&&/^[0-4]$/.test(value))
     return ["Very low","Low","Medium","High","Very high"][Number(value)]+" ("+value+")";
   return pretty(value);
+}
+
+// Prefer the value that distinguishes two conditions of the same type.
+export function conditionValue(read:(field:string)=>string,resolve:(id:string)=>string) {
+  const type=read("Type").toLowerCase();
+  const references=(ids:string)=>ids.split(",").map(id=>id.trim()).filter(Boolean).map(resolve).join(", ");
+  const amount=(field:string,unit:string)=>read(field)?read(field)+unit:"";
+  switch(type) {
+    case "time":return amount("Time"," s");
+    case "onmissionstart":return "";
+    case "variablecheck": {
+      const variable=read("Variable"),check=read("CheckType")||"IsTrue";
+      if(!variable)return "";
+      switch(comparisonName(check)) {
+        case "IsTrue":return variable+" = True";
+        case "IsFalse":return variable+" = False";
+        case "NumberGreaterThan":return variable+" > "+read("CompareTo");
+        case "NumberLessThan":return variable+" < "+read("CompareTo");
+        case "NumberEqual":case "StringEqual":case "BoolEqual":return variable+" = "+read("CompareTo");
+        default:return variable+" · "+check;
+      }
+    }
+    case "triggercompleted":case "triggerfailed":return references(read("Triggers"));
+    case "unitdamagestate": {
+      const mode=read("DamageConditionMode")||"IntegrityBelow";
+      if(!/^IntegrityBelow$/i.test(mode))return pretty(mode);
+      if(read("DamageThresholdPercent"))return "Integrity < "+amount("DamageThresholdPercent","%");
+      break;
+    }
+    case "unitsinthearea":case "generic":
+      if(read("AreaRadiusNM"))return amount("AreaRadiusNM"," nm");
+      if(type==="generic"&&read("Time"))return amount("Time"," s");
+      break;
+  }
+  const units=read("Units")||read("RecoveryHost")||read("UnitsSpawnAnchor")||read("UnitTypes");
+  const target=units?references(units):read("UnitType")||read("Taskforce");
+  const minimum=read("MinimumUnits");
+  return +minimum>1?"≥ "+minimum+(target?" · "+target:""):target;
 }
 
 // Group named and legacy conditions without assuming Condition1, Condition2, etc.

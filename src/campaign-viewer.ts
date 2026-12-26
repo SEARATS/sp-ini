@@ -1,4 +1,13 @@
 import "./campaign-viewer.css";
+import {textSwitch} from "./section-mode";
+import "./variable-condition-view.css";
+import {setVariableNames} from "./variable-condition-view";
+import {unitView} from "./campaign-unit-view";
+import {unitInfoView} from "./campaign-unit-info";
+import {commanderView} from "./campaign-commander-view";
+import {settingsView} from "./campaign-settings-view";
+import {oobView} from "./campaign-oob-view";
+import type {UnitTab} from "./campaign-units";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
 import {entryHover,entryCard} from "./campaign-preview";
@@ -6,10 +15,12 @@ import type {EventPreview} from "./campaign-events";
 import type {MissionPreview} from "./scenario-details";
 import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
-import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
-import {campaignOptions} from "./campaign-fields";
+import type {CampaignGraph,MissionNode,GraphAction} from "./campaign-graph";
+import {campaignLanguages,campaignOptions} from "./campaign-fields";
 
-type State={variables?:boolean;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type UnitsPage=UnitTab|"info";
+type View="graph"|"variables"|"settings"|"commander"|"oob"|UnitsPage;
+type State={view?:View;textMode?:boolean;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -51,7 +62,7 @@ function svg<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,str
   for (const [name,value] of Object.entries(attrs)) item.setAttribute(name,String(value));
   return item;
 }
-const title=el("h1"),stats=el("span","stats"),search=el("input"),header=el("header");
+const title=el("h1"),readOnly=el("span","stats","Read-only"),search=el("input"),header=el("header");
 const stage=el("main"),sheet=el("div","sheet"),world=el("div","world"),panel=el("aside");
 const area=el("div","area"),tools=el("div","tools"),notice=el("div","notice"),mini=svg("svg",{class:"mini"});
 const box=svg("rect",{class:"window"}),status=el("div","status"),canvas=el("div","canvas");
@@ -64,37 +75,29 @@ function create(parent?:number) {
   dialog.show(graph,folder,version,parent);
 }
 function modify(n:MissionNode) {
-  if (locked || !campaignOptions.campaignEntry.includes(n.type)) return;
+  if(sectionDrafts.has(n.id)) {
+    select(n.id,true);notice.textContent="Apply or discard your sidebar changes first.";return;
+  }
+  if (!campaignOptions.campaignEntry.includes(n.type))return send("source",n.id);
   connecting=undefined;highlight();
-  dialog.show(graph,folder,version,undefined,n);
+  dialog.show(graph,folder,version,undefined,n,settings.mission(n.id),locked);
 }
 const fields:[string,string,string,(node:MissionNode)=>string][]=[
   ["result","Minimum result","trophy",n=>n.type!=="Mission" ? "" :
     !n.result || n.result==="Incomplete" ? "No minimum" : "Min. "+n.result.replace(/([a-z])([A-Z])/g,"$1 $2")],
+  ["deployment","Deployment","settings-gear",n=>n.force?[n.force.zones?"Generated":n.force.generation,n.force.disposition].filter(Boolean).join(" · "):""],
+  ["threats","Threat profiles","shield",n=>n.force?.threats],
   ["description","Description","symbol-text",n=>n.description],
   ["file","File name","file-code",n=>n.file.split(/[\\/]/).pop()],
   ["parents","Prerequisites","git-merge",n=>n.required.map(id=>"#"+id).join(", ")],
   ["conditions","Unlock conditions","filter",n=>n.conditions.join(" · ")],
+  ["intro","Mission intro","book",n=>n.intro.replaceAll("\\n"," ")],
   ["specialNote","Mission note","megaphone",n=>n.specialNote],
   ["note","Author notes","comment",n=>n.note]
 ];
-let visible=new Set(["result","note","specialNote","scenario"]);
-const display=button("Node details","settings-gear");
-const menu=el("div","options");
-menu.id="details";menu.popover="auto";
-display.popoverTargetElement=menu;display.setAttribute("aria-controls",menu.id);
-menu.append(el("h2","","Show on nodes"));
-function positionMenu() {
-  const rect=display.getBoundingClientRect();
-  menu.style.top=rect.bottom+3+"px";
-  menu.style.left=Math.max(4,rect.right-menu.offsetWidth)+"px";
-}
-menu.addEventListener("toggle",()=>{
-  const open=menu.matches(":popover-open");
-  display.setAttribute("aria-expanded",String(open));
-  if (open) {positionMenu();menu.querySelector("input").focus();}
-});
-window.addEventListener("resize",()=>{if (menu.matches(":popover-open")) positionMenu();});
+let visible=new Set(["result","intro","note","specialNote","scenario"]);
+const menu=el("details","node-details");
+menu.append(el("summary","","Node details"));
 for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"],...fields.map(([key,name])=>[key,name])]) {
   const row=el("label","check"),check=el("input");
   check.type="checkbox";check.value=key;
@@ -110,13 +113,24 @@ for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"]
   row.append(check,name);menu.append(row);
 }
 const add=button("New entry","add",()=>create());
+add.className="primary graph-add";
 const mapButton=button("Toggle minimap","map",()=>{showMap=!showMap;size();},true);
 const source=button("Open campaign.ini","go-to-file",()=>send("source"),true);
 search.type="search";search.placeholder="Find a mission or event";search.setAttribute("aria-label",search.placeholder);
-let variableRevision=0,showVariables=false;
+let variableRevision=0,view:View="graph";
+const unitActions:Parameters<typeof unitView>[0]={
+  open:(index,unit)=>api.postMessage({type:unit?"problemSource":"variableSource",index,revision:variableRevision,version}),
+  jump:id=>{changeView("graph");select(id,true);},
+  variable:name=>{changeView("variables");variables.focus(name);},
+  edit:(change,revision,tab)=>api.postMessage({type:"unitEdit",tab,change,revision,version}),
+  regroup:remember
+};
+const categories:UnitTab[]=["ships","aircraft","ground"];
+const unitViews=new Map(categories.map(key=>[key,unitView(unitActions,key,saved?.byMission?.[key])]));
+let lastUnit:UnitsPage=saved?.lastUnit??"ships";
 const variables=variableView(
   row=>api.postMessage({type:"variableSource",index:row.index,revision:variableRevision,version}),
-  id=>{changeView(false);select(id,true);},
+  id=>{changeView("graph");select(id,true);},
   (change,revision)=>api.postMessage({type:"variableEdit",change,revision,version})
 );
 type Finding={
@@ -192,31 +206,79 @@ function updateProblems(items:Finding[]) {
   listProblems();
 }
 
-const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView(false));
-const varsTab=button("Variables","symbol-variable",()=>changeView(true)),total=el("span","var-count");
-varsTab.append(total);tabs.append(graphTab,varsTab);
-header.append(title,stats,tabs,search,tools,add,variables.addButton,source);
-function changeView(enabled:boolean) {
+const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView("graph"));
+const varsTab=button("Variables","symbol-variable",()=>changeView("variables"));
+const graphCount=el("span","var-count"),variableCount=el("span","var-count");
+const unitsTab=button("Units","symbol-namespace",()=>changeView(lastUnit));
+const settingsTab=button("Settings","gear",()=>changeView("settings"));
+const settingsNav=el("div","campaign-tabs unit-tabs");
+const generalTab=button("Campaign","",()=>changeView("settings")),commanderTab=button("Commander","",()=>changeView("commander"));
+commanderTab.title="Commander settings, ranks and ribbons";
+settingsNav.append(generalTab,commanderTab);
+const commander=commanderView(message=>api.postMessage({...message,type:"commander",version}));
+const settings=settingsView(edit,()=>changeView("info"),()=>changeView("oob"),modify);
+const orderTab=button("Roster","list-tree",()=>changeView("oob"));
+orderTab.title="Campaign roster";
+const order=oobView(message=>api.postMessage({...message,version}));
+const subnav=el("div","campaign-tabs unit-tabs");
+subnav.setAttribute("aria-label","Unit category");
+const subbuttons=categories.map(key=>{
+  const b=button(key[0].toUpperCase()+key.slice(1),"",()=>changeView(key));
+  const count=el("span","var-count");b.append(count);subnav.append(b);
+  return {key,b,count};
+});
+const info=unitInfoView(),infoTab=button("Info","info",()=>changeView("info"));
+subnav.append(infoTab);
+readOnly.hidden=true;
+graphTab.append(graphCount);varsTab.append(variableCount);
+tabs.append(graphTab,varsTab,unitsTab,settingsTab,orderTab);
+header.append(title,readOnly,tabs,search,tools,variables.addButton,source);
+function changeView(next:View) {
   hover.hide();
-  showVariables=enabled;
-  variables.root.hidden=!enabled;area.hidden=search.hidden=tools.hidden=enabled;
-  add.hidden=enabled||locked;
-  variables.addButton.hidden=!enabled;
-  header.classList.toggle("variables-active",enabled);
-  graphTab.setAttribute("aria-pressed",String(!enabled));
-  varsTab.setAttribute("aria-pressed",String(enabled));
-  if(!enabled)size();
-  else variables.reveal();
+  view=next;
+  const isUnit=next!=="graph"&&next!=="variables"&&next!=="settings"&&next!=="commander"&&next!=="oob";
+  order.root.hidden=view!=="oob";orderTab.setAttribute("aria-pressed",String(view==="oob"));
+  settings.root.hidden=view!=="settings";
+  commander.root.hidden=view!=="commander";
+  settingsNav.hidden=view!=="settings"&&view!=="commander";
+  settingsTab.setAttribute("aria-pressed",String(!settingsNav.hidden));
+  generalTab.setAttribute("aria-pressed",String(view==="settings"));
+  commanderTab.setAttribute("aria-pressed",String(view==="commander"));
+  if(isUnit)lastUnit=next;
+  info.root.hidden=view!=="info";
+  infoTab.setAttribute("aria-pressed",String(view==="info"));
+  variables.root.hidden=view!=="variables";subnav.hidden=!isUnit;
+  for(const {key,b} of subbuttons) {
+    unitViews.get(key).root.hidden=view!==key;
+    b.setAttribute("aria-pressed",String(view===key));
+  }
+  area.hidden=search.hidden=tools.hidden=view!=="graph";
+  add.hidden=view!=="graph"||locked;
+  variables.addButton.hidden=view!=="variables";
+  header.classList.toggle("variables-active",view!=="graph");
+  header.classList.toggle("ships-active",isUnit);
+  graphTab.setAttribute("aria-pressed",String(view==="graph"));
+  varsTab.setAttribute("aria-pressed",String(view==="variables"));
+  unitsTab.setAttribute("aria-pressed",String(isUnit));
+  if(view==="graph")size();
+  else if(view==="variables")variables.reveal();
+  else if(view==="settings")settings.update(graph,locked);
+  else if(view==="commander")commander.open();
+  else if(view==="oob")order.open();
+  else if(view==="info")info.highlight();
+  else unitViews.get(view).reveal();
   remember();
 }
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
 notice.setAttribute("role","status");status.setAttribute("role","status");
 tools.append(showProblems,button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
-  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
-sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
+  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton);
+sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status,add);
 area.append(canvas,panel);
-variables.root.hidden=true;
-document.body.append(header,notice,area,variables.root,menu);
+variables.root.hidden=subnav.hidden=true;
+for(const tab of unitViews.values())tab.root.hidden=true;
+settingsNav.hidden=true;
+document.body.append(header,subnav,settingsNav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,settings.dialog,commander.root,order.root);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -228,11 +290,12 @@ const family=(n:MissionNode)=>n.type==="Mission" ? "mission" : "event";
 function checkValues() {
   const keys=[...visible];
   if(!visible.has("scenario"))keys.push("hideScenario");
+  if(!visible.has("intro"))keys.push("hideIntro");
   if(!visible.has("events"))keys.push("hideEvents");
   return keys;
 }
 function remember() {
-  api.setState({variables:showVariables,map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({view,textMode,lastUnit,byMission:Object.fromEntries(categories.map(k=>[k,unitViews.get(k).byMission])),map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -241,7 +304,7 @@ function edit(action:GraphAction) {
   if (!locked) send("edit",selected,action);
 }
 function overview() {
-  if (!plan || showVariables) return;
+  if (!plan || view!=="graph") return;
   box.setAttribute("x",String((stage.scrollLeft-sheet.offsetLeft)/zoom));
   box.setAttribute("y",String((stage.scrollTop-sheet.offsetTop)/zoom));
   box.setAttribute("width",String(stage.clientWidth/zoom));
@@ -305,51 +368,110 @@ function group(name:string) {
   details.open=true;details.append(head,body);panel.append(details);
   return body;
 }
-// Keep drafts local to this webview when switching nodes. Drop a draft when the
-// source note changes, including on undo, so applying it can't overwrite a newer note.
-const drafts=new Map<number,{note:string;specialNote:string}>();
+// Keep drafts separate when the user changes the campaign language mid-edit.
+type Notes={note:string;intro:string;specialNote:string};
+const drafts=new Map<string,{id:number;language:string;original:Notes;values:Notes}>();
+const draftKey=(id:number)=>id+":"+graph.language;
+const multiline=(value:string)=>value.replaceAll("\\n","\n");
 function noteEditor(n:MissionNode) {
   if (locked || !campaignOptions.campaignEntry.includes(n.type)) {
-    if (n.specialNote) group("Mission note").append(el("p","notes",n.specialNote));
-    if (n.note) group("Author notes").append(el("p","notes",n.note));
+    if(n.intro)group("Mission intro · "+n.introLanguage.toUpperCase()).append(el("p","notes",multiline(n.intro)));
+    if(n.specialNote)group("Mission note").append(el("p","notes",multiline(n.specialNote)));
+    if(n.note)group("Author notes").append(el("p","notes",n.note));
     return;
   }
-  const body=group("Notes"),inputs=el("div","note-fields");
-  const draft=drafts.get(n.id) ?? {note:n.note,specialNote:n.specialNote};
+  const language=graph.language,id=draftKey(n.id);
+  const body=group(n.type==="Mission"?"Mission text · "+campaignLanguages[language]:"Notes"),inputs=el("div","note-fields");
+  const original={intro:n.local.intro,specialNote:n.local.specialNote,note:n.note};
+  const draft=drafts.get(id)?.values??{...original};
+  const changes=()=>Object.fromEntries(Object.entries(draft).filter(([k,v])=>v!==original[k]));
   const controls=el("div","row");
   function submit() {
-    const changes:UpdateEntry["changes"]={};
-    if (draft.specialNote!==n.specialNote) changes.specialNote=draft.specialNote;
-    if (draft.note!==n.note) changes.note=draft.note;
-    if (Object.keys(changes).length) edit({kind:"update",id:n.id,changes});
+    if(drafts.has(id))edit({kind:"update",id:n.id,language,changes:changes()});
   }
-  const apply=button("Apply notes","",submit);
-  apply.className="primary";apply.title="Apply notes (Ctrl+Enter)";
-  controls.append(apply,button("Discard","",()=>{drafts.delete(n.id);inspect();}));
+  const apply=button("Apply changes","",submit);
+  apply.className="primary";apply.title="Apply changes (Ctrl+Enter)";
+  controls.append(apply,button("Discard","",()=>{drafts.delete(id);inspect();}));
   function sync() {
-    controls.hidden=draft.note===n.note && draft.specialNote===n.specialNote;
-    if (controls.hidden) drafts.delete(n.id);
-    else drafts.set(n.id,draft);
+    controls.hidden=!Object.keys(changes()).length;
+    if(controls.hidden)drafts.delete(id);
+    else drafts.set(id,{id:n.id,language,original,values:draft});
   }
-  function editor(key:"note"|"specialNote",caption:string,hint:string) {
+  function editor(key:keyof Notes,caption:string,hint:string) {
     const label=el("label","",caption),area=el("textarea");
-    area.rows=3;area.value=key==="specialNote" ? draft[key].replaceAll("\\n","\n") : draft[key];area.placeholder=hint;area.setAttribute("aria-label",caption);
+    area.rows=key==="intro"?6:3;
+    area.value=key==="note"?draft[key]:multiline(draft[key]);
+    area.placeholder=hint;area.ariaLabel=caption;
     area.oninput=()=>{
-      draft[key]=key==="specialNote" ? area.value.replaceAll("\n","\\n") : area.value;
+      draft[key]=key==="note"?area.value:area.value.replaceAll("\n","\\n");
       sync();
     };
     area.onkeydown=e=>{
       if ((e.ctrlKey || e.metaKey) && e.key==="Enter") {e.preventDefault();submit();}
       if (e.key==="Escape") {e.stopPropagation();area.blur();}
     };
-    label.append(area);inputs.append(label);
+    label.append(area);
+    if(key==="intro") {
+      const fallback=n.intro&&!original.intro?" · "+(campaignLanguages[n.introLanguage]||n.introLanguage)+" fallback":"";
+      label.append(el("small","","MissionIntro_"+language+fallback));
+    }
+    inputs.append(label);
   }
-  if (n.type==="Mission") editor("specialNote","Mission note","Shown to players");
+  if(n.type==="Mission") {
+    editor("intro","Mission intro",multiline(n.intro)||"Introduction shown before the mission");
+    editor("specialNote","Mission note",multiline(n.specialNote)||"Shown to players");
+  }
   editor("note","Author notes","Hidden in game");
   inputs.append(controls);body.append(inputs);sync();
 }
 
+// Keep a draft with its entry while browsing the graph. Never overwrite an
+// external edit to the same section, including an undo in the text editor.
+const sectionDrafts=new Map<number,{original:string;source:string}>();
+let textMode=saved?.textMode??false;
+function inspectSource(n:MissionNode,head:HTMLElement) {
+  const {label,toggle}=textSwitch();
+  const draft=sectionDrafts.get(n.id);
+  const stale=draft&&draft.original!==n.source;
+  toggle.checked=textMode||!!draft;
+  toggle.onchange=()=>{
+    if(drafts.has(draftKey(n.id))||sectionDrafts.has(n.id)) {
+      toggle.checked=!toggle.checked;
+      notice.textContent="Apply or discard your changes before switching the sidebar.";
+      return;
+    }
+    textMode=toggle.checked;notice.textContent="";remember();inspect();
+    panel.querySelector<HTMLElement>(textMode?".section-source":".section-mode input")?.focus();
+  };
+  head.append(label);
+  if(!toggle.checked)return false;
+  const raw=el("textarea","section-source"),actions=el("div","row");
+  raw.ariaLabel="Mission"+n.id+" INI";raw.spellcheck=false;raw.readOnly=locked||stale;
+  raw.value=draft?.source??n.source;
+  const apply=button("Apply changes","check",()=>{
+    if(!raw.readOnly&&sectionDrafts.has(n.id))edit({kind:"update",id:n.id,language:graph.language,changes:{},source:raw.value});
+  });
+  apply.className="primary";apply.disabled=raw.readOnly;
+  actions.append(apply,button("Discard","discard",()=>{sectionDrafts.delete(n.id);notice.textContent="";inspect();}));
+  actions.hidden=!draft;
+  raw.oninput=()=>{
+    if(raw.value===n.source)sectionDrafts.delete(n.id);
+    else sectionDrafts.set(n.id,{original:n.source,source:raw.value});
+    actions.hidden=!sectionDrafts.has(n.id);notice.textContent="";
+  };
+  raw.onkeydown=e=>{
+    if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();apply.click();}
+  };
+  if(stale)panel.append(el("p","warning","The source changed. Copy your draft or discard it to reload."));
+  const body=el("div","section-text");
+  body.append(actions,raw);
+  panel.append(body);
+  panel.classList.add("reading");
+  return true;
+}
+
 function inspect() {
+  panel.classList.remove("reading");
   panel.replaceChildren();
   const n=byId(selected);
   panel.classList.toggle("open",!!n);
@@ -359,6 +481,7 @@ function inspect() {
   problems.open=true;
   listProblems();
   if (!n) {
+    panel.append(menu);
     const branch=group("Branch points"),joins=group("Joins");
     for (const item of graph.entries) {
       const children=graph.entries.filter(child=>child.required.includes(item.id));
@@ -373,8 +496,13 @@ function inspect() {
     }
     return;
   }
-  if (!locked && campaignOptions.campaignEntry.includes(n.type)) head.append(button("Edit entry","edit",()=>modify(n)));
+  const reading=inspectSource(n,head);
+  if(!reading) {
+    if(n.force)head.append(button(locked?"View mission":"Edit mission",locked?"eye":"edit",()=>modify(n),true));
+    else if(!locked&&campaignOptions.campaignEntry.includes(n.type))head.append(button("Edit entry","edit",()=>modify(n),true));
+  }
   head.append(button("Go to section","go-to-file",()=>send("source"),true),button("Close","close",()=>select(),true));
+  if(reading)return;
   const props=el("section","properties");
   panel.append(props);
   props.append(el("h2","",n.name));
@@ -400,9 +528,28 @@ function inspect() {
     outcome.value=n.result || "Incomplete";outcome.disabled=locked;
     outcome.onchange=()=>edit({kind:"RequiredResult",id:n.id,value:outcome.value});
     caption.append(outcome);props.append(caption);
+    const mode=el("select"),disposition=el("select");
+    const row=(label:string,select:HTMLSelectElement,values:string[],value:string)=>{
+      const field=el("label","property",label);
+      for(const v of new Set([...values,value]))select.add(new Option(v||"Default",v));
+      select.value=value;select.disabled=locked;
+      field.append(select);props.append(field);
+    };
+    row("Generation",mode,campaignOptions.campaignGeneration,n.force.zones?"Generated":n.force.generation);
+    mode.title="Choosing Authored or Replaced turns off deployment zones and preserves their definitions.";
+    mode.onchange=()=>edit({kind:"setting",key:"TaskForceModeMissionGenerationType",mission:n.id,value:mode.value});
+    row("Disposition",disposition,["",...campaignOptions.campaignDisposition],n.force.disposition);
+    disposition.onchange=()=>edit({kind:"configure",section:n.force.section,values:{TaskForceModeDefaultDisposition:disposition.value}});
   }
-  const refs=button("Variables in this entry","symbol-variable",()=>{changeView(true);variables.filter(n.id);});
+  const refs=button("Variables in this entry","symbol-variable",()=>{changeView("variables");variables.filter(n.id);});
   refs.className="var-entry";props.append(refs);
+  if(n.type==="Mission") {
+    const units=button("Units in this mission","symbol-namespace",()=>{
+      for(const tab of unitViews.values())tab.filter(n.id);
+      changeView(lastUnit==="info"?"ships":lastUnit);
+    });
+    units.className="var-entry";props.append(units);
+  }
   noteEditor(n);
   const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
   if (!n.required.length) before.append(el("p","","None"));
@@ -423,6 +570,7 @@ function inspect() {
     after.append(controls);
   }
   if (n.conditions.length) group("Unlock conditions").append(...n.conditions.map(c=>el("code","",c)));
+  panel.append(menu);
 }
 function nav(id:number) {
   const b=button(label(id),"",()=>select(id,true));
@@ -488,6 +636,10 @@ function draw() {
     };
     b.ondblclick=()=>modify(n);
     node.append(b);
+    const gear=button((locked?"View settings for ":"Edit settings for ")+label(n.id),"settings-gear",()=>{
+      select(n.id);modify(n);
+    },true);
+    gear.className="node-settings";node.append(gear);
     if (graph.canAppend && !locked) {
       const plus=button("Add after "+label(n.id),"add",()=>create(n.id),true);
       plus.className="plus";node.append(plus);
@@ -502,7 +654,7 @@ function matches(id:number) {
   const q=search.value.trim().toLowerCase();
   if (/^#?\d+$/.test(q)) return id===Number(q.replace("#",""));
   const n=byId(id);
-  return [n.name,n.file,n.note,n.specialNote,n.description].some(s=>s.toLowerCase().includes(q));
+  return [n.name,n.file,n.intro,n.note,n.specialNote,n.description].some(s=>s.toLowerCase().includes(q));
 }
 search.oninput=()=>highlight();
 search.onkeydown=e=>{
@@ -511,11 +663,14 @@ search.onkeydown=e=>{
   if (results.length) select(results[(results.findIndex(n=>n.id===selected)+1)%results.length].id,true);
 };
 document.addEventListener("keydown",e=>{
-  if(showVariables) {
-    if((e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();variables.search.focus();variables.search.select();}
+  if(view!=="graph") {
+    if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
+      const input=view==="commander"?commander.search:view==="oob"?order.search:view==="settings"?settings.search:view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
+      e.preventDefault();input.focus();input.select();
+    }
     return;
   }
-  if (!dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
+  if (!dialog.open && !settings.dialog.open && e.key==="Escape") select(connecting ? selected : undefined);
 });
 stage.onscroll=overview;
 stage.addEventListener("wheel",e=>{
@@ -544,11 +699,24 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  if(msg.type==="commander")return commander.receive(msg);
+  if(msg.type==="oob") {
+    if(msg.units)dialog.catalog({units:msg.units});
+    return order.receive(msg);
+  }
+  if(msg.type==="unitResult"){unitViews.get(msg.tab)?.result(msg);return;}
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
     updateProblems(msg.problems??[]);
-    total.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
+    info.update(msg.fleet);
+    dialog.catalog({roster:msg.fleet?.playerRoster??[]});
+    for(const {key,count} of subbuttons) {
+      count.textContent=String(msg.fleet?.missions.reduce((sum,m)=>sum+m[key].length,0)??0);
+      unitViews.get(key).update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
+    }
+    setVariableNames(msg.report.rows.map(row=>row.name));
+    variableCount.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
     return;
   }
   if(msg.type==="previews") {
@@ -559,23 +727,35 @@ window.addEventListener("message",e=>{
   if (!msg.data || msg.version<version) return;
   folder=msg.base;
   const first=!graph,prior=msg.focus && msg.focus!==selected ? undefined : plan?.positions.get(selected);
-  for (const id of drafts.keys()) {
-    const prior=byId(id),next=msg.data.entries.find(n=>n.id===id);
-    if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);
+  for(const [id,draft] of sectionDrafts) {
+    const next=msg.data.entries.find(n=>n.id===id);
+    if(!next||next.source===draft.source||msg.focus===id&&!msg.error&&next.source===draft.source.trimEnd())sectionDrafts.delete(id);
+  }
+  for(const [key,{id,language,original}] of drafts) {
+    const next=msg.data.entries.find(n=>n.id===id);
+    // A save in another language also changes the section's source.
+    if(!next||next.note!==original.note||language===msg.data.language&&
+      (next.local.intro!==original.intro||next.local.specialNote!==original.specialNote))drafts.delete(key);
   }
   pages={};
   updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
+  settings.config(msg.config,msg.error);
+  dialog.catalog({groups:msg.config??[]});
+  if(view==="settings")settings.update(graph,locked);
+  if(view==="commander")commander.open();
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
   if (first) {
     visible=new Set(saved?.details ?? msg.details ?? visible);
     if(!visible.delete("hideScenario"))visible.add("scenario");
+    if(!visible.delete("hideIntro"))visible.add("intro");
     if(!visible.delete("hideEvents"))visible.add("events");
     for (const check of menu.querySelectorAll("input")) check.checked=visible.has(check.value);
   }
   title.textContent=graph.title;title.title=graph.title;
-  stats.textContent=locked ? "Read-only" : graph.entries.length+" entries";
-  add.hidden=locked||showVariables;add.disabled=!graph.canAppend;
+  readOnly.hidden=!locked;
+  graphCount.textContent=String(graph.entries.length);
+  add.hidden=locked||view!=="graph";add.disabled=!graph.canAppend;
   add.title=graph.canAppend ? "New entry" : "Check NumberOfMissions and numbering first";
   notice.textContent=(dialog.open ? "" : msg.error) || graph.notice || (!graph.entries.length ? "No entries yet." : "");
   draw();inspect();highlight();
@@ -589,6 +769,6 @@ window.addEventListener("message",e=>{
     stage.scrollBy((next.x-prior.x)*zoom,(next.y-prior.y)*zoom);
   }
   overview();
-  if(first)changeView(saved?.variables??false);
+  if(first)changeView(saved?.view??"graph");
 });
 api.postMessage({type:"ready"});

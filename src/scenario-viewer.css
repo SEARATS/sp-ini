@@ -65,15 +65,14 @@ canvas.picking{cursor:crosshair}
 .bar{flex-wrap:wrap;gap:4px}
 .bar label:first-of-type{margin-left:auto}
 
-.scenario-menu{position:fixed;z-index:1200;min-width:202px;max-width:min(340px,95vw);max-height:95vh;overflow:auto;padding:4px;background:var(--vscode-menu-background,#252526);color:var(--vscode-menu-foreground,#ddd);border:1px solid var(--vscode-menu-border,var(--line));border-radius:5px;box-shadow:0 3px 12px var(--vscode-widget-shadow,#0006)}
-.scenario-menu>div{padding:5px 8px 7px;margin-bottom:3px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtle);border-bottom:1px solid var(--line)}
-.scenario-menu button{display:flex;width:100%;justify-content:space-between;text-align:left;gap:15px}
-.scenario-menu button:enabled:is(:focus,:hover){outline:none;background:var(--vscode-menu-selectionBackground,#04395e);color:var(--vscode-menu-selectionForeground,#fff)}
 .scene-tools{display:flex;gap:1px}
 .scene-tools select{width:auto;margin:0 0 0 5px;padding:2px 4px;background:var(--vscode-dropdown-background,#333);color:var(--vscode-dropdown-foreground,inherit)}
 .scene-tools button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#164267);border-color:var(--vscode-inputOption-activeBorder,var(--focus));color:var(--vscode-inputOption-activeForeground,#fff)}
 
 .form{padding:10px 12px 30px}
+.form .roster-actions{flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.roster-actions button{font-size:12px}
+.form .roster-actions+small{display:block;overflow-wrap:anywhere;margin-bottom:6px;color:var(--subtle)}
 .form summary{padding:8px 0}
 .form details,.extra{margin-top:8px;border-top:1px solid var(--line)}
 .form details:first-child{border:0;margin-top:0}
@@ -91,11 +90,8 @@ canvas.picking{cursor:crosshair}
 .form .flag>span{cursor:pointer}
 .form .flag input{flex:none;margin:0 2px 0 0}
 .property:has(.flag){margin:0}
-.list-toggle,.property .row .list-toggle{font-size:12px;color:var(--vscode-textLink-foreground,#75beff);font-weight:400;padding:2px 4px;margin-left:auto;opacity:1}
-.form summary>.list-toggle{float:right;margin-top:-3px}
-.form .list-source{font:12px/1.5 var(--vscode-editor-font-family,monospace);overflow-wrap:anywhere;margin-top:4px}
 .form .formation summary{overflow:hidden}
-.formation-title{overflow:hidden;display:inline-block;vertical-align:bottom;max-width:calc(100% - 92px);text-overflow:ellipsis;white-space:nowrap}
+.formation-title{overflow:hidden;display:inline-block;vertical-align:bottom;max-width:calc(100% - 20px);text-overflow:ellipsis;white-space:nowrap}
 .formation-info{font-size:12px;color:var(--subtle);margin:0 0 5px 6px}
 .formation-entry{gap:1px;min-height:29px}
 .formation-entry:hover,.formation-entry:focus-within{background:var(--vscode-list-hoverBackground,#ffffff09)}
@@ -123,6 +119,66 @@ canvas.picking{cursor:crosshair}
 .form .ref-picker label:not([hidden]){display:flex;gap:6px;align-items:center;margin:5px 0;overflow-wrap:anywhere}
 .form .ref-picker label[hidden]{display:none}
 .form .ref-picker input[type=checkbox]{flex:none}
+.unit-checks>.action-conditions+.action-conditions{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.unit-checks .variable-checks{font-size:12px}
+.unit-checks .check-tools{gap:4px}
+.inspector-heading{display:flex;align-items:center;gap:8px}
+.inspector-heading{justify-content:space-between;padding-block:9px}
+.inspector-heading>span{min-width:0;overflow-wrap:anywhere}
+.inspector-heading .unit-heading{flex-direction:column;gap:2px}
+.inspector-heading .unit-heading small{overflow-wrap:anywhere}
+.trigger>.trigger-add{border-top:1px solid var(--line);padding-top:6px}
+.trigger .trigger-definition{margin:0 0 5px;border:0;padding:0 8px 0 18px;background:var(--vscode-editor-background,#1f1f1f);border-radius:3px}
+.trigger .trigger-definition>summary{display:flex;align-items:center;gap:5px;margin:0 -8px 0 -18px;padding:6px 5px;font-size:13px;text-transform:none;letter-spacing:0;border-radius:3px}
+.trigger .trigger-definition>summary:hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
+.trigger-definition[open]>summary>.codicon-chevron-right{transform:rotate(90deg)}
+.trigger-definition>summary>.codicon{flex:none}
+.condition-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.condition-title>.row>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.condition-title small{display:block;float:none;margin-top:2px;color:var(--subtle)}
+.condition-value{max-width:60%;font-weight:500;font-variant-numeric:tabular-nums}
+.trigger-definition[open]>summary .condition-value,.condition-value:empty{display:none}
+.trigger-definition .rename{flex:none;color:var(--subtle);padding:3px}
+.trigger .trigger-definition[open]{padding-bottom:1px}
+.trigger-definition .rename:hover{color:var(--vscode-foreground,#ddd)}
+.rename-condition{display:flex;gap:5px;align-items:center;margin:4px 0 10px}
+.rename-condition[hidden]{display:none}
+.trigger .condition-list .trigger-fields{padding:10px;border:1px solid var(--focus);background:var(--vscode-editor-background,#1e1e1e)}
+.trigger .condition-list .trigger-fields>label{margin:7px 0}
+.trigger .condition-list .trigger-fields select{margin-top:4px}
+.trigger .property textarea[aria-label=Name]{min-height:3.7em}
+.trigger .trigger-add{margin-top:4px}
+.trigger .trigger-field .list-body{margin-top:4px}
+.trigger-field code{white-space:pre-wrap;overflow-wrap:anywhere}
+.trigger .trigger-field .row{margin-bottom:4px}
+.trigger summary>.remove-expression{float:right;margin:-3px 0 0 5px;padding:2px;text-transform:none;letter-spacing:0}
+.trigger summary>.remove-expression{color:var(--subtle)}
+.trigger summary>.remove-expression:hover,.trigger :is(.logic-row,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
+.trigger .logic-row{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}
+.trigger select{padding-inline:4px;text-overflow:ellipsis}
+.trigger .logic-row>select:first-child{font-size:12px;font-weight:500;align-self:stretch}
+.trigger .logic-row>button,.trigger .assignment>.codicon-close{padding:3px;color:var(--subtle)}
+.trigger .logic-label{font-size:12px;color:var(--subtle)}
+.trigger .logic-group{padding-left:6px;border-left:1px solid var(--vscode-tree-indentGuidesStroke,var(--line))}
+.trigger .trigger-link,.trigger .use-condition{color:var(--vscode-textLink-foreground,#75beff);font-size:12px;padding:3px}
+.trigger .use-condition{width:auto;max-width:100%;background:var(--panel)}
+.trigger .use-condition:hover{background:var(--vscode-toolbar-hoverBackground,#ffffff12)}
+.trigger .use-condition option{color:var(--vscode-dropdown-foreground,#ddd);background:var(--vscode-dropdown-background,#313131)}
+.trigger .trigger-add [hidden]{display:none}
+.trigger .trigger-add .row{justify-content:flex-end;margin-top:6px}
+.trigger .trigger-add input[type=checkbox]{margin:0 6px 0 0}
+.trigger .trigger-fields{margin:4px 0}
+.trigger .trigger-fields>select{margin-bottom:6px}
+.trigger .assignment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.trigger .assignment+.assignment{border-top:1px solid var(--line);padding-top:7px;margin-top:7px}
+.trigger .assignment>label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;grid-column:1/-1;color:var(--subtle)}
+.trigger .assignment>label :is(input,select){margin:0;font-size:var(--vscode-font-size,13px)}
+.trigger .assignment>.codicon-close{grid-column:2;grid-row:1}
+.trigger .assignment>.trigger-link{font:16px codicon;grid-column:2}
+.trigger .assignment:has(label)>.trigger-link{grid-row:2}
+.trigger .assignment>label:has(~.trigger-link){grid-column:1}
+.trigger .assignment:has(label):not(:has(.codicon-close))>:first-child{grid-column:1/-1}
+.trigger .extra{padding-top:0}
 .condition>summary{color:var(--vscode-foreground,#ccc)}
 .picker input{margin-top:4px}
 .picker select{margin:4px 0}

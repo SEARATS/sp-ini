@@ -10,6 +10,7 @@ import {deckZoneTypes} from "./entity-model";
 import { field, directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
 import { materialProperties } from "./material-properties";
 import { detachedMounts, submodelOrder } from "./submodel-order";
+import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
 import { vesselLocalization } from "./vessel-localization";
@@ -188,6 +189,12 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     message:"["+parent.section.name+"] will not inherit rotation from ["+mount+"]. To make it follow the mount, set Parent="+mount+" and convert Position and Rotation to mount-local coordinates."
   });
   if (group==="linear campaign") result.push(...campaignDiagnostics(doc));
+  if(group==="mission")for(const {key,message,hint,offset,length} of affectedUnitIssues(doc)) {
+    const start=length?key.valueStart+offset:key.start;
+    result.push({code:hint?"unused-affected-units":"trigger-affected-units",source:"Sea Power INI",
+      severity:hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning,message,
+      range:span(key.line,start,start+(length||key.name.length))});
+  }
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));
   result.push(...vesselLocalization(doc,catalog,uri));

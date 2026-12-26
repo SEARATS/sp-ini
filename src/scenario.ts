@@ -1,3 +1,4 @@
+import {oppositeKey} from "./variable-checks";
 import {field,parse,type IniSection} from "./ini";
 
 export type Scenario = ReturnType<typeof parse>;
@@ -117,10 +118,39 @@ export function editRoute(value:string,origin:Point|undefined,target:Point|null,
   return parts.length===1 && /^loop$/i.test(parts[0]) ? "" : parts.join("|");
 }
 
-// Replace only the key/value spans. Keep indentation, comments, unrelated entries and line endings.
+// Clearing a scenario rule must remove the key. For an AND/OR switch,
+// rename in place so spacing, ordering and inline comments survive.
+export function scenarioDraftChanges(s:IniSection,drafts:ReadonlyMap<string,string>):Change[] {
+  const changes:Change[]=[];
+  const byName=new Map([...drafts].map(([key,value])=>[key.toLowerCase(),{key,value}]));
+  for(const [key,value] of drafts) {
+    const peer=oppositeKey(key);
+    if(peer&&unitPattern.test(s.name)) {
+      const other=byName.get(peer.toLowerCase());
+      if(!value) {
+        if(other?.value&&get(s,peer)===undefined)continue;
+        changes.push({section:s.name,key,value:null});
+        continue;
+      }
+      if(other?.value===""&&get(s,key)===undefined&&get(s,peer)!==undefined) {
+        changes.push({section:s.name,key:other.key,rename:key,value});
+        continue;
+      }
+    }
+    changes.push({section:s.name,key,value});
+  }
+  return changes;
+}
+
 export function editScenario(text:string,changes:Change[]) {
   const doc=parse(text);
-  if (!find(doc,"Mission") || doc.modifiers.length) throw Error("Edit this file in the text editor.");
+  if(!find(doc,"Mission"))throw Error("Edit this file in the text editor.");
+  return editIniSections(text,doc,changes);
+}
+
+// Missions and theater rosters share the same line-preserving edits.
+export function editIniSections(text:string,doc:Scenario,changes:Change[],allowIdentical=false) {
+  if(doc.modifiers.length)throw Error("Edit this file in the text editor.");
   const eol=text.match(/\r\n|\n|\r/)?.[0]??"\n";
   const lines=text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
   const additions=new Map<string,string[]>(), touched=new Set<string>();
@@ -128,21 +158,22 @@ export function editScenario(text:string,changes:Change[]) {
     const normalized=section.toLowerCase();
     if (!section.trim() || !key.trim() || /[\[\]\r\n;#=]|\/\//.test(section+key) ||
         (value!==null && (typeof value!=="string" || /[\r\n]/.test(value))) ||
-        (rename && (!oldKey.test(key) && !/^geoposition$/i.test(key) || rename!=="GeoPosition")))
+        (rename && !((oldKey.test(key)||/^geoposition$/i.test(key))&&rename==="GeoPosition") &&
+          !(unitPattern.test(section)&&oppositeKey(key)?.toLowerCase()===rename.toLowerCase()&&get(find(doc,section),rename)===undefined)))
       throw Error("Invalid section, key or value.");
     const id=normalized+"\n"+key.toLowerCase();
     const matches=doc.sections.filter(s=>s.name.toLowerCase()===normalized);
     const entries=matches[0]?.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase())??[];
-    if (touched.has(id) || matches.length>1 || entries.length>1) throw Error("Ambiguous entry in ["+section+"] for "+key+".");
+    if (touched.has(id) || matches.length>1 || entries.length>1&&(!allowIdentical||entries.some(k=>k.value!==entries[0].value))) throw Error("Ambiguous entry in ["+section+"] for "+key+".");
     touched.add(id);
-    const k=entries[0];
     if (value!==null && parse(key+"="+value).entries[0]?.value!==value.trim())
       throw Error("The value contains an INI comment marker. Edit it in source.");
-    if(k) {
+    for(const k of entries) {
       const line=lines[k.line];
       if(value===null) lines[k.line]="";
       else lines[k.line]=line.slice(0,k.start)+(rename??k.name)+line.slice(k.start+k.name.length,k.valueStart)+value+line.slice(k.valueStart+k.value.length);
-    } else if(value!==null) {
+    }
+    if(!entries.length&&value!==null) {
       const name=matches[0]?.name??section;
       if (!additions.has(name)) additions.set(name,[]);
       additions.get(name).push(key+"="+value);
@@ -169,7 +200,7 @@ export function sides(doc:Scenario) {
     ...["Player","Enemy","Neutral"].map(k=>get(mission,k+"Taskforce")),
     ...doc.sections.map(s=>unitPattern.exec(s.name)?.[1])].filter(Boolean))];
 }
-export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[]) {
+export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[],reference?:string) {
   const changes:Change[]=[];
   function put(section:string,values:Record<string,string>) {
     for(const [key,value] of Object.entries(values)) changes.push({section,key,value});
@@ -188,7 +219,7 @@ export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Po
     if(unit) {
       if(!name) throw Error("Select a unit type.");
       const air=["Aircraft","Helicopter"].includes(kind);
-      put(section,{Type:name,...(air?{SquadronReference:"Squadron1"}:{VariantReference:"Variant1"}),
+      put(section,{Type:name,...(air?{SquadronReference:reference||"Squadron1"}:{VariantReference:reference||"Variant1"}),
         GeoPosition:geo(p)+","+(air?"1000":"0"),Heading:"0",Telegraph:"2",CrewSkill:"Trained"});
     } else if(kind==="Trigger") put(section,{Name:name||section,Disabled:"False",Condition_Condition1_Type:"Time",
       Condition_Condition1_Time:"60",ConditionsCompleted:"<Condition1>"});
@@ -289,12 +320,23 @@ export function conditionDefaults(type:string,center:Point):Record<string,string
     default:return {};
   }
 }
-export function addCondition(s:IniSection,type:string,operator:string,center:Point,group=false) {
-  if(!/^Trigger\d+$/i.test(s.name)||get(s,"Condition_Type")!==undefined)
-    throw Error("This trigger uses a single unnamed condition. Edit it under Properties.");
+export function nextConditionName(s:IniSection) {
   let n=1;
   while(s.keys.some(k=>k.name.toLowerCase().startsWith("condition_condition"+n+"_")))n++;
-  const id="Condition"+n,prefix="Condition_"+id+"_";
+  return "Condition"+n;
+}
+
+export function checkConditionName(s:IniSection,name:string,previous?:string) {
+  if(!/^[\p{L}\p{N}_-]+$/u.test(name))throw Error("Use letters, numbers, underscores or hyphens for the condition name.");
+  if(name.toLowerCase()!==previous?.toLowerCase()&&get(s,"Condition_"+name+"_Type")!==undefined)
+    throw Error("A condition named "+name+" already exists.");
+}
+
+export function addCondition(s:IniSection,type:string,operator:string,center:Point,group=false,id=nextConditionName(s)) {
+  if(!/^Trigger\d+$/i.test(s.name)||get(s,"Condition_Type")!==undefined)
+    throw Error("This trigger uses a single unnamed condition. Edit it under Properties.");
+  checkConditionName(s,id);
+  const prefix="Condition_"+id+"_";
   const existing=get(s,"ConditionsCompleted")?.trim();
   if(!existing && s.keys.some(k=>/^Condition_/i.test(k.name)))throw Error("Set ConditionsCompleted before adding another condition.");
   const fields:Record<string,string>={[prefix+"Type"]:type,ConditionsCompleted:(existing?(group?"("+existing+")":existing)+" "+operator+" ":"")+"<"+id+">"};

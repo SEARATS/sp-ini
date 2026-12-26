@@ -38,7 +38,9 @@
         ],
         "filenamePatterns": [
           "**/Sea Power_Data/StreamingAssets/**/*.ini",
-          "**/campaigns/*/campaign.ini",
+          "**/campaigns/*/*.ini",
+          "**/unit_roster_descriptions_*.ini",
+          "**/campaigns/*/missions/**/*.ini",
           "**/workshop/content/1286220/**/*.ini"
         ],
         "firstLine": "^\\s*#!(?:extend|prepend|alias|copy)\\b",
@@ -490,6 +492,14 @@
     "configuration": {
       "title": "Sea Power INI",
       "properties": {
+        "seapowerIni.campaignLanguage": {
+          "type": "string",
+          "enum": ["en", "cn", "fr", "de", "ja", "ko", "ru", "es", "vn"],
+          "enumItemLabels": ["English", "Chinese", "French", "German", "Japanese", "Korean", "Russian", "Spanish", "Vietnamese"],
+          "default": "en",
+          "scope": "resource",
+          "description": "Language to display and edit in linear campaigns. Missing translations fall back to English or another available language. Edits target only the selected language."
+        },
         "seapowerIni.syncSettingsWithGame": {
           "type": "boolean",
           "default": false,

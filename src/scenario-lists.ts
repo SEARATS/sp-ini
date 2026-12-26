@@ -1,5 +1,6 @@
 import type {IniSection} from "./ini";
 import {unitPattern,type Scenario} from "./scenario";
+import {variableKey} from "./variable-checks";
 import type {Option} from "./scenario-properties";
 
 // Match the route editor even for empty keys, newly added actions and
@@ -16,7 +17,8 @@ export function routeFields(s:IniSection) {
 export function listField(section:string,key:string) {
   if(/^language_/i.test(section))return;
   if(/^Mission$/i.test(section)&&/^.+_Formation\d+$/i.test(key))return {mode:"formation",separator:","} as const;
-  if(/^(areaPoints|spawnByVariableAND|spawnByVariableOR|Action_SetRelation)$/i.test(key))return {mode:"rows",separator:"|"} as const;
+  if(variableKey.test(key)&&!/^CampaignVariables$/i.test(section))return {mode:"conditions",separator:"|"} as const;
+  if(/^(areaPoints|Action_SetRelation)$/i.test(key))return {mode:"rows",separator:"|"} as const;
   if(/^(AllowedUnits|SpawnInterval|DynamicGenerationAllowedNations)$|_UnitsRoles$/i.test(key))return {mode:"rows",separator:","} as const;
   if(/^DynamicGeneration(AllowedTypes|SpawnZone)$/i.test(key))return {mode:"choices",separator:"|"} as const;
   if(/_(units|triggers|enabletriggers|disabletriggers|reactivatetriggers|objectivescompleted|objectivesfailed|objectivescancel|unittypes)$|^(attachedunits|attachedairbases|visiblein|allowedunittypes|weather|spawndifficulty)$/i.test(key))
@@ -43,37 +45,6 @@ export function splitList(value:string,field:ListField) {
 }
 
 type Change=(value:string)=>void;
-type Draw=(body:HTMLElement,value:string,update:Change)=>void;
-
-// Mount just one view. Switching representation never writes or normalizes
-// the value. Each subsequent view starts with the latest pending edit.
-export function listEditor(parent:HTMLElement,header:HTMLElement,key:string,value:string,locked:boolean,
-    change:Change,apply:()=>void,draw:Draw) {
-  const toggle=document.createElement("button"),body=document.createElement("div");
-  body.className="list-body";
-  toggle.type="button";toggle.className="list-toggle";header.append(toggle);parent.append(body);
-  let text=false;
-  const update=(next:string)=>{value=next;change(next);};
-  function render() {
-    body.replaceChildren();
-    toggle.textContent=text?"View list":"View text";
-    toggle.title=toggle.textContent+" · "+key;
-    if(!text)return draw(body,value,update);
-    const raw=document.createElement("textarea");
-    raw.className="list-source";raw.value=value;raw.ariaLabel=key;
-    raw.readOnly=locked;raw.spellcheck=false;
-    raw.oninput=()=>update(raw.value);
-    raw.onkeydown=e=>{if(!locked&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();apply();}};
-    body.append(raw);
-    raw.focus({preventScroll:true});
-  }
-  toggle.onclick=e=>{
-    e.preventDefault();
-    if(parent instanceof HTMLDetailsElement)parent.open=true;
-    text=!text;render();
-  };
-  render();
-}
 
 let serial=0;
 export function orderedList(parent:HTMLElement,key:string,field:ListField,options:Option[],value:string,change:Change,locked:boolean) {
