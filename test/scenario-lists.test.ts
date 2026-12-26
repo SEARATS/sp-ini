@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,scenarioDraftChanges} from "../src/scenario";
-import {groupWithNext,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
+import {groupWithNext,leastUsedConditions,moveClause,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
 import {scenarioVariables,variableTerm} from "../src/variable-checks";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
 
@@ -68,6 +68,31 @@ test("trigger rows preserve nested logic, including negation when removing the f
   assert.equal(triggerExpression(terms),"NOT (<Lost> OR (<Damaged> AND NOT <Saved>))");
   for(const custom of ["<A> AND", "(<A>", "<A>)", "<A> XOR <B>", "<A> <B>", "<A> AND ()","<A> OR NOT rubbish"])
     assert.equal(triggerClauses(custom),undefined);
+});
+
+test("When moves preserve join positions and negation, prune empty groups and reject cycles",()=>{
+  const terms=triggerClauses("(<A> OR <B>) AND (<C> AND NOT <D>) OR <E>");
+  const left=terms[0].target,right=terms[1].target;
+  assert.ok(Array.isArray(left)&&Array.isArray(right));
+  const slot=(group:typeof terms,index:number)=>({group,index,depth:group===terms?0:1});
+  assert.equal(moveClause(terms,slot(terms,0),slot(left,1)),undefined);
+  assert.equal(moveClause(terms,slot(left,0),slot(left,1)),undefined);
+  moveClause(terms,slot(right,1),slot(left,0));
+  assert.equal(triggerExpression(terms),"(NOT <D> OR <A> OR <B>) AND (<C>) OR <E>");
+  moveClause(terms,slot(left,0),slot(left,3));
+  moveClause(terms,slot(right,0),slot(terms,3));
+  assert.equal(triggerExpression(terms),"(<A> OR <B> OR NOT <D>) OR <E> OR <C>");
+  moveClause(terms,slot(terms,0),slot(terms,3));
+  const result=triggerExpression(terms);
+  assert.equal(result,"<E> OR <C> OR (<A> OR <B> OR NOT <D>)");
+  assert.deepEqual(triggerClauses(result),terms);
+});
+
+test("When add choices rank references across groups with unused conditions first and stable ties",()=>{
+  const names=["A","B","C","D","E"];
+  const terms=triggerClauses("<A> OR (<C> AND NOT <a>) OR <B>");
+  assert.deepEqual(leastUsedConditions(names,terms),["D","E","B","C","A"]);
+  assert.deepEqual(leastUsedConditions(names,terms,["D"]),["E","B","C","D","A"]);
 });
 
 test("variable conditions switch modes in place, preserve other checks, and remove empty keys",()=>{

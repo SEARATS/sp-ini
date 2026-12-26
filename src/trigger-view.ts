@@ -1,5 +1,6 @@
 import {button,element,select} from "./list-controls";
-import {groupWithNext,maxGroupDepth,triggerClauses,triggerExpression,ungroup,type Clause} from "./trigger-logic";
+import {expressionDrag} from "./trigger-drag";
+import {canNest,groupWithNext,leastUsedConditions,maxGroupDepth,triggerClauses,triggerExpression,ungroup,type Clause,type ClauseSlot} from "./trigger-logic";
 import {variablePicker} from "./variable-condition-view";
 
 type Update=(value:string)=>void;
@@ -18,13 +19,34 @@ export function expressionRows(body:HTMLElement,value:string,names:string[],lock
   if(!terms)return false;
   const sync=()=>update(triggerExpression(terms));
   body.classList.add("trigger-expression");
-  function refresh(focus?:Clause) {
-    body.replaceChildren();
-    render(body,terms,0,focus);
+  const bindDrag=expressionDrag(terms,term=>{sync();refresh(term,true);});
+  function rankAdditions() {
+    const sorted=leastUsedConditions(names,terms);
+    function fill(picker:HTMLSelectElement,order:string[]) {
+      const value=picker.value;
+      picker.options.length=1; // Keep the prompt.
+      for(const name of order)picker.add(new Option(name,name));
+      picker.value=value;
+    }
+    for(const add of body.querySelectorAll<HTMLSelectElement>(".use-condition"))fill(add,sorted);
+    for(const form of body.querySelectorAll(".new-group")) {
+      const pair=form.querySelectorAll<HTMLSelectElement>(".group-condition");
+      for(const i of [0,1]) {
+        const other=pair[1-i].value;
+        fill(pair[i],other?leastUsedConditions(names,terms,[other]):sorted);
+      }
+    }
   }
-  function render(parent:HTMLElement,group:Clause[],depth:number,focus?:Clause) {
+  function refresh(term?:Clause,grip=false) {
+    body.replaceChildren();
+    render(body,terms,{term,grip});
+    if(!locked)rankAdditions();
+  }
+  function render(parent:HTMLElement,group:Clause[],focus:{term?:Clause;grip:boolean},outer?:ClauseSlot) {
+    const depth=outer?outer.depth+1:0;
     group.forEach((term,i)=>{
       const row=element("div","","logic-row");
+      const slot={group,index:i,depth};
       const operator=i?term.operator:term.operator.endsWith(" NOT")?"IF NOT":"IF";
       let flatten:HTMLButtonElement|undefined;
       row.append(choice("Operator "+(i+1),i?joins:["IF","IF NOT"],operator,locked,next=>{
@@ -42,7 +64,7 @@ export function expressionRows(body:HTMLElement,value:string,names:string[],lock
       if(typeof target==="string") {
         const known=names.includes(target);
         const name=choice("Condition "+(i+1),known?names:[target,...names],target,locked,next=>{
-          term.target=next;name.title=next;sync();
+          term.target=next;name.title=next;sync();rankAdditions();
         });
         name.title=target;
         row.append(name);
@@ -59,7 +81,7 @@ export function expressionRows(body:HTMLElement,value:string,names:string[],lock
         }
         const sub=element("div","","logic-group");
         parent.append(sub);
-        render(sub,target,depth+1,focus);
+        render(sub,target,focus,slot);
       }
       if(!locked&&group.length>1) {
         const tools=element("div","","logic-tools");
@@ -71,51 +93,51 @@ export function expressionRows(body:HTMLElement,value:string,names:string[],lock
         },"close"));
         row.append(tools);
       }
-      if(term===focus)row.querySelector("select").focus();
+      if(!locked)bindDrag(row,slot,outer);
+      if(term===focus.term)row.querySelector<HTMLElement>(focus.grip?".logic-grip":"select").focus();
     });
     if(locked||!names.length)return;
     const footer=element("div","","logic-add");
     parent.append(footer);
+    bindDrag(footer,{group,index:group.length,depth});
     function append(target:Clause["target"]) {
       const term={operator:group.length?"AND":"IF",target};
       group.push(term);sync();refresh(term);
     }
-    const add=choice("Use existing condition",names,"",false,append);
+    const add=choice("Use existing condition",[],"",false,append);
     add.prepend(new Option("+ Condition…","",true,true));
     add.options[0].disabled=true;
     add.className="use-condition";
     add.title="Use an existing condition";
     footer.append(add);
     if(depth>=maxGroupDepth)return;
-    footer.append(newGroupButton(footer,names,append));
+    footer.append(newGroupButton(footer,rankAdditions,append));
   }
   refresh();
 }
 
-function canNest(terms:Clause[],depth:number):boolean {
-  return depth<maxGroupDepth&&terms.every(({target})=>typeof target==="string"||canNest(target,depth+1));
-}
-
-function newGroupButton(footer:HTMLElement,names:string[],append:(pair:Clause[])=>void) {
+function newGroupButton(footer:HTMLElement,rank:()=>void,append:(pair:Clause[])=>void) {
   const create=button("New group",()=>{
     const form=element("div","","logic-group new-group");
     footer.replaceWith(form);
     const controls=element("div","","logic-add");
-    const cancel=button("Cancel",()=>{form.replaceWith(footer);create.focus();});
+    const cancel=button("Cancel",()=>{form.replaceWith(footer);rank();create.focus();});
     const confirm=button("Add group",()=>append(pair));
     confirm.className="primary";confirm.disabled=true;
     const pair=[{operator:"IF",target:""},{operator:"OR",target:""}];
     pair.forEach((term,i)=>{
       const row=element("div","","logic-row");
       const join=choice("Group operator "+(i+1),i?joins:["IF","IF NOT"],term.operator,false,next=>{term.operator=next;});
-      const condition=choice("Group condition "+(i+1),names,"",false,next=>{
-        term.target=next;confirm.disabled=pair.some(c=>!c.target);
+      const condition=choice("Group condition "+(i+1),[],"",false,next=>{
+        term.target=next;confirm.disabled=pair.some(c=>!c.target);rank();
       });
+      condition.className="group-condition";
       condition.prepend(new Option("Select condition…","",true,true));
       condition.options[0].disabled=true;
       row.append(join,condition);
       form.append(row);
     });
+    rank();
     controls.append(cancel,confirm);
     form.append(controls);
     form.scrollIntoView({block:"nearest"});
