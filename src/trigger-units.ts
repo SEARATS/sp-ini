@@ -14,6 +14,16 @@ const commands=new Set(["rearmunits","repairunits","unitsretreat","despawnunits"
   "unitreformformation","unitdisbandformation","teleporttoposition"]);
 const enabled=(v:string)=>/^true$/i.test(v);
 
+export const actionGroups=["Unit actions","Trigger actions","Campaign actions","Mission actions"] as const;
+export function actionGroup(name:string) {
+  const key=name.slice(7).toLowerCase();
+  if(switches.has(key)||commands.has(key)||/^(unit|airstrike|attack|allowpartialairstrike|targetunits|delivertroops|forceemcon|prepareflightdeck)/.test(key))
+    return "Unit actions";
+  if(/^(enable|disable|reactivate|complete|fail)triggers$/.test(key))return "Trigger actions";
+  if(/^(variable|campaign)/.test(key))return "Campaign actions";
+  return "Mission actions";
+}
+
 export function affectedUnits(s:IniSection) {
   const list=field(s,"action_units"),mode=field(s,"action_unitsmatchingcondition"),from=field(s,"action_unitsfromcondition");
   const matching=mode?enabled(mode.value):!!from?.value;
