@@ -70,6 +70,9 @@ canvas.picking{cursor:crosshair}
 .scene-tools button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#164267);border-color:var(--vscode-inputOption-activeBorder,var(--focus));color:var(--vscode-inputOption-activeForeground,#fff)}
 
 .form{padding:10px 12px 30px}
+.form .roster-actions{flex-wrap:wrap;gap:4px;margin-bottom:8px}
+.roster-actions button{font-size:12px}
+.form .roster-actions+small{display:block;overflow-wrap:anywhere;margin-bottom:6px;color:var(--subtle)}
 .form summary{padding:8px 0}
 .form details,.extra{margin-top:8px;border-top:1px solid var(--line)}
 .form details:first-child{border:0;margin-top:0}

@@ -25,7 +25,12 @@ export interface IniSource { uri: string; line: number; header: string; detail?:
 export interface IniSection { unitKind?:string; name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource; ignoredProperties?: Set<string> }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean; source?:IniSource }
 
-export const activeText=(line:string)=>line.split(/;|#|(?<!:)\/\//,1)[0];
+export function activeText(line:string) {
+  // Ribbon definitions use pipe-separated hex colors. A following # still starts a comment.
+  const colors=line.includes("#")&&/^\s*StripeColors\s*=\s*#[\da-f]{6}(?:[\da-f]{2})?(?:\s*\|\s*#[\da-f]{6}(?:[\da-f]{2})?)*/i.exec(line);
+  const prefix=colors?colors[0]:"";
+  return prefix+line.slice(prefix.length).split(/;|#|(?<!:)\/\//,1)[0];
+}
 export const unitKind=(s?:IniSection)=>s?.unitKind ?? unitSection.exec(s?.name ?? "")?.[1].toLowerCase();
 
 // Large tables can have thousands of rows. Keep first-match semantics and let

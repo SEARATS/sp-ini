@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listEditor,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
@@ -531,7 +532,9 @@ function elevationTip(e:PointerEvent,p:Point) {
   },{x:e.clientX,y:e.clientY});
 }
 
+let inCampaign=false,roster:{file:string;choices:OobChoice[]},receiveRoster:(file:string,choices:OobChoice[])=>void;
 function newItem(location?:Point) {
+  let useRoster=!!roster;
   editing=false;updateTools();mode();main.classList.remove("no-inspector");
   previews.hide("inspector");viewport.querySelector(".unit-visual")?.remove();panel.replaceChildren();
   el("h3",panel,"Add to scenario");
@@ -543,7 +546,37 @@ function newItem(location?:Point) {
     fields.replaceChildren();mode();
     const unit=kinds.includes(kind.value),formation=kind.value==="Formation";
     side.hidden=["Trigger","Side"].includes(kind.value);
-    const choices=unit?types(catalog.units,kind.value):[];
+    if(unit) {
+      const row=el("div",fields,"","row roster-actions");
+      const load=(role?:string)=>{
+        receiveRoster=(file,choices)=>{
+          if(!box.isConnected)return;
+          if(!choices.length){notice.textContent="No roster entries in "+file+".";return;}
+          roster={file,choices};useRoster=true;
+          if(!choices.some(c=>c.kind===kind.value))kind.value=choices[0].kind;
+          update();
+        };
+        api.postMessage({type:"openOob",role});
+      };
+      if(inCampaign) {
+        button(row,"Player roster",()=>load("player"));
+        button(row,"OPFOR roster",()=>load("opfor"));
+      }
+      button(row,"Load roster…",()=>load(),"folder-opened");
+      if(roster)button(row,useRoster?"All units":"Use roster",()=>{useRoster=!useRoster;update();});
+    }
+    const fromRoster=unit&&useRoster&&roster;
+    const options=fromRoster?roster.choices.filter(r=>r.kind===kind.value):[];
+    const choices=fromRoster?options.map((r,i)=>{
+      const u=names?.get(r.unit.toLowerCase());
+      const label=u?.variants?.[r.reference.toLowerCase()]||u?.title;
+      const name=label&&label!==r.unit?label+" · "+r.unit:r.unit;
+      return {value:String(i),label:name+" / "+r.reference+" · "+r.section};
+    }):unit?types(catalog.units,kind.value):[];
+    if(fromRoster) {
+      el("small",fields,roster.file+" · "+options.length+" choices. Place one unit on the selected side.");
+      if(!options.length){el("p",fields,"Choose another unit type or load another roster.");button(fields,"Cancel",()=>inspect());return;}
+    }
     const name=unit&&choices.length?picker(fields,"Unit type",choices,"",()=>{}):
       input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
     if(location)el("p",fields,"At "+geo(location));
@@ -551,7 +584,9 @@ function newItem(location?:Point) {
     if(formation)formationMembers(el("div",fields),side.value,members,()=>{});
     function submit(p:Point) {
       try {
-        const result=createItem(doc,kind.value,side.value,name.value.trim(),p,members);
+        const choice=fromRoster&&name.value?options[Number(name.value)]:undefined;
+        if(fromRoster&&!choice)throw Error("Select a unit from the roster.");
+        const result=createItem(doc,kind.value,side.value,choice?.unit??name.value.trim(),p,members,choice?.reference);
         send(result.changes,result.section);
       } catch(e) {notice.textContent=e.message;}
     }
@@ -951,6 +986,12 @@ function inspect(keep=false) {
   if(keep)box.scrollTop=scroll??0;
 }
 window.addEventListener("message",({data})=>{
+  if(data.type==="oob") {
+    notice.textContent=data.error||"";
+    if(!data.error)receiveRoster?.(data.file,data.choices);
+    return;
+  }
+  if(data.inCampaign!==undefined)inCampaign=data.inCampaign;
   if(data.type==="terrain")return previews.terrain.receive(data.ticket,data.patch);
   if(data.type==="unitImage")return previews.receive(data);
   if(data.icons) {

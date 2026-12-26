@@ -1,6 +1,10 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
+import {commanderGroups,editCommander} from "../src/campaign-commander";
+import {configGroupsFor} from "../src/campaign-config";
+import {newOob,editOob,linkOob,oobFiles,oobChoices,orderOfBattle} from "../src/campaign-oob";
+import {createItem,editScenario,find,get,starter} from "../src/scenario";
 import {graphData,graphEdit,type GraphAction,type NewEntry} from "../src/campaign-graph";
 import {layout,cardWidth,cardHeight} from "../src/campaign-layout";
 
@@ -66,6 +70,82 @@ test("campaign switches and mission overrides round-trip without touching events
     {kind:"setting",key:"DefaultUnitAcquisitionRule",value:"waves"});
   assert.equal(data(waves).settings.rule,"waves");
   assert.throws(()=>apply(on,{kind:"setting",key:"DefaultUnitAcquisitionRule",value:"waves"}),/starting rule/);
+});
+
+test("mission generation accounts for deployment zones and campaign options preserve unrelated rules",()=>{
+  const start=campaign.replace("[Mission2]","TaskForceModeDeploymentOptions=True ; override\nTaskForceModeDeploymentZone1_SpawnAnchor=Taskforce1Vessel1\n[Mission2]");
+  const key="TaskForceModeMissionGenerationType";
+  const updated=apply(start,{kind:"setting",key,mission:1,value:"Replaced"});
+  assert.match(updated,/DeploymentOptions=False ; override\nTaskForceModeDeploymentZone1_SpawnAnchor=Taskforce1Vessel1/);
+  assert.equal(graphData(parse(updated)).entries[0].force.generation,"Replaced");
+  const all=apply(updated,{kind:"setting",key,mission:"all",value:"Generated"});
+  assert.equal(all.match(/MissionGenerationType=Generated/g)?.length,2);
+  const values={NewTaskForceNameFormat:"Group {0}",MinTaskForces:"2",MaxTaskForces:"4",MaxUnitYear:"1982",
+    TaskForceDifficultyPresets:"Easy|Hard",DefaultTaskForceDifficultyPreset:"Hard"};
+  const action={kind:"configure" as const,section:"TaskForceMode",values};
+  const result=apply(all,action);
+  const preset=apply(result,{kind:"configure",section:"TaskForceModeDifficulty_Hard",values:{StartingPoints:"200"}});
+  assert.match(preset,/NewTaskForceNameFormat=Group \{0\}/);
+  assert.match(preset,/\[TaskForceModeDifficulty_Hard\]\nStartingPoints=200/);
+  assert.throws(()=>apply(result,{...action,values:{MinTaskForces:"5"}}),/exceeds/);
+  assert.throws(()=>apply(result,{...action,values:{MaxUnitYear:"soon"}}),/whole number/);
+  assert.throws(()=>apply(result,{...action,section:"Mission2",values:{TaskForceModeRepair:"True"}}),/group/);
+});
+
+test("graph and mission settings share deployment, inclusion and threat options without changing events",()=>{
+  const source=campaign.replace("[Mission2]","TaskForceModeIncludesTaskForce=True\nTaskForceModeIncludesTaskForce=True ; same\nTaskForceModeDeploymentOptions=True\n[Mission2]");
+  const options={TaskForceModeDefaultDisposition:"Formation",TaskForceModeIncludesTaskForce:"False",
+    TaskForceModeThreatProfileShip:"True,4",TaskForceModeThreatProfileAir:"True,?",TaskForceModeThreatProfileLand:"False",
+    TaskForceModeThreatProfileSub:"True,3",TaskForceModeIncludesAirwing:"True",TaskForceModeIncludesSubmarine:"False",
+    TaskForceModeRequireEntireTaskForce:"True",TaskForceModeMissionGenerationType:"Replaced"};
+  const action={kind:"configure" as const,section:"Mission1",values:options};
+  const text=apply(source,action),doc=parse(text);
+  assert.equal(text.match(/TaskForceModeIncludesTaskForce=False/g)?.length,2);
+  assert.ok(text.includes("False ; same"));
+  assert.equal(text.slice(text.indexOf("[Mission2]")),campaign.slice(campaign.indexOf("[Mission2]")));
+  assert.equal(graphData(doc).entries[0].force.zones,false);
+  const group=configGroupsFor(doc).find(g=>g.section==="Mission1");
+  assert.deepEqual(group.values,{...options,TaskForceModeDeploymentOptions:"False"});
+  assert.throws(()=>apply(source,{...action,values:{TaskForceModeThreatProfileShip:"True,6"}}),/level/);
+  assert.throws(()=>apply(source.replace("True ; same","False ; same"),action),/Ambiguous/);
+});
+
+test("commander defaults and ribbon colors preserve comments and unrelated sections",()=>{
+  const text=["[CommanderSettings]","CommanderNations=US|UK","CommanderDefaultNation=US", "CommanderStartingRankLevel=5",
+    "[OfficerRanks]","UK=Commander,CDR,OF-4,5,cdr.png","[Ribbon_trial]","StripeColors=#041E42|#FFFFFF # note","Name_en=Trial",""].join("\r\n");
+  const groups=commanderGroups(parse(text));
+  assert.ok(groups[0].keys.includes("CommanderNamePoolUK"));
+  assert.equal(groups.at(-1).values.StripeColors,"#041E42|#FFFFFF");
+  const action={kind:"configure" as const,section:"CommanderSettings",values:{CommanderDefaultNation:"UK",CommanderStartingRankLevel:"6"}};
+  const updated=editCommander(text,action);
+  assert.equal(updated,text.replace("Nation=US","Nation=UK").replace("Level=5","Level=6"));
+  assert.equal(editCommander(updated,{...action,section:"Ribbon_trial",values:{StripeColors:"#123ABC|#FFFFFF"}}),updated.replace("#041E42","#123ABC"));
+  assert.throws(()=>editCommander(text,{...action,values:{CommanderDefaultNation:"Japan"}}),/nation/);
+});
+
+test("a roster carries variants, squadron counts and OPFOR metadata into scenario placement",()=>{
+  const taskForce=newOob("","","\n","taskForce");
+  assert.match(taskForce,/\[AllowedVessels\]/);
+  assert.doesNotMatch(taskForce,/Side2|Persistent/);
+  const enemy=newOob("","USSR","\n","enemy");
+  assert.match(enemy,/\[SurfaceReusable_USSR\]/);
+  assert.doesNotMatch(enemy,/AllowedVessels/);
+  const ship={section:"AllowedVessels",unit:"escort",value:"Variant2,Variant3",add:true};
+  const text=editOob(newOob("UK","Argentina","\r\n"),ship);
+  const opfor=editOob(text,{...ship,section:"SurfacePersistent_Argentina",value:"Variant4|weapon|Hide"});
+  const complete=editOob(opfor,{section:"AircraftReusable_Argentina",unit:"fighter",value:"Squadron2,4|Squadron3,6",add:true});
+  const choices=orderOfBattle(parse(complete)).rows.flatMap(oobChoices);
+  assert.deepEqual(choices.map(c=>[c.reference,c.count]),[["Variant2",undefined],["Variant3",undefined],
+    ["Variant4",undefined],["Squadron2",4],["Squadron3",6]]);
+  for(const c of [choices[1],choices[4]]) {
+    const {changes,section}=createItem(parse(starter),c.kind,"Taskforce1",c.unit,{lat:1,lon:2},[],c.reference);
+    const placed=find(parse(editScenario(starter,changes)),section);
+    assert.equal(get(placed,c.kind==="Aircraft"?"SquadronReference":"VariantReference"),c.reference);
+  }
+  assert.throws(()=>editOob(complete,ship),/already listed/);
+  assert.throws(()=>editOob(complete,{...ship,section:"SurfaceReusable_Argentina",value:"Variant4"}),/already assigned/);
+  const linked=linkOob(parse(campaign),"custom.ini","both","\n");
+  assert.deepEqual(oobFiles(parse(linked)),{player:"custom.ini",opfor:"custom.ini"});
 });
 
 test("campaign layout shows forks, joins, events and conditions without turning snapshots into prerequisites",()=>{

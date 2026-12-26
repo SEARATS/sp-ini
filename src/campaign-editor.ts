@@ -5,6 +5,10 @@ import {basename,isAbsolute,relative,sep} from "node:path";
 import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
+import {configGroupsFor} from "./campaign-config";
+import {handleCommander} from "./commander-editor";
+import {handleOob} from "./oob-editor";
+import type {UnitInfo} from "./scenario-details";
 import {selectUnit,unitEdits,rosterEdit,persistenceTargets,persistenceEdits,type Fleet,type UnitAction} from "./campaign-units";
 import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
@@ -126,7 +130,7 @@ export async function applyVariableEdit(document:vscode.TextDocument,scan:Variab
 }
 
 type LoadPreviews=(params:CampaignRequest,token:vscode.CancellationToken)=>Promise<CampaignResponse>;
-export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>) {
+export function registerCampaignEditor(context:vscode.ExtensionContext,load:LoadPreviews,indexed:vscode.Event<void>,catalog:()=>Promise<{units:UnitInfo[]}>) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   const open=vscode.commands.registerCommand("seapower-ini.openCampaign",(resource?:vscode.Uri)=>{
     const uri=resource ?? vscode.window.activeTextEditor?.document.uri;
@@ -227,7 +231,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
         const locked=await campaignReadOnly(document);
         const doc=parse(document.getText()),data=graphData(doc);
         const version=document.version;
-        await web.postMessage({data,base,details,locked:locked || !!data.notice,version,error,focus});
+        await web.postMessage({data,config:configGroupsFor(doc),base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
         local={file:"campaign.ini",uri:uri.toString(),...variableUses(doc,true)};
         links=variableLinks(doc);
@@ -246,6 +250,28 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
         if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
+        if(msg.type==="oobCatalog") {
+          try {
+            const {units}=await catalog();
+            return web.postMessage({type:"oob",units:units.map(({name,title,kinds,variants})=>({name,title,kinds,variants}))});
+          } catch {return web.postMessage({type:"oob",units:[]});}
+        }
+        if(msg.type==="oob"||msg.type==="commander") {
+          const {type,operation}=msg;
+          if(busy)return web.postMessage({type,error:"An edit is still in progress. Refresh and retry."});
+          busy=true;
+          try {
+            const handle=type==="commander"?handleCommander:handleOob;
+            const state=await handle(document,msg,campaignReadOnly);
+            const note=operation==="link"?"Assignment updated. Save campaign.ini to keep it.":operation==="create"?"Created "+state.file:"";
+            await web.postMessage({type,state,note});
+          } catch(e) {await web.postMessage({type,error:e.message});}
+          finally {
+            busy=false;
+            if(document.version!==msg.version)await update();
+          }
+          return;
+        }
         if(msg.type==="unitEdit") {
           const current=()=>!disposed&&!!scan&&!!fleet&&msg.version===document.version&&msg.revision===revision;
           if(busy||!current())return web.postMessage({type:"unitResult",tab:msg.tab,error:"Campaign changed. Reopen the unit to review it."});
