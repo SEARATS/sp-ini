@@ -1,4 +1,5 @@
 import "./campaign-viewer.css";
+import {textSwitch} from "./section-mode";
 import "./variable-condition-view.css";
 import {setVariableNames} from "./variable-condition-view";
 import {unitView} from "./campaign-unit-view";
@@ -19,7 +20,7 @@ import {campaignOptions} from "./campaign-fields";
 
 type UnitsPage=UnitTab|"info";
 type View="graph"|"variables"|"settings"|"commander"|"oob"|UnitsPage;
-type State={view?:View;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type State={view?:View;textMode?:boolean;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -74,6 +75,9 @@ function create(parent?:number) {
   dialog.show(graph,folder,version,parent);
 }
 function modify(n:MissionNode) {
+  if(sectionDrafts.has(n.id)) {
+    select(n.id,true);notice.textContent="Apply or discard your sidebar changes first.";return;
+  }
   if (!campaignOptions.campaignEntry.includes(n.type))return send("source",n.id);
   connecting=undefined;highlight();
   dialog.show(graph,folder,version,undefined,n,settings.mission(n.id),locked);
@@ -289,7 +293,7 @@ function checkValues() {
   return keys;
 }
 function remember() {
-  api.setState({view,lastUnit,byMission:Object.fromEntries(categories.map(k=>[k,unitViews.get(k).byMission])),map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({view,textMode,lastUnit,byMission:Object.fromEntries(categories.map(k=>[k,unitViews.get(k).byMission])),map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -406,7 +410,53 @@ function noteEditor(n:MissionNode) {
   inputs.append(controls);body.append(inputs);sync();
 }
 
+// Keep a draft with its entry while browsing the graph. Never overwrite an
+// external edit to the same section, including an undo in the text editor.
+const sectionDrafts=new Map<number,{original:string;source:string}>();
+let textMode=saved?.textMode??false;
+function inspectSource(n:MissionNode,head:HTMLElement) {
+  const {label,toggle}=textSwitch();
+  const draft=sectionDrafts.get(n.id);
+  const stale=draft&&draft.original!==n.source;
+  toggle.checked=textMode||!!draft;
+  toggle.onchange=()=>{
+    if(drafts.has(n.id)||sectionDrafts.has(n.id)) {
+      toggle.checked=!toggle.checked;
+      notice.textContent="Apply or discard your changes before switching the sidebar.";
+      return;
+    }
+    textMode=toggle.checked;notice.textContent="";remember();inspect();
+    panel.querySelector<HTMLElement>(textMode?".section-source":".section-mode input")?.focus();
+  };
+  head.append(label);
+  if(!toggle.checked)return false;
+  const raw=el("textarea","section-source"),actions=el("div","row");
+  raw.ariaLabel="Mission"+n.id+" INI";raw.spellcheck=false;raw.readOnly=locked||stale;
+  raw.value=draft?.source??n.source;
+  const apply=button("Apply changes","check",()=>{
+    if(!raw.readOnly&&sectionDrafts.has(n.id))edit({kind:"update",id:n.id,changes:{},source:raw.value});
+  });
+  apply.className="primary";apply.disabled=raw.readOnly;
+  actions.append(apply,button("Discard","discard",()=>{sectionDrafts.delete(n.id);notice.textContent="";inspect();}));
+  actions.hidden=!draft;
+  raw.oninput=()=>{
+    if(raw.value===n.source)sectionDrafts.delete(n.id);
+    else sectionDrafts.set(n.id,{original:n.source,source:raw.value});
+    actions.hidden=!sectionDrafts.has(n.id);notice.textContent="";
+  };
+  raw.onkeydown=e=>{
+    if(e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();apply.click();}
+  };
+  if(stale)panel.append(el("p","warning","The source changed. Copy your draft or discard it to reload."));
+  const body=el("div","section-text");
+  body.append(actions,raw);
+  panel.append(body);
+  panel.classList.add("reading");
+  return true;
+}
+
 function inspect() {
+  panel.classList.remove("reading");
   panel.replaceChildren();
   const n=byId(selected);
   panel.classList.toggle("open",!!n);
@@ -431,9 +481,13 @@ function inspect() {
     }
     return;
   }
-  if(n.force)head.append(button(locked?"View mission":"Edit mission",locked?"eye":"edit",()=>modify(n)));
-  else if(!locked&&campaignOptions.campaignEntry.includes(n.type))head.append(button("Edit entry","edit",()=>modify(n)));
+  const reading=inspectSource(n,head);
+  if(!reading) {
+    if(n.force)head.append(button(locked?"View mission":"Edit mission",locked?"eye":"edit",()=>modify(n),true));
+    else if(!locked&&campaignOptions.campaignEntry.includes(n.type))head.append(button("Edit entry","edit",()=>modify(n),true));
+  }
   head.append(button("Go to section","go-to-file",()=>send("source"),true),button("Close","close",()=>select(),true));
+  if(reading)return;
   const props=el("section","properties");
   panel.append(props);
   props.append(el("h2","",n.name));
@@ -658,6 +712,10 @@ window.addEventListener("message",e=>{
   if (!msg.data || msg.version<version) return;
   folder=msg.base;
   const first=!graph,prior=msg.focus && msg.focus!==selected ? undefined : plan?.positions.get(selected);
+  for(const [id,draft] of sectionDrafts) {
+    const next=msg.data.entries.find(n=>n.id===id);
+    if(!next||next.source===draft.source||msg.focus===id&&!msg.error&&next.source===draft.source.trimEnd())sectionDrafts.delete(id);
+  }
   for (const id of drafts.keys()) {
     const prior=byId(id),next=msg.data.entries.find(n=>n.id===id);
     if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);

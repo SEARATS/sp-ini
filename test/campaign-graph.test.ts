@@ -3,10 +3,10 @@ import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {commanderGroups,editCommander} from "../src/campaign-commander";
 import {listKind,listCatalog,allowedKey,rewardKey} from "../src/campaign-lists";
-import {configGroupsFor} from "../src/campaign-config";
+import {configGroupsFor,groupSource,groupChanges} from "../src/campaign-config";
 import {newOob,editOob,linkOob,oobFiles,oobChoices,orderOfBattle} from "../src/campaign-oob";
 import {createItem,editScenario,find,get,starter} from "../src/scenario";
-import {graphData,graphEdit,type GraphAction,type NewEntry} from "../src/campaign-graph";
+import {graphData,graphEdit,entryDraft,type GraphAction,type NewEntry} from "../src/campaign-graph";
 import {layout,cardWidth,cardHeight} from "../src/campaign-layout";
 
 const campaign=`[Campaign]
@@ -43,6 +43,32 @@ function apply(text:string,action:GraphAction) {
   }
   return doc.lines.join(eol);
 }
+test("campaign entry text shares form validation and retains translations, notes and empty roster rules",()=>{
+  const text=campaign.replace("Name_en=Landing","Name_en=Landing\nName_de=Landung  ; keep\nCustom=1").replaceAll("\n","\r\n");
+  const {entries}=graphData(parse(text),true);
+  const source=entryDraft(entries[0].source,{kind:"update",id:1,changes:{name:"Beach",note:"Test"},
+    settings:{[allowedKey]:"",TaskForceModeRearmByVariableOR:"Ready,IsTrue"}},entries);
+  const update=(source:string)=>apply(text,{kind:"update",id:1,source,changes:{}});
+  const next=update(source.replace("Custom=1","Custom=2"));
+  assert.ok(next.includes("# @note Test\r\n"));
+  assert.ok(next.includes("Name_en=Beach\r\nName_de=Landung  ; keep\r\nCustom=2"));
+  assert.ok(next.includes(allowedKey+"=\r\n"));
+  assert.ok(next.endsWith(text.slice(text.indexOf("[Mission2]"))));
+  for(const invalid of ["[Mission2]","Parents=4","MaxVessels=-1","Name_en=Duplicate","#!extend another.ini"])
+    assert.throws(()=>update(source+"\n"+invalid));
+  const cleared=entryDraft(source,{kind:"update",id:1,changes:{},settings:{[allowedKey]:null}},entries);
+  assert.ok(!update(cleared).includes(allowedKey));
+});
+
+test("group text edits only the settings being shown, including commander colors",()=>{
+  const group={section:"Ribbon_Test",title:"Test",keys:["StripeColors","Name_en"],values:{StripeColors:"#123456|#abcdef",Name_en:"Old"}};
+  const text=groupSource(group,{Name_en:"New"});
+  assert.deepEqual(groupChanges(group,text),{Name_en:"New"});
+  assert.deepEqual(groupChanges(group,text.replace("Name_en=New","")),{Name_en:""});
+  assert.throws(()=>groupChanges(group,text+"\nOther=True"));
+  assert.throws(()=>groupChanges(group,text+"\nName_en=Duplicate"));
+});
+
 test("campaign switches and mission overrides round-trip without touching events or other rules",()=>{
   const key="TaskForceModeEnableTaskForceBuilder";
   const text=campaign.replace("[Mission1]","[Mission1]\n# @note Landing day\n"+key+"=True  ; builder")

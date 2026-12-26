@@ -36,7 +36,7 @@ function variantPicker(tags:HTMLElement,noun:string,unit:()=>UnitOption,selected
         if(matches.length)body.append(element("small",linked?"Player roster":"Other references"));
         for(const [,{label,ref}] of matches)body.append(option(label,ref));
       }
-      if(!body.childElementCount)body.append(element("small",q?"No matches":"No more "+noun+"s. Use Raw to enter a custom ID."));
+      if(!body.childElementCount)body.append(element("small",q?"No matches":"No more "+noun+"s. Use Text mode to enter a custom ID."));
     }
     menu.onkeydown=e=>{
       if(e.key==="Enter"&&e.target===search){e.preventDefault();body.querySelector<HTMLButtonElement>("button[data-ref]")?.click();}
@@ -58,19 +58,13 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
   const allowed=kind==="allowed",reward=kind==="reward",typed=allowed||reward;
   const separator=kind==="comma"||kind==="vessels"?",":"|";
   const root=element("div","","config-list wide"),head=element("div","","list-head"),count=element("span","","var-count");
-  const raw=element("textarea"),rows=element("div","","list-rows"),all=element("input");
+  const rows=element("div","","list-rows"),all=element("input");
   const label=element("span",title);
   label.title=key;root.dataset.key=key;root.setAttribute("role","group");root.ariaLabel=title;
-  raw.name=key;raw.value=initial??"";raw.rows=4;raw.spellcheck=false;raw.readOnly=locked;raw.hidden=true;
-  raw.ariaLabel=title+" raw value";
-  const split=()=>raw.value?raw.value.split(separator):[];
-  let items=split();
+  const items=initial?initial.split(separator):[];
   const unrestricted=()=>allowed&&all.checked;
-  function changed() {
-    record(unrestricted()?null:raw.value.trim());
-  }
   function sync() {
-    raw.value=items.join(separator);changed();
+    record(unrestricted()?null:items.join(separator).trim());
   }
   function update(i:number,value:string) {
     items[i]=value;sync();
@@ -82,32 +76,24 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     items.push("");render();
     rows.lastElementChild?.querySelector<HTMLElement>("select,input")?.focus();
   }
-  const plus=button("Add",add),mode=button("Raw",()=>{
-    raw.hidden=!raw.hidden;
-    if(raw.hidden)items=split();
-    render();
-    if(!raw.hidden)raw.focus();
-  });
-  mode.title="Switch between rows and the raw INI value";
+  const plus=button("Add",add);
   plus.ariaLabel="Add to "+title;
   head.append(label,count);
   if(allowed) {
     const entire=element("label","","check");
     all.type="checkbox";all.checked=initial===undefined;all.disabled=locked;
-    all.onchange=()=>{changed();render();};
+    all.onchange=()=>{sync();render();};
     entire.append(all,"Entire roster");entire.title="Omit this setting to permit the entire roster. An empty list permits no units.";
     head.append(entire);
   }
-  head.append(mode);
   if(!typed&&!locked)head.append(plus);
-  root.append(head,raw,rows);
+  root.append(head,rows);
   // Keep the unit selector outside the scroll area and the serialized list.
   const picker=typed&&!locked?element("div","","unit-add"):undefined;
   if(picker) {
     picker.append(unitSelect());
     root.append(picker);
   }
-  raw.oninput=()=>{all.checked=false;items=split();changed();};
   function text(i:number) {
     const input=element("input");
     input.value=items[i];input.ariaLabel=title+" "+(i+1);input.disabled=locked;
@@ -209,14 +195,9 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     }
   }
   function render() {
-    mode.textContent=raw.hidden?"Raw":"List";
-    mode.setAttribute("aria-pressed",String(!raw.hidden));
-    count.textContent=raw.hidden&&!unrestricted()?String(items.length):"";
-    plus.hidden=!raw.hidden;
-    if(picker)picker.hidden=!raw.hidden;
-    raw.placeholder=unrestricted()?"Entire roster (unset)":"";
+    count.textContent=unrestricted()?"":String(items.length);
     const top=rows.scrollTop;
-    rows.replaceChildren();rows.hidden=!raw.hidden||reward&&!!picker&&!items.length;
+    rows.replaceChildren();rows.hidden=reward&&!!picker&&!items.length;
     if(rows.hidden)return;
     if(unrestricted()||!items.length) {
       rows.append(element("small",unrestricted()?"No restriction":allowed?"No units allowed":"No entries"));
@@ -240,7 +221,7 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
   // Wait until the user leaves this list before replacing an active dropdown or quantity input.
   let pending=false;
   function refresh() {
-    if(!raw.hidden||!typed&&kind!=="vessels")return;
+    if(!typed&&kind!=="vessels")return;
     pending=rows.contains(document.activeElement);
     if(!pending)return render();
     for(const tag of rows.querySelectorAll<HTMLElement>(".list-tags>span[data-ref]")) {

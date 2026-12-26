@@ -6,7 +6,8 @@ import {configFields} from "./campaign-config-view";
 import {missionGroups,type ConfigGroup} from "./campaign-config";
 import {storyPicker} from "./story-picker";
 import {campaignOptions} from "./campaign-fields";
-import type {CampaignGraph,MissionNode,NewEntry,UpdateEntry} from "./campaign-graph";
+import {campaignTextMode} from "./campaign-text-mode";
+import {entryDraft,readEntry,type CampaignGraph,type MissionNode,type NewEntry,type UpdateEntry} from "./campaign-graph";
 
 export function entryDialog(post:(message:unknown)=>void) {
   const dialog=document.createElement("dialog");
@@ -108,7 +109,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     warning.textContent="";
   }
   get("#template").addEventListener("change",()=>{request++;warning.textContent="";});
-  type.onchange=()=>{file.value="";sync();};
+  type.onchange=()=>{source=undefined;file.value="";sync();};
   function reflectUnlock() {
     const gated=!!(unlockAll||unlockAny||current?.jsonAll||current?.jsonAny);
     if(!manuallySet)initial.checked=!parents().length&&!gated;
@@ -128,27 +129,108 @@ export function entryDialog(post:(message:unknown)=>void) {
       file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
       headline:headline.value,body:article.value,result:result.value,note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
   }
+  const mode=campaignTextMode(dialog,get(".story-body"),warning);
+  let entries:MissionNode[],source:string;
+  function update():UpdateEntry {
+    const changes=Object.fromEntries(Object.entries(values()).filter(([k,v])=>
+      Array.isArray(v)?v.join()!==original.parents.join():v!==original[k]));
+    return {kind:"update",id:current?.id??next,changes,
+      settings:type.value==="Mission"&&settings.dirty?settings.values():undefined};
+  }
+  function write() {
+    const action=update();
+    let base=source??current?.source;
+    if(!base) {
+      const v=values(),mission=type.value==="Mission";
+      base=["[Mission"+next+"]","Type="+type.value,"Name_en=",
+        mission?"MissionFile=":type.value==="FreeEvent"?"FilePath_en=":"NewspaperArticle1Headline_en=",
+        "IsComplete=False"].join("\n");
+      action.changes={...v,name:v.name||undefined,file:v.file||undefined,headline:v.headline||undefined};
+    }
+    return entryDraft(base,action,entries);
+  }
+  function read(text:string) {
+    const base=current?.source??"[Mission"+next+"]\nType="+type.value;
+    const {entry,group}=readEntry(text,base,entries);
+    manuallySet=true;
+    populate(entry,group);
+    source=text;
+    original=values();
+  }
   form.onsubmit=e=>{
     e.preventDefault();
-    if (submit.disabled||submit.hidden) return;
-    const fields=values();
-    const edits=type.value==="Mission"&&settings.dirty?settings.values():undefined;
-    let action:NewEntry|UpdateEntry;
-    if (current) {
-      const changes=Object.fromEntries(Object.entries(fields).filter(([k,v])=>
-        Array.isArray(v) ? v.join()!==original.parents.join() : v!==original[k]));
-      if (!Object.keys(changes).length&&!edits) return dialog.close();
-      action={kind:"update",id:current.id,changes};
-    } else action={kind:"append",type:type.value as NewEntry["type"],...fields};
-    if(edits)action.settings=edits;
-    submit.disabled=true;
-    post({type:"edit",version,action,template:picker.choice()});
+    if(submit.disabled||submit.hidden)return;
+    try {
+      if(mode.active)read(mode.raw.value);
+      const action:NewEntry|UpdateEntry=current?update():{kind:"append",type:type.value as NewEntry["type"],...values()};
+      if(source!==undefined) {
+        action.source=mode.active?source:write();
+        action.settings=undefined;
+      } else if(!current&&type.value==="Mission"&&settings.dirty)action.settings=settings.values();
+      if(action.kind==="update"&&!Object.keys(action.changes).length&&!action.settings&&(!action.source||action.source===current.source))
+        return dialog.close();
+      submit.disabled=true;
+      post({type:"edit",version,action,template:picker.choice()});
+    }catch(e){warning.textContent=e.message;}
   };
+  function populate(entry?:MissionNode,group?:ConfigGroup,parent?:number) {
+    const locked=submit.hidden;
+    filter.value="";
+    name.value=entry?.englishName ?? "";
+    description.value=entry?.description?.replaceAll("\\n","\n") ?? "";
+    assets.value=entry?.englishAssets ?? "";
+    file.value=entry?.englishFile ?? "";
+    if (file.value.startsWith(folder+"/")) file.value=file.value.slice(folder.length+1);
+    headline.value=entry?.headline ?? "";article.value=entry?.body ?? "";
+    initial.checked=entry?.unlocked ?? !parent;
+    note.value=entry?.note ?? "";special.value=entry?.specialNote.replaceAll("\\n","\n") ?? "";
+    const minimum=entry ? entry.result || "Incomplete" : "CostlyVictory";
+    result.replaceChildren();
+    for (const item of new Set([...campaignOptions.campaignResult,minimum]))
+      result.add(new Option(item==="Incomplete" ? "No minimum" : item,item));
+    result.value=minimum;
+    choices.replaceChildren();
+    const candidates=entries.filter(n=>n.id!==current?.id);
+    const conditions=get("#rules");
+    unlockAll=entry?.unlockAll??"";unlockAny=entry?.unlockAny??"";
+    get<HTMLDetailsElement>("#unlock-tests").open=!!(unlockAll||unlockAny||entry?.jsonAll||entry?.jsonAny);
+    get("#unlock-source").textContent=entry?.unlockSource?"Read variables from entry #"+entry.unlockSource+".":"";
+    const tests=get("#unlock-groups");
+    tests.replaceChildren();
+    function groupTests(key:string,title:string,value:string,json:string,save:(value:string)=>void) {
+      const list=conditionList(key,title,json||value,locked||!!json,v=>{save(v);reflectUnlock();});
+      if(json) {
+        const note=document.createElement("small");
+        note.textContent="Defined by UnlockConditionsJSON. Edit this group in the source.";
+        list.root.append(note);
+      }
+      tests.append(list.root);
+    }
+    groupTests("UnlockByVariableAND","Match all",unlockAll,entry?.jsonAll,value=>unlockAll=value);
+    groupTests("UnlockByVariableOR","Match any",unlockAny,entry?.jsonAny,value=>unlockAny=value);
+    conditions.hidden=!entry?.jsonPrerequisites;
+    conditions.textContent=conditions.hidden?"":"Additional JSON prerequisites apply. Edit them in the source.";
+    get("#prerequisites").hidden=!candidates.length && conditions.hidden;
+    filter.hidden=candidates.length<6;
+    for (const n of candidates) {
+      const row=document.createElement("label"),check=document.createElement("input");
+      row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=entry ? entry.parents.includes(n.id) : n.id===parent;
+      row.append(check,"#"+n.id+"  "+n.name);row.title=row.textContent;choices.append(row);
+    }
+    reflectUnlock();
+    if(!entry||entry.type==="Mission") {
+      if(!units.length&&!dialog.open)post({type:"oobCatalog"});
+      settings.setCatalog(listCatalog(groups,units,roster));
+      settings.load(group??{
+        title:"Mission settings",section:"Mission"+next,keys:Object.values(missionGroups).flat(),values:{}
+      },locked);
+    }
+  }
   return {
     stationery:picker.stationery,catalog,
     get open(){return dialog.open;},
     show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode,group?:ConfigGroup,locked=false) {
-      current=entry;next=graph.entries.length+1;
+      current=entry;entries=graph.entries;next=entries.length+1;source=undefined;
       form.reset();folder=base;version=revision;manuallySet=!!entry;submit.disabled=false;
       details.disabled=submit.hidden=locked;
       get("#new-title").textContent=entry?.type==="Mission"?(locked?"View mission":"Edit mission")+" · "+entry.name:
@@ -161,60 +243,14 @@ export function entryDialog(post:(message:unknown)=>void) {
       type.value=entry?.type ?? "Mission";
       name.required=!entry || !!entry.englishName;
       name.placeholder=entry && !entry.englishName ? entry.name : "";
-      name.value=entry?.englishName ?? "";
-      description.value=entry?.description?.replaceAll("\\n","\n") ?? "";
-      assets.value=entry?.englishAssets ?? "";
-      file.value=entry?.englishFile ?? "";
-      if (file.value.startsWith(folder+"/")) file.value=file.value.slice(folder.length+1);
-      headline.value=entry?.headline ?? "";article.value=entry?.body ?? "";
-      initial.checked=entry?.unlocked ?? !parent;
-      note.value=entry?.note ?? "";special.value=entry?.specialNote.replaceAll("\\n","\n") ?? "";
-      const minimum=entry ? entry.result || "Incomplete" : "CostlyVictory";
-      result.replaceChildren();
-      for (const item of new Set([...campaignOptions.campaignResult,minimum]))
-        result.add(new Option(item==="Incomplete" ? "No minimum" : item,item));
-      result.value=minimum;
-      choices.replaceChildren();
-      const candidates=graph.entries.filter(n=>n.id!==entry?.id);
-      const conditions=get("#rules");
-      unlockAll=entry?.unlockAll??"";unlockAny=entry?.unlockAny??"";
-      get<HTMLDetailsElement>("#unlock-tests").open=!!(unlockAll||unlockAny||entry?.jsonAll||entry?.jsonAny);
-      get("#unlock-source").textContent=entry?.unlockSource?"Read variables from entry #"+entry.unlockSource+".":"";
-      const tests=get("#unlock-groups");
-      tests.replaceChildren();
-      function groupTests(key:string,title:string,value:string,json:string,save:(value:string)=>void) {
-        const list=conditionList(key,title,json||value,locked||!!json,v=>{save(v);reflectUnlock();});
-        if(json) {
-          const note=document.createElement("small");
-          note.textContent="Defined by UnlockConditionsJSON. Edit this group in the source.";
-          list.root.append(note);
-        }
-        tests.append(list.root);
-      }
-      groupTests("UnlockByVariableAND","Match all",unlockAll,entry?.jsonAll,value=>unlockAll=value);
-      groupTests("UnlockByVariableOR","Match any",unlockAny,entry?.jsonAny,value=>unlockAny=value);
-      conditions.hidden=!entry?.jsonPrerequisites;
-      conditions.textContent=conditions.hidden?"":"Additional JSON prerequisites apply. Edit them in the source.";
-      get("#prerequisites").hidden=!candidates.length && conditions.hidden;
-      filter.hidden=candidates.length<6;
-      for (const n of candidates) {
-        const row=document.createElement("label"),check=document.createElement("input");
-        row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=entry ? entry.parents.includes(n.id) : n.id===parent;
-        row.append(check,"#"+n.id+"  "+n.name);row.title=row.textContent;choices.append(row);
-      }
-      reflectUnlock();
-      if(!entry||entry.type==="Mission") {
-        if(!units.length)post({type:"oobCatalog"});
-        settings.setCatalog(listCatalog(groups,units,roster));
-        settings.load(group??{
-          title:"Mission settings",section:"Mission"+next,keys:Object.values(missionGroups).flat(),values:{}
-        },locked);
-      }
-      sync();original=values();dialog.showModal();dialog.scrollTop=0;
+      populate(entry,group,parent);
+      sync();original=values();
+      mode.open("Mission"+(entry?.id??next),locked,write,read);
+      dialog.showModal();dialog.scrollTop=0;
       details.scrollTop=rules.scrollTop=get(".story-body").scrollTop=0;
       const checked=choices.querySelector<HTMLInputElement>("input:checked");
       choices.scrollTop=checked?checked.getBoundingClientRect().top-choices.getBoundingClientRect().top-choices.clientHeight/2:0;
-      if(!locked)name.focus();
+      if(mode.active)mode.raw.focus();else if(!locked)name.focus();
     },
     receive(msg) {
       if (!dialog.open) return;
@@ -227,7 +263,7 @@ export function entryDialog(post:(message:unknown)=>void) {
         }
       } else if (msg.focus) dialog.close();
       else if (msg.version!==version || msg.locked) {
-        submit.disabled=true;
+        submit.disabled=true;mode.lock();
         warning.textContent="The campaign changed. Reopen this form to use the current prerequisites.";
       } else if (msg.error) {
         warning.textContent=msg.error;submit.disabled=false;

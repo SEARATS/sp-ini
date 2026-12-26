@@ -1,10 +1,12 @@
 import {field,parse,sectionDetail,type IniSection} from "./ini";
-import {configure,type ConfigAction} from "./campaign-config";
+import {lastLine,readSection,sectionSource} from "./ini-section";
+import {configure,configGroupsFor,type ConfigAction} from "./campaign-config";
 import {campaignOptions,isLinearCampaign} from "./campaign-fields";
 import {campaignSettings,missionSettings,validateSetting,type SettingsAction} from "./campaign-settings";
 
 type Doc=ReturnType<typeof parse>;
 export interface MissionNode {
+  source?:string;
   force?:ReturnType<typeof missionSettings>;
   id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
   englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
@@ -21,8 +23,8 @@ interface EntryValues {
   description?:string;note?:string;specialNote?:string;unlockAll?:string;unlockAny?:string;
   file?:string;englishAssets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
 }
-export type NewEntry=EntryValues & {kind:"append";settings?:ConfigAction["values"]};
-export type UpdateEntry={kind:"update";id:number;settings?:ConfigAction["values"];changes:Partial<Omit<EntryValues,"type">>};
+export type NewEntry=EntryValues & {kind:"append";source?:string;settings?:ConfigAction["values"]};
+export type UpdateEntry={kind:"update";id:number;source?:string;settings?:ConfigAction["values"];changes:Partial<Omit<EntryValues,"type">>};
 export type GraphAction=
   | {kind:"connect"|"disconnect";id:number;parent:number}
   | {kind:"IsUnlocked"|"RequiredResult";id:number;value:string}
@@ -100,7 +102,7 @@ function progression(s:IniSection) {
     .sort(([a],[b])=>a.localeCompare(b)));
 }
 
-export function graphData(doc:Doc):CampaignGraph {
+export function graphData(doc:Doc,withSource=false):CampaignGraph {
   const title=value(section(doc,"language_en"),"name") ||
     value(doc.sections.find(s=>/^language_/i.test(s.name)),"name") || "Linear campaign";
   const entries:MissionNode[]=[],byId=new Map<number,{section:IniSection;node:MissionNode}>();
@@ -132,6 +134,7 @@ export function graphData(doc:Doc):CampaignGraph {
       description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
       name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
       result:value(s,"requiredresult"),unlocked:/^true$/i.test(field(s,"isunlocked")?.value??"True")};
+    if(withSource)node.source=sectionSource(doc,s);
     if (type==="Mission") node.force=missionSettings(s);
     if (raw && !/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(raw)) node.warnings.push("Invalid Parents list");
     if (!file && (type==="Mission" || type==="FreeEvent")) node.warnings.push("Missing "+(type==="Mission" ? "MissionFile" : "event page"));
@@ -227,7 +230,61 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
   return fields;
 }
 
-export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art?:string) {
+// A draft contains the actual section, including comments, translations and mod keys.
+// Apply the form's edits to that draft so changing modes never rewrites unrelated lines.
+export function entryDraft(source:string,action:UpdateEntry,entries:MissionNode[]) {
+  const doc=parse(source),lines=doc.lines.slice();
+  if(!Object.keys(action.changes).length&&!action.settings)return source;
+  const edits=graphEdit(doc,action,"\n",undefined,undefined,entries);
+  for(const {line,start,endLine,end,text} of edits.reverse())
+    lines.splice(line,endLine-line+1,lines[line].slice(0,start)+text+lines[endLine].slice(end));
+  return lines.join("\n");
+}
+
+export function readEntry(source:string,original:string,entries:MissionNode[]) {
+  const before=parse(original),name=before.sections[0].name;
+  const s=readSection(name,source,original),doc=parse(source);
+  const current=graphData(before).entries[0],next=graphData(doc).entries[0];
+  if(!next||next.type!==current.type)throw Error("Keep the entry type. Choose the type in the form when creating an entry.");
+  const seen=new Set<string>();
+  for(const key of s.keys) {
+    const id=key.name.toLowerCase();
+    if(seen.has(id)&&s.keys.filter(k=>k.name.toLowerCase()===id).length>before.entries.filter(k=>k.name.toLowerCase()===id).length)
+      throw Error("Duplicate "+key.name+".");
+    seen.add(id);
+  }
+  const changes:UpdateEntry["changes"]={};
+  if(next.englishName!==current.englishName)changes.name=next.englishName;
+  if(next.englishFile!==current.englishFile)changes.file=next.englishFile;
+  if(next.englishAssets!==current.englishAssets)changes.englishAssets=next.englishAssets;
+  if(next.headline!==current.headline)changes.headline=next.headline;
+  if(next.result!==current.result&&next.result)changes.result=next.result;
+  if(value(s,"parents")!==value(before.sections[0],"parents")) {
+    if(next.warnings.includes("Invalid Parents list"))throw Error("Use comma-separated mission numbers for Parents.");
+    changes.parents=value(s,"parents")?value(s,"parents").split(",").map(Number):[];
+  }
+  if(value(s,"isunlocked")!==value(before.sections[0],"isunlocked")&&value(s,"isunlocked")&&!/^(true|false)$/i.test(value(s,"isunlocked")))
+    throw Error("IsUnlocked must be True or False.");
+  entryFields(current.type,changes,entries,current);
+  if(next.warnings.includes("Invalid UnlockConditionsJSON")&&value(s,"unlockconditionsjson")!==value(before.sections[0],"unlockconditionsjson"))
+    throw Error("Invalid UnlockConditionsJSON.");
+  const group=configGroupsFor(doc).find(g=>g.section===name);
+  if(group) {
+    const delta:ConfigAction["values"]={};
+    for(const key of group.keys) {
+      const old=field(before.sections[0],key.toLowerCase())?.value;
+      if(old!==group.values[key])delta[key]=group.values[key]??(key==="TaskForceModeAllowedRosterUnits"?null:"");
+    }
+    if(Object.keys(delta).length) {
+      const mode=delta.TaskForceModeMissionGenerationType;
+      if(mode&&mode!=="Generated"&&next.force.zones)throw Error("Disable deployment zones before changing the generation type.");
+      configure(doc,{kind:"configure",section:name,values:delta},"\n");
+    }
+  }
+  return {entry:next,group};
+}
+
+export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art?:string,prerequisites?:MissionNode[]) {
   const {entries,notice,canAppend,settings}=graphData(doc);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
@@ -295,6 +352,13 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
     const name="Mission"+(entries.length+1);
     const lines=["["+name+"]",...noteLines(action.note),"Type="+action.type];
     for (const [key,val] of fields) if (val) lines.push(key+"="+val);
+    if(action.source!==undefined) {
+      const {entry}=readEntry(action.source,"["+name+"]\nType="+action.type,entries);
+      if(entry.englishName!==action.name||entry.englishFile!==(action.type==="NewspaperEvent"?"":action.file))
+        throw Error("Review the entry name and path before creating it.");
+      lines.splice(0,lines.length,...action.source.split("\n"));
+      if(action.type==="FreeEvent"&&!entry.englishAssets)lines.push("AssetsPath_en="+fields.get("AssetsPath_en"));
+    }
     const count=field(section(doc,"missions"),"numberofmissions");
     const end=doc.lines.length-1,col=doc.lines[end].length;
     if (!count) {
@@ -310,7 +374,14 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
   if (!node) throw Error("Mission not found.");
   const s=doc.sections.find(s=>s.line===node.line);
   if (action.kind==="update") {
-    const changes=action.changes,fields=entryFields(node.type,changes,entries,node);
+    if(action.source!==undefined) {
+      const original=sectionSource(doc,s);
+      if(action.source===original)return [];
+      readEntry(action.source,original,entries);
+      const end=lastLine(s);
+      return [replace(s.line,0,doc.lines[end].length,action.source.replace(/\r\n?|\n/g,eol),end)];
+    }
+    const changes=action.changes,fields=entryFields(node.type,changes,prerequisites??entries,node);
     const edits:ReturnType<typeof replace>[]=[],added:string[]=[];
     for (const [key,val] of fields) {
       const existing=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());

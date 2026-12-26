@@ -126,7 +126,11 @@ main:active{cursor:grabbing}
 aside{width:clamp(264px,23vw,326px);border-left:1px solid var(--line);background:var(--panel);color:var(--vscode-sideBar-foreground,var(--fg));overflow:auto}
 .bar{padding:0 12px;min-height:35px}
 .bar>:first-child{margin-right:auto}
-aside .bar{font:12px var(--vscode-editor-font-family,Consolas,monospace);padding:0 9px;gap:4px}
+aside .bar{flex-wrap:wrap;font:12px var(--vscode-editor-font-family,Consolas,monospace);padding:0 9px;gap:4px}
+aside.reading{display:flex;flex-direction:column}
+aside.reading>.section-text{min-height:150px}
+aside.reading>.section-text textarea{width:100%}
+aside .bar .section-mode{font-family:var(--vscode-font-family,"Segoe UI",sans-serif);gap:5px}
 aside .bar button{font:var(--vscode-font-size,13px) var(--vscode-font-family,"Segoe UI",sans-serif);flex:none;padding:3px}
 summary{border-top:1px solid var(--vscode-sideBarSectionHeader-border,var(--line));background:var(--vscode-sideBarSectionHeader-background,transparent);color:var(--vscode-sideBarSectionHeader-foreground,inherit);font-weight:600;font-size:11px;text-transform:uppercase;cursor:pointer;padding:5px 6px;list-style:none;display:flex;align-items:center;gap:4px}
 summary::before{font:16px codicon;content:"\eab6"}
@@ -151,6 +155,14 @@ body.vscode-dark input[type=checkbox],body.vscode-high-contrast input[type=check
 input[type=checkbox]{color-scheme:light dark;width:14px;height:14px;flex:none;accent-color:var(--accent);margin:0}
 dialog{max-height:94vh;padding:0;border:1px solid var(--vscode-widget-border,var(--line));border-radius:5px;color:var(--vscode-quickInput-foreground,var(--fg));background:var(--vscode-quickInput-background,#252526);box-shadow:0 6px 28px var(--vscode-widget-shadow,#0007);width:min(465px,94vw)}
 dialog::backdrop{background:#0004}
+dialog .bar .section-mode input{flex:none}
+dialog .bar .section-mode{color:var(--fg)}
+dialog.text-mode .bar input[type=search]{display:none}
+dialog.text-mode:not(.mission-editor){width:min(780px,96vw)}
+dialog.text-mode:not(.mission-editor) form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:min(72vh,680px)}
+dialog.text-mode form>.section-source{margin:10px;width:calc(100% - 20px);height:calc(100% - 20px);resize:none;min-height:0;display:block}
+dialog.text-mode .bar h2{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+dialog.text-mode .bar #number{display:none}
 
 dialog.mission-editor{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;overflow:hidden}
 .mission-editor form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
