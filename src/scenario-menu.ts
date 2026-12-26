@@ -1,3 +1,5 @@
+import "./scenario-menu.css";
+
 type Action={title:string;run:()=>void;shortcut?:string;disabled?:boolean};
 export function contextMenu() {
   const menu=document.createElement("div");

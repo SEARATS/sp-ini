@@ -5,6 +5,7 @@ import {basename,isAbsolute,relative,sep} from "node:path";
 import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
+import {selectShip,shipEdits,persistenceTargets,persistenceEdits,type Fleet,type ShipAction} from "./campaign-ships";
 import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
 import {storyArt} from "./event-templates";
@@ -31,6 +32,51 @@ async function readPage(path:string) {
 }
 
 
+async function checkCampaignFile(document:vscode.TextDocument,uri:vscode.Uri) {
+  const root=vscode.workspace.getWorkspaceFolder(document.uri)?.uri??vscode.Uri.joinPath(document.uri,"..");
+  const rel=uri.scheme==="file"?relative(await realpath(root.fsPath),await realpath(uri.fsPath)):"..";
+  if(isAbsolute(rel)||rel===".."||rel.startsWith(".."+sep))
+    throw Error(uri.fsPath+" is outside this workspace. Create a local override first.");
+}
+
+async function editShip(document:vscode.TextDocument,fleet:Fleet,scan:VariableScan,action:ShipAction,current:()=>boolean) {
+  if(await campaignReadOnly(document)||graphData(parse(document.getText())).notice)throw Error("This campaign is read-only.");
+  if(action.createLoss&&scan.locations.some(r=>r.name.toLowerCase()===action.loss?.toLowerCase()))
+    throw Error("This variable is already in use. Choose a new name.");
+  const docs=new Map<string,vscode.TextDocument>();
+  async function open(file:string,writable=true) {
+    const uri=vscode.Uri.parse(scan.sources.find(s=>s.file===file).uri);
+    await checkCampaignFile(document,uri);
+    const doc=await vscode.workspace.openTextDocument(uri);
+    if([...docs.values()].includes(doc))throw Error("These entries use the same mission file.");
+    if(writable&&await campaignReadOnly(doc))throw Error("Create an editable copy of "+file+" first.");
+    docs.set(file,doc);
+  }
+  const changes=new Map<string,string>();
+  let result={id:action.from,section:action.section};
+  if(action.mode==="persist") {
+    for(const {mission} of persistenceTargets(fleet,action))await open(mission.file);
+    const texts=new Map([...docs].map(([file,doc])=>[file,doc.getText()]));
+    for(const [file,text] of persistenceEdits(fleet,action,texts))changes.set(file,text);
+  } else {
+    const {source,target}=selectShip(fleet,action);
+    await open(source.file,source===target||!!action.createLoss);
+    if(source!==target)await open(target.file);
+    const next=shipEdits(fleet,action,docs.get(source.file).getText(),docs.get(target.file).getText());
+    if(next.source)changes.set(source.file,next.source);
+    changes.set(target.file,next.target);
+    result={id:target.id,section:next.section};
+  }
+  if(!current())throw Error("Campaign changed. Reopen the ship to review it.");
+  const edits=new vscode.WorkspaceEdit();
+  for(const [file,text] of changes) {
+    const doc=docs.get(file);
+    if(text!==doc.getText())edits.replace(doc.uri,new vscode.Range(doc.positionAt(0),doc.positionAt(doc.getText().length)),text);
+  }
+  if(edits.size&&!await vscode.workspace.applyEdit(edits))throw Error("Could not apply the ship changes.");
+  return result;
+}
+
 class StaleVariables extends Error {}
 
 // Build one text-only workspace edit. Recheck the variable index, including
@@ -39,16 +85,12 @@ export async function applyVariableEdit(document:vscode.TextDocument,scan:Variab
   const changes=variableChanges(scan,action);
   const changed=new Set(changes.map(c=>c.uri)),opened=new Map<string,vscode.TextDocument>();
   const versions=new Map<vscode.TextDocument,number>(),edit=new vscode.WorkspaceEdit();
-  const root=vscode.workspace.getWorkspaceFolder(document.uri)?.uri??vscode.Uri.joinPath(document.uri,"..");
   const stale=()=>{throw new StaleVariables("Campaign files changed. Reopen this edit to review the updated references.");};
   if(await campaignReadOnly(document))throw Error("The campaign is read-only.");
-  const base=await realpath(root.fsPath);
   for(const source of scan.sources) {
     const key=source.uri,uri=vscode.Uri.parse(key);
     if(!changed.has(key)||opened.has(key))continue;
-    const rel=uri.scheme==="file"?relative(base,await realpath(uri.fsPath)):"..";
-    if(isAbsolute(rel)||rel===".."||rel.startsWith(".."+sep))
-      throw Error("The campaign references "+source.file+" outside this workspace. Create a local override first.");
+    await checkCampaignFile(document,uri);
     const doc=await vscode.workspace.openTextDocument(uri);
     if(await campaignReadOnly(doc))throw Error(source.file+" is read-only. Create an editable local copy first.");
     opened.set(key,doc);versions.set(doc,doc.version);
@@ -92,7 +134,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const preference="campaign.nodeDetails",groupsKey="campaign.variableGroups."+uri.toString();
       let busy=false,disposed=false;
       let links:ReturnType<typeof variableLinks>=[],events:EventLink[]=[];
-      let local:VariableFile,revision=0,scan:VariableScan;
+      let local:VariableFile,revision=0,scan:VariableScan,fleet:Fleet;
       const sources:{uri:string;line:number;start:number;width:number}[]=[];
       function target(uri:string,range:Range,label="") {
         const {line,character:start}=range.start;
@@ -147,7 +189,13 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
               targets:[target(uri,issue.range),...(issue.relatedInformation??[]).map(({location,message})=>
                 target(location.uri,location.range,message))]
             }));
-            await web.postMessage({type:"variables",problems,report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
+            fleet=result.fleet;
+            for(const mission of fleet?.missions??[]) {
+              const file=scan.sources.find(s=>s.file===mission.file);
+              if(file)for(const unit of [...mission.ships,...mission.aircraft])
+                unit.index=sources.push({uri:file.uri,line:unit.line,start:unit.start,width:unit.section.length})-1;
+            }
+            await web.postMessage({type:"variables",problems,fleet,report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
           } finally {
             pending.dispose();
             if(request===pending) request=undefined;
@@ -183,6 +231,18 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
         if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
+        if(msg.type==="shipEdit") {
+          const current=()=>!disposed&&!!scan&&!!fleet&&msg.version===document.version&&msg.revision===revision;
+          if(busy||!current())return web.postMessage({type:"shipResult",error:"Campaign changed. Reopen the ship to review it."});
+          busy=true;
+          try {
+            const result=await editShip(document,fleet,scan,msg.change,current);
+            await web.postMessage({type:"shipResult",...result});
+            previews(0);
+          } catch(e) {await web.postMessage({type:"shipResult",error:e.message});}
+          finally {busy=false;}
+          return;
+        }
         if(msg.type==="variableEdit") {
           let error="",renamed:string,stale=false;
           const change=msg.change;
