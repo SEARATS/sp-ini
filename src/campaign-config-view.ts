@@ -1,3 +1,4 @@
+import {conditionList,actionConditions} from "./variable-condition-view";
 import {listField} from "./campaign-list-view";
 import {listCatalog,listKind,allowedKey,type ListCatalog} from "./campaign-lists";
 import {threatLevel} from "./campaign-settings";
@@ -136,54 +137,28 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
       deploymentHint.textContent=zones&&stored!=="Generated"?
         "Deployment zones override "+(stored||"the default mode")+". Choosing another mode disables zones.":hints[deployment];
     }
-    const and="TaskForceModeRearmByVariableAND",or="TaskForceModeRearmByVariableOR";
     const rearmHint=document.createElement("small");
     rearmHint.className="warning";
     function reflectRearm() {
-      const off=/^false$/i.test(valueOf("TaskForceModeRearm"));
-      rearmHint.textContent=off?"Rearming is off. These conditions have no effect.":
-        valueOf(and)&&valueOf(or)?"Both lists are set. The game ignores Any while All has conditions.":"";
-    }
-    function rearm() {
-      const both=!!(values[and]&&values[or]);
-      // The game only reads OR if AND is blank. Keep both editable in existing files.
-      for(const key of both?[and,or]:[values[or]?or:and]) {
-        const match=document.createElement("select");
-        match.ariaLabel="Rearm condition matching";
-        match.add(new Option("All conditions (AND)",and));
-        match.add(new Option("Any condition (OR)",or));
-        match.value=key;match.disabled=locked;
-        function save(value:string) {
-          if(!both)record(match.value===and?or:and,"");
-          record(match.value,value);
-          reflectRearm();
-        }
-        const label=both?(key===and?"Rearm when all match":"Rearm when any match"):"Rearm when";
-        const list=listField(key,label,"conditions",values[key],locked,save);
-        if(!both) {
-          list.label.after(match);
-          match.onchange=()=>{
-            list.raw.name=list.root.dataset.key=match.value;
-            list.label.title=match.value;
-            save(list.raw.value.trim());
-          };
-        }
-        fields.append(list.root);
-      }
-      fields.lastElementChild.append(rearmHint);
-      reflectRearm();
+      rearmHint.textContent=/^false$/i.test(valueOf("TaskForceModeRearm"))?"Rearming is off. These conditions have no effect.":"";
     }
     function field(key:string) {
-      if(mission&&key===and)return rearm();
-      if(mission&&key===or)return;
+      if(mission&&key==="TaskForceModeRearmByVariableAND") {
+        const checks=actionConditions("Rearm","TaskForceModeRearmByVariable",values[key],values.TaskForceModeRearmByVariableOR,locked,record);
+        checks.append(rearmHint);fields.append(checks);reflectRearm();return;
+      }
+      if(mission&&key==="TaskForceModeRearmByVariableOR")return;
+      if(key==="VictoryByVariableAND") {
+        fields.append(conditionList(key,"Victory when all match",values[key],locked,v=>record(key,v)).root);
+        return;
+      }
       const current=values[key]??"",label=document.createElement("label");
       const ranks=section==="OfficerRanks";
       const type=key==="CommanderDefaultNation"&&values.CommanderNations?values.CommanderNations.split("|").map(n=>n.trim()):
         /^Ribbon_/i.test(section)||ranks?"text":configType(key,current);
       const kind=type==="text"&&!ranks&&listKind(key,current);
       if(kind) {
-        const title=key==="VictoryByVariableAND"?"Victory when all match":labelFor(key);
-        const list=listField(key,title,kind,values[key],locked,value=>record(key,value),()=>catalog);
+        const list=listField(key,labelFor(key),kind,values[key],locked,value=>record(key,value),()=>catalog);
         fields.append(list.root);lists.push(list);return;
       }
       if(type==="threat")return threat(key,({Ship:"Ship",Air:"Air",Sub:"Submarine",Land:"Land"})[key.slice("TaskForceModeThreatProfile".length)]);

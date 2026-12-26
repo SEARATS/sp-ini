@@ -1,15 +1,5 @@
+import {element,button,select} from "./list-controls";
 import {referenceName,type ListCatalog,type ListKind,type UnitOption} from "./campaign-lists";
-
-function element<K extends keyof HTMLElementTagNameMap>(tag:K,text="",cls="") {
-  const item=document.createElement(tag);item.className=cls;item.textContent=text;return item;
-}
-function button(label:string,run:()=>void,icon?:string) {
-  const b=element("button",icon?"":label,icon?"codicon codicon-"+icon:"");
-  b.type="button";b.title=b.ariaLabel=label;b.onclick=run;return b;
-}
-function select(label:string) {
-  const s=element("select");s.ariaLabel=label;return s;
-}
 
 // The popover lives above the scrollable list. Build it on demand from the latest index.
 function variantPicker(tags:HTMLElement,noun:string,unit:()=>UnitOption,selected:string[],pick:(ref?:string)=>void) {
@@ -63,66 +53,8 @@ function variantPicker(tags:HTMLElement,noun:string,unit:()=>UnitOption,selected
   tags.append(trigger,menu);
 }
 
-// The campaign evaluator accepts these seven checks. A bare variable means IsTrue.
-const checks={
-  IsTrue:"Is true",IsFalse:"Is false",BoolEqual:"Boolean equals",NumberEqual:"Number equals",
-  NumberGreaterThan:"Greater than",NumberLessThan:"Less than",StringEqual:"Text equals"
-};
-function conditionRow(row:HTMLElement,item:string,i:number,locked:boolean,update:(value:string)=>void) {
-  const parts=item.split(",").map(p=>p.trim()),[key,op="IsTrue",value=""]=parts;
-  const check=Object.keys(checks).find(k=>k.toLowerCase()===op.toLowerCase());
-  if(!check||parts.length>3||parts.length===3&&check.startsWith("Is"))return false;
-  if(item&&(!key||!check.startsWith("Is")&&parts.length<3))return false;
-  const name=element("input"),compare=select("Comparison "+(i+1)),arg=element("input");
-  for(const input of [name,arg]) {
-    input.setAttribute("list","campaign-variable-names");input.spellcheck=false;
-    input.pattern="[^,\\|]*";input.title="Use Raw to edit the full condition.";
-    input.disabled=locked;
-  }
-  name.value=key;name.required=true;name.placeholder="Campaign variable";
-  name.ariaLabel="Variable "+(i+1);name.pattern="[^,\\|]*[^\\s,\\|][^,\\|]*";
-  const variable=select(name.ariaLabel);
-  variable.disabled=locked;variable.required=true;
-  variable.add(new Option(key||"Select variable…",key));
-  // Lookup on opening so a dialog opened before indexing still gets the complete list.
-  function fill() {
-    const names=document.querySelectorAll<HTMLOptionElement>("#campaign-variable-names option");
-    const current=name.value;
-    variable.replaceChildren(new Option(current||"Select variable…",current));
-    variable.options[0].disabled=!current;
-    for(const option of names)if(option.value!==current)variable.add(new Option(option.value,option.value));
-    variable.add(new Option("Enter a name…",""));
-  }
-  variable.onfocus=variable.onpointerdown=fill;
-  variable.onchange=()=>{
-    if(variable.value){name.value=variable.value;save();}
-    else {variable.replaceWith(name);name.focus();name.select();}
-  };
-  for(const [id,label] of Object.entries(checks))compare.add(new Option(label,id));
-  compare.value=check;compare.disabled=locked;
-  arg.value=value;arg.ariaLabel="Comparison value "+(i+1);
-  function reflect() {
-    const type=compare.value;
-    compare.title=type;
-    arg.hidden=type.startsWith("Is");arg.disabled=locked||arg.hidden;
-    arg.required=!arg.hidden&&type!=="StringEqual";
-    arg.placeholder=type==="BoolEqual"?"True, False or variable":type==="StringEqual"?"Text or variable":"Number or variable";
-  }
-  function save() {
-    const tokens=[name.value,compare.value];
-    if(!arg.hidden)tokens.push(arg.value);
-    update(tokens.join(","));
-  }
-  name.oninput=arg.oninput=save;
-  compare.onchange=()=>{reflect();save();};
-  reflect();
-  row.classList.add("condition-row");
-  row.append(variable,compare,arg);
-  return true;
-}
-
 export function listField(key:string,title:string,kind:ListKind,initial:string|undefined,locked:boolean,
-    record:(value:string|null)=>void,catalog?:()=>ListCatalog) {
+    record:(value:string|null)=>void,catalog:()=>ListCatalog) {
   const allowed=kind==="allowed",reward=kind==="reward",typed=allowed||reward;
   const separator=kind==="comma"||kind==="vessels"?",":"|";
   const root=element("div","","config-list wide"),head=element("div","","list-head"),count=element("span","","var-count");
@@ -131,7 +63,7 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
   label.title=key;root.dataset.key=key;root.setAttribute("role","group");root.ariaLabel=title;
   raw.name=key;raw.value=initial??"";raw.rows=4;raw.spellcheck=false;raw.readOnly=locked;raw.hidden=true;
   raw.ariaLabel=title+" raw value";
-  const split=()=>kind==="conditions"?raw.value.split("|").filter(item=>item.trim()):raw.value?raw.value.split(separator):[];
+  const split=()=>raw.value?raw.value.split(separator):[];
   let items=split();
   const unrestricted=()=>allowed&&all.checked;
   function changed() {
@@ -150,7 +82,7 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     items.push("");render();
     rows.lastElementChild?.querySelector<HTMLElement>("select,input")?.focus();
   }
-  const plus=button(kind==="conditions"?"Add condition":"Add",add),mode=button("Raw",()=>{
+  const plus=button("Add",add),mode=button("Raw",()=>{
     raw.hidden=!raw.hidden;
     if(raw.hidden)items=split();
     render();
@@ -284,7 +216,7 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     if(picker)picker.hidden=!raw.hidden;
     raw.placeholder=unrestricted()?"Entire roster (unset)":"";
     const top=rows.scrollTop;
-    rows.replaceChildren();rows.hidden=!raw.hidden||!items.length&&(kind==="conditions"||reward&&!!picker);
+    rows.replaceChildren();rows.hidden=!raw.hidden||reward&&!!picker&&!items.length;
     if(rows.hidden)return;
     if(unrestricted()||!items.length) {
       rows.append(element("small",unrestricted()?"No restriction":allowed?"No units allowed":"No entries"));
@@ -293,9 +225,7 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     for(let i=0;i<items.length;i++) {
       const row=element("div","","list-row"+(typed?" unit-row":""));
       if(typed)unitRow(row,i);
-      else if(kind==="conditions") {
-        if(!conditionRow(row,items[i],i,locked,v=>update(i,v)))row.append(text(i));
-      } else if(kind==="vessels") {
+      else if(kind==="vessels") {
         const s=select("Vessel type "+(i+1));s.disabled=locked;
         for(const v of new Set([items[i].trim(),...catalog().types]))s.add(new Option(v||"Select vessel type…",v));
         s.onchange=()=>update(i,s.value);
@@ -322,5 +252,5 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
   rows.addEventListener("focusout",e=>{
     if(pending&&!rows.contains(e.relatedTarget as Node))queueMicrotask(refresh);
   });
-  return {root,label,raw,refresh};
+  return {root,refresh};
 }

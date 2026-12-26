@@ -1,6 +1,8 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
+import {editScenario,scenarioDraftChanges} from "../src/scenario";
+import {scenarioVariables,variableTerm} from "../src/variable-checks";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
 
 test("route widgets claim their own fields, including empty actions and original key spelling",()=>{
@@ -45,4 +47,24 @@ test("list editors preserve separators, repeated entries and embedded orders wit
   assert.equal(listField("Language_en","Message_Units"),undefined);
   assert.equal(listField("Taskforce1Vessel1","GeoPosition"),undefined);
   assert.equal(listField("Trigger1","Name"),undefined);
+});
+
+test("variable conditions switch modes in place, preserve other checks, and remove empty keys",()=>{
+  const source="[Mission]\r\n[Taskforce2LandUnit5]\r\nspawnByVariableOR = Resupplied|GunLost,IsFalse ; authored\r\n"+
+    "RepairByVariableAND=MayRepair,IsTrue\r\n[CampaignVariables]\r\nStores=2\r\n[Trigger1]\r\nAction_VariableSet=Win,True";
+  const doc=parse(source),unit=doc.sections[1];
+  assert.deepEqual([...scenarioVariables(doc.sections)],["Resupplied","GunLost","MayRepair","Stores","Win"]);
+  assert.deepEqual(variableTerm("Resupplied"),{name:"Resupplied",check:"IsTrue",value:""});
+  assert.equal(variableTerm("Stores,CustomCheck,2"),undefined);
+  for(const key of ["spawnByVariableOR","SpawnByVariableAND","RepairByVariableAND","RearmByVariableOR"])
+    assert.equal(listField(unit.name,key)?.mode,"conditions");
+  const next=editScenario(source,scenarioDraftChanges(unit,new Map([
+    ["spawnByVariableOR",""],["SpawnByVariableAND","Stores,NumberGreaterThan,1|GunLost,IsFalse"]
+  ])));
+  assert.equal(next,source.replace("spawnByVariableOR = Resupplied","SpawnByVariableAND = Stores,NumberGreaterThan,1"));
+  const both=next.replace(" ; authored"," ; authored\r\nSpawnByVariableOR=Win");
+  const cleared=editScenario(both,scenarioDraftChanges(parse(both).sections[1],new Map([["SpawnByVariableAND",""]])));
+  assert.doesNotMatch(cleared,/SpawnByVariableAND/i);
+  assert.match(cleared,/SpawnByVariableOR=Win/);
+  assert.match(cleared,/RepairByVariableAND=MayRepair,IsTrue/);
 });

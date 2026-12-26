@@ -1,3 +1,4 @@
+import {conditionList} from "./variable-condition-view";
 import {listEditor,listField,orderedList} from "./scenario-lists";
 import type {IniSection} from "./ini";
 import {missionSuggestions,optionLabel,pretty,recoveryPoints} from "./scenario-fields";
@@ -110,6 +111,11 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
 }
 
 export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,section:IniSection,key:string,value:string,locked:boolean,change:(v:string)=>void,apply:()=>void) {
+  const field=listField(section.name,key);
+  if(field?.mode==="conditions") {
+    parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change).root);
+    return;
+  }
   const options=properties(data,section,key);
   if(/^(true|false)$/i.test(value)) {
     const box=document.createElement("input");box.type="checkbox";box.checked=/^true$/i.test(value);box.disabled=locked;
@@ -119,7 +125,6 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
     box.onchange=()=>change(box.checked?"True":"False");
     return;
   }
-  const field=listField(section.name,key);
   if(field) {
     listEditor(parent,row,key,value,locked,change,apply,(body,current,update)=>{
       if(field.mode==="choices"&&options.length)multiple(body,key,options,current,update,locked,field.separator);

@@ -3,12 +3,11 @@ import type {OobChoice} from "./campaign-oob";
 import type {UnitInfo} from "./scenario-details";
 
 export const allowedKey="TaskForceModeAllowedRosterUnits",rewardKey="TaskForceModeCompletionRewardedUnits";
-export type ListKind="allowed"|"reward"|"vessels"|"pipe"|"comma"|"conditions";
+export type ListKind="allowed"|"reward"|"vessels"|"pipe"|"comma";
 const pipeKeys=new Set(("TaskForceNameOptions TaskForceDifficultyPresets Settings Options OptionLabels_en CommanderNations "+
   "RibbonIds InitialUnlockedLoadouts BasicShipLoadoutVariants CrewSkillThresholds TaskForceModeLoadoutsToUnlock TaskForceModeRibbonAwards").split(" "));
 
 export function listKind(key:string,value:string):ListKind|undefined {
-  if(/^(?:TaskForceModeRearmByVariable(?:AND|OR)|VictoryByVariableAND|UnlockByVariable(?:AND|OR))$/i.test(key))return "conditions";
   if(key===allowedKey)return "allowed";
   if(key===rewardKey)return "reward";
   if(/AllowedVesselTypes$/i.test(key))return "vessels";
