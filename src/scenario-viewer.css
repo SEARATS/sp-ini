@@ -122,19 +122,11 @@ canvas.picking{cursor:crosshair}
 .unit-checks>.action-conditions+.action-conditions{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .unit-checks .variable-checks{font-size:12px}
 .unit-checks .check-tools{gap:4px}
-.inspector-heading,.section-mode{display:flex;align-items:center;gap:8px}
+.inspector-heading{display:flex;align-items:center;gap:8px}
 .inspector-heading{justify-content:space-between;padding-block:9px}
 .inspector-heading>span{min-width:0;overflow-wrap:anywhere}
 .inspector-heading .unit-heading{flex-direction:column;gap:2px}
 .inspector-heading .unit-heading small{overflow-wrap:anywhere}
-.section-mode{flex:none;font-size:12px;font-weight:400;letter-spacing:normal;text-transform:none;white-space:nowrap;cursor:pointer}
-.section-mode input[type=checkbox]{appearance:none;flex:none;margin:0;padding:2px;width:30px;height:17px;border-radius:10px;cursor:pointer;background:var(--vscode-input-background,#313131);border:1px solid var(--vscode-contrastBorder,var(--subtle))}
-.section-mode input::before{display:block;content:"";width:11px;height:11px;border-radius:50%;background:var(--vscode-foreground,#ccc)}
-.section-mode input:checked{background:var(--vscode-button-background,#0078d4);border-color:var(--vscode-contrastBorder,transparent)}
-.section-mode input:checked::before{transform:translateX(13px);background:var(--vscode-button-foreground,#fff)}
-.section-mode input:focus-visible{outline-offset:2px}
-.section-text{flex:1;display:flex;flex-direction:column;gap:6px;min-height:0;padding:8px}
-.section-source{flex:1;min-height:0;resize:none;padding:7px;tab-size:2;font:var(--vscode-editor-font-size,13px)/1.55 var(--vscode-editor-font-family,monospace);background:var(--vscode-editor-background,#1f1f1f);color:var(--vscode-editor-foreground,inherit)}
 .trigger>.trigger-add{border-top:1px solid var(--line);padding-top:6px}
 .trigger .trigger-definition>summary{font-size:13px;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
 .trigger-definition summary small{color:var(--subtle);margin:1px 0 0 6px}

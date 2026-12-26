@@ -113,7 +113,7 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
 export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,section:IniSection,key:string,value:string,locked:boolean,change:(v:string)=>void,apply:()=>void) {
   const field=listField(section.name,key);
   if(field?.mode==="conditions") {
-    parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change,false).root);
+    parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change).root);
     return;
   }
   const options=properties(data,section,key);

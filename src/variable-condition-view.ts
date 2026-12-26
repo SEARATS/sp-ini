@@ -83,43 +83,28 @@ export function variableControls(row:HTMLElement,term:Term,locked:boolean,update
 }
 
 type RecordValue=(value:string)=>void;
-export function conditionList(key:string,title:string,value:string,locked:boolean,save:RecordValue,showRaw=true) {
+export function conditionList(key:string,title:string,value:string,locked:boolean,save:RecordValue) {
   const root=element("div","","variable-checks wide"),head=element("div","","check-tools");
   const label=element("span",title),count=element("span","","check-count");
-  const rows=element("div","","check-rows"),raw=element("textarea");
-  raw.hidden=true;raw.readOnly=locked;raw.spellcheck=false;raw.rows=3;raw.value=value??"";
-  raw.ariaLabel=title+" raw value";
+  const rows=element("div","","check-rows");
   root.setAttribute("role","group");root.ariaLabel=title;
-  function identify(id:string) { root.dataset.key=raw.name=label.title=id; }
+  function identify(id:string) { root.dataset.key=label.title=id; }
   identify(key);
-  const split=()=>raw.value?raw.value.split("|"):[];
-  let items=split();
-  function sync() {
-    raw.value=items.join("|");save(raw.value);
-  }
-  const toggle=button("Raw",()=>{
-    raw.hidden=!raw.hidden;
-    if(raw.hidden)items=split();
-    render();
-    if(!raw.hidden)raw.focus();
-  });
+  const items=value?value.split("|"):[];
+  const current=()=>items.join("|");
+  const sync=()=>save(current());
   const add=button("Add condition",()=>{
     items.push("");render();
     rows.lastElementChild.querySelector<HTMLElement>("select,input").focus();
   });
   add.ariaLabel=add.title="Add condition to "+title;
   add.className="check-add";
-  raw.oninput=()=>save(raw.value.trim());
   head.append(label,count);
-  if(showRaw)head.append(toggle);
   if(!locked)head.append(add);
-  root.append(head,raw,rows);
+  root.append(head,rows);
   function render() {
-    toggle.textContent=raw.hidden?"Raw":"List";
-    toggle.ariaLabel=toggle.title=(raw.hidden?"Edit raw INI":"Show conditions")+" · "+title;
-    add.hidden=!raw.hidden;
-    count.textContent=raw.hidden&&items.length?String(items.length):"";
-    rows.replaceChildren();rows.hidden=!raw.hidden||!items.length;
+    count.textContent=items.length?String(items.length):"";
+    rows.replaceChildren();rows.hidden=!items.length;
     if(rows.hidden)return;
     items.forEach((item,i)=>{
       const row=element("div","","condition-row");
@@ -133,7 +118,7 @@ export function conditionList(key:string,title:string,value:string,locked:boolea
     });
   }
   render();
-  return {root,label,raw,identify};
+  return {root,label,current,identify};
 }
 
 // Scenario checks use the presence of AND, even when empty. The campaign
@@ -167,12 +152,12 @@ export function actionConditions(action:string,base:string,all:string|undefined,
       if(match.value===and)all=next||undefined;else any=next||undefined;
       reflect();
     }
-    const list=conditionList(key,label,value,locked,save,!scenario);
+    const list=conditionList(key,label,value,locked,save);
     if(!both) {
       list.label.after(match);
       match.onchange=()=>{
         list.identify(match.value);
-        save(list.raw.value.trim());
+        save(list.current().trim());
       };
     }
     if(scenario&&value==="") {

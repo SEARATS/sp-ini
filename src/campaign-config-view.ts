@@ -2,7 +2,8 @@ import {conditionList,actionConditions} from "./variable-condition-view";
 import {listField} from "./campaign-list-view";
 import {listCatalog,listKind,allowedKey,type ListCatalog} from "./campaign-lists";
 import {threatLevel} from "./campaign-settings";
-import {configType,missionGroups,type ConfigGroup,type ConfigAction} from "./campaign-config";
+import {campaignTextMode} from "./campaign-text-mode";
+import {groupChanges,groupSource,configType,missionGroups,type ConfigGroup,type ConfigAction} from "./campaign-config";
 
 const labelFor=(s:string)=>s.replace(/^TaskForceMode(?=.)/,"").replace(/([a-z\d])([A-Z])/g,"$1 $2").replace(/_/g," ");
 const hints:Record<string,string>={
@@ -29,11 +30,13 @@ export function configForm(commit:(action:ConfigAction)=>void) {
   dialog.className="campaign-config";
   dialog.innerHTML='<form><div class="bar"><h2></h2><input type="search" aria-label="Filter settings" placeholder="Filter settings"><button type="button" aria-label="Close" class="codicon codicon-close"></button></div>'+
     '<div class="fields"></div><footer><span class="warning" role="status"></span><button type="button">Cancel</button><button class="primary">Apply</button></footer></form>';
-  const form=dialog.querySelector("form"),fields=dialog.querySelector(".fields"),error=dialog.querySelector<HTMLElement>(".warning");
+  const form=dialog.querySelector("form"),fields=dialog.querySelector<HTMLElement>(".fields"),error=dialog.querySelector<HTMLElement>(".warning");
   const apply=dialog.querySelector<HTMLButtonElement>(".primary");
   const settings=configFields(dialog,fields,dialog.querySelector('input[type="search"]'),dirty=>{
     apply.disabled=!dirty;error.textContent="";
   });
+  const mode=campaignTextMode(dialog,fields,error);
+  mode.raw.oninput=()=>{apply.disabled=false;error.textContent="";};
   let submitting=false;
   for(const b of dialog.querySelectorAll<HTMLButtonElement>("button[type=button]"))b.onclick=()=>dialog.close();
   function open(group:ConfigGroup,locked:boolean) {
@@ -42,12 +45,19 @@ export function configForm(commit:(action:ConfigAction)=>void) {
     error.textContent="";
     dialog.querySelector("h2").textContent=group.title;
     fields.removeAttribute("inert");settings.load(group,locked);
+    mode.open(group.section,locked,()=>groupSource(group,settings.values()),text=>{
+      settings.load(group,locked,groupChanges(group,text));
+      apply.disabled=!settings.dirty;
+    });
     form.onsubmit=e=>{
       e.preventDefault();
-      if(!locked&&settings.dirty&&!apply.disabled) {
+      if(locked||apply.disabled||submitting)return;
+      try {
+        const values=mode.active?groupChanges(group,mode.raw.value):settings.values();
+        if(!Object.keys(values).length)return dialog.close();
         submitting=true;apply.disabled=true;
-        commit({kind:"configure",section:group.section,values:settings.values()});
-      }
+        commit({kind:"configure",section:group.section,values});
+      }catch(e){error.textContent=e.message;}
     };
     dialog.showModal();dialog.scrollTop=0;
   }
@@ -55,7 +65,7 @@ export function configForm(commit:(action:ConfigAction)=>void) {
     if(!dialog.open)return;
     if(!submitting) {
       error.textContent="The campaign changed. Close and reopen these settings.";
-      fields.setAttribute("inert","");
+      fields.setAttribute("inert","");mode.lock();
       apply.disabled=true;return;
     }
     submitting=false;
@@ -87,18 +97,22 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
     fields.scrollTop=0;dialog.scrollTop=0;
   };
   dialog.onkeydown=e=>{
-    if(!filter.closest("[hidden]")&&(e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();filter.focus();filter.select();}
+    if(!dialog.classList.contains("text-mode")&&!filter.closest("[hidden]")&&(e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();filter.focus();filter.select();}
     if(e.target===filter&&e.key==="Enter")e.preventDefault();
   };
   fields.addEventListener("invalid",()=>{
     if(filter.value){filter.value="";filter.dispatchEvent(new Event("input"));}
   },true);
-  function load(group:ConfigGroup,locked:boolean) {
-    const {keys,values,section}=group;
+  function load(group:ConfigGroup,locked:boolean,edits:ConfigAction["values"]={}) {
+    const {keys,section}=group,values={...group.values};
     fields.replaceChildren();filter.value="";filter.hidden=keys.length<10;
     dirty.clear();lists.length=0;
+    for(const [key,value] of Object.entries(edits)) {
+      dirty.set(key,value);
+      if(value===null)delete values[key];else values[key]=value;
+    }
     function record(key:string,value:string|null) {
-      const initial=values[key]??(key===allowedKey?null:"");
+      const initial=group.values[key]??(key===allowedKey?null:"");
       if(value===initial)dirty.delete(key);else dirty.set(key,value);
       changed?.(!!dirty.size);
     }

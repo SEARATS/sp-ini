@@ -1,8 +1,10 @@
 import "./scenario-viewer.css";
+import {textSwitch} from "./section-mode";
 import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
 import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
-import {formChanges,includeSpawnMove,readSection,sectionSource,withSectionEdits,type PositionDraft} from "./scenario-text";
+import {readSection,sectionSource} from "./ini-section";
+import {formChanges,includeSpawnMove,withSectionEdits,type PositionDraft} from "./scenario-text";
 import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
@@ -194,10 +196,8 @@ const hasDraft=()=>drafts.size>0||!!positionDraft||sectionDraft!==undefined;
 function sectionMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
   const original=sectionSource(doc,section);
   heading.classList.add("inspector-heading");
-  const label=el("label",heading,"Text mode","section-mode");
-  const toggle=el("input",label);
-  toggle.type="checkbox";toggle.role="switch";toggle.checked=textMode;
-  toggle.ariaLabel="Text mode";
+  const {label,toggle}=textSwitch();
+  heading.append(label);toggle.checked=textMode;
   toggle.onchange=()=>{
     try {
       if(pending)throw Error("Wait for the current edit to finish.");
