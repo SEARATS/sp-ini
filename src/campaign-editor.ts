@@ -14,6 +14,7 @@ import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,
 import {newStoryPath} from "./story-path";
 import {storyArt} from "./event-templates";
 import {storyPage} from "./story-page";
+import {campaignLanguage} from "./campaign-fields";
 import {graphData,graphEdit,type GraphAction} from "./campaign-graph";
 import {referenceLocked} from "./reference-access";
 import {revealSourceDefinition} from "./source-navigation";
@@ -143,6 +144,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const {uri}=document,web=panel.webview;
       web.options={enableScripts:true,localResourceRoots:[dist]};
       const dir=vscode.Uri.joinPath(uri,".."),base="campaigns/"+basename(dir.path);
+      const language=()=>campaignLanguage(vscode.workspace.getConfiguration("seapowerIni",uri).get<string>("campaignLanguage"));
       const preference="campaign.nodeDetails",groupsKey="campaign.variableGroups."+uri.toString();
       let busy=false,disposed=false;
       let links:ReturnType<typeof variableLinks>=[],events:EventLink[]=[];
@@ -229,7 +231,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
         const locked=await campaignReadOnly(document);
-        const doc=parse(document.getText()),data=graphData(doc,true);
+        const doc=parse(document.getText()),data=graphData(doc,true,language());
         const version=document.version;
         await web.postMessage({data,config:configGroupsFor(doc),base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
@@ -345,7 +347,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
             if (msg.version!==document.version || document.isClosed) throw Error("The INI changed. Review the updated graph and retry.");
           };
           current();
-          const doc=parse(document.getText()),data=graphData(doc);
+          const doc=parse(document.getText()),data=graphData(doc,false,language());
           if (msg.type==="source" || msg.type==="file") {
             const node=data.entries.find(n=>n.id===msg.id);
             if (msg.type==="source") {

@@ -3,7 +3,8 @@ import {listField} from "./campaign-list-view";
 import {listCatalog,listKind,allowedKey,type ListCatalog} from "./campaign-lists";
 import {threatLevel} from "./campaign-settings";
 import {campaignTextMode} from "./campaign-text-mode";
-import {groupChanges,groupSource,configType,missionGroups,type ConfigGroup,type ConfigAction} from "./campaign-config";
+import {flightList} from "./campaign-flight-view";
+import {flightKey,groupChanges,groupSource,configType,missionGroups,type ConfigGroup,type ConfigAction} from "./campaign-config";
 
 const labelFor=(s:string)=>s.replace(/^TaskForceMode(?=.)/,"").replace(/([a-z\d])([A-Z])/g,"$1 $2").replace(/_/g," ");
 const hints:Record<string,string>={
@@ -225,10 +226,15 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
       fields.append(label);
     }
     if(mission) {
-      const other=new Set(keys);
+      const other=new Set(keys.filter(key=>!flightKey.test(key)));
       for(const [title,options] of Object.entries(missionGroups)) {
         heading(title);
-        for(const key of options)if(other.delete(key))field(key);
+        for(const key of options)if(other.delete(key)) {
+          field(key);
+          if(key==="TaskForceModeAirTaskingAvailable") {
+            fields.append(flightList("Air",values,locked,record),flightList("Helicopter",values,locked,record));
+          }
+        }
       }
       if(other.size)heading("Additional mission settings");
       other.forEach(field);

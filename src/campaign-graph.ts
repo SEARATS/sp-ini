@@ -1,7 +1,7 @@
 import {field,parse,sectionDetail,type IniSection} from "./ini";
 import {lastLine,readSection,sectionSource} from "./ini-section";
 import {configure,configGroupsFor,type ConfigAction} from "./campaign-config";
-import {campaignOptions,isLinearCampaign} from "./campaign-fields";
+import {campaignLanguage,campaignOptions,isLinearCampaign} from "./campaign-fields";
 import {campaignSettings,missionSettings,validateSetting,type SettingsAction} from "./campaign-settings";
 
 type Doc=ReturnType<typeof parse>;
@@ -9,22 +9,23 @@ export interface MissionNode {
   source?:string;
   force?:ReturnType<typeof missionSettings>;
   id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
-  englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
-  locale?:string; englishAssets?:string; assets?:string; tile?:string; newspaperDate?:string;
+  local:{name:string;file:string;assets:string;intro:string;specialNote:string;description:string;headline:string;body:string};
+  intro:string;introLanguage:string;description:string;headline:string;body:string;note:string;specialNote:string;
+  locale?:string;assets?:string;tile?:string;newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
   unlockAll?:string;unlockAny?:string;unlockSource?:string;jsonAll?:string;jsonAny?:string;jsonPrerequisites?:boolean;
 }
 export interface CampaignGraph {
   settings:ReturnType<typeof campaignSettings>;
-  title:string; entries:MissionNode[]; notice:string; canAppend:boolean; canAnalyze:boolean;
+  language:string;title:string; entries:MissionNode[]; notice:string; canAppend:boolean; canAnalyze:boolean;
 }
 interface EntryValues {
   type:"Mission"|"FreeEvent"|"NewspaperEvent";name:string;
-  description?:string;note?:string;specialNote?:string;unlockAll?:string;unlockAny?:string;
-  file?:string;englishAssets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
+  description?:string;intro?:string;note?:string;specialNote?:string;unlockAll?:string;unlockAny?:string;
+  file?:string;assets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
 }
-export type NewEntry=EntryValues & {kind:"append";source?:string;settings?:ConfigAction["values"]};
-export type UpdateEntry={kind:"update";id:number;source?:string;settings?:ConfigAction["values"];changes:Partial<Omit<EntryValues,"type">>};
+export type NewEntry=EntryValues & {kind:"append";language?:string;source?:string;settings?:ConfigAction["values"]};
+export type UpdateEntry={kind:"update";id:number;language?:string;source?:string;settings?:ConfigAction["values"];changes:Partial<Omit<EntryValues,"type">>};
 export type GraphAction=
   | {kind:"connect"|"disconnect";id:number;parent:number}
   | {kind:"IsUnlocked"|"RequiredResult";id:number;value:string}
@@ -97,13 +98,13 @@ const value=(s:IniSection,key:string)=>field(s,key)?.value ?? "";
 // Localized copy and artwork can differ across duplicate entries without
 // changing a path. Keep every other key, including unknown gameplay fields.
 function progression(s:IniSection) {
-  const display=/^(name|description|assetspath|filepath|tileimagepath|missionspecialnote|missionsequencename|newspaperdate|newspaperarticle\d+(headline|body))_/i;
+  const display=/^(name|description|assetspath|filepath|tileimagepath|missionintro|missionspecialnote|missionsequencename|newspaperdate|newspaperarticle\d+(headline|body))_/i;
   return JSON.stringify(s.keys.filter(k=>!display.test(k.name)).map(k=>[k.name.toLowerCase(),k.value])
     .sort(([a],[b])=>a.localeCompare(b)));
 }
 
-export function graphData(doc:Doc,withSource=false):CampaignGraph {
-  const title=value(section(doc,"language_en"),"name") ||
+export function graphData(doc:Doc,withSource=false,language="en"):CampaignGraph {
+  const title=value(section(doc,"language_"+language),"name") || value(section(doc,"language_en"),"name") ||
     value(doc.sections.find(s=>/^language_/i.test(s.name)),"name") || "Linear campaign";
   const entries:MissionNode[]=[],byId=new Map<number,{section:IniSection;node:MissionNode}>();
   let notice="";
@@ -121,18 +122,26 @@ export function graphData(doc:Doc,withSource=false):CampaignGraph {
       continue;
     }
     const type=value(s,"type"),raw=value(s,"parents");
-    const localized=(key:string)=>s.keys.find(k=>k.value && k.name.toLowerCase()===key+"_en") ??
-      s.keys.find(k=>k.value && k.name.toLowerCase().startsWith(key+"_"));
-    const page=localized("filepath");
-    const file=type==="Mission" ? value(s,"missionfile") : page?.value || "";
-    const locale=page?.name.slice("filepath_".length).toLowerCase() || "en";
-    const node:MissionNode={id,line:s.line,type,file,locale,englishAssets:value(s,"assetspath_en"),...unlockRules(s),
-      englishName:value(s,"name_en"),englishFile:value(s,type==="Mission" ? "missionfile" : "filepath_en"),
-      headline:value(s,"newspaperarticle1headline_en"),body:value(s,"newspaperarticle1body_en"),
-      newspaperDate:value(s,"newspaperdate_en"),assets:value(s,"assetspath_"+locale) || value(s,"assetspath_en"),
-      tile:value(s,"tileimagepath_"+locale) || localized("tileimagepath")?.value,
-      description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
-      name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
+    // Fallback text is display-only. The form starts from the exact translation.
+    const own=(key:string)=>value(s,key+"_"+language);
+    const localized=(key:string)=>{
+      const chosen=field(s,key+"_"+language),english=field(s,key+"_en");
+      return chosen?.value?chosen:english?.value?english:s.keys.find(k=>k.value&&k.name.toLowerCase().startsWith(key+"_"));
+    };
+    const display=(key:string)=>localized(key)?.value??"";
+    const page=localized("filepath"),intro=localized("missionintro");
+    const locale=page?.name.slice("filepath_".length).toLowerCase()||language;
+    const file=type==="Mission"?value(s,"missionfile"):page?.value||"";
+    const node:MissionNode={id,line:s.line,type,file,locale,...unlockRules(s),
+      local:{name:own("name"),file:type==="Mission"?file:own("filepath"),assets:own("assetspath"),
+        intro:own("missionintro"),specialNote:own("missionspecialnote"),description:own("description"),
+        headline:own("newspaperarticle1headline"),body:own("newspaperarticle1body")},
+      intro:intro?.value??"",introLanguage:intro?.name.slice("missionintro_".length).toLowerCase()||language,
+      headline:display("newspaperarticle1headline"),body:display("newspaperarticle1body"),
+      newspaperDate:display("newspaperdate"),assets:value(s,"assetspath_"+locale)||display("assetspath"),
+      tile:value(s,"tileimagepath_"+locale)||display("tileimagepath"),
+      description:display("description"),note:notes(doc,s).join("\n"),specialNote:display("missionspecialnote"),
+      name:(display("name")||sectionDetail(s)||file.split(/[\\/]/).pop()||s.name).replace(/\\n/g," "),
       result:value(s,"requiredresult"),unlocked:/^true$/i.test(field(s,"isunlocked")?.value??"True")};
     if(withSource)node.source=sectionSource(doc,s);
     if (type==="Mission") node.force=missionSettings(s);
@@ -152,7 +161,7 @@ export function graphData(doc:Doc,withSource=false):CampaignGraph {
   // Analyze a complete numbered prefix when only trailing definitions are absent.
   // A lower count could hide real entries from the game.
   const canAnalyze=unambiguous && contiguous && entries.length>0 && count>=entries.length && count<=2147483647;
-  return {title,entries,notice,canAppend,canAnalyze,settings:campaignSettings(section(doc,"taskforcemode"))};
+  return {language,title,entries,notice,canAppend,canAnalyze,settings:campaignSettings(section(doc,"taskforcemode"))};
 }
 
 function singleLine(raw:string,label:string) {
@@ -174,20 +183,20 @@ function checkCycle(entries:MissionNode[],target:number,parents:number[]) {
 }
 
 // Share validation across the two forms. Omitted fields are left byte-for-byte intact.
-function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],node?:MissionNode,art?:string) {
+function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[],language:string,node?:MissionNode,art?:string) {
   const fields=new Map<string,string>();
   if (!campaignOptions.campaignEntry.includes(type)) throw Error("Invalid campaign entry.");
   const text=(key:string,raw:string,label:string,required=false)=>{
     if (raw===undefined && (node || !required)) return;
     fields.set(key,raw || required ? singleLine(raw,label) : "");
   };
-  text("Name_en",input.name,"name",true);
-  text("Description_en",input.description,"description");
+  text("Name_"+language,input.name,"name",true);
+  text("Description_"+language,input.description,"description");
   text("UnlockByVariableAND",input.unlockAll,"unlock condition");
   text("UnlockByVariableOR",input.unlockAny,"unlock condition");
   if (type==="NewspaperEvent") {
-    text("NewspaperArticle1Headline_en",input.headline,"headline",true);
-    text("NewspaperArticle1Body_en",input.body,"article");
+    text("NewspaperArticle1Headline_"+language,input.headline,"headline",true);
+    text("NewspaperArticle1Body_"+language,input.body,"article");
   } else if (!node || input.file!==undefined) {
     const file=singleLine(input.file,"path").replaceAll("\\","/");
     if (!/^campaigns\/[^/]+\/[^,|]+$/i.test(file) || file.split("/").some(part=>!part || part===".." || part==="."))
@@ -197,22 +206,23 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
       fields.set("MissionFile",file);
     } else {
       if (!/\.x(?:a)?ml$/i.test(file)) throw Error("Choose an XML or XAML page.");
-      if (!node) fields.set("AssetsPath_en",art || file.slice(0,file.lastIndexOf("/")));
-      fields.set("FilePath_en",file);
+      if (!node) fields.set("AssetsPath_"+language,art || file.slice(0,file.lastIndexOf("/")));
+      fields.set("FilePath_"+language,file);
     }
   }
-  if (type==="FreeEvent" && node && input.englishAssets!==undefined) {
-    const dir=input.englishAssets.trim().replaceAll("\\","/").replace(/\/+$/,"");
+  if (type==="FreeEvent" && node && input.assets!==undefined) {
+    const dir=input.assets.trim().replaceAll("\\","/").replace(/\/+$/,"");
     if (dir && (!/^campaigns\/[^,|]+$/i.test(dir) || dir.split("/").some(part=>!part || part===".." || part===".")))
       throw Error("Choose an artwork folder under campaigns/.");
-    text("AssetsPath_en",dir,"artwork folder");
+    text("AssetsPath_"+language,dir,"artwork folder");
   }
   if (type==="Mission") {
     if (input.result!==undefined) {
       if (!campaignOptions.campaignResult.includes(input.result)) throw Error("Invalid mission result.");
       fields.set("RequiredResult",input.result);
     }
-    text("MissionSpecialNote_en",input.specialNote,"mission note");
+    text("MissionIntro_"+language,input.intro,"mission intro");
+    text("MissionSpecialNote_"+language,input.specialNote,"mission note");
   }
   if (!node || input.unlocked!==undefined) {
     if (typeof input.unlocked!=="boolean") throw Error("Invalid campaign entry.");
@@ -241,10 +251,10 @@ export function entryDraft(source:string,action:UpdateEntry,entries:MissionNode[
   return lines.join("\n");
 }
 
-export function readEntry(source:string,original:string,entries:MissionNode[]) {
+export function readEntry(source:string,original:string,entries:MissionNode[],language="en") {
   const before=parse(original),name=before.sections[0].name;
   const s=readSection(name,source,original),doc=parse(source);
-  const current=graphData(before).entries[0],next=graphData(doc).entries[0];
+  const current=graphData(before,false,language).entries[0],next=graphData(doc,false,language).entries[0];
   if(!next||next.type!==current.type)throw Error("Keep the entry type. Choose the type in the form when creating an entry.");
   const seen=new Set<string>();
   for(const key of s.keys) {
@@ -254,10 +264,8 @@ export function readEntry(source:string,original:string,entries:MissionNode[]) {
     seen.add(id);
   }
   const changes:UpdateEntry["changes"]={};
-  if(next.englishName!==current.englishName)changes.name=next.englishName;
-  if(next.englishFile!==current.englishFile)changes.file=next.englishFile;
-  if(next.englishAssets!==current.englishAssets)changes.englishAssets=next.englishAssets;
-  if(next.headline!==current.headline)changes.headline=next.headline;
+  for(const key of ["name","file","assets","headline"] as const)
+    if(next.local[key]!==current.local[key])changes[key]=next.local[key];
   if(next.result!==current.result&&next.result)changes.result=next.result;
   if(value(s,"parents")!==value(before.sections[0],"parents")) {
     if(next.warnings.includes("Invalid Parents list"))throw Error("Use comma-separated mission numbers for Parents.");
@@ -265,7 +273,7 @@ export function readEntry(source:string,original:string,entries:MissionNode[]) {
   }
   if(value(s,"isunlocked")!==value(before.sections[0],"isunlocked")&&value(s,"isunlocked")&&!/^(true|false)$/i.test(value(s,"isunlocked")))
     throw Error("IsUnlocked must be True or False.");
-  entryFields(current.type,changes,entries,current);
+  entryFields(current.type,changes,entries,language,current);
   if(next.warnings.includes("Invalid UnlockConditionsJSON")&&value(s,"unlockconditionsjson")!==value(before.sections[0],"unlockconditionsjson"))
     throw Error("Invalid UnlockConditionsJSON.");
   const group=configGroupsFor(doc).find(g=>g.section===name);
@@ -285,7 +293,8 @@ export function readEntry(source:string,original:string,entries:MissionNode[]) {
 }
 
 export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art?:string,prerequisites?:MissionNode[]) {
-  const {entries,notice,canAppend,settings}=graphData(doc);
+  const language=campaignLanguage("language" in action?action.language:"en");
+  const {entries,notice,canAppend,settings}=graphData(doc,false,language);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
   function whole(text:string) {
@@ -348,23 +357,23 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
   }
   if (action.kind==="append") {
     if (!canAppend) throw Error("Check [Missions] and the entry numbers before adding a mission.");
-    const fields=entryFields(action.type,action,entries,undefined,art);
+    const fields=entryFields(action.type,action,entries,language,undefined,art);
     const name="Mission"+(entries.length+1);
     const lines=["["+name+"]",...noteLines(action.note),"Type="+action.type];
     for (const [key,val] of fields) if (val) lines.push(key+"="+val);
     if(action.source!==undefined) {
-      const {entry}=readEntry(action.source,"["+name+"]\nType="+action.type,entries);
-      if(entry.englishName!==action.name||entry.englishFile!==(action.type==="NewspaperEvent"?"":action.file))
+      const {entry}=readEntry(action.source,"["+name+"]\nType="+action.type,entries,language);
+      if(entry.local.name!==action.name||entry.local.file!==(action.type==="NewspaperEvent"?"":action.file))
         throw Error("Review the entry name and path before creating it.");
       lines.splice(0,lines.length,...action.source.split("\n"));
-      if(action.type==="FreeEvent"&&!entry.englishAssets)lines.push("AssetsPath_en="+fields.get("AssetsPath_en"));
+      if(action.type==="FreeEvent"&&!entry.local.assets)lines.push("AssetsPath_"+language+"="+fields.get("AssetsPath_"+language));
     }
     const count=field(section(doc,"missions"),"numberofmissions");
     const end=doc.lines.length-1,col=doc.lines[end].length;
     if (!count) {
       const folder=singleLine(base,"campaign folder");
       const header=["[File]","Base="+folder+"/campaign.ini","","[Campaign]","Type=Linear","Difficulty=2","DisplayFormat=Legacy","",
-        "[Language_en]","Name="+folder.split("/").pop(),"","[Missions]","NumberOfMissions=1",""];
+        "[Language_"+language+"]","Name="+folder.split("/").pop(),"","[Missions]","NumberOfMissions=1",""];
       return finishEntry(name,[replace(0,0,doc.lines[0].length,[...header,...lines].join(eol)+eol)]);
     }
     return finishEntry(name,[replace(count.line,count.valueStart,count.valueStart+count.value.length,String(entries.length+1)),
@@ -377,11 +386,11 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
     if(action.source!==undefined) {
       const original=sectionSource(doc,s);
       if(action.source===original)return [];
-      readEntry(action.source,original,entries);
+      readEntry(action.source,original,entries,language);
       const end=lastLine(s);
       return [replace(s.line,0,doc.lines[end].length,action.source.replace(/\r\n?|\n/g,eol),end)];
     }
-    const changes=action.changes,fields=entryFields(node.type,changes,prerequisites??entries,node);
+    const changes=action.changes,fields=entryFields(node.type,changes,prerequisites??entries,language,node);
     const edits:ReturnType<typeof replace>[]=[],added:string[]=[];
     for (const [key,val] of fields) {
       const existing=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());

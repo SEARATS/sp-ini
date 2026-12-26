@@ -1,6 +1,11 @@
 // Section and value names follow the linear campaign editor guide and shipped campaigns.
 import {field, sectionGroup, type parse} from "./ini";
 
+export const campaignLanguages:Record<string,string>={
+  en:"English",cn:"Chinese",fr:"French",de:"German",ja:"Japanese",ko:"Korean",ru:"Russian",es:"Spanish",vn:"Vietnamese"
+};
+export const campaignLanguage=(code:string)=>Object.hasOwn(campaignLanguages,code)?code:"en";
+
 export const campaignOptions:Record<string,string[]>={
   campaignType:["Linear"],
   campaignDisplay:["Legacy","MapView"],
@@ -24,7 +29,7 @@ const fields:Fields={
     campaignEntry:"Type",campaignResult:"RequiredResult",campaignGeneration:"TaskForceModeMissionGenerationType",
     campaignDisposition:"TaskForceModeDefaultDisposition",
     path:"MissionFile FilePath_en",
-    text:"Parents Name_en MissionSequenceName_en Description_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits TaskForceModeThreatProfileShip TaskForceModeThreatProfileAir TaskForceModeThreatProfileSub TaskForceModeThreatProfileLand TaskForceModeAllowedVesselTypes TaskForceModeAllowedRosterUnits TaskForceModeRequiredUnitType TaskForceModeReplacementSlotAllowedVesselTypes TaskForceModeRibbonAwards TaskForceModeRibbonAwardRules TaskForceModeRearmByVariableAND TaskForceModeRearmByVariableOR TaskForceModeAirbaseSection CampaignForcePresets HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter",
+    text:"Parents Name_en MissionSequenceName_en Description_en MissionIntro_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits TaskForceModeThreatProfileShip TaskForceModeThreatProfileAir TaskForceModeThreatProfileSub TaskForceModeThreatProfileLand TaskForceModeAllowedVesselTypes TaskForceModeAllowedRosterUnits TaskForceModeRequiredUnitType TaskForceModeReplacementSlotAllowedVesselTypes TaskForceModeRibbonAwards TaskForceModeRibbonAwardRules TaskForceModeRearmByVariableAND TaskForceModeRearmByVariableOR TaskForceModeAirbaseSection CampaignForcePresets HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter",
     boolean:"IsUnlocked IsComplete SingleAttempt UseAuthoredNavigation DocumentFollowsGameLanguage TaskForceModeIncludesTaskForce TaskForceModeEnableTaskForceBuilder TaskForceModeRearm TaskForceModeRepair TaskForceModeFinalMission TaskForceModeAirTaskingAvailable TaskForceModeAirbasePrepAvailable TaskForceModeDeploymentOptions TaskForceModeIncludesAirwing TaskForceModeIncludesSubmarine TaskForceModeRequireEntireTaskForce TaskForceModeDeploymentZoneRestrictions DynamicGenerationPersistent HistoricalReinforcementsToReserve",
     integer:"ExpiresAfterMissionComplete OnCompleteForceOpen MinTaskForces MaxTaskForces MinVessels MaxVessels MinSubmarines MaxSubmarines MinHelicopter MaxHelicopter TaskForceModeMaxUnits TaskForceModeLoadoutYearReward TaskForceModeMinFilledReplacementSlots TaskForceModeCommanderIncreaseRank TaskForceModeAirbasePrepReadySlots TaskForceModeAirbasePrepInProgressSlots TaskForceModeShipPrepReadyAircraft TaskForceModeShipPrepInProgressAircraft",
     number:"TaskForceModeCompletionPoints TaskForceModeCompletionCapPoints"
@@ -45,6 +50,7 @@ const descriptions:Record<string,string>={
   numberofmissions:"Count every numbered entry, including story events. Start at Mission1 and leave no gaps.",
   missionfile:"Path from campaigns/ to the mission INI, including the filename.",
   parents:"All listed entries must be complete. Separate their numbers with commas.",
+  missionintro_en:"Introduction shown to the player before this mission.",
   missionspecialnote_en:"Player-facing note for this mission.",
   requiredresult:"Minimum result that counts as completion. Incomplete imposes no minimum.",
   unlockvariablesmission:"Read unlock conditions from the variables saved after this entry.",
@@ -65,6 +71,10 @@ for (const [section,groups] of Object.entries(fields)) {
   for (const [type,list] of Object.entries(groups)) for (const name of list.split(" ")) {
     const key=name.toLowerCase();
     keys.set(key,{name,type,detail:descriptions[key] ?? (section==="Mission1" ? "Campaign entry" : "Linear campaign · "+section)});
+  }
+  if(section==="Mission1")for(const language of Object.keys(campaignLanguages)) {
+    const name="MissionIntro_"+language;
+    keys.set(name.toLowerCase(),{...keys.get("missionintro_en"),name});
   }
   schema.set(sectionGroup(section),keys);
 }
