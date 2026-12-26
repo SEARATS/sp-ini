@@ -1,5 +1,6 @@
 import "./campaign-viewer.css";
 import {unitView} from "./campaign-unit-view";
+import {unitInfoView} from "./campaign-unit-info";
 import type {UnitTab} from "./campaign-units";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
@@ -11,8 +12,9 @@ import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 
-type View="graph"|"variables"|UnitTab;
-type State={view?:View;lastUnit?:UnitTab;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type UnitsPage=UnitTab|"info";
+type View="graph"|"variables"|UnitsPage;
+type State={view?:View;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -126,7 +128,7 @@ const unitActions:Parameters<typeof unitView>[0]={
 };
 const categories:UnitTab[]=["ships","aircraft","ground"];
 const unitViews=new Map(categories.map(key=>[key,unitView(unitActions,key,saved?.byMission?.[key])]));
-let lastUnit:UnitTab=saved?.lastUnit??"ships";
+let lastUnit:UnitsPage=saved?.lastUnit??"ships";
 const variables=variableView(
   row=>api.postMessage({type:"variableSource",index:row.index,revision:variableRevision,version}),
   id=>{changeView("graph");select(id,true);},
@@ -216,6 +218,8 @@ const subbuttons=categories.map(key=>{
   const count=el("span","var-count");b.append(count);subnav.append(b);
   return {key,b,count};
 });
+const info=unitInfoView(),infoTab=button("Info","info",()=>changeView("info"));
+subnav.append(infoTab);
 readOnly.hidden=true;
 graphTab.append(graphCount);varsTab.append(variableCount);
 tabs.append(graphTab,varsTab,unitsTab);
@@ -225,6 +229,8 @@ function changeView(next:View) {
   view=next;
   const isUnit=next!=="graph"&&next!=="variables";
   if(isUnit)lastUnit=next;
+  info.root.hidden=view!=="info";
+  infoTab.setAttribute("aria-pressed",String(view==="info"));
   variables.root.hidden=view!=="variables";subnav.hidden=!isUnit;
   for(const {key,b} of subbuttons) {
     unitViews.get(key).root.hidden=view!==key;
@@ -240,6 +246,7 @@ function changeView(next:View) {
   unitsTab.setAttribute("aria-pressed",String(isUnit));
   if(view==="graph")size();
   else if(view==="variables")variables.reveal();
+  else if(view==="info")info.highlight();
   else unitViews.get(view).reveal();
   remember();
 }
@@ -251,7 +258,7 @@ sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
 variables.root.hidden=subnav.hidden=true;
 for(const tab of unitViews.values())tab.root.hidden=true;
-document.body.append(header,subnav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),menu);
+document.body.append(header,subnav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -441,7 +448,7 @@ function inspect() {
   if(n.type==="Mission") {
     const units=button("Units in this mission","symbol-namespace",()=>{
       for(const tab of unitViews.values())tab.filter(n.id);
-      changeView(lastUnit);
+      changeView(lastUnit==="info"?"ships":lastUnit);
     });
     units.className="var-entry";props.append(units);
   }
@@ -555,7 +562,7 @@ search.onkeydown=e=>{
 document.addEventListener("keydown",e=>{
   if(view!=="graph") {
     if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
-      const input=view==="variables"?variables.search:unitViews.get(view).search;
+      const input=view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
       e.preventDefault();input.focus();input.select();
     }
     return;
@@ -594,6 +601,7 @@ window.addEventListener("message",e=>{
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
     updateProblems(msg.problems??[]);
+    info.update(msg.fleet);
     for(const {key,count} of subbuttons) {
       count.textContent=String(msg.fleet?.missions.reduce((sum,m)=>sum+m[key].length,0)??0);
       unitViews.get(key).update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
