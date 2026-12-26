@@ -2,11 +2,31 @@
 // precedence or turn an unrecognised expression into a partial list.
 export type Clause={operator:string;target:string|Clause[]};
 
+export const maxGroupDepth=32;
+
+// Keep NOT on the first operand. A AND NOT B OR C becomes A AND (NOT B OR C).
+export function groupWithNext(terms:Clause[],index:number) {
+  const first=terms[index],next=terms[index+1];
+  if(!first||!next)return;
+  const operator=index?first.operator.split(" ")[0]:"IF";
+  const inner={operator:first.operator.endsWith(" NOT")?"IF NOT":"IF",target:first.target};
+  terms.splice(index,2,{operator,target:[inner,next]});
+}
+
+export function ungroup(terms:Clause[],index:number) {
+  const {operator,target}=terms[index];
+  // Dropping parentheses on a negated group would silently change the scope of NOT.
+  if(typeof target==="string"||operator.endsWith(" NOT"))return;
+  const [first,...rest]=target;
+  const join=(index?operator:"IF")+(first.operator.endsWith(" NOT")?" NOT":"");
+  terms.splice(index,1,{operator:join,target:first.target},...rest);
+}
+
 export function triggerClauses(source:string):Clause[]|undefined {
   const tokens=source.match(/<[^<>]+>|\(|\)|[^\s()<>]+|[<>]/g)??[];
   let i=0;
   function read(depth:number):Clause[]|undefined {
-    if(depth>32)return;
+    if(depth>maxGroupDepth)return;
     const clauses:Clause[]=[];
     while(i<tokens.length&&tokens[i]!==")") {
       let operator="IF";

@@ -1,5 +1,5 @@
 import {button,element,select} from "./list-controls";
-import {triggerClauses,triggerExpression,type Clause} from "./trigger-logic";
+import {groupWithNext,maxGroupDepth,triggerClauses,triggerExpression,ungroup,type Clause} from "./trigger-logic";
 import {variablePicker} from "./variable-condition-view";
 
 type Update=(value:string)=>void;
@@ -18,13 +18,25 @@ export function expressionRows(body:HTMLElement,value:string,names:string[],lock
   if(!terms)return false;
   const sync=()=>update(triggerExpression(terms));
   body.classList.add("trigger-expression");
-  function render(parent:HTMLElement,group:Clause[]) {
+  function refresh(focus?:Clause) {
+    body.replaceChildren();
+    render(body,terms,0,focus);
+  }
+  function render(parent:HTMLElement,group:Clause[],depth:number,focus?:Clause) {
     group.forEach((term,i)=>{
       const row=element("div","","logic-row");
       const operator=i?term.operator:term.operator.endsWith(" NOT")?"IF NOT":"IF";
+      let flatten:HTMLButtonElement|undefined;
       row.append(choice("Operator "+(i+1),i?joins:["IF","IF NOT"],operator,locked,next=>{
-        term.operator=next;sync();
+        term.operator=next;
+        updateUngroup();
+        sync();
       }));
+      function updateUngroup() {
+        if(!flatten)return;
+        flatten.disabled=term.operator.endsWith(" NOT");
+        flatten.title=flatten.disabled?"Remove NOT before ungrouping":"Ungroup";
+      }
       parent.append(row);
       const target=term.target;
       if(typeof target==="string") {
@@ -35,31 +47,83 @@ export function expressionRows(body:HTMLElement,value:string,names:string[],lock
         name.title=target;
         row.append(name);
       } else {
-        row.append(element("span","Group","logic-label"));
+        const label=element("div","Group","logic-label");
+        row.append(label);
+        if(!locked) {
+          flatten=button("Ungroup",()=>{
+            ungroup(group,i);sync();refresh(group[i]);
+          });
+          flatten.className="trigger-link";
+          label.append(flatten);
+          updateUngroup();
+        }
         const sub=element("div","","logic-group");
         parent.append(sub);
-        render(sub,target);
+        render(sub,target,depth+1,focus);
       }
-      if(!locked&&group.length>1)row.append(button("Remove from expression",()=>{
-        group.splice(i,1);sync();refresh();
-      },"close"));
+      if(!locked&&group.length>1) {
+        const tools=element("div","","logic-tools");
+        if(i+1<group.length&&canNest([term,group[i+1]],depth))tools.append(button("Group with next",()=>{
+          groupWithNext(group,i);sync();refresh(group[i]);
+        },"bracket"));
+        tools.append(button(typeof target==="string"?"Remove from expression":"Remove group",()=>{
+          group.splice(i,1);sync();refresh(group[Math.min(i,group.length-1)]);
+        },"close"));
+        row.append(tools);
+      }
+      if(term===focus)row.querySelector("select").focus();
     });
-  }
-  function refresh() {
-    body.replaceChildren();
-    render(body,terms);
     if(locked||!names.length)return;
-    const add=choice("Use existing condition",names,"",false,target=>{
-      terms.push({operator:terms.length?"AND":"IF",target});
-      sync();refresh();
-      body.querySelector<HTMLElement>(":scope > .logic-row:last-of-type select").focus();
-    });
-    add.prepend(new Option("+ Use existing condition…","",true,true));
+    const footer=element("div","","logic-add");
+    parent.append(footer);
+    function append(target:Clause["target"]) {
+      const term={operator:group.length?"AND":"IF",target};
+      group.push(term);sync();refresh(term);
+    }
+    const add=choice("Use existing condition",names,"",false,append);
+    add.prepend(new Option("+ Condition…","",true,true));
     add.options[0].disabled=true;
     add.className="use-condition";
-    body.append(add);
+    add.title="Use an existing condition";
+    footer.append(add);
+    if(depth>=maxGroupDepth)return;
+    footer.append(newGroupButton(footer,names,append));
   }
   refresh();
+}
+
+function canNest(terms:Clause[],depth:number):boolean {
+  return depth<maxGroupDepth&&terms.every(({target})=>typeof target==="string"||canNest(target,depth+1));
+}
+
+function newGroupButton(footer:HTMLElement,names:string[],append:(pair:Clause[])=>void) {
+  const create=button("New group",()=>{
+    const form=element("div","","logic-group new-group");
+    footer.replaceWith(form);
+    const controls=element("div","","logic-add");
+    const cancel=button("Cancel",()=>{form.replaceWith(footer);create.focus();});
+    const confirm=button("Add group",()=>append(pair));
+    confirm.className="primary";confirm.disabled=true;
+    const pair=[{operator:"IF",target:""},{operator:"OR",target:""}];
+    pair.forEach((term,i)=>{
+      const row=element("div","","logic-row");
+      const join=choice("Group operator "+(i+1),i?joins:["IF","IF NOT"],term.operator,false,next=>{term.operator=next;});
+      const condition=choice("Group condition "+(i+1),names,"",false,next=>{
+        term.target=next;confirm.disabled=pair.some(c=>!c.target);
+      });
+      condition.prepend(new Option("Select condition…","",true,true));
+      condition.options[0].disabled=true;
+      row.append(join,condition);
+      form.append(row);
+    });
+    controls.append(cancel,confirm);
+    form.append(controls);
+    form.scrollIntoView({block:"nearest"});
+    form.querySelector<HTMLSelectElement>("select:nth-child(2)").focus();
+  });
+  create.prepend(element("span","","codicon codicon-add"));
+  create.className="trigger-link";
+  return create;
 }
 
 export const actionLabels:Record<string,string>={

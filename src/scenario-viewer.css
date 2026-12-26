@@ -171,13 +171,18 @@ canvas.picking{cursor:crosshair}
 .trigger .trigger-field .row{margin-bottom:4px}
 .trigger summary>.remove-expression{float:right;margin:-3px 0 0 5px;padding:2px;text-transform:none;letter-spacing:0}
 .trigger summary>.remove-expression{color:var(--subtle)}
-.trigger summary>.remove-expression:hover,.trigger :is(.logic-row,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
+.trigger summary>.remove-expression:hover,.trigger :is(.logic-tools,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
 .trigger .logic-row{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}
 .trigger select{padding-inline:4px;text-overflow:ellipsis}
 .trigger .logic-row>select:first-child{font-size:12px;font-weight:500;align-self:stretch}
-.trigger .logic-row>button,.trigger .assignment>.codicon-close{padding:3px;color:var(--subtle)}
-.trigger .logic-label{font-size:12px;color:var(--subtle)}
-.trigger .logic-group{padding-left:6px;border-left:1px solid var(--vscode-tree-indentGuidesStroke,var(--line))}
+.trigger .logic-tools>button,.trigger .assignment>.codicon-close{padding:3px;color:var(--subtle)}
+.trigger .logic-label,.trigger .logic-add,.trigger .logic-tools{display:flex;align-items:center}
+.trigger .logic-label{font-size:12px;color:var(--subtle);gap:6px;flex-wrap:wrap}
+.trigger .logic-group{margin:4px 0 8px 5px;padding-left:8px;border-left:1px solid var(--vscode-tree-indentGuidesStroke,var(--line))}
+.trigger .logic-group:is(:hover,:focus-within){border-color:var(--focus)}
+.trigger .logic-add{gap:6px;flex-wrap:wrap}
+.trigger .new-group{border-color:var(--focus)}
+.trigger .new-group>.logic-add{justify-content:flex-end}
 .trigger .trigger-link,.trigger .use-condition{color:var(--vscode-textLink-foreground,#75beff);font-size:12px;padding:3px}
 .trigger .use-condition{width:auto;max-width:100%;background:var(--panel)}
 .trigger .use-condition:hover{background:var(--vscode-toolbar-hoverBackground,#ffffff12)}
