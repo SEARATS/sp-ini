@@ -24,7 +24,7 @@ export const missionGroups={
   "Threat profiles":forceKeys("ThreatProfileShip ThreatProfileAir ThreatProfileSub ThreatProfileLand"),
   "Force limits":[..."MinTaskForces MaxTaskForces MinVessels MaxVessels MinSubmarines MaxSubmarines MinHelicopter MaxHelicopter".split(" "),...forceKeys("MaxUnits MinFilledReplacementSlots")],
   "Unit restrictions":forceKeys("AllowedRosterUnits AllowedVesselTypes RequiredUnitType ReplacementSlotAllowedVesselTypes DeploymentZoneRestrictions"),
-  "Support and air operations":forceKeys("Rearm Repair RearmByVariableAND AirTaskingAvailable AirbaseSection AirbasePrepAvailable AirbasePrepReadySlots AirbasePrepInProgressSlots ShipPrepReadyAircraft ShipPrepInProgressAircraft"),
+  "Support and air operations":forceKeys("Rearm Repair RearmByVariableAND RearmByVariableOR AirTaskingAvailable AirbaseSection AirbasePrepAvailable AirbasePrepReadySlots AirbasePrepInProgressSlots ShipPrepReadyAircraft ShipPrepInProgressAircraft"),
   "Reinforcements":"CampaignForcePresets DynamicGenerationPersistent HistoricalReinforcementsToReserve HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter".split(" "),
   "Completion and rewards":["SingleAttempt","ExpiresAfterMissionComplete","OnCompleteForceOpen",...forceKeys("CompletionPoints CompletionCapPoints CompletionRewardedUnits LoadoutsToUnlock LoadoutYearReward FinalMission CommanderIncreaseRank RibbonAwards RibbonAwardRules")]
 };
@@ -78,6 +78,7 @@ const choices:Record<string,string[]>={
 };
 export function configType(key:string,current:string) {
   if(threat.test(key))return "threat";
+  if(/ByVariable(AND|OR)$/i.test(key))return "text";
   if(Object.hasOwn(choices,key))return choices[key];
   if(toggle.test(key)||key!=="Default"&&/^(true|false)$/i.test(current))return ["True","False"];
   if(key==="CommanderStartingRankLevel"||numeric.test(key))return "integer";

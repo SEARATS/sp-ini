@@ -10,6 +10,7 @@ export interface MissionNode {
   englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
   locale?:string; englishAssets?:string; assets?:string; tile?:string; newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
+  unlockAll?:string;unlockAny?:string;unlockSource?:string;jsonAll?:string;jsonAny?:string;jsonPrerequisites?:boolean;
 }
 export interface CampaignGraph {
   settings:ReturnType<typeof campaignSettings>;
@@ -17,7 +18,7 @@ export interface CampaignGraph {
 }
 interface EntryValues {
   type:"Mission"|"FreeEvent"|"NewspaperEvent";name:string;
-  description?:string;note?:string;specialNote?:string;
+  description?:string;note?:string;specialNote?:string;unlockAll?:string;unlockAny?:string;
   file?:string;englishAssets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
 }
 export type NewEntry=EntryValues & {kind:"append";settings?:ConfigAction["values"]};
@@ -47,6 +48,7 @@ export function unlockRules(s:IniSection) {
   const raw=field(s,"parents")?.value ?? "";
   const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
   const required=new Set(parents),conditions:string[]=[],warnings:string[]=[];
+  let jsonAll:string,jsonAny:string,jsonPrerequisites=false,unlockSource=field(s,"unlockvariablesmission")?.value;
   for (const k of s.keys) {
     if (!k.value) continue;
     const gate=/^unlockbyvariable(and|or)$/i.exec(k.name);
@@ -64,7 +66,11 @@ export function unlockRules(s:IniSection) {
         const rules=JSON.parse(k.value);
         if (!rules || typeof rules!=="object" || Array.isArray(rules)) throw Error();
         const {completedMissions=[],persistentEquals=[]}=rules;
+        jsonAll=rules.variablesAND?.trim();
+        jsonAny=rules.variablesOR?.trim();
+        if(rules.variablesMission)unlockSource=String(rules.variablesMission);
         if (!Array.isArray(completedMissions) || !Array.isArray(persistentEquals)) throw Error();
+        jsonPrerequisites=!!(completedMissions.length||persistentEquals.length);
         for (const id of completedMissions) {
           if (!Number.isSafeInteger(id) || id<1) {warnings.push("Invalid mission ID in UnlockConditionsJSON");continue;}
           required.add(id);
@@ -79,7 +85,8 @@ export function unlockRules(s:IniSection) {
       } catch {warnings.push("Invalid UnlockConditionsJSON");}
     }
   }
-  return {parents,conditions,required:[...required],warnings:[...new Set(warnings)]};
+  return {parents,conditions,required:[...required],warnings:[...new Set(warnings)],unlockSource,jsonAll,jsonAny,jsonPrerequisites,
+    unlockAll:field(s,"unlockbyvariableand")?.value,unlockAny:field(s,"unlockbyvariableor")?.value};
 }
 
 const section=(doc:Doc,name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name);
@@ -173,6 +180,8 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
   };
   text("Name_en",input.name,"name",true);
   text("Description_en",input.description,"description");
+  text("UnlockByVariableAND",input.unlockAll,"unlock condition");
+  text("UnlockByVariableOR",input.unlockAny,"unlock condition");
   if (type==="NewspaperEvent") {
     text("NewspaperArticle1Headline_en",input.headline,"headline",true);
     text("NewspaperArticle1Body_en",input.body,"article");

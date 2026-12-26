@@ -200,6 +200,9 @@ function updateProblems(items:Finding[]) {
 }
 
 const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView("graph"));
+const variableNames=el("datalist");
+variableNames.id="campaign-variable-names";
+document.body.append(variableNames);
 const varsTab=button("Variables","symbol-variable",()=>changeView("variables"));
 const graphCount=el("span","var-count"),variableCount=el("span","var-count");
 const unitsTab=button("Units","symbol-namespace",()=>changeView(lastUnit));
@@ -644,6 +647,8 @@ window.addEventListener("message",e=>{
       count.textContent=String(msg.fleet?.missions.reduce((sum,m)=>sum+m[key].length,0)??0);
       unitViews.get(key).update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
     }
+    const names=new Set<string>(msg.report.rows.map(row=>row.name));
+    variableNames.replaceChildren(...[...names].sort().map(name=>new Option(name,name)));
     variableCount.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
     return;
   }

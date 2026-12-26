@@ -128,6 +128,23 @@ test("one entry edit applies metadata and settings together, including for new m
   assert.throws(()=>apply(source,{...update,id:2,changes:{name:"Story"}}),/group/);
 });
 
+test("campaign variable checks switch rearm modes without changing prep limits or unlocks",()=>{
+  const source=campaign.replace("IsUnlocked=True","IsUnlocked=True\nTaskForceModeRearmByVariableAND=Lost,IsFalse\nTaskForceModeShipPrepInProgressAircraft=0");
+  const checks="Ready,IsTrue|Stores,NumberGreaterThan,2";
+  const settings={TaskForceModeRearmByVariableAND:"",TaskForceModeRearmByVariableOR:checks};
+  const saved=apply(source,{kind:"update",id:1,changes:{unlockAny:"Port,IsTrue"},settings});
+  const doc=parse(saved),group=configGroupsFor(doc).find(g=>g.section==="Mission1");
+  assert.equal(group.values.TaskForceModeRearmByVariableAND,undefined);
+  assert.equal(group.values.TaskForceModeRearmByVariableOR,checks);
+  assert.equal(group.values.TaskForceModeShipPrepInProgressAircraft,"0");
+  const story=apply(saved,{kind:"update",id:2,changes:{unlockAny:checks}});
+  const [mission,event]=graphData(parse(story)).entries;
+  assert.equal(mission.unlockAny,"Port,IsTrue");
+  assert.equal(event.unlockAll,"Port,IsTrue");
+  assert.equal(event.unlockAny,checks);
+  assert.throws(()=>apply(saved,{kind:"update",id:1,changes:{},settings:{TaskForceModeShipPrepInProgressAircraft:checks}}),/whole number/);
+});
+
 test("list choices combine player roster references with authored and indexed names, retaining empty restrictions",()=>{
   const roster=parse("[AllowedAircraft]\nusn_p-3c=Squadron14,Squadron31\n[AllowedVessels]\nusn_ddg_kidd=Variant3,Variant4");
   const text=campaign.replace("[Mission2]",allowedKey+"=usn_ddg_kidd,Variant3,Variant4|mod_vessel\n"+rewardKey+"=usn_p-3c,Squadron14,2|mod_air,Squadron7,5\n[Mission2]");
