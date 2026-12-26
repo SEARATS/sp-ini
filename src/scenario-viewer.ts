@@ -1020,8 +1020,9 @@ function inspect(keep=false) {
       panel.open=expanded.get(id)??(keep||!get(s,"ConditionsCompleted"));
       el("span",head,"","codicon codicon-chevron-right");
       const title=el("span",head,"","condition-title");
-      const line=el("span",title,"","row");
+      const line=el("span",title,"","condition-line");
       el("span",line,name).title=name;
+      if(!locked)renameControl(panel,line,name);
       const value=el("span",line,"","condition-value");
       const meta=el("small",title,"Condition · ");
       el("span",meta,pretty(current(id+"Type")??""));
@@ -1037,7 +1038,6 @@ function inspect(keep=false) {
       };
       refresh();
       panel.ontoggle=refresh;
-      if(!locked)renameControl(panel,head,name);
     } else head.textContent=name;
     groups.set(id,panel);
     return panel;
