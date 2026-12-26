@@ -1,11 +1,29 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
+import {triggerSource,withTriggerEdits,replaceTrigger} from "../src/trigger-text";
+import {actionGroup} from "../src/trigger-units";
 import {parse} from "../src/ini";
 import {addCondition,removeUnit,conversions,createItem,editRoute,editScenario,find,get,mapCenter,moved,placement,starter} from "../src/scenario";
 
 const base="[Mission]\r\n[Environment]\r\nMapCenterLatitude=-54\r\nMapCenterLongitude=179.5\r\n";
 const ship="[Taskforce1Vessel1]\r\n";
 const old="  RelativePositionInNm  =  60,Deep,-60   // keep";
+test("trigger form and text edits round-trip together without changing the next trigger",()=>{
+  const block="[Trigger6]\nName=Release DOGO\nCondition_Condition1_Time = 150  ; seconds\nAction_SetEnabledStatus=True\nAction_Units=BlueVessel1\nAction_EnableTriggers=Trigger7";
+  const next="\r\n\r\n; other trigger\r\n[Trigger7]\r\nName=Return";
+  const file=base+block.replaceAll("\n","\r\n")+next,doc=parse(file);
+  const raw=triggerSource(doc,find(doc,"Trigger6"));
+  assert.equal(raw,block);
+  const changed=withTriggerEdits(raw,new Map([["Condition_Condition1_Time","190"]]))+"\nAction_VariableSet=Ready,True";
+  const edit=withTriggerEdits(changed,new Map([["Action_SetEnabledStatus","False"]]));
+  assert.equal(replaceTrigger(file,"Trigger6",edit),base+block.replace("150","190").replace("True","False").replaceAll("\n","\r\n")+
+    "\r\nAction_VariableSet=Ready,True"+next);
+  assert.deepEqual(parse(edit).entries.slice(2).map(k=>actionGroup(k.name)),["Unit actions","Unit actions","Trigger actions","Campaign actions"]);
+  assert.equal(actionGroup("Action_UnitWaypoints"),"Unit actions");
+  for(const unsafe of [block+"\n[Trigger7]\nName=Other",block.replace("Trigger6","Trigger8"),block+"\n#!extend other.ini",block+"\nbroken"])
+    assert.throws(()=>replaceTrigger(file,"Trigger6",unsafe));
+});
+
 test("convert legacy offsets at high latitude across the date line without touching other fields",()=>{
   const text=base+ship+old+"\r\nWaypoints=60,0,1|Loop\r\n[NeutralAircraft1]\r\nGeoPosition=1,2,300";
   const {changes}=conversions(parse(text));
