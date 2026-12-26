@@ -83,7 +83,7 @@ export function variableControls(row:HTMLElement,term:Term,locked:boolean,update
 }
 
 type RecordValue=(value:string)=>void;
-export function conditionList(key:string,title:string,value:string,locked:boolean,save:RecordValue) {
+export function conditionList(key:string,title:string,value:string,locked:boolean,save:RecordValue,showRaw=true) {
   const root=element("div","","variable-checks wide"),head=element("div","","check-tools");
   const label=element("span",title),count=element("span","","check-count");
   const rows=element("div","","check-rows"),raw=element("textarea");
@@ -110,7 +110,8 @@ export function conditionList(key:string,title:string,value:string,locked:boolea
   add.ariaLabel=add.title="Add condition to "+title;
   add.className="check-add";
   raw.oninput=()=>save(raw.value.trim());
-  head.append(label,count,toggle);
+  head.append(label,count);
+  if(showRaw)head.append(toggle);
   if(!locked)head.append(add);
   root.append(head,raw,rows);
   function render() {
@@ -166,7 +167,7 @@ export function actionConditions(action:string,base:string,all:string|undefined,
       if(match.value===and)all=next||undefined;else any=next||undefined;
       reflect();
     }
-    const list=conditionList(key,label,value,locked,save);
+    const list=conditionList(key,label,value,locked,save,!scenario);
     if(!both) {
       list.label.after(match);
       match.onchange=()=>{
