@@ -38,6 +38,36 @@ function apply(text:string,action:GraphAction) {
   }
   return doc.lines.join(eol);
 }
+test("campaign switches and mission overrides round-trip without touching events or other rules",()=>{
+  const key="TaskForceModeEnableTaskForceBuilder";
+  const text=campaign.replace("[Mission1]","[Mission1]\n# @note Landing day\n"+key+"=True  ; builder")
+    .replace("[Mission2]","[Mission2]\n"+key+"=True").replaceAll("\n","\r\n");
+  const data=(t:string)=>graphData(parse(t));
+  assert.equal(data(text).settings.switches.Enabled,false);
+  const on=apply(text,{kind:"setting",key:"Enabled",value:"True"});
+  assert.equal(data(on).settings.switches.Enabled,true);
+  const off=apply(on,{kind:"setting",key,mission:"all",value:"False"});
+  assert.deepEqual(data(off).entries.map(n=>n.force?.[key]),[false,undefined,undefined,false]);
+  assert.equal(off,on.replace("True  ; builder","False  ; builder").replace("[Mission4]","[Mission4]\r\n"+key+"=False"));
+  const one=apply(off,{kind:"setting",key,mission:1,value:"True"});
+  const disabled=apply(one,{kind:"setting",key:"Enabled",value:"False"});
+  assert.deepEqual(data(disabled).entries.map(n=>n.force?.[key]),[true,undefined,undefined,false]);
+  assert.equal(apply(disabled,{kind:"setting",key:"Enabled",value:"True"}),one);
+  assert.throws(()=>apply(on,{kind:"setting",key,mission:2,value:"False"}),/mission/);
+  assert.throws(()=>apply(on.replace("; builder","\r\n"+key+"=False"),{kind:"setting",key,mission:"all",value:"True"}),/duplicate/);
+  assert.throws(()=>apply(on,{kind:"setting",key:"Enabled",value:"False\nbad=True"}),/On or Off/);
+  const include="TaskForceModeIncludesTaskForce";
+  const repeated=on.replace("[Mission4]","[Mission4]\r\n"+include+"=True\r\n"+include+"=True  # repeated");
+  const noFleet=apply(repeated,{kind:"setting",key:include,mission:"all",value:"False"});
+  assert.equal(noFleet.match(/TaskForceModeIncludesTaskForce=False/g)?.length,3);
+  assert.match(noFleet,/# @note Landing day\r\nTaskForceModeIncludesTaskForce=False/);
+  assert.match(noFleet,/TaskForceModeIncludesTaskForce=False  # repeated/);
+  const waves=apply(on.replace("[TaskForceMode]","[TaskForceMode]\r\nUnitAcquisitionRules=waves|points"),
+    {kind:"setting",key:"DefaultUnitAcquisitionRule",value:"waves"});
+  assert.equal(data(waves).settings.rule,"waves");
+  assert.throws(()=>apply(on,{kind:"setting",key:"DefaultUnitAcquisitionRule",value:"waves"}),/starting rule/);
+});
+
 test("campaign layout shows forks, joins, events and conditions without turning snapshots into prerequisites",()=>{
   const {entries,title}=graphData(parse(campaign));
   assert.equal(title,"Breakout");
