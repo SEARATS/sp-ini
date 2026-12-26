@@ -7,6 +7,9 @@ import {copyUnit,editScenario,find,get,mapCenter,pasteUnit} from "../src/scenari
 import {deploymentFocus} from "../src/scenario-focus";
 import {scenarioBounds} from "../src/scenario-bounds";
 import {conditionField,missionSuggestions,recoveryPoints} from "../src/scenario-fields";
+import {TextDocument} from "vscode-languageserver-textdocument";
+import {diagnosticFixes} from "../src/diagnostic-fixes";
+import {affectedUnits} from "../src/trigger-units";
 import {properties} from "../src/scenario-properties";
 import {Elevation,patchCenter,width} from "../src/scenario-terrain";
 
@@ -126,6 +129,53 @@ test("named and legacy conditions use their own type keys and retain raw names",
     {prefix:"Condition_Ship_Lost_",name:"Ship_Lost",field:"Units"});
   assert.equal(conditionField(doc.sections[0],"Action_Units"),undefined);
   assert.equal(conditionField(doc.sections[1],"Condition_Time").field,"Time");
+});
+
+test("affected units follow trigger actions and diagnostics highlight only the broken selection",()=>{
+  const catalog=new Catalog(),uri="file:///missions/test.ini";
+  function check(keys:string,shown:boolean) {
+    const doc=parse(mission+"\n[Trigger1]\n"+keys);
+    assert.equal(affectedUnits(find(doc,"Trigger1")).show,shown,keys);
+    return diagnostics(doc,catalog,uri).filter(d=>String(d.code).endsWith("affected-units"));
+  }
+  const units="Action_Units=Taskforce1Aircraft1";
+  const unused=check("Action_VariableSet=Present,True\n"+units,false);
+  assert.equal(unused[0].code,"unused-affected-units");
+  assert.equal(unused[0].severity,4);
+  const text=mission+"\n[Trigger1]\nAction_VariableSet=Present,True\n"+units+" ; original";
+  const document=TextDocument.create(uri,"seapower-ini",1,text);
+  const [fix]=diagnosticFixes(document,parse(text),catalog,unused[0],false);
+  assert.equal(TextDocument.applyEdits(document,fix.edit.changes[uri]),text.replace(units,"; "+units));
+  assert.deepEqual(diagnosticFixes(document,parse(text+"\nAction_DestroyUnits=True"),catalog,unused[0],false),[]);
+  assert.equal(check("Action_SetEnabledStatus=False",true)[0].severity,2);
+  assert.equal(check("Action_UnitHeading=0\nAction_Units=",true).length,1);
+  assert.deepEqual(check("Action_SetEnabledStatus=False\n"+units,true),[]);
+  assert.deepEqual(check("Action_UnitWaypoints=geo,0,0,0\n"+units,true),[]);
+  assert.deepEqual(check("Action_RepairUnits=False\nAction_ForceEMCON=NoChange",false),[]);
+  assert.deepEqual(check("Action_PrepareFlightDeck=True\nAction_AirStrike=Bomb\nAction_AirStrikePositionNM=0,0,0",true),[]);
+  const [missing]=check("Action_UnitHeading=90\n"+units+",Bad",true);
+  assert.match(missing.message,/Bad/);
+  assert.equal(missing.range.start.character,units.length+1);
+  assert.equal(missing.range.end.character,units.length+4);
+  assert.deepEqual(check("Action_SetEnabledStatus=True ; sp-ini-ignore trigger-affected-units",true),[]);
+});
+
+test("matching units must come from a positive area condition in this trigger",()=>{
+  const catalog=new Catalog(),uri="file:///missions/test.ini";
+  const trigger=mission+"\n[Trigger1]\nCondition_Return_Type=UnitsInTheArea\nCondition_Return_PositionNM=0,0,0\n"+
+    "ConditionsCompleted=<Time> AND (<Return> OR <Hold>)\nAction_DespawnUnits=True\nAction_UnitsFromCondition=Return";
+  function issues(source:string) {
+    return diagnostics(parse(source),catalog,uri).filter(d=>String(d.code).endsWith("affected-units"));
+  }
+  assert.deepEqual(issues(trigger),[]);
+  assert.match(issues(trigger+"\nAction_AirStrike=Bomb")[0].message,/AirStrikePositionNM/);
+  assert.equal(affectedUnits(find(parse(trigger),"Trigger1")).show,false);
+  assert.match(issues(trigger.replace("AND (","AND NOT ("))[0].message,/negated/);
+  assert.match(issues(trigger.replace("UnitsInTheArea","Time"))[0].message,/UnitsInTheArea/);
+  assert.match(issues(trigger.replace("Action_UnitsFromCondition=Return","Action_UnitsMatchingCondition=True"))[0].message,/Action_UnitsFromCondition/);
+  assert.equal(issues(trigger+"\nAction_Units=Taskforce1Aircraft1")[0].code,"unused-affected-units");
+  assert.deepEqual(issues(trigger+"\nAction_UnitsMatchingCondition=False\nAction_Units=Taskforce1Aircraft1"),[]);
+  assert.deepEqual(issues("#!extend missions/base.ini\n"+trigger.replace("UnitsInTheArea","Time")),[]);
 });
 
 test("mission completion and validation use the inspector's enum values",()=>{

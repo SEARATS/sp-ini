@@ -29,7 +29,7 @@ function missionDate(doc:Doc) {
 }
 
 // Keep style hints and generic schema suggestions in the source editor.
-const graphRules=new Set(["mission-loadout","conflicting-duplicate-key","count-too-small","count-too-large"]);
+const graphRules=new Set(["mission-loadout","trigger-affected-units","conflicting-duplicate-key","count-too-small","count-too-large"]);
 function graphIssue(doc:Doc,issue:Diagnostic) {
   if(issue.code==="missing-reference")
     return /^\s*(?:squadron|variant)reference\s*=/i.test(doc.lines[issue.range.start.line]);
