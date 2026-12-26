@@ -25,7 +25,7 @@ export type UnitMission={
   id:number;file:string;ships:CampaignUnit[];aircraft:CampaignUnit[];ground:CampaignUnit[];targets:Record<string,string>;importSides:Record<Kind,string[]>;center?:Point;
   stamp:string;partial:boolean;
 };
-export type Fleet={enemyRoster?:EnemyRoster;missions:UnitMission[];pools:UnitPool[];loadouts:Record<string,string[]>};
+export type Fleet={taskForceMode:boolean;enemyRoster?:EnemyRoster;missions:UnitMission[];pools:UnitPool[];loadouts:Record<string,string[]>};
 export type UnitChange={
   from:number;section:string;to?:number;side?:string;point?:Point;
   mode:"fixed"|"dynamic"|"keep";hull?:string;altitude?:number;loadout?:string;roster?:string;allowed?:string[];
@@ -45,10 +45,9 @@ export const unitStamp=(d:Scenario)=>createHash("sha256").update(d.lines.join("\
 // A player ship in the mission file can be a deployment template. The game
 // removes all non-ignored surface slots with deployment options, but only
 // Vessel1 and placeholders in a plain Generated mission.
-function deployment(campaign:Scenario,id:number,doc:Scenario) {
+function deployment(campaign:Scenario,id:number,doc:Scenario,taskForceMode:boolean) {
   const entry=find(campaign,"Mission"+id),mission=find(doc,"Mission");
-  const enabled=yes(get(find(campaign,"TaskForceMode"),"Enabled"))&&
-    !/^false$/i.test(get(entry,"TaskForceModeIncludesTaskForce"));
+  const enabled=taskForceMode&&!/^false$/i.test(get(entry,"TaskForceModeIncludesTaskForce"));
   const mode=get(entry,"TaskForceModeMissionGenerationType")||"Authored";
   const all=enabled&&yes(get(entry,"TaskForceModeDeploymentOptions"));
   const generated=all||enabled&&/^generated$/i.test(mode);
@@ -94,6 +93,7 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
     return {id,label:name||[info?.title||type,variant].filter(Boolean).join(" · ")};
   };
   const pools:UnitPool[]=[],missions:UnitMission[]=[];
+  const taskForceMode=yes(get(find(campaign,"TaskForceMode"),"Enabled"));
   const rosterFiles=find(campaign,"DynamicUnitGeneration")?.keys??[];
   const enemyFiles=rosterFiles.filter(k=>/^taskforce2rosterfile$/i.test(k.name));
   const path=enemyFiles[0]?.value,rosterDoc=docs.get(path);
@@ -147,7 +147,7 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
   for(const {id,type,file} of graphData(campaign).entries) {
     const doc=docs.get(file);
     if(type!=="Mission"||!doc||!find(doc,"Mission"))continue;
-    const {control,role,importSides}=deployment(campaign,id,doc);
+    const {control,role,importSides}=deployment(campaign,id,doc,taskForceMode);
     const center=mapCenter(doc),ships:CampaignUnit[]=[],aircraft:CampaignUnit[]=[],ground:CampaignUnit[]=[],targets:Record<string,string>=Object.create(null);
     const bySection=new Map<string,CampaignUnit>(),sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
     for(const s of doc.sections) {
@@ -209,7 +209,7 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
   }
   const loadouts=Object.fromEntries(units.filter(u=>u.loadouts?.length&&u.kinds.some(k=>/^(aircraft|helicopter)$/i.test(k)))
     .map(u=>[u.name.toLowerCase(),u.loadouts]));
-  return {missions,pools,loadouts,enemyRoster};
+  return {missions,pools,loadouts,enemyRoster,taskForceMode};
 }
 
 export function selectUnit(fleet:Fleet,action:{from:number;section:string;to?:number}) {

@@ -48,6 +48,7 @@ const change:UnitChange={from:1,section:"Taskforce2Vessel1",to:2,side:"Taskforce
 
 test("import through three missions, record losses, then pin a dynamic slot to one variant",()=>{
   const fleet=load();
+  assert.equal(fleet.taskForceMode,false);
   assert.equal(fleet.missions[0].ships[0].links.some(l=>l.loss),false);
   const {source,target}=unitEdits(fleet,change,first,second);
   assert.match(source,/NumberOfTriggers=2/);
@@ -176,6 +177,7 @@ Type=helo
 HomeBase=Taskforce2Vessel3`;
   const docs=new Map(["one.ini","two.ini","three.ini"].map(file=>[file,parse(template)]));
   const fleet=campaignUnits(config,docs,[...docs].map(([file,doc])=>({file,uri:file,...variableUses(doc)})));
+  assert.equal(fleet.taskForceMode,true);
   const [one,two,three]=fleet.missions;
   assert.deepEqual(one.ships.map(s=>s.managed),["Deployment anchor","Deployment anchor",undefined,"Campaign fleet",undefined]);
   assert.equal(one.ships[0].links[0].loss,false);
