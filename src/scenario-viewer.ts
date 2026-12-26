@@ -11,7 +11,7 @@ import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
-import {conditionTypes,conditionField,pretty} from "./scenario-fields";
+import {conditionTypes,conditionField,conditionValue,pretty} from "./scenario-fields";
 import {types,picker,propertyControl,properties} from "./scenario-properties";
 import {deploymentFocus} from "./scenario-focus";
 import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
@@ -842,8 +842,6 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
   }
   if(conditions) {
     const {body,footer}=tool(conditions,"New condition");
-    conditions.classList.add("condition-list");
-    conditions.querySelector("summary").after(body.parentElement);
     el("strong",body,"New condition");
     const name=input(el("label",body,"Name"),nextConditionName(s),"Condition name");
     const type=select(el("label",body,"Type"),conditionTypes,"Condition type");
@@ -1016,13 +1014,31 @@ function inspect(keep=false) {
   const groupFor=(id:string,name:string)=>{
     if(groups.has(id))return groups.get(id);
     const panel=el("details",box,"","condition");panel.open=true;
-    const head=el("summary",panel,name);
+    const head=el("summary",panel);
     if(/^Condition_.+_$/i.test(id)) {
       panel.classList.add("trigger-definition");panel.dataset.prefix=id;
       panel.open=expanded.get(id)??(keep||!get(s,"ConditionsCompleted"));
+      el("span",head,"","codicon codicon-chevron-right");
+      const title=el("span",head,"","condition-title");
+      const line=el("span",title,"","row");
+      el("span",line,name).title=name;
+      const value=el("span",line,"","condition-value");
+      const meta=el("small",title,"Condition · ");
+      el("span",meta,pretty(current(id+"Type")??""));
+      const refresh=()=>{
+        if(panel.open)return;
+        value.textContent=value.title=conditionValue(field=>current(id+field)??"",ref=>{
+          const target=find(doc,ref);
+          if(target)return labelFor(target);
+          const [key,variant]=ref.toLowerCase().split("|");
+          const unit=names?.get(key);
+          return unit?.variants?.[variant]||unit?.title||ref;
+        });
+      };
+      refresh();
+      panel.ontoggle=refresh;
       if(!locked)renameControl(panel,head,name);
-      el("small",head,pretty(current(id+"Type")??""));
-    }
+    } else head.textContent=name;
     groups.set(id,panel);
     return panel;
   };
@@ -1085,7 +1101,7 @@ function inspect(keep=false) {
         if(value!==get(s,k.name))for(const [key,defaultValue] of Object.entries(conditionDefaults(value,map.center))) {
           if(get(s,part.prefix+key)===undefined)drafts.set(part.prefix+key,defaultValue);
         }
-        const kind=parent.querySelector("summary small");
+        const kind=parent.querySelector("summary small span");
         if(kind)kind.textContent=pretty(value);
         // Redraw this condition only, preserving unrelated edits and scroll.
         parent.querySelectorAll(".property").forEach(row=>row.remove());
@@ -1173,6 +1189,7 @@ function inspect(keep=false) {
       renderField({name:"ConditionsCompleted",value:""});
     const conditions=definitions.length||(!locked&&named)?groupFor("conditions","Conditions"):undefined;
     if(conditions) {
+      conditions.classList.add("condition-list");
       box.append(conditions);
       for(const panel of groups.values())if(panel.dataset.prefix)conditions.append(panel);
     }
