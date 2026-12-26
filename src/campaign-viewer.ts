@@ -1,5 +1,6 @@
 import "./campaign-viewer.css";
 import {unitView} from "./campaign-unit-view";
+import type {UnitTab} from "./campaign-units";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
 import {entryHover,entryCard} from "./campaign-preview";
@@ -10,8 +11,8 @@ import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 
-type View="graph"|"variables"|"ships"|"aircraft";
-type State={view?:View;shipsByMission?:boolean;aircraftByMission?:boolean;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type View="graph"|"variables"|UnitTab;
+type State={view?:View;lastUnit?:UnitTab;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -123,8 +124,9 @@ const unitActions:Parameters<typeof unitView>[0]={
   edit:(change,revision,tab)=>api.postMessage({type:"unitEdit",tab,change,revision,version}),
   regroup:remember
 };
-const ships=unitView(unitActions,"ships",saved?.shipsByMission);
-const aircraft=unitView(unitActions,"aircraft",saved?.aircraftByMission);
+const categories:UnitTab[]=["ships","aircraft","ground"];
+const unitViews=new Map(categories.map(key=>[key,unitView(unitActions,key,saved?.byMission?.[key])]));
+let lastUnit:UnitTab=saved?.lastUnit??"ships";
 const variables=variableView(
   row=>api.postMessage({type:"variableSource",index:row.index,revision:variableRevision,version}),
   id=>{changeView("graph");select(id,true);},
@@ -206,29 +208,39 @@ function updateProblems(items:Finding[]) {
 const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView("graph"));
 const varsTab=button("Variables","symbol-variable",()=>changeView("variables"));
 const graphCount=el("span","var-count"),variableCount=el("span","var-count");
-const shipsTab=button("Ships","symbol-namespace",()=>changeView("ships"));
-const airTab=button("Aircraft","send",()=>changeView("aircraft"));
+const unitsTab=button("Units","symbol-namespace",()=>changeView(lastUnit));
+const subnav=el("div","campaign-tabs unit-tabs");
+subnav.setAttribute("aria-label","Unit category");
+const subbuttons=categories.map(key=>{
+  const b=button(key[0].toUpperCase()+key.slice(1),"",()=>changeView(key));
+  const count=el("span","var-count");b.append(count);subnav.append(b);
+  return {key,b,count};
+});
 readOnly.hidden=true;
 graphTab.append(graphCount);varsTab.append(variableCount);
-tabs.append(graphTab,varsTab,shipsTab,airTab);
+tabs.append(graphTab,varsTab,unitsTab);
 header.append(title,readOnly,tabs,search,tools,add,variables.addButton,source);
 function changeView(next:View) {
   hover.hide();
   view=next;
-  variables.root.hidden=view!=="variables";ships.root.hidden=view!=="ships";aircraft.root.hidden=view!=="aircraft";
+  const isUnit=next!=="graph"&&next!=="variables";
+  if(isUnit)lastUnit=next;
+  variables.root.hidden=view!=="variables";subnav.hidden=!isUnit;
+  for(const {key,b} of subbuttons) {
+    unitViews.get(key).root.hidden=view!==key;
+    b.setAttribute("aria-pressed",String(view===key));
+  }
   area.hidden=search.hidden=tools.hidden=view!=="graph";
   add.hidden=view!=="graph"||locked;
   variables.addButton.hidden=view!=="variables";
   header.classList.toggle("variables-active",view!=="graph");
-  header.classList.toggle("ships-active",view==="ships"||view==="aircraft");
+  header.classList.toggle("ships-active",isUnit);
   graphTab.setAttribute("aria-pressed",String(view==="graph"));
   varsTab.setAttribute("aria-pressed",String(view==="variables"));
-  shipsTab.setAttribute("aria-pressed",String(view==="ships"));
-  airTab.setAttribute("aria-pressed",String(view==="aircraft"));
+  unitsTab.setAttribute("aria-pressed",String(isUnit));
   if(view==="graph")size();
   else if(view==="variables")variables.reveal();
-  else if(view==="aircraft")aircraft.reveal();
-  else ships.reveal();
+  else unitViews.get(view).reveal();
   remember();
 }
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
@@ -237,8 +249,9 @@ tools.append(showProblems,button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),
   button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
 sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
-variables.root.hidden=ships.root.hidden=aircraft.root.hidden=true;
-document.body.append(header,notice,area,variables.root,ships.root,aircraft.root,menu);
+variables.root.hidden=subnav.hidden=true;
+for(const tab of unitViews.values())tab.root.hidden=true;
+document.body.append(header,subnav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -254,7 +267,7 @@ function checkValues() {
   return keys;
 }
 function remember() {
-  api.setState({view,shipsByMission:ships.byMission,aircraftByMission:aircraft.byMission,map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({view,lastUnit,byMission:Object.fromEntries(categories.map(k=>[k,unitViews.get(k).byMission])),map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -426,9 +439,11 @@ function inspect() {
   const refs=button("Variables in this entry","symbol-variable",()=>{changeView("variables");variables.filter(n.id);});
   refs.className="var-entry";props.append(refs);
   if(n.type==="Mission") {
-    const fleet=button("Ships in this mission","symbol-namespace",()=>{changeView("ships");ships.filter(n.id);});
-    const flights=button("Aircraft in this mission","send",()=>{changeView("aircraft");aircraft.filter(n.id);});
-    fleet.className=flights.className="var-entry";props.append(fleet,flights);
+    const units=button("Units in this mission","symbol-namespace",()=>{
+      for(const tab of unitViews.values())tab.filter(n.id);
+      changeView(lastUnit);
+    });
+    units.className="var-entry";props.append(units);
   }
   noteEditor(n);
   const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
@@ -540,7 +555,7 @@ search.onkeydown=e=>{
 document.addEventListener("keydown",e=>{
   if(view!=="graph") {
     if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
-      const input=view==="ships"?ships.search:view==="aircraft"?aircraft.search:variables.search;
+      const input=view==="variables"?variables.search:unitViews.get(view).search;
       e.preventDefault();input.focus();input.select();
     }
     return;
@@ -574,12 +589,15 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
-  if(msg.type==="unitResult"){(msg.tab==="aircraft"?aircraft:ships).result(msg);return;}
+  if(msg.type==="unitResult"){unitViews.get(msg.tab)?.result(msg);return;}
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
     updateProblems(msg.problems??[]);
-    for(const tab of [ships,aircraft])tab.update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
+    for(const {key,count} of subbuttons) {
+      count.textContent=String(msg.fleet?.missions.reduce((sum,m)=>sum+m[key].length,0)??0);
+      unitViews.get(key).update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
+    }
     variableCount.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
     return;
   }

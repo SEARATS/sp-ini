@@ -1,27 +1,31 @@
-import {fixedChoices,flightLoadouts,rosterKey,slotPools} from "./campaign-unit-options";
+import {enemyShip,enemyPoolOptions,rosterHull,fixedChoices,flightLoadouts,rosterKey,slotPools} from "./campaign-unit-options";
 import {createHash} from "node:crypto";
 import {parse} from "./ini";
 import {requiredConditions} from "./campaign-effects";
 import {graphData} from "./campaign-graph";
 import type {VariableFile} from "./campaign-variables";
-import {find,get,unitPattern,placement,mapCenter,sides,createItem,editScenario,valid,geo,type Position,type Point,type Scenario,type Change} from "./scenario";
+import {find,get,unitPattern,placement,mapCenter,sides,createItem,editScenario,editIniSections,valid,geo,type Position,type Point,type Scenario,type Change} from "./scenario";
 import {scenarioLabel,sectionDetail,type UnitInfo} from "./scenario-details";
 
-type Kind="Vessel"|"Submarine"|"Aircraft"|"Helicopter";
+type Kind="Vessel"|"Submarine"|"Aircraft"|"Helicopter"|"LandUnit";
+export type UnitTab="ships"|"aircraft"|"ground";
+type EnemyRoster={file:string;stamp:string;sections:string[];nations:string[];problem?:string};
 type Hull={id:string;label:string;count?:number};
 export type UnitPool={name:string;roster:string;kind:Kind;hulls:Hull[]};
 type Link={name:string;line:number;condition:string;loss?:boolean};
 export type CampaignUnit={
   section:string;side:string;kind:Kind;sectionKind:Kind;index?:number;name:string;hull:Hull;line:number;start:number;
+  role:"Player"|"OPFOR"|"Friendly"|"Neutral"|"Other";nation?:string;
+  theater?:{pool:string;persistent:boolean};formation?:string;zone?:string;
   managed?:"Deployment anchor"|"Campaign fleet"|"Replacement slot";
   flight?:{details:ReturnType<typeof sectionDetail>;base?:string;home?:string;loadout?:string};
   dynamic:boolean;roster:string;allowed:string[];links:Link[];position?:Position;spawnConflict?:boolean;
 };
 export type UnitMission={
-  id:number;file:string;ships:CampaignUnit[];aircraft:CampaignUnit[];targets:Record<string,string>;importSides:Record<Kind,string[]>;center?:Point;
+  id:number;file:string;ships:CampaignUnit[];aircraft:CampaignUnit[];ground:CampaignUnit[];targets:Record<string,string>;importSides:Record<Kind,string[]>;center?:Point;
   stamp:string;partial:boolean;
 };
-export type Fleet={missions:UnitMission[];pools:UnitPool[];loadouts:Record<string,string[]>};
+export type Fleet={enemyRoster?:EnemyRoster;missions:UnitMission[];pools:UnitPool[];loadouts:Record<string,string[]>};
 export type UnitChange={
   from:number;section:string;to?:number;side?:string;point?:Point;
   mode:"fixed"|"dynamic"|"keep";hull?:string;altitude?:number;loadout?:string;roster?:string;allowed?:string[];
@@ -31,10 +35,11 @@ export type PersistUnit={
   mode:"persist";from:number;section:string;loss:string;createLoss:boolean;pin:boolean;
   later:{id:number;section:string}[];
 };
-export type UnitAction=UnitChange|PersistUnit;
+export type RosterAction={mode:"roster";from:number;section:string;pool:string};
+export type UnitAction=UnitChange|PersistUnit|RosterAction;
 const split=(s:string,sep=",")=>(s??"").split(sep).map(v=>v.trim()).filter(Boolean);
 const yes=(s:string)=>/^true$/i.test(s);
-const kinds:Kind[]=["Vessel","Submarine","Aircraft","Helicopter"];
+const kinds:Kind[]=["Vessel","Submarine","Aircraft","Helicopter","LandUnit"];
 export const unitStamp=(d:Scenario)=>createHash("sha256").update(d.lines.join("\n")).digest("hex");
 
 // A player ship in the mission file can be a deployment template. The game
@@ -66,7 +71,17 @@ function deployment(campaign:Scenario,id:number,doc:Scenario) {
   const available=sides(doc),other=available.filter(side=>side.toLowerCase()!==player);
   const importSides={Vessel:all||generated&&!Number(get(mission,"NumberOf"+player+"Vessels"))?other:available,
     Submarine:generated||replaced?other:available,Aircraft:available,Helicopter:available};
-  return {control,importSides};
+  const enemy=(get(mission,"EnemyTaskforce")||"Taskforce2").toLowerCase();
+  const neutral=(get(mission,"NeutralTaskforce")||"Neutral").toLowerCase();
+  const relations=find(doc,"Relations");
+  function role(side:string):CampaignUnit["role"] {
+    if(side===player)return "Player";
+    if(side===enemy)return "OPFOR";
+    if(side===neutral)return "Neutral";
+    const relation=get(relations,player+","+side)||get(relations,side+","+player);
+    return /^friendly$/i.test(relation)?"Friendly":/^neutral$/i.test(relation)?"Neutral":"Other";
+  }
+  return {control,role,importSides:{...importSides,LandUnit:available}};
 }
 
 // Keep the authored identity separate from the candidates for a dynamic slot.
@@ -79,12 +94,22 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
     return {id,label:name||[info?.title||type,variant].filter(Boolean).join(" · ")};
   };
   const pools:UnitPool[]=[],missions:UnitMission[]=[];
-  for(const key of find(campaign,"DynamicUnitGeneration")?.keys??[]) {
+  const rosterFiles=find(campaign,"DynamicUnitGeneration")?.keys??[];
+  const enemyFiles=rosterFiles.filter(k=>/^taskforce2rosterfile$/i.test(k.name));
+  const path=enemyFiles[0]?.value,rosterDoc=docs.get(path);
+  const nationalities=new Set<string>();
+  const enemyRoster:EnemyRoster=path&&{
+    file:path,stamp:rosterDoc&&unitStamp(rosterDoc),sections:[],nations:[],
+    problem:enemyFiles.length>1?"Resolve duplicate Taskforce2RosterFile entries.":
+      !rosterDoc?"Cannot read "+path+".":rosterDoc.modifiers.length?"Edit rosters with INI directives in source.":undefined
+  };
+  const tracked=new Map<string,CampaignUnit["theater"]>();
+  for(const key of rosterFiles) {
     const roster=/^(.+)RosterFile$/i.exec(key.name)?.[1],file=docs.get(key.value);
     if(!roster||!file)continue;
     for(const group of file.sections) {
       const family=/^(Surface(?:MajorFlagships|Persistent|Reusable)|SubmarinesPersistent|AircraftReusable|HelicoptersReusable)/i.exec(group.name)?.[1];
-      if(!family)continue;
+      if(!family||!group.name.includes("_"))continue;
       const kind:Kind=/^air/i.test(family)?"Aircraft":/^heli/i.test(family)?"Helicopter":/^sub/i.test(family)?"Submarine":"Vessel";
       // Surface pools use variant lists followed by tags. Air pools use
       // pipe-separated squadron,count pairs. The count is never a selector.
@@ -95,8 +120,25 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
           return squadron?[{...hull(k.name,squadron),count:Number.isSafeInteger(count)&&count>0?count:1}]:[];
         });
       });
+      if(key===enemyFiles[0]) {
+        const nation=group.name.slice(group.name.lastIndexOf("_")+1);
+        if(nation)nationalities.add(nation);
+        if(kind==="Vessel"||kind==="Submarine") {
+          const persistent=!/^SurfaceReusable/i.test(family);
+          if(persistent&&!/MajorFlagships/i.test(family))enemyRoster.sections.push(group.name);
+          for(const h of hulls) {
+            const id=h.id.toLowerCase();
+            if(!tracked.get(id)?.persistent)tracked.set(id,{pool:group.name,persistent});
+          }
+        }
+      }
       if(hulls.length)pools.push({roster,name:group.name,kind,hulls});
     }
+  }
+  const nationFor=(side:string)=>get(find(campaign,"CampaignAirbases"),side.replace(/^taskforce/i,"Side")+"Nation");
+  if(enemyRoster) {
+    for(const nation of split(nationFor("Taskforce2")))nationalities.add(nation);
+    enemyRoster.nations=[...nationalities];
   }
   // Some missions count submarines as Vessels. Preserve their section type
   // when importing, but offer submarine pools for the actual hull.
@@ -105,8 +147,8 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
   for(const {id,type,file} of graphData(campaign).entries) {
     const doc=docs.get(file);
     if(type!=="Mission"||!doc||!find(doc,"Mission"))continue;
-    const {control,importSides}=deployment(campaign,id,doc);
-    const center=mapCenter(doc),ships:CampaignUnit[]=[],aircraft:CampaignUnit[]=[],targets:Record<string,string>=Object.create(null);
+    const {control,role,importSides}=deployment(campaign,id,doc);
+    const center=mapCenter(doc),ships:CampaignUnit[]=[],aircraft:CampaignUnit[]=[],ground:CampaignUnit[]=[],targets:Record<string,string>=Object.create(null);
     const bySection=new Map<string,CampaignUnit>(),sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
     for(const s of doc.sections) {
       const match=unitPattern.exec(s.name);
@@ -119,15 +161,22 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
       const or=get(s,"SpawnByVariableOR");
       const variant=air&&get(s,"SquadronReference")||get(s,"VariantReference");
       const unit:CampaignUnit={spawnConflict:or!==undefined&&(get(s,"SpawnByVariableAND")!==undefined||or.includes("|")),
-        section:s.name,line:s.line,start:s.start,side,name,
+        section:s.name,line:s.line,start:s.start,side,name,role:role(side.toLowerCase()),nation:nationFor(side),
         sectionKind,kind:sectionKind==="Vessel"&&subs.has(type.toLowerCase())?"Submarine":sectionKind,
-        managed:air?undefined:control(s,side,kind),
+        managed:air||sectionKind==="LandUnit"?undefined:control(s,side,kind),
         flight:air?{details:sectionDetail(doc,s,names.get(type.toLowerCase())),base:get(s,"CampaignAirbase"),
           home:get(s,"HomeBase"),loadout:get(s,"LoadoutVariant")}:undefined,
         hull:hull(type,variant),position:placement(s,center)?.point,
         dynamic:yes(get(s,"DynamicGenerationSlot")),roster:get(s,"DynamicGenerationRoster")?.replace(/^tf2$/i,"Taskforce2")||"Catalog",
         allowed:split(get(s,"DynamicGenerationAllowedTypes"),"|"),links:[]};
-      (air?aircraft:ships).push(unit);bySection.set(s.name.toLowerCase(),unit);
+      if(enemyShip(unit)&&!unit.dynamic&&/^taskforce2$/i.test(side))
+        unit.theater=tracked.get(rosterHull(unit).toLowerCase());
+      if(unit.dynamic) {
+        const points=Number(get(s,"DynamicGenerationPointBudget")),min=get(s,"DynamicGenerationMinUnits"),max=get(s,"DynamicGenerationMaxUnits");
+        unit.formation=points>0?points+" point budget":min||max?(min??"1")+"–"+(max??min)+" units":get(s,"DynamicGenerationFormation");
+        unit.zone=get(s,"DynamicGenerationSpawnZone");
+      }
+      (air?aircraft:sectionKind==="LandUnit"?ground:ships).push(unit);bySection.set(s.name.toLowerCase(),unit);
     }
     for(const use of uses.get(file)??[]) {
       const key=use.section.toLowerCase(),s=sections.get(key);
@@ -156,22 +205,56 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
           loss:!unit.managed&&loss&&get(s,destroyed[0]+"Units")?.toLowerCase()===unit.section.toLowerCase()});
       }
     }
-    missions.push({id,file,ships,aircraft,targets,importSides,center,stamp:unitStamp(doc),partial:!!doc.modifiers.length});
+    missions.push({id,file,ships,aircraft,ground,targets,importSides,center,stamp:unitStamp(doc),partial:!!doc.modifiers.length});
   }
   const loadouts=Object.fromEntries(units.filter(u=>u.loadouts?.length&&u.kinds.some(k=>/^(aircraft|helicopter)$/i.test(k)))
     .map(u=>[u.name.toLowerCase(),u.loadouts]));
-  return {missions,pools,loadouts};
+  return {missions,pools,loadouts,enemyRoster};
 }
 
 export function selectUnit(fleet:Fleet,action:{from:number;section:string;to?:number}) {
   const source=fleet.missions.find(m=>m.id===action.from);
-  const unit=source&&[...source.ships,...source.aircraft].find(s=>s.section===action.section);
+  const unit=source&&[...source.ships,...source.aircraft,...source.ground].find(s=>s.section===action.section);
   const target=fleet.missions.find(m=>m.id===(action.to??action.from));
   if(!unit||!target)throw Error("The unit or mission is unavailable.");
   if(unit.managed)throw Error("The campaign manages this deployment slot. Select an authored unit instead.");
   if(action.to!==undefined&&(action.to<=source.id||source.file===target.file))throw Error("Choose a later, different mission.");
   if(source.partial||target.partial)throw Error("Edit missions with INI directives in source.");
   return {source,target,unit};
+}
+
+// A theater loss follows type + variant across all missions, irrespective of
+// display names. Only the roster is edited. Never leave the same variant in
+// a reusable pool where the generator could draw it again.
+export function rosterEdit(fleet:Fleet,action:RosterAction,missionText:string,text:string) {
+  const {unit,source}=selectUnit(fleet,action),roster=fleet.enemyRoster;
+  if(!enemyPoolOptions(fleet,unit).includes(action.pool))throw Error("Choose an eligible persistent OPFOR pool.");
+  const doc=parse(text);
+  if(unitStamp(doc)!==roster.stamp||unitStamp(parse(missionText))!==source.stamp)
+    throw Error("The roster or mission changed. Reopen the ship to review it.");
+  const [type,variant]=rosterHull(unit).split(",");
+  if(!type||!variant||/[|,]/.test(type+variant)||unit.hull.id.split(",").length>2)
+    throw Error("Check the ship type and variant in the mission.");
+  const changes:Change[]=[];
+  let tags="";
+  function entry(section:string) {
+    const matches=doc.sections.filter(s=>s.name.toLowerCase()===section.toLowerCase());
+    const keys=matches[0]?.keys.filter(k=>k.name.toLowerCase()===type.toLowerCase())??[];
+    if(matches.length>1||keys.length>1)throw Error("Resolve duplicates in ["+section+"] first.");
+    const [list,...suffix]=(keys[0]?.value??"").split("|");
+    return {key:keys[0]?.name??type,variants:split(list),tags:suffix.length?"|"+suffix.join("|"):""};
+  }
+  for(const {name} of doc.sections.filter(s=>/^SurfaceReusable.*_/i.test(s.name))) {
+    const row=entry(name),remaining=row.variants.filter(v=>v.toLowerCase()!==variant.toLowerCase());
+    if(remaining.length===row.variants.length)continue;
+    if(changes.length)throw Error("This variant is listed in multiple reusable pools. Resolve it in source.");
+    tags=row.tags;
+    changes.push({section:name,key:row.key,value:remaining.length?remaining.join(",")+tags:null});
+  }
+  const dest=entry(action.pool);
+  if(dest.variants.length&&tags&&tags!==dest.tags)throw Error("The pools use different tags for this type. Review them in source.");
+  changes.push({section:action.pool,key:dest.key,value:[...dest.variants,variant].join(",")+(dest.tags||tags)});
+  return editIniSections(text,doc,changes);
 }
 
 function validateFlag(loss:string) {
@@ -192,7 +275,8 @@ function recordLoss(loss:string,doc:Scenario,changes:Change[],unit:string,name:s
   for(const [key,value] of Object.entries(fields))changes.push({section:trigger.section,key,value});
 }
 
-const slotKeys=["DynamicGenerationRoster","DynamicGenerationAllowedTypes","DynamicGenerationFallbackTypes","DynamicGenerationPriority"];
+const formationKeys=["DynamicGenerationFormation","DynamicGenerationMinUnits","DynamicGenerationMaxUnits","DynamicGenerationPointBudget"];
+const slotKeys=[...formationKeys,"DynamicGenerationSpawnZone","DynamicGenerationRoster","DynamicGenerationAllowedTypes","DynamicGenerationFallbackTypes","DynamicGenerationPriority"];
 function pinUnit(changes:Change[],section:string) {
   changes.push({section,key:"DynamicGenerationSlot",value:"False"});
   for(const key of slotKeys)changes.push({section,key,value:null});
@@ -219,11 +303,12 @@ function gateSpawn(doc:Scenario,unit:CampaignUnit,loss:string,changes:Change[]) 
 export function persistenceTargets(fleet:Fleet,action:PersistUnit) {
   const {from,section}=action;
   const {source,unit}=selectUnit(fleet,{from,section});
+  if(enemyShip(unit))throw Error("Use the OPFOR roster for ship persistence.");
   const targets=[{mission:source,unit}];
   const seen=new Set([source.file]);
   for(const {id,section} of action.later) {
     const {source:mission,unit:next}=selectUnit(fleet,{from:id,section});
-    if(id<=from||seen.has(mission.file)||unit.kind!==next.kind)throw Error("Choose one matching unit per later mission file.");
+    if(id<=from||seen.has(mission.file)||unit.kind!==next.kind||enemyShip(next))throw Error("Choose one matching unit per later mission file.");
     seen.add(mission.file);
     targets.push({mission,unit:next});
   }
@@ -325,12 +410,16 @@ export function unitEdits(fleet:Fleet,action:UnitChange,fromText:string,toText=f
     put("DynamicGenerationSlot","True");put("DynamicGenerationRoster",roster);
     put("DynamicGenerationAllowedTypes",allowed.join("|"));
     // A previous pool's fallbacks could otherwise bypass the new selection.
-    if(!importing)put("DynamicGenerationFallbackTypes",null);
+    if(!importing) {
+      put("DynamicGenerationFallbackTypes",null);
+      if(unit.formation)for(const key of formationKeys)put(key,null);
+    }
     else if(unit.dynamic&&get(original,"DynamicGenerationPriority"))put("DynamicGenerationPriority",get(original,"DynamicGenerationPriority"));
   } else if(!importing&&unit.dynamic) {
     pinUnit(dst,section);
   }
   const loss=action.loss;
+  if(action.createLoss&&enemyShip(unit))throw Error("Use the OPFOR roster for ship persistence.");
   if(!loss&&(action.createLoss||action.recordLoss))throw Error("Enter a loss variable.");
   if(loss&&importing) {
     validateFlag(loss);

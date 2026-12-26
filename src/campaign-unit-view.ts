@@ -1,6 +1,6 @@
-import {fixedChoices,flightLoadouts,slotPools} from "./campaign-unit-options";
+import {enemyShip,enemyPoolOptions,rosterHull,fixedChoices,flightLoadouts,slotPools} from "./campaign-unit-options";
 import {contextMenu} from "./scenario-menu";
-import type {Fleet,CampaignUnit,UnitAction,UnitChange,UnitMission,UnitPool} from "./campaign-units";
+import type {Fleet,CampaignUnit,UnitAction,UnitChange,UnitMission,UnitPool,UnitTab} from "./campaign-units";
 import type {VariableReport,VariableRow} from "./campaign-variables";
 import type {MissionNode} from "./campaign-graph";
 
@@ -25,26 +25,37 @@ const label=(text:string,node:HTMLElement)=>{
 const groupName=(p:UnitPool)=>p.name.replace(/^(Surface|Submarines|Aircraft|Helicopters)(MajorFlagships|Persistent|Reusable)_?/i,"$2 · ").replaceAll("_"," ");
 const missionName=(id:number,nodes:MissionNode[])=>"#"+id+"  "+(nodes.find(n=>n.id===id)?.name??"");
 const hullName=(s:CampaignUnit)=>s.hull.id.replace(","," · ");
+function sideName(s:CampaignUnit) {
+  const name=s.nation||s.side;
+  return s.role==="Other"||s.role.toLowerCase()===name.toLowerCase()?name:s.role+" · "+name;
+}
+const sideKey=(s:CampaignUnit)=>[["Player","OPFOR","Friendly","Neutral","Other"].indexOf(s.role),s.side.toLowerCase(),s.nation].join("/");
+const labelFor=(s:CampaignUnit)=>s.managed??(s.formation?"Dynamic formation":s.dynamic?"Dynamic slot":
+  s.theater?s.theater.persistent?"Persistent enemy ship":"Reusable enemy ship":
+  s.flight?s.kind:s.kind==="LandUnit"?"Ground unit":"Fixed ship");
 type Appearance={m:UnitMission;unit:CampaignUnit};
 type Selected={id:number;section:string};
 type Actions={
   open:(index:number,unit:boolean)=>void;jump:(id:number)=>void;variable:(name:string)=>void;
-  edit:(change:UnitAction,revision:number,tab:"ships"|"aircraft")=>void;
+  edit:(change:UnitAction,revision:number,tab:UnitTab)=>void;
   regroup:()=>void;
 };
-export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false) {
-  const air=tab==="aircraft",context=contextMenu();
-  const noun=air?"aircraft":"ship",choice=air?"squadron":"hull",importLabel="Import "+noun;
+export function unitView(actions:Actions,tab:UnitTab,byMission=false) {
+  const air=tab==="aircraft",ground=tab==="ground",context=contextMenu();
+  const noun=air?"aircraft":ground?"ground unit":"ship",choice=air?"squadron":ground?"unit":"hull",importLabel="Import "+noun;
   const root=el("div","ship-view"),left=el("div","ship-left"),right=el("div","ship-right");
   const search=el("input"),scope=el("select"),filter=el("select"),list=el("div","ship-list"),tools=el("div","ship-tools");
   const grouping=el("select"),natural=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
   grouping.setAttribute("aria-label","Group appearances by");
-  options(grouping,[["ship",air?"Group by aircraft":"Group by ship"],["mission","Group by mission"]],byMission?"mission":"ship");
-  search.type="search";search.placeholder=air?"Aircraft, loadout or base":"Ship, hull or variable";search.setAttribute("aria-label",search.placeholder);
-  scope.setAttribute("aria-label","Mission");filter.setAttribute("aria-label",air?"Aircraft filter":"Ship filter");
+  options(grouping,[["ship","Group by "+noun],["mission","Group by mission"]],byMission?"mission":"ship");
+  search.type="search";search.placeholder=air?"Aircraft, loadout or base":ground?"Ground unit, side or variable":"Ship, side, hull or variable";search.setAttribute("aria-label",search.placeholder);
+  scope.setAttribute("aria-label","Mission");filter.setAttribute("aria-label",air?"Aircraft filter":ground?"Ground unit filter":"Ship filter");
   const specific:[string,string][]=air?[["","All aircraft"],["Aircraft","Fixed wing"],["Helicopter","Helicopters"],["base","Campaign airbase"]]:
-    [["","All ships"],["managed","Campaign managed"],["anchors","Deployment anchors"]];
-  options(filter,[...specific,["linked","Variable links"],["persistent","Loss tracked"],["dynamic","Dynamic slots"],["fixed","Fixed "+tab]]);
+    ground?[["","All ground units"]]:
+    [["","All ships"],["managed","Campaign managed"],["anchors","Deployment anchors"],["theater","Persistent enemy ships"],
+      ["reusable","Reusable enemy ships"],["formation","Dynamic formations"]];
+  if(!ground)specific.push(["dynamic","Dynamic slots"],["fixed","Fixed "+tab]);
+  options(filter,[...specific,["linked","Variable links"],["persistent","Loss tracked"]]);
   const count=el("span","stats"),partial=el("span","warning"),summary=el("div","ship-summary");
   const add=button(importLabel,()=>edit(true,true),"add","primary");
   summary.append(count,partial,add);
@@ -65,13 +76,24 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     b.setAttribute("aria-label","Open "+b.title);return b;
   };
   const units=(m:UnitMission)=>m[tab];
-  const labelFor=(s:CampaignUnit)=>s.managed??(s.flight?s.kind:s.dynamic?"Dynamic slot":"Fixed ship");
   const importSides=(m:UnitMission,s:CampaignUnit)=>m.importSides[s.sectionKind];
   const destinations=(m:UnitMission,s:CampaignUnit)=>fleet.missions.filter(n=>
     n.id>m.id&&!n.partial&&n.file!==m.file&&importSides(n,s).length);
   const writable=(m:UnitMission,s:CampaignUnit)=>!locked&&!m.partial&&!s.managed;
-  const tracked=(s:CampaignUnit)=>s.links.some(l=>l.loss||(/^spawn /i.test(l.condition)&&lossNames.has(l.name)));
-  const keyFor=(s:CampaignUnit)=>JSON.stringify([s.name,s.hull.id,s.kind,s.side.toLowerCase()]);
+  const tracked=(s:CampaignUnit)=>s.theater?.persistent||s.links.some(l=>l.loss||(/^spawn /i.test(l.condition)&&lossNames.has(l.name)));
+  const keyFor=(s:CampaignUnit)=>JSON.stringify([sideKey(s),s.name,s.hull.id,s.kind,s.formation||s.dynamic]);
+  const canTrack=(m:UnitMission,s:CampaignUnit)=>writable(m,s)&&(!enemyShip(s)||enemyPoolOptions(fleet,s).length>0);
+  const trackLabel=(s:CampaignUnit)=>enemyShip(s)?"Add to persistent roster":s.links.some(l=>l.loss)?"Manage persistence":"Make persistent";
+  function trackingInfo(s:CampaignUnit) {
+    if(s.formation)return "Formation rule · "+s.formation.split("|").join(", ")+(s.zone?" · Spawn zone "+s.zone:"");
+    if(!enemyShip(s))return "";
+    if(s.dynamic)return "The roster tracks the ships drawn for this slot. Choose a fixed ship to add a specific variant.";
+    if(s.theater)return (s.theater.persistent?"Losses carry forward automatically.":"Losses are counted. This variant can be drawn again.")+
+      " "+s.theater.pool+" · "+pathName(fleet.enemyRoster.file);
+    if(!/^taskforce2$/i.test(s.side))return "Enemy roster persistence is only available for Taskforce2.";
+    if(!fleet.enemyRoster)return "Set Taskforce2RosterFile in [DynamicUnitGeneration] to enable OPFOR persistence.";
+    return fleet.enemyRoster.problem||(!fleet.enemyRoster.nations.length?"Define a nation in the OPFOR roster first.":"This variant is outside the persistent roster.");
+  }
   const managedInfo=(s:CampaignUnit)=>s.managed==="Deployment anchor"
     ?"This section places a deployed force. The named ship is a template. The campaign tracks the hull that actually deploys."
     :s.managed==="Replacement slot"?"The campaign fills this slot from the assigned force and tracks the deployed hull."
@@ -94,14 +116,14 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
   // Start group actions from the full campaign, even when the list is filtered.
   function setupButton(unit:CampaignUnit,compact=false) {
     const group=histories.get(keyFor(unit));
-    const editable=group.filter(r=>writable(r.m,r.unit));
+    const editable=group.filter(r=>canTrack(r.m,r.unit));
     const existing=editable.find(r=>r.unit.links.some(l=>l.loss));
     if(!editable.length||compact&&group.some(r=>tracked(r.unit)))return;
     const start=existing??editable[0];
-    const verb=existing?"Manage persistence":"Make persistent";
+    const verb=trackLabel(start.unit);
     const b=button(compact?"":verb+"…",()=>persist(start.m,start.unit),"link",
       compact?"primary ship-group-link":"primary ship-track");
-    b.title=verb+" · "+unit.name+" · From "+name(start.m.id);
+    b.title=verb+" · "+unit.name+(enemyShip(unit)?" · "+fleet.enemyRoster.file:" · From "+name(start.m.id));
     b.setAttribute("aria-label",b.title);
     return b;
   }
@@ -109,7 +131,7 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     const unit=group[0].unit;
     right.replaceChildren();
     const head=el("div","ship-heading"),title=el("div");
-    title.append(el("h2","",unit.name),el("div","ship-code",hullName(unit)+" · "+unit.side));
+    title.append(el("h2","",unit.name),el("div","ship-code",hullName(unit)+" · "+sideName(unit)));
     head.append(title);
     const setup=setupButton(unit);
     if(setup)head.append(setup);
@@ -117,8 +139,9 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     const summary=el("section","ship-assignment");
     summary.append(el("strong","","Campaign persistence"),el("span","ship-muted",group.length+(group.length===1?" appearance":" appearances")));
     if(group.some(r=>r.unit.managed))summary.append(el("p","","The campaign tracks the deployed hull automatically. A deployment slot can be filled by a different ship."));
+    if(trackingInfo(unit))summary.append(el("p","",trackingInfo(unit)));
     if(air)summary.append(el("p","ship-muted","These are mission placements. A squadron can have multiple aircraft. Each loss rule applies to the selected placement."));
-    if(group.some(r=>r.unit.dynamic&&!r.unit.managed))
+    if(group.some(r=>r.unit.dynamic&&!r.unit.managed&&!enemyShip(r.unit)&&!r.unit.formation))
       summary.append(el("p","ship-muted","Dynamic slots can draw a different unit each time. Their variables follow the slot."));
     if(group.some(r=>!r.unit.managed&&(locked||r.m.partial)))summary.append(el("p","ship-muted",locked?"Open a writable copy to change persistence.":"Missions with INI directives must be edited in source."));
     right.append(summary);
@@ -132,7 +155,7 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
       line.append(go,file);
       const loss=[...new Set(s.links.filter(l=>l.loss).map(l=>l.name))];
       const spawn=[...new Set(s.links.filter(l=>/^spawn /i.test(l.condition)).map(l=>l.name))];
-      const status=s.managed?"Automatic":loss.length?"Records loss · "+loss.join(", "):"No direct loss trigger";
+      const status=s.managed||s.theater?.persistent?"Automatic":loss.length?"Records loss · "+loss.join(", "):"No direct loss trigger";
       step.append(line,el("div","ship-muted",[labelFor(s),status,spawn.length?"Spawn condition · "+spawn.join(", "):""].filter(Boolean).join(" · ")));
       history.append(step);
     }
@@ -140,8 +163,9 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     traces(group.flatMap(r=>r.unit.links));
   }
   function unitActions(m:UnitMission,s:CampaignUnit) {
-    const link={title:writable(m,s)?s.links.some(l=>l.loss)?"Manage persistence…":"Make persistent…":"View persistence…",
-      run:()=>writable(m,s)?persist(m,s):openHistory(s),icon:"link",cls:"secondary ship-track",disabled:false};
+    const track=canTrack(m,s);
+    const link={title:track?trackLabel(s)+"…":"View persistence…",
+      run:()=>track?persist(m,s):openHistory(s),icon:"link",cls:"secondary ship-track",disabled:false};
     if(s.managed)return [link];
     return [
       {title:"Edit assignment…",run:()=>edit(false),icon:"edit",cls:"secondary",disabled:!writable(m,s)},link,
@@ -151,11 +175,11 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
   function inspect(m:UnitMission,unit:CampaignUnit) {
     right.replaceChildren();right.scrollTop=0;
     if(!unit) {
-      right.append(el("p","ship-empty",air?"Select an aircraft to inspect its flight and campaign variables.":"Select a ship to inspect its assignment and campaign variables."));return;
+      right.append(el("p","ship-empty",air?"Select an aircraft to inspect its flight and campaign variables.":ground?"Select a ground unit to inspect its assignment and campaign variables.":"Select a ship to inspect its assignment and campaign variables."));return;
     }
     const head=el("div","ship-heading"),title=el("div"),bar=el("div","ship-buttons");
     const heading=el("h2");heading.append(unitName(unit,unit.name));
-    title.append(heading,el("div","ship-code",hullName(unit)));
+    title.append(heading,el("div","ship-code",sideName(unit)+" · "+hullName(unit)));
     for(const action of unitActions(m,unit)) {
       const b=button(action.title,action.run,action.icon,action.cls);b.disabled=action.disabled;
       if(locked&&b.disabled)b.title="Open a writable copy of this campaign to make changes.";
@@ -183,6 +207,8 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
       assignment.append(el("strong","",unit.managed),el("span","ship-muted","Managed by the campaign"),
         el("p","",managedInfo(unit)));
       if(unit.links.length)assignment.append(el("p","ship-muted","The variables below refer to the deployment slot, regardless of which hull occupies it."));
+    } else if(unit.formation) {
+      assignment.append(el("strong","","Dynamic formation"),el("span","ship-muted",unit.roster));
     } else if(unit.dynamic) {
       const groups=slotPools(fleet,unit,unit.roster);
       const accepted=new Set(unit.allowed);
@@ -195,10 +221,11 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
       for(const h of matching)details.append(el("div","ship-candidate",h.label+" · "+h.id+(h.count?" · ×"+h.count:"")));
       if(!matching.length)details.append(el("p","ship-code",unit.allowed.join(" | ")||"No type filter"));
       assignment.append(details,el("p","ship-muted",(matching.length?matching.length+" roster matches. ":"")+
-        "The game chooses the unit. A loss flag follows the slot unless its identity is fixed."));
-    } else if(!unit.flight)assignment.append(el("strong","","Fixed ship"),el("span","ship-muted","Uses the authored hull and variant."));
+        (enemyShip(unit)?"":"The game chooses the unit. A loss flag follows the slot unless its identity is fixed.")));
+    } else if(!unit.flight)assignment.append(el("strong","",labelFor(unit)),el("span","ship-muted",unit.theater?"":ground?"Uses the authored type and variant.":"Uses the authored hull and variant."));
+    if(trackingInfo(unit))assignment.append(el("p","",trackingInfo(unit)));
     right.append(assignment);
-    if(!unit.links.length&&!unit.managed)right.append(el("p","ship-empty","No linked loss triggers or variable spawn conditions."));
+    if(!unit.links.length&&!unit.managed&&!enemyShip(unit))right.append(el("p","ship-empty","No linked loss triggers or variable spawn conditions."));
     traces(unit.links,m,unit);
   }
   function traces(links:CampaignUnit["links"],m?:UnitMission,unit?:CampaignUnit) {
@@ -252,17 +279,26 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     }
     if(keys.length)right.append(el("p","ship-muted","Entries are ordered by campaign number. Branches and other conditions can change what spawns."));
   }
-  function reveal() {active?.scrollIntoView({block:"nearest"});}
+  // Build hidden subtab rows only when the user opens the subtab.
+  let deferred=false;
+  function reveal() {
+    if(root.hidden)return;
+    if(deferred)render();
+    active?.scrollIntoView({block:"nearest"});
+  }
   function render(keepInspector=false) {
+    deferred=root.hidden;
+    if(deferred)return;
     context.close();
     const terms=search.value.toLowerCase().trim().split(/\s+/),id=Number(scope.value);
     const rows=fleet.missions.filter(m=>!id||m.id===id).flatMap(m=>units(m).filter(s=>{
       const f=filter.value;
       if(f==="persistent"&&!tracked(s)||f==="linked"&&!s.links.length)return false;
       if(f==="managed"&&!s.managed||f==="anchors"&&s.managed!=="Deployment anchor")return false;
-      if(f==="fixed"&&(s.dynamic||s.managed)||f==="dynamic"&&(!s.dynamic||s.managed))return false;
+      if(f==="theater"&&!s.theater?.persistent||f==="reusable"&&s.theater?.persistent!==false||f==="formation"&&!s.formation)return false;
+      if(f==="fixed"&&(s.dynamic||s.managed||s.theater)||f==="dynamic"&&(!s.dynamic||s.managed))return false;
       if(f==="base"&&!s.flight?.base||(f==="Aircraft"||f==="Helicopter")&&f!==s.kind)return false;
-      const haystack=[s.name,s.section,s.hull.id,name(m.id),s.roster,labelFor(s),s.flight?.base,s.flight?.home,s.flight?.loadout,
+      const haystack=[s.name,s.section,s.hull.id,name(m.id),s.roster,sideName(s),s.theater?.pool,s.formation,s.zone,labelFor(s),s.flight?.base,s.flight?.home,s.flight?.loadout,
         s.flight?.details.subtitle,...s.links.map(l=>l.name)].join(" ").toLowerCase();
       return terms.every(t=>haystack.includes(t));
     }).map(unit=>({m,unit})));
@@ -277,7 +313,7 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     }
     const ordered=[...groups.values()];
     if(byUnit) {
-      ordered.sort(([a],[b])=>natural.compare(a.unit.name,b.unit.name)||natural.compare(a.unit.hull.id,b.unit.hull.id));
+      ordered.sort(([a],[b])=>natural.compare(sideKey(a.unit),sideKey(b.unit))||natural.compare(a.unit.name,b.unit.name)||natural.compare(a.unit.hull.id,b.unit.hull.id));
       for(const group of ordered)group.sort((a,b)=>a.m.id-b.m.id||a.unit.line-b.unit.line);
     }
     if(overview&&!rows.some(r=>keyFor(r.unit)===overview))overview=undefined;
@@ -286,12 +322,20 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     count.textContent=rows.length+(rows.length===1?" appearance":" appearances");
     add.disabled=locked||!fleet.missions.some(m=>!m.partial&&units(m).some(s=>!s.managed&&destinations(m,s).some(t=>!id||id===t.id)));
     add.title=locked?"Open a writable campaign copy to import units.":add.disabled?"An earlier mission with eligible units is required.":"Import from an earlier mission";
-    if(!chosen)list.append(el("p","ship-empty",fleet.missions.length?air?"No aircraft match these filters.":"No ships match these filters.":"No missions available."));
+    if(!chosen)list.append(el("p","ship-empty",fleet.missions.length?air?"No aircraft match these filters.":ground?"No ground units match these filters.":"No ships match these filters.":"No missions available."));
+    list.classList.toggle("by-unit",byUnit);
+    let lastSide="";
     for(const group of ordered) {
       const {unit:first,m:entry}=group[0];
+      if(byUnit&&lastSide!==sideKey(first)) {
+        lastSide=sideKey(first);
+        const heading=el("h3","ship-side",sideName(first));
+        heading.dataset.side=first.role;heading.title=first.side;
+        list.append(heading);
+      }
       const heading=el("div","ship-group");
       const [type,variant]=first.hull.id.split(",");
-      const unitTitle=[first.name,(air||first.name===type)&&variant,group.every(r=>!r.unit.managed&&r.unit.dynamic)&&"Dynamic slot"].filter(Boolean).join(" · ");
+      const unitTitle=[first.name,(air||first.name===type)&&variant,first.formation?"Dynamic formation":first.dynamic&&"Dynamic slot"].filter(Boolean).join(" · ");
       const title=byUnit?unitTitle:name(entry.id);
       heading.title=byUnit?first.name+" · "+hullName(first):title;
       if(byUnit) {
@@ -312,7 +356,7 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
           b.focus({preventScroll:true});b.click();
           context.show(e,s.name+" · #"+m.id,[
             ...unitActions(m,s),
-            ...(writable(m,s)?[{title:"View all persistence",run:()=>openHistory(s)}]:[]),
+            ...(canTrack(m,s)?[{title:"View all persistence",run:()=>openHistory(s)}]:[]),
             {title:"Open mission on graph",run:()=>actions.jump(m.id)},
             {title:"Go to definition",run:()=>actions.open(s.index,true),disabled:s.index===undefined},
             {title:"Show all appearances",run:()=>focusUnit(m,s,s.name)}
@@ -323,10 +367,14 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
         if(!overview&&row===chosen)active=b;
         const label=el("span"),detail=[s.section,labelFor(s),s.flight?.loadout].filter(Boolean).join(" · ");
         label.append(el("strong","",byUnit?name(m.id):s.name),el("small","",detail));
-        b.setAttribute("aria-label",[s.name,name(m.id),detail].join(", "));
-        b.title=[s.name+" · "+hullName(s),name(m.id),...s.links.map(l=>l.name)].join("\n");
-        b.append(icon(s.flight?"send":s.managed?"server-process":s.dynamic?"symbol-array":"symbol-object"),label);
-        if(s.links.length)b.append(icon("link"));
+        b.setAttribute("aria-label",[s.name,sideName(s),name(m.id),detail].join(", "));
+        b.title=[s.name+" · "+hullName(s),sideName(s),name(m.id),detail,...s.links.map(l=>l.name)].join("\n");
+        b.append(icon(s.flight?"send":ground?"location":s.managed?"server-process":s.dynamic?"symbol-array":"symbol-object"),label);
+        if(!byUnit) {
+          const badge=el("small","ship-side-badge",s.role==="Other"?s.side:s.role);
+          badge.title=sideName(s);badge.dataset.side=s.role;label.append(badge);
+        }
+        if(s.links.length||s.theater?.persistent)b.append(icon("link"));
         list.append(b);
       }
     }
@@ -347,7 +395,49 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
   search.onkeydown=e=>{if(e.key==="Enter")active?.focus();};
   list.append(el("p","ship-empty","Reading mission files…"));add.disabled=true;
 
+  function linkRoster(m:UnitMission,unit:CampaignUnit) {
+    const snapshot=revision,roster=fleet.enemyRoster,pools=enemyPoolOptions(fleet,unit);
+    if(!pools.length)return;
+    const close=()=>dialog.close(),bar=el("div","bar"),form=el("div","ship-form ship-roster"),foot=el("footer");
+    bar.append(el("h2","","Make "+unit.name+" persistent"),button("Close",close,"close"));
+    const to=el("select"),apply=button("Add to roster",save,"link","primary");
+    options(to,pools.map(p=>[p,p]));
+    if(pools.length>1){to.add(new Option("Choose the destination pool…",""),0);to.value="";}
+    const hull=rosterHull(unit);
+    const affected=fleet.missions.flatMap(n=>{
+      const matches=n.ships.filter(s=>enemyShip(s)&&!s.dynamic&&s.side.toLowerCase()===unit.side.toLowerCase()&&
+        rosterHull(s).toLowerCase()===hull.toLowerCase());
+      return matches.length?[{mission:n,count:matches.length}]:[];
+    });
+    form.append(el("strong","",sideName(unit)+" · "+hull),el("div","ship-code",roster.file));
+    if(unit.theater)form.append(el("div","","Move this variant out of "+unit.theater.pool+". Other variants stay in the reusable pool."));
+    const pool=label("Persistent pool",to),hint=el("div","ship-muted");
+    pool.classList.add("ship-roster-pool");
+    form.append(pool,hint,el("div","","The game tracks losses for this type and variant across the campaign. Only the roster file will change."));
+    const affectedList=el("details");
+    const count=affected.reduce((sum,r)=>sum+r.count,0);
+    affectedList.append(el("summary","",count+(count===1?" placement in ":" placements in ")+affected.length+(affected.length===1?" mission":" missions")));
+    if(affected.some(r=>r.count>1))form.append(el("div","warning","Several ships share this variant in one mission. A loss can suppress all of them in later missions."));
+    for(const r of affected)affectedList.append(el("div","ship-code",name(r.mission.id)+(r.count>1?" × "+r.count:"")));
+    affectedList.open=affected.length<=5;
+    form.append(affectedList,error);error.textContent="";
+    function refresh() {
+      apply.disabled=!to.value;
+      hint.textContent=to.value&&!roster.sections.includes(to.value)?"Creates ["+to.value+"] in the roster.":"";
+      hint.hidden=!hint.textContent;
+    }
+    function save() {
+      if(!to.value)return;
+      apply.disabled=true;error.textContent="";
+      actions.edit({mode:"roster",from:m.id,section:unit.section,pool:to.value},snapshot,tab);
+    }
+    to.onchange=refresh;refresh();
+    foot.append(button("Cancel",close),apply);
+    dialog.replaceChildren(bar,form,foot);dialog.showModal();dialog.scrollTop=0;
+  }
+
   function persist(m:UnitMission,unit:CampaignUnit) {
+    if(enemyShip(unit))return linkRoster(m,unit);
     const snapshot=revision,form=el("div","ship-form ship-persist"),bar=el("div","bar"),foot=el("footer");
     const close=()=>dialog.close(),apply=button("Make persistent",save,"","primary");
     bar.append(el("h2","","Make "+unit.name+" persistent"),button("Close",close,"close"));
@@ -382,7 +472,7 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     const rows=fleet.missions.filter(n=>n.id>m.id).flatMap(n=>{
       if(seen.has(n.file))return [];
       seen.add(n.file);
-      const choices=units(n).filter(s=>!s.managed&&s.kind===unit.kind);
+      const choices=units(n).filter(s=>!s.managed&&!enemyShip(s)&&s.kind===unit.kind);
       if(!choices.length)return [];
       const matches=choices.filter(same),match=matches.length===1?matches[0]:undefined;
       const auto=unique&&match&&!match.dynamic&&!match.spawnConflict&&!n.partial&&
@@ -448,7 +538,7 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     bar.append(el("h2","",importing?importLabel+" from a previous mission":"Edit "+noun+" assignment"),button("Close",close,"close"));
     const modeRow=label("Assignment",mode),rosterRow=label("Roster",roster),poolRow=label("Pool",pool);
     modeRow.classList.add("ship-mode");
-    const fixedRow=label(air?"Aircraft and squadron":"Hull and variant",fixed),flagRow=label("New loss variable",flag);
+    const fixedRow=label(air?"Aircraft and squadron":ground?"Unit and variant":"Hull and variant",fixed),flagRow=label("New loss variable",flag);
     fixedRow.classList.add("ship-fixed");
     const available=fleet.missions.filter(m=>!m.partial);
     const opts=(ms:UnitMission[])=>ms.map(m=>[String(m.id),name(m.id)] as [string,string]);
@@ -457,8 +547,9 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
     const origins=available.filter(m=>candidates(m).length);
     const initial=preferred?origins.at(-1)?.id:selected?.id;
     options(from,opts(origins),String(initial));
-    if(importing)form.append(label("From mission",from),label(air?"Aircraft or slot":"Ship or slot",placementSelect),label("Destination mission",to),label("Side",side),coords);
+    if(importing)form.append(label("From mission",from),label(air?"Aircraft or slot":ground?"Ground unit":"Ship or slot",placementSelect),label("Destination mission",to),label("Side",side),coords);
     else form.append(el("strong","",name(selected.id)+" · "+units(mission(selected.id)).find(s=>s.section===selected.section).name));
+    if(ground)modeRow.hidden=true;
     if(air&&importing)form.append(label("Altitude (ft)",altitude));
     form.append(modeRow,rosterRow,fixedRow,poolRow,choices);
     if(air)form.append(loadoutRow);
@@ -520,15 +611,16 @@ export function unitView(actions:Actions,tab:"ships"|"aircraft",byMission=false)
       const rosters=[...new Set(pools.map(p=>p.roster))];
       options(roster,rosters.map(r=>[r,r]),rosters.find(r=>r.toLowerCase()===unit.roster.toLowerCase()));
       const exact=groups().some(g=>g.hulls.length===unit.allowed.length&&g.hulls.every(h=>unit.allowed.includes(h.id)));
-      const modes:[string,string][]=[["fixed",air?"Fixed aircraft":"Fixed ship"]];
+      const modes:[string,string][]=[["fixed","Fixed "+noun]];
       if(pools.length)modes.push(["pool","Dynamic slot · whole pool"],["custom","Dynamic slot · choose "+choice+"s"]);
-      const canMatch=roster.value.toLowerCase()===unit.roster.toLowerCase()&&unit.allowed.length&&
+      const canMatch=!unit.formation&&roster.value.toLowerCase()===unit.roster.toLowerCase()&&unit.allowed.length&&
         unit.allowed.every(id=>groups().some(g=>g.hulls.some(h=>h.id===id)));
       if(unit.dynamic&&!canMatch)modes.push(["keep","Keep current dynamic slot"]);
       options(mode,modes,unit.dynamic?(canMatch?exact?"pool":"custom":"keep"):"fixed");
       const flags=[...new Set(unit.links.filter(l=>l.loss).map(l=>l.name))];
       const lossOptions:[string,string][]=flags.map(n=>[n,"Only if "+n+" is false"]);
-      lossOptions.push(["","Always spawn"],["+","Create loss trigger in source mission"]);
+      lossOptions.push(["",unit.theater?.persistent?"Campaign roster handles losses":"Always spawn"]);
+      if(!enemyShip(unit))lossOptions.push(["+","Create loss trigger in source mission"]);
       options(loss,lossOptions);flagRow.hidden=true;track.hidden=!loss.value;
       flag.value="M"+m.id+"_"+unit.section+"_Lost";
       destination();updatePools();

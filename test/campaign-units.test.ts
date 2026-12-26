@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {variableLinks,variableUses} from "../src/campaign-variables";
-import {campaignUnits,persistenceEdits,unitEdits,type PersistUnit,type UnitChange} from "../src/campaign-units";
+import {campaignUnits,persistenceEdits,rosterEdit,unitEdits,type PersistUnit,type UnitChange} from "../src/campaign-units";
 
 const campaign=parse(`[Campaign]
 Type=Linear
@@ -22,6 +22,8 @@ Taskforce2RosterFile=roster.ini`);
 const first=`[Language_en]
 Taskforce2Vessel1NameOverride=Swift
 [Mission]
+PlayerTaskforce=Taskforce2
+EnemyTaskforce=Taskforce1
 NumberOfTaskforce2Vessels=1
 NumberOfTriggers=1
 [Taskforce2Vessel1]
@@ -35,7 +37,7 @@ Condition_Loss_Type=UnitDestroyed
 Condition_Loss_Units=Taskforce2Vessel1
 ConditionsCompleted=NOT <Loss>
 Action_VariableSet=Success,True`;
-const second="[Mission]\r\nEnemyTaskforce=Taskforce2\r\nNumberOfTaskforce2Vessels=0 ; reserved\r\n";
+const second="[Mission]\r\nPlayerTaskforce=Taskforce2\r\nEnemyTaskforce=Taskforce1\r\nNumberOfTaskforce2Vessels=0 ; reserved\r\n";
 function load(one=first,two=second,three=second) {
   const files=new Map([["one.ini",parse(one)],["two.ini",parse(two)],["three.ini",parse(three)],
     ["roster.ini",parse("[SurfacePersistent_Escorts]\nescort=Variant1,Variant2\n[SubmarinesPersistent_SS]\nsub=Variant1")]]);
@@ -92,6 +94,43 @@ test("convert existing appearances in place, preserve spawn rules and avoid dupl
   docs.set("three.ini",blocked);
   assert.throws(()=>persistenceEdits(load(first,two,three),persist,docs),/changed/);
   assert.throws(()=>persistenceEdits(load(first,two,blocked),persist,docs),/OR spawn/);
+});
+
+test("OPFOR losses follow exact roster variants, independently of formations, other sides and ground units",()=>{
+  const mission=[
+    "[Mission]","PlayerTaskforce=Taskforce1","EnemyTaskforce=Taskforce2","[Relations]","Taskforce1,Taskforce3=Friendly",
+    "[Taskforce1Vessel1]","Type=escort","VariantReference=Variant1",
+    "[Taskforce2Vessel1]","Type=Escort","VariantReference=Variant1",
+    "[Taskforce2Vessel2]","Type=escort","VariantReference=Variant2",
+    "[Taskforce2Vessel3]","Type=escort","VariantReference=Variant3",
+    "[Taskforce2Vessel4]","Type=escort","VariantReference=Variant2","DynamicGenerationSlot=True","DynamicGenerationFormation=Raid","DynamicGenerationSpawnZone=Z1",
+    "[Taskforce2Submarine1]","Type=ss","[Taskforce2Vessel5]","Type=flagship",
+    "[Taskforce3Vessel1]","Type=escort","VariantReference=Variant1",
+    "[Taskforce2LandUnit1]","Type=base","VariantReference=Variant1"
+  ].join("\n");
+  const roster="[SurfacePersistent_Red]\nescort=Variant2|patrol ; role\n[SurfaceReusable_Red]\nescort=Variant1,Variant4|patrol\n[SurfaceMajorFlagships_Red]\nflagship=Default";
+  const scan=(body:string)=>{
+    const files=new Map([["one.ini",parse(mission)],["two.ini",parse(second)],["roster.ini",parse(body)]]);
+    return campaignUnits(campaign,files,[]);
+  };
+  const fleet=scan(roster),{ships,ground}=fleet.missions[0];
+  assert.deepEqual(ships.map(s=>s.theater?.persistent),[undefined,false,true,undefined,undefined,undefined,true,undefined]);
+  assert.equal(ships[4].formation,"Raid");
+  assert.equal(ships[4].zone,"Z1");
+  assert.equal(ships[7].role,"Friendly");
+  const action={mode:"roster" as const,from:1,section:"Taskforce2Vessel1",pool:"SurfacePersistent_Red"};
+  const updated=rosterEdit(fleet,action,mission,roster);
+  assert.equal(updated,roster.replace("Variant2|","Variant2,Variant1|").replace("Variant1,Variant4","Variant4"));
+  assert.equal(scan(updated).missions[0].ships[1].theater.persistent,true);
+  for(const index of [0,2,4,5,7])assert.throws(()=>rosterEdit(fleet,{...action,section:ships[index].section},mission,roster),/eligible/);
+  assert.throws(()=>rosterEdit(fleet,action,mission,roster+" "),/changed/);
+  assert.throws(()=>rosterEdit(fleet,{...action,pool:"Mission"},mission,roster),/eligible/);
+  assert.throws(()=>persistenceEdits(fleet,{...action,mode:"persist",loss:"Lost",createLoss:true,pin:false,later:[]},new Map()),/OPFOR/);
+  const sub=rosterEdit(fleet,{...action,section:ships[5].section,pool:"SubmarinesPersistent_Red"},mission,roster);
+  assert.match(sub,/\[SubmarinesPersistent_Red\]\nss=Default/);
+  const imported=unitEdits(fleet,{from:1,section:ground[0].section,to:2,mode:"fixed",point:{lat:3,lon:4}},mission,second);
+  assert.match(imported.target,/NumberOfTaskforce2LandUnits=1/);
+  assert.match(imported.target,/\[Taskforce2LandUnit1\]\r\nType=base/);
 });
 
 test("deployment anchors and generated player ships never acquire authored loss flags",()=>{
