@@ -366,6 +366,38 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 
 /* Campaign units */
 .campaign-tabs.unit-tabs{margin:0;padding:0 12px;gap:18px;min-height:34px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto}
+.unit-info{flex:1;min-height:0;display:grid;grid-template-columns:clamp(216px,22vw,290px) minmax(0,1fr)}
+.unit-info nav{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding-top:12px}
+.unit-info nav input{width:calc(100% - 24px);margin:0 12px 12px}
+.unit-info nav button{width:100%;border-radius:0;text-align:left;justify-content:flex-start;padding:6px 14px;white-space:normal}
+.unit-info nav button[aria-current=true]{background:var(--selection);color:var(--selected)}
+.unit-info article{position:relative;overflow:auto;padding:20px clamp(18px,3vw,48px) 40px;line-height:1.5;overflow-wrap:anywhere}
+.unit-info article>*{max-width:880px}
+.unit-info h2{font-size:1.55em;font-weight:500}
+.unit-info-settings{display:flex;flex-wrap:wrap;gap:4px 22px;color:var(--dim);padding:5px 0 10px}
+.unit-info-settings strong,.unit-info-settings code{color:var(--fg);font-weight:500;margin-left:4px}
+.unit-info-settings code.warning{color:var(--warn)}
+.unit-info section{padding:14px 0 4px}
+.unit-info h3{font-size:1.15em;font-weight:600;margin:0 0 2px}
+.unit-info dl{display:grid;grid-template-columns:23% 1fr;margin:0}
+.unit-info dt,.unit-info dd{margin:0;border-top:1px solid var(--line);padding:10px 0}
+.unit-info dt{font-weight:600;padding-right:18px}
+.unit-info code{display:inline;padding:0;font:12px var(--vscode-editor-font-family,Consolas,monospace)}
+.unit-info dd code{display:block;margin-top:4px;color:var(--dim)}
+@media(max-width:800px){
+  .unit-info dl{display:block}
+  .unit-info dt{padding-bottom:3px}
+  .unit-info dd{padding-top:0;border:0}
+}
+@media(max-width:620px){
+  .campaign-tabs.unit-tabs{gap:10px}
+  .unit-info{grid-template-columns:minmax(0,1fr);grid-template-rows:auto minmax(0,1fr)}
+  .unit-info nav{padding:8px 0 0;border-right:0;border-bottom:1px solid var(--line)}
+  .unit-info nav input{margin-bottom:6px}
+  .unit-info nav div{display:flex;overflow:auto}
+  .unit-info nav button{flex:none;white-space:nowrap;padding:5px 10px;width:auto}
+  .unit-info article{padding-top:12px}
+}
 .ship-side,.ship-side-badge{--side:var(--vscode-descriptionForeground,var(--dim))}
 [data-side="Player"]{--side:var(--vscode-charts-blue,#75beff)}
 [data-side="OPFOR"]{--side:var(--vscode-charts-orange,#e69564)}

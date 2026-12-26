@@ -62,7 +62,7 @@ export function unitView(actions:Actions,tab:UnitTab,byMission=false) {
   tools.append(scope,grouping,search,filter);left.append(tools,summary,list);root.append(left,right);
   const dialog=el("dialog","ship-dialog"),error=el("p","warning");
   error.setAttribute("role","alert");root.append(dialog);
-  let fleet:Fleet={missions:[],pools:[],loadouts:{}},nodes:MissionNode[]=[],revision=0,locked=true;
+  let fleet:Fleet={missions:[],pools:[],loadouts:{},taskForceMode:false},nodes:MissionNode[]=[],revision=0,locked=true;
   let selected:Selected,pending:number,active:HTMLButtonElement,awaiting:Selected;
   let uses=new Map<string,VariableRow[]>(),overview:string;
   const histories=new Map<string,Appearance[]>();
@@ -672,7 +672,7 @@ export function unitView(actions:Actions,tab:UnitTab,byMission=false) {
       dialog.close();awaiting=msg;
     },
     update(data:Fleet,report:VariableReport,entries:MissionNode[],next:number,readOnly:boolean) {
-      nodes=entries;revision=next;locked=readOnly;fleet=data??{missions:[],pools:[],loadouts:{}};
+      nodes=entries;revision=next;locked=readOnly;fleet=data??{missions:[],pools:[],loadouts:{},taskForceMode:false};
       histories.clear();
       lossNames.clear();
       for(const m of fleet.missions)for(const unit of units(m)) {
