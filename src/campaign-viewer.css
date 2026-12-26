@@ -41,11 +41,10 @@ main:active{cursor:grabbing}
 .tools{gap:0;padding-inline:5px;border-inline:1px solid var(--line)}
 .tools button{padding:3px}
 .tools button:nth-child(2){width:46px;font-variant-numeric:tabular-nums}
-.options{position:fixed;inset:auto;margin:0;padding:5px;color:var(--vscode-menu-foreground,var(--fg));background:var(--vscode-menu-background,var(--panel));border:1px solid var(--vscode-menu-border,var(--line));border-radius:4px;box-shadow:0 3px 12px var(--vscode-widget-shadow,#0006);min-width:194px;max-height:75vh}
-.options h2{padding:4px 8px 6px;font-size:12px;color:var(--dim)}
-.options label{margin:0;gap:9px;padding:5px 8px;cursor:pointer;border-radius:2px}
-.options label:hover,.options label:focus-within{background:var(--vscode-menu-selectionBackground,var(--selection));color:var(--vscode-menu-selectionForeground,var(--selected))}
-.tools button:last-child{padding-inline:6px;gap:4px}
+.node-details label{margin:0;gap:9px;padding:5px 14px;cursor:pointer}
+.node-details label:hover,.node-details label:focus-within{background:var(--hover)}
+.canvas .graph-add{position:absolute;top:12px;right:24px;gap:6px}
+.canvas:has(.graph-add:not([hidden])) main{top:49px}
 .mini{position:absolute;right:12px;bottom:12px;max-width:144px;max-height:200px;width:auto;height:auto;cursor:crosshair;touch-action:none;background:var(--bg);border:1px solid var(--line)}
 .window{stroke:var(--accent);fill:var(--accent);fill-opacity:.14;stroke-width:1;vector-effect:non-scaling-stroke}
 .dot{fill:var(--tone);opacity:.7}
@@ -117,16 +116,18 @@ main:active{cursor:grabbing}
 .note-fields .row{padding:0}
 .notes{white-space:pre-wrap;color:inherit}
 .description{padding:4px 0}
-.node:has(.plus) .meta{padding-right:20px}
-.node:has(.mission-rules) .meta{padding-right:44px}
-.plus.mission-rules:has(+.plus){right:26px}
-.plus{position:absolute;top:3px;right:4px;padding:2px;visibility:hidden}
+.node .meta{padding-right:20px}
+.node:has(.plus) .meta{padding-right:42px}
+.node-settings,.plus{position:absolute;top:4px;right:4px;padding:3px;line-height:1}
+.node-settings{color:var(--fg)}
+.plus{right:28px;visibility:hidden}
 .node:hover .plus,.node:focus-within .plus,.card[aria-pressed=true]~.plus{visibility:visible}
-.card[aria-pressed=true]~.plus,.card[aria-pressed=true] .problem-count{color:var(--selected)}
+.card[aria-pressed=true]~button,.card[aria-pressed=true] .problem-count{color:var(--selected)}
 aside{width:clamp(264px,23vw,326px);border-left:1px solid var(--line);background:var(--panel);color:var(--vscode-sideBar-foreground,var(--fg));overflow:auto}
 .bar{padding:0 12px;min-height:35px}
 .bar>:first-child{margin-right:auto}
-aside .bar{font:12px var(--vscode-editor-font-family,Consolas,monospace)}
+aside .bar{font:12px var(--vscode-editor-font-family,Consolas,monospace);padding:0 9px;gap:4px}
+aside .bar button{font:var(--vscode-font-size,13px) var(--vscode-font-family,"Segoe UI",sans-serif);flex:none;padding:3px}
 summary{border-top:1px solid var(--vscode-sideBarSectionHeader-border,var(--line));background:var(--vscode-sideBarSectionHeader-background,transparent);color:var(--vscode-sideBarSectionHeader-foreground,inherit);font-weight:600;font-size:11px;text-transform:uppercase;cursor:pointer;padding:5px 6px;list-style:none;display:flex;align-items:center;gap:4px}
 summary::before{font:16px codicon;content:"\eab6"}
 details[open]>summary::before{content:"\eab4"}
@@ -151,6 +152,36 @@ input[type=checkbox]{color-scheme:light dark;width:14px;height:14px;flex:none;ac
 dialog{max-height:94vh;padding:0;border:1px solid var(--vscode-widget-border,var(--line));border-radius:5px;color:var(--vscode-quickInput-foreground,var(--fg));background:var(--vscode-quickInput-background,#252526);box-shadow:0 6px 28px var(--vscode-widget-shadow,#0007);width:min(465px,94vw)}
 dialog::backdrop{background:#0004}
 
+dialog.mission-editor{width:100%;height:100%;max-width:none;max-height:none;margin:0;border:0;border-radius:0;overflow:hidden}
+.mission-editor form{display:grid;grid-template-rows:auto minmax(0,1fr) auto;height:100%}
+.mission-editor .story-body{display:grid;grid-template-columns:clamp(330px,32vw,510px) minmax(0,1fr);min-height:0}
+.mission-editor .entry-fields,.mission-editor .mission-options .fields{overflow:auto;min-height:0;align-content:start}
+.mission-editor .entry-fields{background:var(--panel);border-right:1px solid var(--line);grid-auto-rows:max-content}
+.mission-editor .entry-fields>.check{min-height:20px}
+.mission-editor .entry-fields>label,.mission-editor #path,.mission-editor #path .row{min-width:0;overflow-wrap:anywhere}
+.mission-editor .mission-options{display:grid;grid-template-rows:auto minmax(0,1fr);min-height:0}
+.mission-editor #new-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mission-editor .mission-options .fields{grid-template-columns:repeat(2,minmax(0,1fr));gap:12px 20px;padding:16px 22px 24px}
+.mission-editor .mission-options h3{font-size:1.05em;padding-top:12px}
+.mission-editor .mission-options h3:first-child{padding-top:0}
+.mission-editor .mission-options .bar{padding-inline:22px}
+.mission-editor .mission-options .bar input{flex-basis:50%;max-width:320px}
+.mission-editor .mission-options .threat select{max-width:150px}
+dialog footer .warning{margin-right:auto;overflow-wrap:anywhere}
+dialog footer .warning:empty{display:none}
+@media(min-width:1370px){
+  .mission-editor .mission-options .fields{grid-template-columns:repeat(4,minmax(0,1fr))}
+}
+@media(max-width:835px){
+  .mission-editor .story-body{display:block;overflow:auto}
+  .mission-editor .entry-fields{border-right:0;border-bottom:1px solid var(--line)}
+  .mission-editor .entry-fields,.mission-editor .mission-options .fields{overflow:visible}
+}
+@media(max-width:540px){
+  .mission-editor .mission-options .fields{grid-template-columns:minmax(0,1fr);padding-inline:16px}
+  .mission-editor .mission-options .bar{padding-inline:16px}
+  .mission-editor #number{display:none}
+}
 dialog.templated{width:min(1140px,95vw)}
 .templated .story-body{display:grid;grid-template-columns:minmax(320px,39%) minmax(0,1fr)}
 #story-preview{align-self:start;position:sticky;top:0;padding:14px 12px;display:grid;gap:14px;background:var(--panel);border-left:1px solid var(--line)}
@@ -188,7 +219,6 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 @media(max-width:890px){
   header .stats,header>i.codicon{display:none}
   header{gap:4px}
-  .tools button:last-child{font-size:0;gap:0;padding:3px}
 }
 @media(max-width:720px){
   .mini,aside:not(.open){display:none}
@@ -416,7 +446,7 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 dialog.campaign-config{width:min(640px,96vw)}
 .campaign-config .bar{position:sticky;top:0;z-index:1;background:var(--vscode-quickInput-background,#252526)}
 .campaign-config .bar input{flex:0 0 36%;max-width:215px}
-.campaign-config .fields:has(>[hidden]):not(:has(>:not([hidden])))::before{content:"No matching settings.";color:var(--dim)}
+.campaign-config .fields:has(>[hidden]):not(:has(>:not([hidden])))::before{grid-column:1/-1;content:"No matching settings.";color:var(--dim)}
 .campaign-config .fields{grid-template-columns:repeat(auto-fit,minmax(min(100%,240px),1fr));align-items:start}
 .campaign-config .fields label{overflow-wrap:anywhere;min-width:0}
 .campaign-config .fields h3,.campaign-config .wide{grid-column:1/-1}

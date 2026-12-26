@@ -1,4 +1,4 @@
-import type {CampaignGraph} from "./campaign-graph";
+import type {CampaignGraph,MissionNode} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 import {configForm} from "./campaign-config-view";
 import type {ConfigAction,ConfigGroup} from "./campaign-config";
@@ -10,14 +10,10 @@ function element<K extends keyof HTMLElementTagNameMap>(tag:K,text="",cls="") {
   return item;
 }
 
-export function settingsView(edit:(action:SettingsAction|ConfigAction)=>void,guide:()=>void,battle:()=>void) {
+export function settingsView(edit:(action:SettingsAction|ConfigAction)=>void,guide:()=>void,battle:()=>void,openEntry:(n:MissionNode)=>void) {
   const form=configForm(edit);
   let groups:ConfigGroup[]=[],chosen="Task forces";
   const mission=(id:number)=>groups.find(g=>g.section.toLowerCase()==="mission"+id);
-  function openMission(id:number,title:string,locked:boolean) {
-    const group=mission(id);
-    if(group)form.open({...group,title:"#"+id+" "+title},locked);
-  }
   const root=element("div","","campaign-settings"),panel=element("div"),fields=element("fieldset");
   const heading=element("div","","settings-heading"),help=element("button","Unit persistence guide");
   help.onclick=guide;
@@ -138,7 +134,7 @@ export function settingsView(edit:(action:SettingsAction|ConfigAction)=>void,gui
       const label=row.insertCell();
       if(mission(n.id)) {
         const button=element("button",title);
-        button.title="Edit mission rules";button.onclick=()=>openMission(n.id,n.name,locked);
+        button.title=locked?"View mission":"Edit mission";button.onclick=()=>openEntry(n);
         label.append(button);
       } else label.append(title);
       if(n.force.zones)label.append(element("small","Deployment zones"));
@@ -168,5 +164,5 @@ export function settingsView(edit:(action:SettingsAction|ConfigAction)=>void,gui
     groups=data??[];
     form.result(error);
   }
-  return {root,search,update,config,openMission,dialog:form.dialog};
+  return {root,search,update,config,mission,dialog:form.dialog};
 }
