@@ -1,5 +1,6 @@
 import {TerrainReader} from "./scenario-dem";
 import {campaignProblems} from "./campaign-problems";
+import {campaignShips} from "./campaign-ships";
 import {variableUses,type VariableFile} from "./campaign-variables";
 import type {CampaignRequest} from "./campaign-events";
 import {campaignEventFiles,campaignPreviews,unitInfo} from "./scenario-index";
@@ -145,7 +146,9 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],page
   const problems=campaign&&!cancelled()&&(!file||!indexes.excludes(file.full))?
     await campaignProblems(campaign,uri,checked,async f=>loaded.get(f.uri)??materials.readIni(f),
       (doc,src)=>diagnostics(doc,checked,src,missing,index,options.exportPrecision),cancelled):[];
-  return {missions,variableFiles,problems,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
+  const fleet=campaign&&!cancelled()?campaignShips(campaign,
+    new Map(variableFiles.map(f=>[f.file,loaded.get(f.uri)])),variableFiles,unitInfo(index)):undefined;
+  return {missions,variableFiles,problems,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
 });
 let terrain:TerrainReader;
 connection.onRequest("seapower/scenarioTerrain",async grid=>{

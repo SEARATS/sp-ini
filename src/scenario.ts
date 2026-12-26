@@ -128,7 +128,8 @@ export function editScenario(text:string,changes:Change[]) {
     const normalized=section.toLowerCase();
     if (!section.trim() || !key.trim() || /[\[\]\r\n;#=]|\/\//.test(section+key) ||
         (value!==null && (typeof value!=="string" || /[\r\n]/.test(value))) ||
-        (rename && (!oldKey.test(key) && !/^geoposition$/i.test(key) || rename!=="GeoPosition")))
+        (rename && !((oldKey.test(key)||/^geoposition$/i.test(key))&&rename==="GeoPosition") &&
+          !(/^spawnbyvariableor$/i.test(key)&&rename==="SpawnByVariableAND"&&get(find(doc,section),rename)===undefined)))
       throw Error("Invalid section, key or value.");
     const id=normalized+"\n"+key.toLowerCase();
     const matches=doc.sections.filter(s=>s.name.toLowerCase()===normalized);

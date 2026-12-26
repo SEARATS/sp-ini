@@ -73,20 +73,22 @@ function apply(vars:Values,{op,name,value}:Change,repeatable:boolean) {
 
 // Only mandatory conditions constrain a path. Timing, combat and unsupported
 // expressions are nondeterministic. Never require an optional OR operand.
+export function requiredConditions(s:IniSection) {
+  const raw=get(s,"conditionscompleted")?.toLowerCase().trim();
+  if(!raw||!/^<[^<>]+>(?:\s*and\s*<[^<>]+>)*$/.test(raw))return [];
+  return Array.from(raw.matchAll(/<([^<>]+)>/g),m=>"condition_"+m[1]+"_");
+}
+
 function guards(s:IniSection) {
   const checks:Test[]=[],requires:string[]=[];
-  const raw=get(s,"conditionscompleted")?.toLowerCase().trim();
-  if(raw&&/^<[^<>]+>(?:\s*and\s*<[^<>]+>)*$/.test(raw)) {
-    for(const [,name] of raw.matchAll(/<([^<>]+)>/g)) {
-      const prefix="condition_"+name+"_";
-      const type=get(s,prefix+"type")?.toLowerCase();
-      if(type==="variablecheck"&&get(s,prefix+"variable"))
-        checks.push({name:get(s,prefix+"variable").toLowerCase(),op:get(s,prefix+"checktype")?.toLowerCase()??"istrue",
-          arg:get(s,prefix+"compareto")?.toLowerCase()});
-      if(type==="triggercompleted") {
-        const refs=names(get(s,prefix+"triggers"));
-        if(refs.length===1)requires.push(refs[0]);
-      }
+  for(const prefix of requiredConditions(s)) {
+    const type=get(s,prefix+"type")?.toLowerCase();
+    if(type==="variablecheck"&&get(s,prefix+"variable"))
+      checks.push({name:get(s,prefix+"variable").toLowerCase(),op:get(s,prefix+"checktype")?.toLowerCase()??"istrue",
+        arg:get(s,prefix+"compareto")?.toLowerCase()});
+    if(type==="triggercompleted") {
+      const refs=names(get(s,prefix+"triggers"));
+      if(refs.length===1)requires.push(refs[0]);
     }
   }
   return {checks,requires};

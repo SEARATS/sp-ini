@@ -1,4 +1,5 @@
 import "./campaign-viewer.css";
+import {unitView} from "./campaign-ship-view";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
 import {entryHover,entryCard} from "./campaign-preview";
@@ -9,7 +10,8 @@ import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
 import {campaignOptions} from "./campaign-fields";
 
-type State={variables?:boolean;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type View="graph"|"variables"|"ships"|"aircraft";
+type State={view?:View;shipsByMission?:boolean;aircraftByMission?:boolean;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -113,10 +115,19 @@ const add=button("New entry","add",()=>create());
 const mapButton=button("Toggle minimap","map",()=>{showMap=!showMap;size();},true);
 const source=button("Open campaign.ini","go-to-file",()=>send("source"),true);
 search.type="search";search.placeholder="Find a mission or event";search.setAttribute("aria-label",search.placeholder);
-let variableRevision=0,showVariables=false;
+let variableRevision=0,view:View="graph";
+const unitActions:Parameters<typeof unitView>[0]={
+  open:(index,unit)=>api.postMessage({type:unit?"problemSource":"variableSource",index,revision:variableRevision,version}),
+  jump:id=>{changeView("graph");select(id,true);},
+  variable:name=>{changeView("variables");variables.focus(name);},
+  edit:(change,revision)=>api.postMessage({type:"shipEdit",change,revision,version}),
+  regroup:remember
+};
+const ships=unitView(unitActions,"ships",saved?.shipsByMission);
+const aircraft=unitView(unitActions,"aircraft",saved?.aircraftByMission);
 const variables=variableView(
   row=>api.postMessage({type:"variableSource",index:row.index,revision:variableRevision,version}),
-  id=>{changeView(false);select(id,true);},
+  id=>{changeView("graph");select(id,true);},
   (change,revision)=>api.postMessage({type:"variableEdit",change,revision,version})
 );
 type Finding={
@@ -192,21 +203,29 @@ function updateProblems(items:Finding[]) {
   listProblems();
 }
 
-const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView(false));
-const varsTab=button("Variables","symbol-variable",()=>changeView(true)),total=el("span","var-count");
-varsTab.append(total);tabs.append(graphTab,varsTab);
+const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView("graph"));
+const varsTab=button("Variables","symbol-variable",()=>changeView("variables")),total=el("span","var-count");
+const shipsTab=button("Ships","symbol-namespace",()=>changeView("ships"));
+const airTab=button("Aircraft","send",()=>changeView("aircraft"));
+varsTab.append(total);tabs.append(graphTab,varsTab,shipsTab,airTab);
 header.append(title,stats,tabs,search,tools,add,variables.addButton,source);
-function changeView(enabled:boolean) {
+function changeView(next:View) {
   hover.hide();
-  showVariables=enabled;
-  variables.root.hidden=!enabled;area.hidden=search.hidden=tools.hidden=enabled;
-  add.hidden=enabled||locked;
-  variables.addButton.hidden=!enabled;
-  header.classList.toggle("variables-active",enabled);
-  graphTab.setAttribute("aria-pressed",String(!enabled));
-  varsTab.setAttribute("aria-pressed",String(enabled));
-  if(!enabled)size();
-  else variables.reveal();
+  view=next;
+  variables.root.hidden=view!=="variables";ships.root.hidden=view!=="ships";aircraft.root.hidden=view!=="aircraft";
+  area.hidden=search.hidden=tools.hidden=view!=="graph";
+  add.hidden=view!=="graph"||locked;
+  variables.addButton.hidden=view!=="variables";
+  header.classList.toggle("variables-active",view!=="graph");
+  header.classList.toggle("ships-active",view==="ships"||view==="aircraft");
+  graphTab.setAttribute("aria-pressed",String(view==="graph"));
+  varsTab.setAttribute("aria-pressed",String(view==="variables"));
+  shipsTab.setAttribute("aria-pressed",String(view==="ships"));
+  airTab.setAttribute("aria-pressed",String(view==="aircraft"));
+  if(view==="graph")size();
+  else if(view==="variables")variables.reveal();
+  else if(view==="aircraft")aircraft.reveal();
+  else ships.reveal();
   remember();
 }
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
@@ -215,8 +234,8 @@ tools.append(showProblems,button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),
   button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
 sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
-variables.root.hidden=true;
-document.body.append(header,notice,area,variables.root,menu);
+variables.root.hidden=ships.root.hidden=aircraft.root.hidden=true;
+document.body.append(header,notice,area,variables.root,ships.root,aircraft.root,menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -232,7 +251,7 @@ function checkValues() {
   return keys;
 }
 function remember() {
-  api.setState({variables:showVariables,map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({view,shipsByMission:ships.byMission,aircraftByMission:aircraft.byMission,map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -241,7 +260,7 @@ function edit(action:GraphAction) {
   if (!locked) send("edit",selected,action);
 }
 function overview() {
-  if (!plan || showVariables) return;
+  if (!plan || view!=="graph") return;
   box.setAttribute("x",String((stage.scrollLeft-sheet.offsetLeft)/zoom));
   box.setAttribute("y",String((stage.scrollTop-sheet.offsetTop)/zoom));
   box.setAttribute("width",String(stage.clientWidth/zoom));
@@ -401,8 +420,13 @@ function inspect() {
     outcome.onchange=()=>edit({kind:"RequiredResult",id:n.id,value:outcome.value});
     caption.append(outcome);props.append(caption);
   }
-  const refs=button("Variables in this entry","symbol-variable",()=>{changeView(true);variables.filter(n.id);});
+  const refs=button("Variables in this entry","symbol-variable",()=>{changeView("variables");variables.filter(n.id);});
   refs.className="var-entry";props.append(refs);
+  if(n.type==="Mission") {
+    const fleet=button("Ships in this mission","symbol-namespace",()=>{changeView("ships");ships.filter(n.id);});
+    const flights=button("Aircraft in this mission","send",()=>{changeView("aircraft");aircraft.filter(n.id);});
+    fleet.className=flights.className="var-entry";props.append(fleet,flights);
+  }
   noteEditor(n);
   const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
   if (!n.required.length) before.append(el("p","","None"));
@@ -511,8 +535,11 @@ search.onkeydown=e=>{
   if (results.length) select(results[(results.findIndex(n=>n.id===selected)+1)%results.length].id,true);
 };
 document.addEventListener("keydown",e=>{
-  if(showVariables) {
-    if((e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();variables.search.focus();variables.search.select();}
+  if(view!=="graph") {
+    if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
+      const input=view==="ships"?ships.search:view==="aircraft"?aircraft.search:variables.search;
+      e.preventDefault();input.focus();input.select();
+    }
     return;
   }
   if (!dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
@@ -544,10 +571,12 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  if(msg.type==="shipResult"){ships.result(msg);return;}
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
     updateProblems(msg.problems??[]);
+    for(const tab of [ships,aircraft])tab.update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
     total.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
     return;
   }
@@ -575,7 +604,7 @@ window.addEventListener("message",e=>{
   }
   title.textContent=graph.title;title.title=graph.title;
   stats.textContent=locked ? "Read-only" : graph.entries.length+" entries";
-  add.hidden=locked||showVariables;add.disabled=!graph.canAppend;
+  add.hidden=locked||view!=="graph";add.disabled=!graph.canAppend;
   add.title=graph.canAppend ? "New entry" : "Check NumberOfMissions and numbering first";
   notice.textContent=(dialog.open ? "" : msg.error) || graph.notice || (!graph.entries.length ? "No entries yet." : "");
   draw();inspect();highlight();
@@ -589,6 +618,6 @@ window.addEventListener("message",e=>{
     stage.scrollBy((next.x-prior.x)*zoom,(next.y-prior.y)*zoom);
   }
   overview();
-  if(first)changeView(saved?.variables??false);
+  if(first)changeView(saved?.view??"graph");
 });
 api.postMessage({type:"ready"});
