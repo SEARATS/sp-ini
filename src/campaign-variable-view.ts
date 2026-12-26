@@ -526,6 +526,10 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
     body.querySelector('[aria-selected="true"],.var-ancestor[aria-expanded="false"]')?.scrollIntoView({block:"nearest"});
   }
   return {root,search,reveal,result,addButton,
+    focus(name:string) {
+      pendingEntry=undefined;scope.value="";usage.selectedIndex=0;search.value="";selected=name;
+      render(false,true);reveal();
+    },
     filter(entry?:number) {
       pendingEntry=entry;
       search.value="";usage.selectedIndex=0;scope.value=String(entry??"");

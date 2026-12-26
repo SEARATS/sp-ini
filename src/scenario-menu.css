@@ -1,0 +1,4 @@
+.scenario-menu{position:fixed;z-index:1200;min-width:202px;max-width:min(340px,95vw);max-height:95vh;overflow:auto;padding:4px;background:var(--vscode-menu-background,#252526);color:var(--vscode-menu-foreground,#ddd);border:1px solid var(--vscode-menu-border,var(--line));border-radius:5px;box-shadow:0 3px 12px var(--vscode-widget-shadow,#0006)}
+.scenario-menu>div{padding:5px 8px 7px;margin-bottom:3px;font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--subtle,var(--dim));border-bottom:1px solid var(--line)}
+.scenario-menu button{display:flex;width:100%;justify-content:space-between;text-align:left;gap:15px}
+.scenario-menu button:enabled:is(:focus,:hover){outline:none;background:var(--vscode-menu-selectionBackground,#04395e);color:var(--vscode-menu-selectionForeground,#fff)}
