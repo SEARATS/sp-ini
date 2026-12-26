@@ -125,6 +125,18 @@ canvas.picking{cursor:crosshair}
 .unit-checks>.action-conditions+.action-conditions{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .unit-checks .variable-checks{font-size:12px}
 .unit-checks .check-tools{gap:4px}
+.trigger-heading,.trigger-mode{display:flex;align-items:center;gap:8px}
+.trigger-heading{justify-content:space-between;padding-block:9px}
+.trigger-mode{font-size:12px;font-weight:400;letter-spacing:normal;text-transform:none;white-space:nowrap;cursor:pointer}
+.trigger-mode input[type=checkbox]{appearance:none;flex:none;margin:0;padding:2px;width:30px;height:17px;border-radius:10px;cursor:pointer;background:var(--vscode-input-background,#313131);border:1px solid var(--vscode-contrastBorder,var(--subtle))}
+.trigger-mode input::before{display:block;content:"";width:11px;height:11px;border-radius:50%;background:var(--vscode-foreground,#ccc)}
+.trigger-mode input:checked{background:var(--vscode-button-background,#0078d4);border-color:var(--vscode-contrastBorder,transparent)}
+.trigger-mode input:checked::before{transform:translateX(13px);background:var(--vscode-button-foreground,#fff)}
+.trigger-mode input:focus-visible{outline-offset:2px}
+.trigger-text{flex:1;display:flex;min-height:0;padding:8px}
+.trigger-source{flex:1;min-height:0;resize:none;padding:7px;tab-size:2;font:var(--vscode-editor-font-size,13px)/1.55 var(--vscode-editor-font-family,monospace);background:var(--vscode-editor-background,#1f1f1f);color:var(--vscode-editor-foreground,inherit)}
+.trigger .list-toggle{display:none}
+.trigger>.trigger-add{border-top:1px solid var(--line);padding-top:6px}
 .trigger .trigger-definition>summary{font-size:13px;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
 .trigger-definition summary small{color:var(--subtle);margin:1px 0 0 6px}
 .trigger .trigger-definition{margin-top:0}
@@ -135,8 +147,7 @@ canvas.picking{cursor:crosshair}
 .trigger .trigger-add{margin-top:4px}
 .trigger .trigger-field .list-body{margin-top:4px}
 .trigger .trigger-field .row{margin-bottom:4px}
-.trigger .trigger-field .row .list-toggle{margin-left:0}
-.trigger summary>.list-toggle,.trigger summary>.remove-expression{float:right;margin:-3px 0 0 5px;padding:2px;text-transform:none;letter-spacing:0}
+.trigger summary>.remove-expression{float:right;margin:-3px 0 0 5px;padding:2px;text-transform:none;letter-spacing:0}
 .trigger summary>.remove-expression{color:var(--subtle)}
 .trigger summary>.remove-expression:hover,.trigger :is(.logic-row,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
 .trigger .logic-row,.trigger .trigger-types{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}

@@ -8,14 +8,16 @@ import {parse} from "./ini";
 import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
+import {replaceTrigger} from "./trigger-text";
 import {conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
 
 const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
-async function apply(doc:vscode.TextDocument,version:number,changes:Change[],remove?:string) {
+async function apply(doc:vscode.TextDocument,version:number,changes:Change[]|{trigger:string;source:string},remove?:string) {
   if(await campaignReadOnly(doc)) throw Error("This scenario is read-only. Make a local copy to edit it.");
   if(doc.version!==version || doc.isClosed) throw Error("Scenario changed. Review the latest version and retry.");
-  const text=doc.getText(),next=remove?removeUnit(text,remove):editScenario(text,changes);
+  const text=doc.getText(),next=remove?removeUnit(text,remove):
+    Array.isArray(changes)?editScenario(text,changes):replaceTrigger(text,changes.trigger,changes.source);
   if(next===text) return;
   const edit=new vscode.WorkspaceEdit();
   let start=0,end=text.length,last=next.length;

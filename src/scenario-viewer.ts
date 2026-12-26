@@ -1,7 +1,8 @@
 import "./scenario-viewer.css";
 import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
-import {affectedUnits} from "./trigger-units";
+import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
+import {readTrigger,triggerSource,withTriggerEdits} from "./trigger-text";
 import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
@@ -187,20 +188,73 @@ function mode(action?:(p:Point)=>void,message="") {
 const drafts=new Map<string,string>();
 let positionDraft:{lat:string;lon:string;height:string}|undefined;
 let conflict:{text:string;locked:boolean;version:number}|undefined;
+let triggerTextMode=false,triggerDraft:string|undefined;
+const hasDraft=()=>drafts.size>0||!!positionDraft||triggerDraft!==undefined;
+
+function triggerMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
+  const original=triggerSource(doc,section);
+  heading.classList.add("trigger-heading");
+  const label=el("label",heading,"Text mode","trigger-mode");
+  const toggle=el("input",label);
+  toggle.type="checkbox";toggle.role="switch";toggle.checked=triggerTextMode;
+  toggle.ariaLabel="Text mode";
+  toggle.onchange=()=>{
+    try {
+      if(pending)throw Error("Wait for the current edit to finish.");
+      if(locked&&conflict)throw Error("Discard the conflicting draft first.");
+      if(toggle.checked) {
+        const source=withTriggerEdits(triggerDraft??original,drafts);
+        triggerDraft=source===original?undefined:source;
+        drafts.clear();
+      } else if(triggerDraft!==undefined)readTrigger(section.name,triggerDraft);
+      triggerTextMode=toggle.checked;
+      if(!conflict)notice.textContent="";
+      inspect(true);
+      panel.querySelector<HTMLElement>(triggerTextMode?".trigger-source":".trigger-mode input")?.focus({preventScroll:true});
+    } catch(e) {
+      toggle.checked=triggerTextMode;
+      notice.textContent=e.message;
+    }
+  };
+  if(!triggerTextMode)return;
+  box.classList.add("trigger-text");
+  const raw=el("textarea",box,"","trigger-source");
+  raw.ariaLabel=section.name+" INI";raw.spellcheck=false;raw.readOnly=locked;
+  raw.value=triggerDraft??original;
+  raw.oninput=()=>{
+    triggerDraft=raw.value===original?undefined:raw.value;
+    if(!conflict)notice.textContent="";
+    showPending();
+  };
+  raw.onkeydown=e=>{
+    if(!locked&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)) {
+      e.preventDefault();
+      panel.querySelector<HTMLButtonElement>(".pending .primary").click();
+    }
+  };
+}
 function unapplied() {
-  if(!drafts.size&&!positionDraft)return false;
+  if(!hasDraft())return false;
   main.classList.remove("no-inspector");
   notice.textContent="Apply or discard the pending changes in the inspector first.";
   return true;
 }
 function showPending() {
   const row=panel.querySelector<HTMLElement>(".pending");
-  row.hidden=!drafts.size&&!positionDraft;
+  row.hidden=!hasDraft();
   if(row.hidden) notice.textContent="";
 }
 function commit() {
   const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *, .trigger-add *)");
   if(invalid){invalid.reportValidity();return;}
+  if(triggerDraft!==undefined) {
+    if(locked||pending||conflict)return;
+    const source=withTriggerEdits(triggerDraft,drafts);
+    readTrigger(selected,source);
+    pending=true;mode();
+    api.postMessage({type:"edit",changes:{trigger:selected,source},focus:selected,version});
+    return;
+  }
   const changes=scenarioDraftChanges(find(doc,selected),drafts);
   if(positionDraft) {
     const {lat,lon,height}=positionDraft;
@@ -501,7 +555,7 @@ canvas.oncontextmenu=e=>{
 function primary() {
   const focused=document.activeElement;
   if(focused?.matches("input,textarea,select,[contenteditable=true]")||focused?.closest(".form,.scenario-menu")||
-    !window.getSelection()?.isCollapsed||pending||addPoint||drafts.size||positionDraft)return;
+    !window.getSelection()?.isCollapsed||pending||addPoint||hasDraft())return;
   const s=find(doc,selected);
   return s&&unitPattern.test(s.name)?s:undefined;
 }
@@ -645,7 +699,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
     // Normal map edits are immediate. A route edited as text remains part of
     // the same pending change when switching back to the waypoint controls.
     const set=(next:string)=>{
-      if(!drafts.size&&!positionDraft)return send([{section,key,value:next||null}]);
+      if(!hasDraft())return send([{section,key,value:next||null}]);
       change(next);render(next);
     };
     function render(raw:string) {
@@ -820,8 +874,13 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
     .filter(k=>get(s,k)===undefined);
   if(!options.length)return;
   const {body,footer}=tool(actions,"New action");
-  const key=select(body,options,"Action");
-  for(const option of key.options)option.text=actionTitle(option.value);
+  const key=select(body,[],"Action");
+  for(const name of actionGroups) {
+    const items=options.filter(k=>actionGroup(k)===name);
+    if(!items.length)continue;
+    const group=el("optgroup",key);group.label=name;
+    for(const k of items)group.append(new Option(actionTitle(k),k));
+  }
   const fields=el("div",body);
   let value:string;
   const refresh=()=>{
@@ -868,7 +927,9 @@ function missionSummary(box:HTMLElement) {
   },"debug-breakpoint");
 }
 function inspect(keep=false) {
-  const section=selected,s=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
+  const section=selected,original=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
+  const trigger=/^Trigger\d+$/i.test(section);
+  const s=trigger&&!triggerTextMode&&triggerDraft!==undefined?readTrigger(section,triggerDraft):original;
   const expanded=new Map(keep?[...panel.querySelectorAll<HTMLDetailsElement>(".trigger-definition")].map(d=>[d.dataset.prefix,d.open]):[]);
   if(editing&&(!s||!items.some(m=>m.unit&&m.section===s)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
@@ -877,13 +938,18 @@ function inspect(keep=false) {
   const heading=el("h3",panel,s.name);
   if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,heading);
   const pendingRow=el("div",panel,"","pending");
-  pendingRow.hidden=!drafts.size&&!positionDraft;
+  pendingRow.hidden=!hasDraft();
   const apply=button(pendingRow,"Apply changes",commit,"check");
   apply.className="primary";apply.disabled=locked||!!conflict;
-  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;notice.textContent="";
+  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;triggerDraft=undefined;notice.textContent="";
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
     else inspect(true);},"discard");
   const box=el("div",panel,"","scroll form");
+  if(trigger) {
+    triggerMode(heading,box,original);
+    if(triggerTextMode)return;
+    box.classList.add("trigger");
+  }
   const unit=unitPattern.test(section);
   if(/^Mission$/i.test(section))missionSummary(box);
   if(preview)(editing?viewport:box).append(preview);
@@ -923,12 +989,11 @@ function inspect(keep=false) {
     stage(k.name,value);showPending();
   },commit,i<2));
   const routes=routeFields(s);
-  for(const key of routes.values())routeForm(box,s,key,stage);
+  if(!trigger)for(const key of routes.values())routeForm(box,s,key,stage);
   const set=(key:string,value:string)=>send([{section,key,value}]);
   const details=el("details",box);details.open=true;
   const title=el("summary",details,"Properties");
   const data={doc,catalog:catalog.units,label:labelFor};
-  const trigger=/^Trigger\d+$/i.test(section);
   const definitions=trigger?s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5)):[];
   const groups=new Map<string,HTMLDetailsElement>();
   const groupFor=(id:string,name:string)=>{
@@ -943,6 +1008,14 @@ function inspect(keep=false) {
     groups.set(id,panel);
     return panel;
   };
+  function actionPanel(key:string) {
+    const group=actionGroup(key);
+    return groupFor(group,group);
+  }
+  if(trigger)for(const key of routes.values()) {
+    const parent=/^Action_/i.test(key)?actionPanel(key):box;
+    routeForm(parent,s,key,stage);
+  }
   // Keep the source keys as accessible names. Only the visible labels lose
   // the repeated Condition_<id>_ or Action_ prefix.
   function stage(key:string,value:string) {
@@ -961,7 +1034,7 @@ function inspect(keep=false) {
     const expression=trigger&&/^ConditionsCompleted$/i.test(k.name);
     const check=part&&/^VariableCheck$/i.test(current(part.prefix+"Type"))&&comparisonName(current(part.prefix+"CheckType")||"IsTrue");
     if(check&&/^(Variable|CheckType|CompareTo)$/i.test(part.field))return;
-    const parent=part?groupFor(part.prefix,part.name):action?groupFor("action","Actions"):
+    const parent=part?groupFor(part.prefix,part.name):action?actionPanel(k.name):
       expression?groupFor("expression","When"):details;
     const label=el("div",parent,"","property");
     if(unit&&/^(variantreference|squadronreference|loadoutvariant|homebase|recoverypoint)$/i.test(k.name)) {
@@ -1063,8 +1136,7 @@ function inspect(keep=false) {
       const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
       const label=renderField(source??{name:key,value:""});
       label.classList.add("affected-units");
-      const add=groups.get("action").querySelector(".trigger-add");
-      if(add)add.before(label);
+      actionPanel(key).querySelector("summary").after(label);
       affected={key,label,warning:el("small",label,"","check-warning")};
     }
     affected.warning.textContent=current(key)?.trim()?"":matching?"Choose an area condition.":required?"Select the units this action affects.":"";
@@ -1075,7 +1147,6 @@ function inspect(keep=false) {
   }
   if(trigger) {
     refreshAffectedUnits();
-    box.classList.add("trigger");
     const named=get(s,"Condition_Type")===undefined;
     if(!locked&&named&&definitions.length&&get(s,"ConditionsCompleted")===undefined)
       renderField({name:"ConditionsCompleted",value:""});
@@ -1085,10 +1156,12 @@ function inspect(keep=false) {
       for(const panel of groups.values())if(panel.dataset.prefix)conditions.append(panel);
     }
     const when=groups.get("expression");
-    const actions=groups.get("action")??(!locked?groupFor("action","Actions"):undefined);
     if(when)box.append(when);
-    if(actions)box.append(actions);
-    if(!locked)triggerForm(s,named?conditions:undefined,actions);
+    for(const name of actionGroups) {
+      const actions=groups.get(name);
+      if(actions)box.append(actions);
+    }
+    if(!locked)triggerForm(s,named?conditions:undefined,box);
   }
   if(!locked) {
     const known=catalog.fields[sectionGroup(section)]??[];
@@ -1181,14 +1254,14 @@ window.addEventListener("message",({data})=>{
     if(active)visualFor("inspector",find(doc,selected));
     if(editing)updateTools();
     hover.refresh();
-    if(!drafts.size&&!positionDraft&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
+    if(!hasDraft()&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;
   }
   receiveDocument(data);
 });
 function receiveDocument(data:{version:number;text:string;locked:boolean;error?:string;focus?:string;applied?:boolean}) {
   if(data.version<(conflict?.version??version))return;
-  const keepDraft=(drafts.size||positionDraft) && !data.applied;
+  const keepDraft=hasDraft() && !data.applied;
   if(pending && !data.error && !data.applied && data.version===version)return;
   if(keepDraft) {
     pending=false;
@@ -1196,6 +1269,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     if(!conflict && data.version===version && data.locked===locked)return;
     const next=parse(data.text),before=find(doc,selected),after=find(next,selected);
     const changed=!after || next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
+      (triggerDraft!==undefined&&triggerSource(doc,before)!==triggerSource(next,after))||
       [...drafts.keys()].some(k=>{
         const other=oppositeKey(k);
         return get(before,k)!==get(after,k)||other&&get(before,other)!==get(after,other);
@@ -1209,7 +1283,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
       notice.textContent="Source changed or became read-only. Copy any needed draft values before discarding to reload.";
       return;
     }
-  } else {drafts.clear();positionDraft=undefined;}
+  } else {drafts.clear();positionDraft=undefined;triggerDraft=undefined;}
   menu.close();
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
