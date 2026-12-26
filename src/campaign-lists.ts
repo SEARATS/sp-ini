@@ -18,6 +18,10 @@ export function listKind(key:string,value:string):ListKind|undefined {
   if(value.includes(",")&&value.split(",").every(v=>/^[\w.-]+$/.test(v.trim())))return "comma";
 }
 
+export function referenceName(ref:string) {
+  return ref.replace(/^(variant|squadron)(\d+)$/i,(_,name,n)=>(/^s/i.test(name)?"Squadron ":"Variant ")+n);
+}
+
 export type UnitOption={
   id:string;title:string;air:boolean;source:"Player roster"|"Campaign"|"Catalog";
   references:Map<string,{ref:string;label:string}>;roster:Set<string>;
@@ -35,7 +39,7 @@ export function listCatalog(groups:ConfigGroup[],units:UnitInfo[],roster:OobChoi
   function add(u:UnitOption,ref:string,label?:string) {
     if(!ref)return;
     const key=ref.toLowerCase();
-    if(label||!u.references.has(key))u.references.set(key,{ref,label:label&&label!==ref?label+" · "+ref:ref});
+    if(label||!u.references.has(key))u.references.set(key,{ref,label:label&&label!==ref?label:referenceName(ref)});
   }
   for(const row of roster) {
     const u=unit(row.unit,row.kind==="Aircraft"||row.kind==="Helicopter");
