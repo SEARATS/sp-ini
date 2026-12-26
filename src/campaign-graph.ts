@@ -20,8 +20,8 @@ interface EntryValues {
   description?:string;note?:string;specialNote?:string;
   file?:string;englishAssets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
 }
-export type NewEntry=EntryValues & {kind:"append"};
-export type UpdateEntry={kind:"update";id:number;changes:Partial<Omit<EntryValues,"type">>};
+export type NewEntry=EntryValues & {kind:"append";settings?:ConfigAction["values"]};
+export type UpdateEntry={kind:"update";id:number;settings?:ConfigAction["values"];changes:Partial<Omit<EntryValues,"type">>};
 export type GraphAction=
   | {kind:"connect"|"disconnect";id:number;parent:number}
   | {kind:"IsUnlocked"|"RequiredResult";id:number;value:string}
@@ -222,9 +222,19 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
   const {entries,notice,canAppend,settings}=graphData(doc);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
-  if(action.kind==="configure") {
-    const text=configure(doc,action,eol),end=doc.lines.length-1;
+  function whole(text:string) {
+    const end=doc.lines.length-1;
     return text===doc.lines.join(eol)?[]:[replace(0,0,doc.lines[end].length,text,end)];
+  }
+  if(action.kind==="configure")return whole(configure(doc,action,eol));
+  // Validate the mission settings against the updated entry before sending a single edit to VS Code.
+  function finishEntry(section:string,edits:ReturnType<typeof replace>[]) {
+    if((action.kind!=="append"&&action.kind!=="update")||!action.settings||!Object.keys(action.settings).length)return edits;
+    const lines=doc.lines.slice();
+    for(const {line,start,endLine,end,text} of edits.slice().reverse()) {
+      lines.splice(line,endLine-line+1,lines[line].slice(0,start)+text+lines[endLine].slice(end));
+    }
+    return whole(configure(parse(lines.join(eol)),{kind:"configure",section,values:action.settings},eol));
   }
   if (action.kind==="setting") {
     validateSetting(action,settings);
@@ -273,7 +283,8 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
   if (action.kind==="append") {
     if (!canAppend) throw Error("Check [Missions] and the entry numbers before adding a mission.");
     const fields=entryFields(action.type,action,entries,undefined,art);
-    const lines=["[Mission"+(entries.length+1)+"]",...noteLines(action.note),"Type="+action.type];
+    const name="Mission"+(entries.length+1);
+    const lines=["["+name+"]",...noteLines(action.note),"Type="+action.type];
     for (const [key,val] of fields) if (val) lines.push(key+"="+val);
     const count=field(section(doc,"missions"),"numberofmissions");
     const end=doc.lines.length-1,col=doc.lines[end].length;
@@ -281,10 +292,10 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
       const folder=singleLine(base,"campaign folder");
       const header=["[File]","Base="+folder+"/campaign.ini","","[Campaign]","Type=Linear","Difficulty=2","DisplayFormat=Legacy","",
         "[Language_en]","Name="+folder.split("/").pop(),"","[Missions]","NumberOfMissions=1",""];
-      return [replace(0,0,doc.lines[0].length,[...header,...lines].join(eol)+eol)];
+      return finishEntry(name,[replace(0,0,doc.lines[0].length,[...header,...lines].join(eol)+eol)]);
     }
-    return [replace(count.line,count.valueStart,count.valueStart+count.value.length,String(entries.length+1)),
-      replace(end,col,col,(col ? eol : "")+eol+lines.join(eol)+eol)];
+    return finishEntry(name,[replace(count.line,count.valueStart,count.valueStart+count.value.length,String(entries.length+1)),
+      replace(end,col,col,(col ? eol : "")+eol+lines.join(eol)+eol)]);
   }
   const node=entries.find(n=>n.id===action.id);
   if (!node) throw Error("Mission not found.");
@@ -309,7 +320,7 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
       lines.push(...added);
       edits.push(replace(s.line,doc.lines[s.line].length,doc.lines[end].length,lines.length ? eol+lines.join(eol) : "",end));
     }
-    return edits.sort((a,b)=>a.line-b.line);
+    return finishEntry(s.name,edits.sort((a,b)=>a.line-b.line));
   }
   const key=action.kind==="IsUnlocked" || action.kind==="RequiredResult" ? action.kind : "Parents";
   const existing=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());

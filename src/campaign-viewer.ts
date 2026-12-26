@@ -72,9 +72,9 @@ function create(parent?:number) {
   dialog.show(graph,folder,version,parent);
 }
 function modify(n:MissionNode) {
-  if (locked || !campaignOptions.campaignEntry.includes(n.type)) return;
+  if (!campaignOptions.campaignEntry.includes(n.type))return send("source",n.id);
   connecting=undefined;highlight();
-  dialog.show(graph,folder,version,undefined,n);
+  dialog.show(graph,folder,version,undefined,n,settings.mission(n.id),locked);
 }
 const fields:[string,string,string,(node:MissionNode)=>string][]=[
   ["result","Minimum result","trophy",n=>n.type!=="Mission" ? "" :
@@ -89,22 +89,8 @@ const fields:[string,string,string,(node:MissionNode)=>string][]=[
   ["note","Author notes","comment",n=>n.note]
 ];
 let visible=new Set(["result","note","specialNote","scenario"]);
-const display=button("Node details","settings-gear");
-const menu=el("div","options");
-menu.id="details";menu.popover="auto";
-display.popoverTargetElement=menu;display.setAttribute("aria-controls",menu.id);
-menu.append(el("h2","","Show on nodes"));
-function positionMenu() {
-  const rect=display.getBoundingClientRect();
-  menu.style.top=rect.bottom+3+"px";
-  menu.style.left=Math.max(4,rect.right-menu.offsetWidth)+"px";
-}
-menu.addEventListener("toggle",()=>{
-  const open=menu.matches(":popover-open");
-  display.setAttribute("aria-expanded",String(open));
-  if (open) {positionMenu();menu.querySelector("input").focus();}
-});
-window.addEventListener("resize",()=>{if (menu.matches(":popover-open")) positionMenu();});
+const menu=el("details","node-details");
+menu.append(el("summary","","Node details"));
 for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"],...fields.map(([key,name])=>[key,name])]) {
   const row=el("label","check"),check=el("input");
   check.type="checkbox";check.value=key;
@@ -120,6 +106,7 @@ for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"]
   row.append(check,name);menu.append(row);
 }
 const add=button("New entry","add",()=>create());
+add.className="primary graph-add";
 const mapButton=button("Toggle minimap","map",()=>{showMap=!showMap;size();},true);
 const source=button("Open campaign.ini","go-to-file",()=>send("source"),true);
 search.type="search";search.placeholder="Find a mission or event";search.setAttribute("aria-label",search.placeholder);
@@ -222,7 +209,7 @@ const generalTab=button("Campaign","",()=>changeView("settings")),commanderTab=b
 commanderTab.title="Commander settings, ranks and ribbons";
 settingsNav.append(generalTab,commanderTab);
 const commander=commanderView(message=>api.postMessage({...message,type:"commander",version}));
-const settings=settingsView(edit,()=>changeView("info"),()=>changeView("oob"));
+const settings=settingsView(edit,()=>changeView("info"),()=>changeView("oob"),modify);
 const orderTab=button("Roster","list-tree",()=>changeView("oob"));
 orderTab.title="Campaign roster";
 const order=oobView(message=>api.postMessage({...message,version}));
@@ -238,7 +225,7 @@ subnav.append(infoTab);
 readOnly.hidden=true;
 graphTab.append(graphCount);varsTab.append(variableCount);
 tabs.append(graphTab,varsTab,unitsTab,settingsTab,orderTab);
-header.append(title,readOnly,tabs,search,tools,add,variables.addButton,source);
+header.append(title,readOnly,tabs,search,tools,variables.addButton,source);
 function changeView(next:View) {
   hover.hide();
   view=next;
@@ -278,13 +265,13 @@ function changeView(next:View) {
 stage.tabIndex=0;stage.setAttribute("aria-label","Campaign graph");
 notice.setAttribute("role","status");status.setAttribute("role","status");
 tools.append(showProblems,button("Zoom out","remove",()=>zoomAt(zoom/1.2),true),scale,
-  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton,display);
-sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
+  button("Zoom in","add",()=>zoomAt(zoom*1.2),true),fit,mapButton);
+sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status,add);
 area.append(canvas,panel);
 variables.root.hidden=subnav.hidden=true;
 for(const tab of unitViews.values())tab.root.hidden=true;
 settingsNav.hidden=true;
-document.body.append(header,subnav,settingsNav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,settings.dialog,commander.root,order.root,menu);
+document.body.append(header,subnav,settingsNav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,settings.dialog,commander.root,order.root);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -427,6 +414,7 @@ function inspect() {
   problems.open=true;
   listProblems();
   if (!n) {
+    panel.append(menu);
     const branch=group("Branch points"),joins=group("Joins");
     for (const item of graph.entries) {
       const children=graph.entries.filter(child=>child.required.includes(item.id));
@@ -441,7 +429,8 @@ function inspect() {
     }
     return;
   }
-  if (!locked && campaignOptions.campaignEntry.includes(n.type)) head.append(button("Edit entry","edit",()=>modify(n)));
+  if(n.force)head.append(button(locked?"View mission":"Edit mission",locked?"eye":"edit",()=>modify(n)));
+  else if(!locked&&campaignOptions.campaignEntry.includes(n.type))head.append(button("Edit entry","edit",()=>modify(n)));
   head.append(button("Go to section","go-to-file",()=>send("source"),true),button("Close","close",()=>select(),true));
   const props=el("section","properties");
   panel.append(props);
@@ -480,8 +469,6 @@ function inspect() {
     mode.onchange=()=>edit({kind:"setting",key:"TaskForceModeMissionGenerationType",mission:n.id,value:mode.value});
     row("Disposition",disposition,["",...campaignOptions.campaignDisposition],n.force.disposition);
     disposition.onchange=()=>edit({kind:"configure",section:n.force.section,values:{TaskForceModeDefaultDisposition:disposition.value}});
-    const rules=button("Mission settings","gear",()=>settings.openMission(n.id,n.name,locked));
-    rules.className="var-entry";props.append(rules);
   }
   const refs=button("Variables in this entry","symbol-variable",()=>{changeView("variables");variables.filter(n.id);});
   refs.className="var-entry";props.append(refs);
@@ -512,6 +499,7 @@ function inspect() {
     after.append(controls);
   }
   if (n.conditions.length) group("Unlock conditions").append(...n.conditions.map(c=>el("code","",c)));
+  panel.append(menu);
 }
 function nav(id:number) {
   const b=button(label(id),"",()=>select(id,true));
@@ -577,10 +565,10 @@ function draw() {
     };
     b.ondblclick=()=>modify(n);
     node.append(b);
-    if(n.force) {
-      const rules=button("Mission settings for "+label(n.id),"gear",()=>{select(n.id);settings.openMission(n.id,n.name,locked);},true);
-      rules.className="plus mission-rules";node.append(rules);
-    }
+    const gear=button((locked?"View settings for ":"Edit settings for ")+label(n.id),"settings-gear",()=>{
+      select(n.id);modify(n);
+    },true);
+    gear.className="node-settings";node.append(gear);
     if (graph.canAppend && !locked) {
       const plus=button("Add after "+label(n.id),"add",()=>create(n.id),true);
       plus.className="plus";node.append(plus);
@@ -611,7 +599,7 @@ document.addEventListener("keydown",e=>{
     }
     return;
   }
-  if (!dialog.open && !settings.dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
+  if (!dialog.open && !settings.dialog.open && e.key==="Escape") select(connecting ? selected : undefined);
 });
 stage.onscroll=overview;
 stage.addEventListener("wheel",e=>{

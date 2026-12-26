@@ -1,3 +1,5 @@
+import {configFields} from "./campaign-config-view";
+import {missionGroups,type ConfigGroup} from "./campaign-config";
 import {storyPicker} from "./story-picker";
 import {campaignOptions} from "./campaign-fields";
 import type {CampaignGraph,MissionNode,NewEntry,UpdateEntry} from "./campaign-graph";
@@ -10,7 +12,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   <form>
     <div class="bar"><h2 id="new-title">New campaign entry</h2><span id="number"></span>
       <button type="button" aria-label="Cancel" title="Cancel" class="codicon codicon-close cancel"></button></div>
-    <div class="story-body"><div class="fields">
+    <div class="story-body"><fieldset class="fields entry-fields">
       <label>Type<select id="type"><option value="Mission">Mission</option>
         <option value="FreeEvent">Story page</option><option value="NewspaperEvent">Newspaper</option></select></label>
       <small id="translation"></small>
@@ -32,7 +34,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       <label>Mission note (shown to players)<textarea id="special" rows="2" placeholder="MissionSpecialNote_en"></textarea></label>
       <label>Headline<input id="headline"></label>
       <label>Article<input id="article"></label>
-      <fieldset><legend>Prerequisites</legend>
+      <fieldset id="prerequisites"><legend>Prerequisites</legend>
         <input type="search" aria-label="Filter prerequisites" placeholder="Filter by name or number">
         <div class="choices"></div>
         <small id="rules"></small>
@@ -40,7 +42,10 @@ export function entryDialog(post:(message:unknown)=>void) {
       <label class="check"><input type="checkbox" id="initial">Initially unlocked</label>
       <label>Author notes<textarea id="note" rows="3" placeholder="Planning notes, reminders, open questions…"></textarea>
         <small>Saved as comments in campaign.ini. Hidden in game.</small></label>
-      <div role="alert" class="warning"></div>
+    </fieldset>
+    <div class="campaign-config mission-options" hidden>
+      <div class="bar"><h2>Mission settings</h2><input type="search" aria-label="Filter mission settings" placeholder="Filter settings"></div>
+      <fieldset class="fields"></fieldset>
     </div>
     <div id="story-preview" hidden>
       <h2>Template preview</h2>
@@ -48,7 +53,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       <small>Vanilla layout<span id="credit"></span></small>
       <small id="art-credit"></small>
     </div></div>
-    <footer><button type="button" class="secondary cancel">Cancel</button><button class="primary" type="submit">Create entry</button></footer>
+    <footer><div role="alert" class="warning"></div><button type="button" class="secondary cancel">Cancel</button><button class="primary" type="submit">Create entry</button></footer>
   </form>`;
   document.body.append(dialog);
   const get=<T extends HTMLElement>(selector:string)=>dialog.querySelector<T>(selector);
@@ -59,12 +64,18 @@ export function entryDialog(post:(message:unknown)=>void) {
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
   const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=get<HTMLTextAreaElement>("#description");
   const picker=storyPicker(dialog);
+  const details=get<HTMLFieldSetElement>(".entry-fields"),options=get(".mission-options");
+  const rules=get<HTMLFieldSetElement>(".mission-options .fields");
+  const settings=configFields(dialog,rules,get<HTMLInputElement>(".mission-options input[type=search]"));
   let current:MissionNode,original:UpdateEntry["changes"],next:number;
   let version:number,folder:string,request=0,manuallySet=false;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
   function sync() {
     request++;
     const news=type.value==="NewspaperEvent",mission=type.value==="Mission";
+    dialog.classList.toggle("mission-editor",mission);
+    options.hidden=rules.disabled=!mission;
+    type.parentElement.hidden=mission&&!!current;
     picker.reset(!current && type.value==="FreeEvent",folder,next);
     get("#path").hidden=news;
     assets.parentElement.hidden=!current || type.value!=="FreeEvent";
@@ -97,25 +108,29 @@ export function entryDialog(post:(message:unknown)=>void) {
   }
   form.onsubmit=e=>{
     e.preventDefault();
-    if (submit.disabled) return;
+    if (submit.disabled||submit.hidden) return;
     const fields=values();
+    const edits=type.value==="Mission"&&settings.dirty?settings.values():undefined;
     let action:NewEntry|UpdateEntry;
     if (current) {
       const changes=Object.fromEntries(Object.entries(fields).filter(([k,v])=>
         Array.isArray(v) ? v.join()!==original.parents.join() : v!==original[k]));
-      if (!Object.keys(changes).length) return dialog.close();
+      if (!Object.keys(changes).length&&!edits) return dialog.close();
       action={kind:"update",id:current.id,changes};
     } else action={kind:"append",type:type.value as NewEntry["type"],...fields};
+    if(edits)action.settings=edits;
     submit.disabled=true;
     post({type:"edit",version,action,template:picker.choice()});
   };
   return {
     stationery:picker.stationery,
     get open(){return dialog.open;},
-    show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode) {
+    show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode,group?:ConfigGroup,locked=false) {
       current=entry;next=graph.entries.length+1;
       form.reset();folder=base;version=revision;manuallySet=!!entry;submit.disabled=false;
-      get("#new-title").textContent=entry ? "Edit campaign entry" : "New campaign entry";
+      details.disabled=submit.hidden=locked;
+      get("#new-title").textContent=entry?.type==="Mission"?(locked?"View mission":"Edit mission")+" · "+entry.name:
+        entry?(locked?"View campaign entry":"Edit campaign entry"):"New campaign entry";
       get("#translation").textContent="Editing English fields (_en)."+(entry?.type==="FreeEvent"
         ? " Preview: "+entry.locale+" · Artwork: "+(entry.assets || "page folder") : "");
       submit.textContent=entry ? "Apply changes" : "Create entry";
@@ -138,21 +153,25 @@ export function entryDialog(post:(message:unknown)=>void) {
         result.add(new Option(item==="Incomplete" ? "No minimum" : item,item));
       result.value=minimum;
       choices.replaceChildren();
-      const options=graph.entries.filter(n=>n.id!==entry?.id);
-      const rules=get("#rules");
-      rules.hidden=!entry?.conditions.length;
-      rules.textContent=rules.hidden ? "" : "Additional conditions in the INI still apply. Edit them in the source.";
-      get("fieldset").hidden=!options.length && rules.hidden;
-      filter.hidden=options.length<6;
-      for (const n of options) {
+      const candidates=graph.entries.filter(n=>n.id!==entry?.id);
+      const conditions=get("#rules");
+      conditions.hidden=!entry?.conditions.length;
+      conditions.textContent=conditions.hidden ? "" : "Additional conditions in the INI still apply. Edit them in the source.";
+      get("#prerequisites").hidden=!candidates.length && conditions.hidden;
+      filter.hidden=candidates.length<6;
+      for (const n of candidates) {
         const row=document.createElement("label"),check=document.createElement("input");
         row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=entry ? entry.parents.includes(n.id) : n.id===parent;
         row.append(check,"#"+n.id+"  "+n.name);row.title=row.textContent;choices.append(row);
       }
+      if(!entry||entry.type==="Mission")settings.load(group??{
+        title:"Mission settings",section:"Mission"+next,keys:Object.values(missionGroups).flat(),values:{}
+      },locked);
       sync();original=values();dialog.showModal();dialog.scrollTop=0;
-      choices.scrollTop=0;
-      choices.querySelector("input:checked")?.scrollIntoView({block:"nearest"});
-      name.focus();
+      details.scrollTop=rules.scrollTop=get(".story-body").scrollTop=0;
+      const checked=choices.querySelector<HTMLInputElement>("input:checked");
+      choices.scrollTop=checked?checked.getBoundingClientRect().top-choices.getBoundingClientRect().top-choices.clientHeight/2:0;
+      if(!locked)name.focus();
     },
     receive(msg) {
       if (!dialog.open) return;
