@@ -5,6 +5,7 @@ export const comparisons={
   NumberGreaterThan:"Greater than",NumberLessThan:"Less than",StringEqual:"Text equals"
 };
 export const variableActions=["Spawn","Rearm","Repair"] as const;
+export const variableAction=/^Action_Variable(Set|Add|Multiply|Divide|InvertBool)(?:_\d+)?$/i;
 export const variableKey=/^(Spawn|Rearm|Repair)ByVariable(AND|OR)$/i;
 
 export function oppositeKey(key:string) {
@@ -31,7 +32,7 @@ export function scenarioVariables(sections:IniSection[]) {
     for(const {name,value} of section.keys) {
       if(/^CampaignVariables$/i.test(section.name))names.add(name);
       else if(/^Condition_.*Variable$/i.test(name))names.add(value);
-      else if(variableKey.test(name)||/^Action_Variable(Set|Add|Multiply|Divide|InvertBool)(_\d+)?$/i.test(name)) {
+      else if(variableKey.test(name)||variableAction.test(name)) {
         for(const term of value.split("|"))names.add(term.split(",",1)[0].trim());
       }
     }

@@ -1,7 +1,8 @@
 import "./scenario-viewer.css";
 import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
-import {variableActions,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
+import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
+import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listEditor,listField,routeFields,splitList} from "./scenario-lists";
@@ -197,7 +198,7 @@ function showPending() {
   if(row.hidden) notice.textContent="";
 }
 function commit() {
-  const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *)");
+  const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *, .trigger-add *)");
   if(invalid){invalid.reportValidity();return;}
   const changes=scenarioDraftChanges(find(doc,selected),drafts);
   if(positionDraft) {
@@ -784,30 +785,62 @@ function unitActions(parent:HTMLElement,s:IniSection) {
     api.postMessage({type:"remove",version,section:s.name});
   },"trash");
 }
-function triggerForm(parent:HTMLElement,s:IniSection) {
-  const box=el("details",parent);box.open=true;
-  el("summary",box,"Add condition or action");
-  if(!get(s,"Condition_Type")) {
-    const row=el("div",box,"","row"),op=select(row,["AND","OR","AND NOT"],"Combine");
+function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLElement) {
+  function tool(parent:HTMLElement,title:string) {
+    const form=el("div",parent,"","trigger-add");
+    const open=button(form,title,()=>{
+      if(unapplied())return;
+      body.hidden=false;open.hidden=true;
+      body.querySelector<HTMLElement>("select:not([hidden])")?.focus();
+      body.scrollIntoView({block:"nearest"});
+    },"add");
+    open.className="trigger-link";
+    const body=el("div",form,"","trigger-fields");body.hidden=true;
+    const footer=el("div",body,"","row");
+    button(footer,"Cancel",()=>{body.hidden=true;open.hidden=false;open.focus();});
+    return {body,footer};
+  }
+  if(conditions) {
+    const {body,footer}=tool(conditions,"New condition");
+    const row=el("div",body,"","trigger-types"),op=select(row,joins,"Combine");
     const type=select(row,conditionTypes,"Condition type");
     for(const option of type.options)option.text=pretty(option.value);
-    const label=el("label",box,"","row"),whole=el("input",label);
+    const existing=get(s,"ConditionsCompleted");
+    op.hidden=!existing;
+    const label=el("label",body),whole=el("input",label);
     whole.type="checkbox";label.append("Group existing expression");
-    label.hidden=!get(s,"ConditionsCompleted");
-    const expression=el("code",box),changes=()=>addCondition(s,type.value,op.value,map.center,whole.checked);
-    const refresh=()=>{try{expression.textContent=changes().find(c=>c.key==="ConditionsCompleted").value;}
-      catch(e){expression.textContent=e.message;}};
-    whole.onchange=op.onchange=type.onchange=refresh;refresh();
-    button(row,"Add condition",()=>send(changes()),"add",false);
+    label.hidden=!existing||!/\b(AND|OR)\b/i.test(existing);
+    button(footer,"Add condition",()=>send(addCondition(s,type.value,op.value,map.center,whole.checked))).className="primary";
+    body.append(footer);
   }
-  const options=["Action_Units","Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
-    "Action_ObjectivesCompleted","Action_Victory","Action_EndMission",...sides(doc).map(side=>"Action_"+side+"_Message")];
-  const row=el("div",box,"","row");
-  const key=select(row,options.filter(k=>get(s,k)===undefined),"Action");
-  for(const option of key.options)option.text=pretty(option.value.slice(7));
-  button(row,"Add action",()=>{
-    if(key.value)send([{section:s.name,key:key.value,value:/EndMission|SetEnabledStatus/.test(key.value)?"True":""}]);
-  },"add",false);
+  const options=["Action_VariableSet","Action_VariableAdd","Action_VariableMultiply","Action_VariableDivide","Action_VariableInvertBool",
+    "Action_Units","Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
+    "Action_ObjectivesCompleted","Action_Victory","Action_EndMission",...sides(doc).map(side=>"Action_"+side+"_Message")]
+    .filter(k=>get(s,k)===undefined);
+  if(!options.length)return;
+  const {body,footer}=tool(actions,"New action");
+  const key=select(body,options,"Action");
+  for(const option of key.options)option.text=actionTitle(option.value);
+  const fields=el("div",body);
+  let value:string;
+  const refresh=()=>{
+    fields.replaceChildren();
+    const op=variableAction.exec(key.value)?.[1].toLowerCase();
+    value=/EndMission|SetEnabledStatus/.test(key.value)?"True":"";
+    if(op)assignmentRows(fields,"",op,false,next=>{value=next;});
+  };
+  key.onchange=refresh;refresh();
+  button(footer,"Add action",()=>{
+    const invalid=fields.querySelector<HTMLInputElement>(":invalid");
+    if(invalid){invalid.reportValidity();return;}
+    send([{section:s.name,key:key.value,value}]);
+  }).className="primary";
+  body.append(footer);
+}
+
+function actionTitle(key:string) {
+  const op=variableAction.exec(key)?.[1].toLowerCase();
+  return op?actionLabels[op]+(key.match(/_\d+$/)?.[0].replace("_"," ")??""):pretty(key.slice(7));
 }
 
 function missionSummary(box:HTMLElement) {
@@ -833,6 +866,7 @@ function missionSummary(box:HTMLElement) {
 }
 function inspect(keep=false) {
   const section=selected,s=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
+  const expanded=new Map(keep?[...panel.querySelectorAll<HTMLDetailsElement>(".trigger-definition")].map(d=>[d.dataset.prefix,d.open]):[]);
   if(editing&&(!s||!items.some(m=>m.unit&&m.section===s)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
   const preview=visualFor("inspector",s)??(s&&symbolPreview(s));
@@ -891,11 +925,18 @@ function inspect(keep=false) {
   const details=el("details",box);details.open=true;
   const title=el("summary",details,"Properties");
   const data={doc,catalog:catalog.units,label:labelFor};
-  const groups=new Map<string,HTMLElement>();
+  const trigger=/^Trigger\d+$/i.test(section);
+  const definitions=trigger?s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5)):[];
+  const groups=new Map<string,HTMLDetailsElement>();
   const groupFor=(id:string,name:string)=>{
     if(groups.has(id))return groups.get(id);
     const panel=el("details",box,"","condition");panel.open=true;
-    el("summary",panel,name);
+    const head=el("summary",panel,name);
+    if(/^Condition_.+_$/i.test(id)) {
+      panel.classList.add("trigger-definition");panel.dataset.prefix=id;
+      panel.open=expanded.get(id)??(keep||!get(s,"ConditionsCompleted"));
+      el("small",head,pretty(current(id+"Type")??""));
+    }
     groups.set(id,panel);
     return panel;
   };
@@ -912,21 +953,23 @@ function inspect(keep=false) {
     if(unit&&variableKey.test(k.name))return;
     if(routes.has(k.name.toLowerCase())||listField(section,k.name)?.mode==="formation")return;
     if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))return;
-    const part=conditionField(s,k.name),action=/^Trigger\d+$/i.test(section)&&/^Action_/i.test(k.name);
+    const part=conditionField(s,k.name),action=trigger&&/^Action_/i.test(k.name);
+    const expression=trigger&&/^ConditionsCompleted$/i.test(k.name);
     const check=part&&/^VariableCheck$/i.test(current(part.prefix+"Type"))&&comparisonName(current(part.prefix+"CheckType")||"IsTrue");
     if(check&&/^(Variable|CheckType|CompareTo)$/i.test(part.field))return;
-    const parent=part?groupFor(part.prefix,pretty(part.name)):action?groupFor("action","Actions"):
-      /^ConditionsCompleted$/i.test(k.name)?groupFor("expression","Combine conditions"):details;
+    const parent=part?groupFor(part.prefix,part.name):action?groupFor("action","Actions"):
+      expression?groupFor("expression","When"):details;
     const label=el("div",parent,"","property");
     if(unit&&/^(variantreference|squadronreference|loadoutvariant|homebase|recoverypoint)$/i.test(k.name)) {
       dependent.get(k.name)?.replaceWith(label);
       dependent.set(k.name,label);
     }
     const field=part?.field??(action?k.name.slice(7):k.name);
-    const row=el("div",label,"","row"),caption=el("span",row,pretty(field));
+    const row=expression?parent.querySelector("summary"):el("div",label,"","row");
+    const caption=expression?row:el("span",row,action?actionTitle(k.name):pretty(field));
     caption.title=k.name;
     const help=fieldHelp[k.name.toLowerCase()];
-    if(help && (unit||k.name.toLowerCase()!=="type")) {
+    if(help && !expression && (unit||k.name.toLowerCase()!=="type")) {
       caption.className="explain";
       hover.bind(caption,()=>detailView({title:k.name,description:help,rows:[],note:s.name}));
     }
@@ -947,6 +990,8 @@ function inspect(keep=false) {
         if(value!==get(s,k.name))for(const [key,defaultValue] of Object.entries(conditionDefaults(value,map.center))) {
           if(get(s,part.prefix+key)===undefined)drafts.set(part.prefix+key,defaultValue);
         }
+        const kind=parent.querySelector("summary small");
+        if(kind)kind.textContent=pretty(value);
         // Redraw this condition only, preserving unrelated edits and scroll.
         parent.querySelectorAll(".property").forEach(row=>row.remove());
         for(const field of s.keys)if(conditionField(s,field.name)?.prefix===part.prefix)renderField(field);
@@ -966,7 +1011,14 @@ function inspect(keep=false) {
     }
     const context=dependent.has(k.name)&&drafts.size?
       {...s,keys:s.keys.map(entry=>({...entry,value:drafts.get(entry.name)??entry.value}))}:s;
-    propertyControl(label,row,data,context,k.name,drafts.get(k.name)??k.value,locked,update,commit);
+    const value=drafts.get(k.name)??k.value;
+    const op=action&&variableAction.exec(k.name)?.[1].toLowerCase();
+    if(expression||op) {
+      label.classList.add("trigger-field");
+      label.dataset.key=k.name;
+      listEditor(label,row,k.name,value,locked,update,commit,(body,raw,save)=>expression?
+        expressionRows(body,raw,definitions,locked,save):assignmentRows(body,raw,op,locked,save));
+    } else propertyControl(label,row,data,context,k.name,value,locked,update,commit);
     if(check&&/^type$/i.test(field)) {
       const prefix=part.prefix,wrap=el("div",label,"","variable-checks");
       const name=current(prefix+"Variable")??"",value=current(prefix+"CompareTo")??"";
@@ -983,13 +1035,34 @@ function inspect(keep=false) {
         if(del.textContent==="Remove?")set(k.name,null);
         else del.textContent="Remove?";
       },"trash",false);
+      if(expression) {
+        row.querySelector(".list-toggle").before(del);
+        del.className="remove-expression";
+        del.addEventListener("click",e=>e.preventDefault());
+      }
     }
   }
   for(const k of s.keys)renderField(k);
-  if(!locked&&/^Trigger\d+$/i.test(section))triggerForm(box,s);
+  if(trigger) {
+    box.classList.add("trigger");
+    const named=get(s,"Condition_Type")===undefined;
+    if(!locked&&named&&definitions.length&&get(s,"ConditionsCompleted")===undefined)
+      renderField({name:"ConditionsCompleted",value:""});
+    const conditions=definitions.length||(!locked&&named)?groupFor("conditions","Conditions"):undefined;
+    if(conditions) {
+      box.append(conditions);
+      for(const panel of groups.values())if(panel.dataset.prefix)conditions.append(panel);
+    }
+    const when=groups.get("expression");
+    const actions=groups.get("action")??(!locked?groupFor("action","Actions"):undefined);
+    if(when)box.append(when);
+    if(actions)box.append(actions);
+    if(!locked)triggerForm(s,named?conditions:undefined,actions);
+  }
   if(!locked) {
     const known=catalog.fields[sectionGroup(section)]??[];
-    const extra=el("div",box,"","extra");el("strong",extra,"Add property");
+    const extra=el(trigger?"details":"div",box,"","extra");
+    el(trigger?"summary":"strong",extra,"Add property");
     const more=unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading","Disabled"]:[];
     const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined));
     const container=el("div",extra);
