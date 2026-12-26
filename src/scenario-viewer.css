@@ -174,7 +174,16 @@ canvas.picking{cursor:crosshair}
 .trigger summary>.remove-expression:hover,.trigger :is(.logic-tools,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
 .trigger .logic-row{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}
 .trigger select{padding-inline:4px;text-overflow:ellipsis}
-.trigger .logic-row>select:first-child{font-size:12px;font-weight:500;align-self:stretch}
+.trigger .logic-row:has(>.logic-grip){grid-template-columns:15px 80px minmax(0,1fr) auto;gap:3px}
+.trigger .logic-grip{align-self:stretch;display:grid;place-items:center;cursor:grab;color:var(--subtle);opacity:.75}
+.trigger .logic-grip:is(:hover,:focus-visible){opacity:1;color:var(--vscode-foreground,#ddd)}
+.trigger .logic-row.dragging{opacity:.45}
+.trigger .trigger-expression [data-drop]{position:relative;--drop-color:var(--vscode-list-dropBetweenBackground,var(--focus))}
+.trigger .trigger-expression [data-drop=inside]{background:var(--vscode-list-dropBackground,#2686c633);outline:1px solid var(--drop-color)}
+.trigger .trigger-expression :is([data-drop=before],[data-drop=after])::after{content:"";position:absolute;inset-inline:0;height:2px;background:var(--drop-color);pointer-events:none}
+.trigger .trigger-expression [data-drop=before]::after{top:-3px}
+.trigger .trigger-expression [data-drop=after]::after{bottom:-3px}
+.trigger .logic-row>select:first-of-type{font-size:12px;font-weight:500;align-self:stretch}
 .trigger .logic-tools>button,.trigger .assignment>.codicon-close{padding:3px;color:var(--subtle)}
 .trigger .logic-label,.trigger .logic-add,.trigger .logic-tools{display:flex;align-items:center}
 .trigger .logic-label{font-size:12px;color:var(--subtle);gap:6px;flex-wrap:wrap}
