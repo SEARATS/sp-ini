@@ -117,10 +117,15 @@ export function editRoute(value:string,origin:Point|undefined,target:Point|null,
   return parts.length===1 && /^loop$/i.test(parts[0]) ? "" : parts.join("|");
 }
 
-// Replace only the key/value spans. Keep indentation, comments, unrelated entries and line endings.
 export function editScenario(text:string,changes:Change[]) {
   const doc=parse(text);
-  if (!find(doc,"Mission") || doc.modifiers.length) throw Error("Edit this file in the text editor.");
+  if(!find(doc,"Mission"))throw Error("Edit this file in the text editor.");
+  return editIniSections(text,doc,changes);
+}
+
+// Missions and theater rosters share the same line-preserving edits.
+export function editIniSections(text:string,doc:Scenario,changes:Change[]) {
+  if(doc.modifiers.length)throw Error("Edit this file in the text editor.");
   const eol=text.match(/\r\n|\n|\r/)?.[0]??"\n";
   const lines=text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
   const additions=new Map<string,string[]>(), touched=new Set<string>();

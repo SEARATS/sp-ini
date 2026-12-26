@@ -364,7 +364,23 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 .var-missions>small{display:block;padding:12px}
 @media(max-width:560px){.var-new{font-size:0;gap:0}}
 
-/* Ship assignments and variable references */
+/* Campaign units */
+.campaign-tabs.unit-tabs{margin:0;padding:0 12px;gap:18px;min-height:34px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto}
+.ship-side,.ship-side-badge{--side:var(--vscode-descriptionForeground,var(--dim))}
+[data-side="Player"]{--side:var(--vscode-charts-blue,#75beff)}
+[data-side="OPFOR"]{--side:var(--vscode-charts-orange,#e69564)}
+[data-side="Neutral"]{--side:var(--vscode-charts-green,#73c991)}
+.ship-side{position:sticky;top:0;z-index:2;background:var(--panel);margin:0;display:flex;align-items:center;gap:8px;padding:0 12px;height:28px;font-size:11px;text-transform:uppercase;letter-spacing:.04em;white-space:nowrap;overflow:hidden}
+.ship-side:before,.ship-side-badge:before{content:"";flex:none;width:7px;height:7px;border-radius:50%;background:var(--side)}
+.ship-list.by-unit .ship-group{top:28px}
+.ship-list.by-unit .ship-row{scroll-margin-top:62px}
+.ship-list.by-unit .ship-group .ship-name{scroll-margin-top:32px}
+.ship-row .ship-side-badge{grid-area:1/2;display:inline-flex;align-items:center;gap:5px;font-size:11px;max-width:110px}
+.ship-list:not(.by-unit) .ship-row>span{grid-template-columns:minmax(0,1fr) auto;column-gap:6px}
+.ship-row small:not(.ship-side-badge){grid-column:1/-1}
+.ship-form.ship-roster{grid-template-columns:minmax(0,1fr)}
+.ship-roster summary{font-size:inherit;text-transform:none;padding:5px 0;cursor:pointer;font-weight:500;background:transparent}
+.ship-roster .ship-code{overflow-wrap:anywhere}
 .ship-view{display:grid;grid-template-columns:clamp(330px,31vw,490px) minmax(0,1fr);flex:1;min-height:0}
 .ship-left{display:flex;min-height:0;flex-direction:column;background:var(--panel);border-right:1px solid var(--line)}
 .ship-tools{display:grid;grid-template-columns:minmax(0,1fr) max-content;padding:12px 12px 0;gap:8px}
