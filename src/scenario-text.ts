@@ -1,5 +1,6 @@
 import {parse,type IniSection} from "./ini";
 import {conditionField} from "./scenario-fields";
+import {triggerClauses,triggerExpression,type Clause} from "./trigger-logic";
 import {checkConditionName,editIniSections,get,moved,placement,scenarioDraftChanges,shiftedSpawn,type Change,type Point} from "./scenario";
 import {lastLine,readSection,sectionSource} from "./ini-section";
 
@@ -25,6 +26,38 @@ export function renameCondition(source:string,previous:string,name:string) {
     }
   }
   return doc.lines.join("\n");
+}
+
+export function removeCondition(source:string,name:string) {
+  const doc=parse(source),s=doc.sections[0];
+  if(!s||!/^Trigger\d+$/i.test(s.name)||doc.sections.length!==1||get(s,"Condition_"+name+"_Type")===undefined)
+    throw Error("Choose a named trigger condition.");
+  const matches=(id:string)=>id?.trim().toLowerCase()===name.toLowerCase();
+  const changes:Change[]=[];
+  function remove(key:string) { changes.push({section:s.name,key,value:null}); }
+  if(matches(get(s,"Action_UnitsFromCondition"))) {
+    if(!/^false$/i.test(get(s,"Action_UnitsMatchingCondition")))
+      throw Error("Choose another area for affected units before removing "+name+".");
+    remove("Action_UnitsFromCondition");
+  }
+  for(const k of s.keys)if(matches(conditionField(s,k.name)?.name))remove(k.name);
+  const expression=get(s,"ConditionsCompleted");
+  if(expression) {
+    const terms=triggerClauses(expression);
+    if(!terms)throw Error("This trigger uses a custom When expression. Remove the condition in Text mode.");
+    let changed=false;
+    const keep=(term:Clause):boolean=>{
+      if(typeof term.target==="string") {
+        if(!matches(term.target))return true;
+        changed=true;return false;
+      }
+      term.target=term.target.filter(keep);
+      return term.target.length>0;
+    };
+    const remaining=terms.filter(keep);
+    if(changed)changes.push({section:s.name,key:"ConditionsCompleted",value:triggerExpression(remaining)||null});
+  }
+  return editIniSections(source,doc,changes).replace(/\n$/,"");
 }
 
 export type PositionDraft={lat:string;lon:string;height:string};

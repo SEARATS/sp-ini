@@ -11,7 +11,7 @@ export function setVariableNames(values:Iterable<string>) {
   names.replaceChildren(...[...new Set(values)].sort().map(name=>new Option(name,name)));
 }
 
-function conditionRow(row:HTMLElement,item:string,i:number,locked:boolean,update:(value:string)=>void) {
+export function conditionRow(row:HTMLElement,item:string,i:number,locked:boolean,update:(value:string)=>void) {
   const term=item===""?{name:"",value:"",check:"IsTrue"}:variableTerm(item);
   if(!term) {
     const raw=element("input");

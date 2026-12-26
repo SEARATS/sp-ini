@@ -4,14 +4,14 @@ import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
 import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
 import {readSection,sectionSource} from "./ini-section";
-import {formChanges,includeSpawnMove,renameCondition,withSectionEdits,type PositionDraft} from "./scenario-text";
+import {formChanges,includeSpawnMove,removeCondition,renameCondition,withSectionEdits,type PositionDraft} from "./scenario-text";
 import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
-import {conditionTypes,conditionField,conditionValue,pretty} from "./scenario-fields";
+import {conditionTypes,conditionField,conditionValue,pretty,requiredScenarioField} from "./scenario-fields";
 import {types,picker,propertyControl,properties} from "./scenario-properties";
 import {deploymentFocus} from "./scenario-focus";
 import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
@@ -984,10 +984,23 @@ function inspect(keep=false) {
   const data={doc,catalog:catalog.units,label:labelFor};
   const definitions=trigger?s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5)):[];
   const groups=new Map<string,HTMLDetailsElement>();
-  function renameControl(panel:HTMLDetailsElement,head:HTMLElement,name:string) {
+  function conditionActions(panel:HTMLDetailsElement,line:HTMLElement,name:string) {
+    function stageCondition(next?:string) {
+      if(pending||conflict)throw Error("Resolve the pending changes first.");
+      const original=sectionSource(doc,find(doc,selected));
+      const source=withSectionEdits(sectionDraft??original,drafts);
+      const updated=next?renameCondition(source,name,next):removeCondition(source,name);
+      sectionDraft=updated===original?undefined:updated;
+      drafts.clear();notice.textContent="";
+      if(next)panel.dataset.prefix="Condition_"+next+"_";
+      inspect(true);
+    }
+    const del=button(panel.querySelector("summary"),"Delete condition "+name,()=>stageCondition(),"trash",false);
+    del.className="delete-condition";
+    del.addEventListener("click",e=>e.preventDefault());
     const form=el("div",panel,"","rename-condition");form.hidden=true;
     const field=input(form,name,"Condition name");
-    const start=button(head,"Rename "+name,()=>{
+    const start=button(line,"Rename "+name,()=>{
       form.hidden=false;panel.open=true;field.value=name;field.focus();field.select();
     },"edit",false);
     start.className="rename";
@@ -996,13 +1009,8 @@ function inspect(keep=false) {
     const save=button(form,"Rename",()=>{
       const next=field.value.trim();
       if(next===name)return cancel();
-      if(pending||conflict)throw Error("Resolve the pending changes first.");
-      const original=sectionSource(doc,find(doc,selected));
-      const updated=renameCondition(withSectionEdits(sectionDraft??original,drafts),name,next);
-      sectionDraft=updated===original?undefined:updated;
-      drafts.clear();notice.textContent="";
-      panel.dataset.prefix="Condition_"+next+"_";
-      inspect(true);
+      if(!next)throw Error("Enter a condition name.");
+      stageCondition(next);
     });
     save.className="primary";
     button(form,"Cancel",cancel,"close",false);
@@ -1022,10 +1030,9 @@ function inspect(keep=false) {
       const title=el("span",head,"","condition-title");
       const line=el("span",title,"","condition-line");
       el("span",line,name).title=name;
-      if(!locked)renameControl(panel,line,name);
+      if(!locked)conditionActions(panel,line,name);
       const value=el("span",line,"","condition-value");
-      const meta=el("small",title,"Condition · ");
-      el("span",meta,pretty(current(id+"Type")??""));
+      el("small",title,pretty(current(id+"Type")??""));
       const refresh=()=>{
         if(panel.open)return;
         value.textContent=value.title=conditionValue(field=>current(id+field)??"",ref=>{
@@ -1101,7 +1108,7 @@ function inspect(keep=false) {
         if(value!==get(s,k.name))for(const [key,defaultValue] of Object.entries(conditionDefaults(value,map.center))) {
           if(get(s,part.prefix+key)===undefined)drafts.set(part.prefix+key,defaultValue);
         }
-        const kind=parent.querySelector("summary small span");
+        const kind=parent.querySelector(".condition-title small");
         if(kind)kind.textContent=pretty(value);
         // Redraw this condition only, preserving unrelated edits and scroll.
         parent.querySelectorAll(".property").forEach(row=>row.remove());
@@ -1145,7 +1152,7 @@ function inspect(keep=false) {
         showPending();
       });
     }
-    if(!locked&&get(s,k.name)!==undefined) {
+    if(!locked&&get(s,k.name)!==undefined&&!requiredScenarioField(s,k.name,current)) {
       const del=button(row,"Remove "+k.name,()=>{
         if(del.textContent==="Remove?")set(k.name,null);
         else del.textContent="Remove?";
@@ -1176,6 +1183,8 @@ function inspect(keep=false) {
       actionPanel(key).querySelector("summary").after(label);
       affected={key,label,warning:el("small",label,"","check-warning")};
     }
+    const remove=affected.label.querySelector<HTMLButtonElement>(":scope > .row > button");
+    if(remove)remove.hidden=!!required||matching&&/^true$/i.test(current("Action_UnitsMatchingCondition"));
     affected.warning.textContent=current(key)?.trim()?"":matching?"Choose an area condition.":required?"Select the units this action affects.":"";
   }
   for(const k of s.keys) {

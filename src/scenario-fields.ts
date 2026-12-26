@@ -1,4 +1,4 @@
-import {comparisonName,comparisons} from "./variable-checks";
+import {comparisonValue,comparisons} from "./variable-checks";
 import type {IniSection} from "./ini";
 import {find,get,kinds,sides,unitPattern,type Scenario} from "./scenario";
 
@@ -75,6 +75,40 @@ export function optionLabel(s:IniSection,key:string,value:string) {
   return pretty(value);
 }
 
+// Protect the last required input, not every field that gets a default in the
+// new-condition form. For example a missing MinimumUnits is resolved in game.
+export function requiredScenarioField(s:IniSection,key:string,read=(key:string)=>get(s,key)) {
+  if(unitPattern.test(s.name))return /^Type$/i.test(key);
+  if(/^Mission$/i.test(s.name))return /^NumberOf(?:Triggers|.+(?:Vessels|Submarines|LandUnits|Aircraft|Helicopters|Biologics))$/i.test(key)&&+read(key)>0;
+  if(!/^Trigger\d+$/i.test(s.name))return false;
+  if(/^ConditionsCompleted$/i.test(key))return s.keys.some(k=>/^Condition_.+_Type$/i.test(k.name));
+  const part=conditionField(s,key);
+  if(!part)return false;
+  const field=part.field.toLowerCase(),value=(id:string)=>read(part.prefix+id)?.trim();
+  if(field==="type")return true;
+  const type=value("Type")?.toLowerCase();
+  if(type==="aircraftrecovered")return ["taskforce","recoveryhost","unittypes"].includes(field);
+  if(type==="triggercompleted"||type==="triggerfailed")return field==="triggers";
+  if(type==="variablecheck")return field==="variable";
+  if(type==="hasnounitsoftype"||type==="noincomingweapons")return field==="taskforce";
+  if(type==="unitdetected"||type==="unitclassified") {
+    if(field==="taskforce")return true;
+  }
+  const generated=value("UnitsSpawnAnchor")||value("DynamicGenerationGroupIdentifiers");
+  if(type==="unitsinthearea") {
+    if(field==="positionnm")return true;
+    if(field==="units")return !generated&&!(value("Taskforce")&&(value("UnitType")||value("UnitTypes")));
+    if(generated||value("Units"))return false;
+    return field==="taskforce"||field==="unittype"&&!value("UnitTypes")||field==="unittypes"&&!value("UnitType");
+  }
+  if(type==="unitsareoutofammo") {
+    if(field==="ammunition")return !value("AmmoCategory");
+    if(field==="ammocategory")return !value("Ammunition");
+  }
+  return field==="units"&&!generated&&["unitdetected","unitclassified","unitdestroyed","unitdamagestate",
+    "unitsareoutofammo","unithasnoguidancesystems"].includes(type);
+}
+
 // Prefer the value that distinguishes two conditions of the same type.
 export function conditionValue(read:(field:string)=>string,resolve:(id:string)=>string) {
   const type=read("Type").toLowerCase();
@@ -86,14 +120,7 @@ export function conditionValue(read:(field:string)=>string,resolve:(id:string)=>
     case "variablecheck": {
       const variable=read("Variable"),check=read("CheckType")||"IsTrue";
       if(!variable)return "";
-      switch(comparisonName(check)) {
-        case "IsTrue":return variable+" = True";
-        case "IsFalse":return variable+" = False";
-        case "NumberGreaterThan":return variable+" > "+read("CompareTo");
-        case "NumberLessThan":return variable+" < "+read("CompareTo");
-        case "NumberEqual":case "StringEqual":case "BoolEqual":return variable+" = "+read("CompareTo");
-        default:return variable+" · "+check;
-      }
+      return variable+" "+comparisonValue(check,read("CompareTo"));
     }
     case "triggercompleted":case "triggerfailed":return references(read("Triggers"));
     case "unitdamagestate": {

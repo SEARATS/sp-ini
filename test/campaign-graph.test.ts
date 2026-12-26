@@ -205,6 +205,18 @@ test("campaign variable checks switch rearm modes without changing prep limits o
   assert.throws(()=>apply(saved,{kind:"update",id:1,changes:{},settings:{TaskForceModeShipPrepInProgressAircraft:checks}}),/whole number/);
 });
 
+test("unlock checks use the selected mission and leave JSON overrides intact",()=>{
+  const text=apply(campaign,{kind:"update",id:2,changes:{unlockSource:"1",unlockAny:"Score,NumberGreaterThan,3"}});
+  const story=graphData(parse(text)).entries[1];
+  assert.equal(story.unlockSource,"1");
+  assert.deepEqual(story.conditions,["Port = True","Score > 3","Variables from #1"]);
+  assert.throws(()=>apply(text,{kind:"update",id:2,changes:{unlockSource:"2"}}),/different mission/);
+  assert.equal(graphData(parse(apply(text,{kind:"update",id:2,changes:{unlockSource:""}}))).entries[1].unlockSource,undefined);
+  const json=text.replace("Name_en=News",'Name_en=News\nUnlockConditionsJSON={"variablesMission":4,"variablesAND":"Fuel,IsFalse"}');
+  assert.deepEqual(graphData(parse(json)).entries[1].conditions,["Fuel = False","Score > 3","Variables from #4"]);
+  assert.throws(()=>apply(json,{kind:"update",id:2,changes:{unlockSource:"1"}}),/UnlockConditionsJSON/);
+});
+
 test("list choices combine player roster references with authored and indexed names, retaining empty restrictions",()=>{
   const roster=parse("[AllowedAircraft]\nusn_p-3c=Squadron14,Squadron31\n[AllowedVessels]\nusn_ddg_kidd=Variant3,Variant4");
   const text=campaign.replace("[Mission2]",allowedKey+"=usn_ddg_kidd,Variant3,Variant4|mod_vessel\n"+rewardKey+"=usn_p-3c,Squadron14,2|mod_air,Squadron7,5\n[Mission2]");

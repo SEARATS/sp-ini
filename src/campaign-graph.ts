@@ -1,3 +1,4 @@
+import {comparisonValue,variableTerm} from "./variable-checks";
 import {field,parse,sectionDetail,type IniSection} from "./ini";
 import {lastLine,readSection,sectionSource} from "./ini-section";
 import {configure,configGroupsFor,type ConfigAction} from "./campaign-config";
@@ -13,7 +14,7 @@ export interface MissionNode {
   intro:string;introLanguage:string;description:string;headline:string;body:string;note:string;specialNote:string;
   locale?:string;assets?:string;tile?:string;newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
-  unlockAll?:string;unlockAny?:string;unlockSource?:string;jsonAll?:string;jsonAny?:string;jsonPrerequisites?:boolean;
+  unlockAll?:string;unlockAny?:string;unlockSource?:string;jsonSource?:boolean;jsonAll?:string;jsonAny?:string;jsonPrerequisites?:boolean;
 }
 export interface CampaignGraph {
   settings:ReturnType<typeof campaignSettings>;
@@ -21,7 +22,7 @@ export interface CampaignGraph {
 }
 interface EntryValues {
   type:"Mission"|"FreeEvent"|"NewspaperEvent";name:string;
-  description?:string;intro?:string;note?:string;specialNote?:string;unlockAll?:string;unlockAny?:string;
+  description?:string;intro?:string;note?:string;specialNote?:string;unlockAll?:string;unlockAny?:string;unlockSource?:string;
   file?:string;assets?:string;headline?:string;body?:string;result?:string;parents:number[];unlocked:boolean;
 }
 export type NewEntry=EntryValues & {kind:"append";language?:string;source?:string;settings?:ConfigAction["values"]};
@@ -51,27 +52,17 @@ export function unlockRules(s:IniSection) {
   const raw=field(s,"parents")?.value ?? "";
   const parents=[...new Set(raw.split(",").map(n=>n.trim()).filter(n=>/^[1-9]\d*$/.test(n)).map(Number))];
   const required=new Set(parents),conditions:string[]=[],warnings:string[]=[];
-  let jsonAll:string,jsonAny:string,jsonPrerequisites=false,unlockSource=field(s,"unlockvariablesmission")?.value;
+  let jsonAll:string,jsonAny:string,jsonSource=false,jsonPrerequisites=false,unlockSource=field(s,"unlockvariablesmission")?.value;
   for (const k of s.keys) {
     if (!k.value) continue;
-    const gate=/^unlockbyvariable(and|or)$/i.exec(k.name);
-    if (gate) {
-      const terms=k.value.split("|").map(test=>{
-        const [variable,op,arg]=test.split(",");
-        if (op==="IsTrue" || op==="IsFalse") return variable+" = "+(op==="IsTrue" ? "True" : "False");
-        if (op==="StringEqual" || op==="NumberEqual") return variable+" = "+arg;
-        return test;
-      });
-      conditions.push(terms.join(" "+gate[1].toUpperCase()+" "));
-    } else if (/^unlockvariablesmission$/i.test(k.name)) conditions.push("Variables from #"+k.value);
-    else if (/^unlockconditionsjson$/i.test(k.name)) {
+    if (/^unlockconditionsjson$/i.test(k.name)) {
       try {
         const rules=JSON.parse(k.value);
         if (!rules || typeof rules!=="object" || Array.isArray(rules)) throw Error();
         const {completedMissions=[],persistentEquals=[]}=rules;
         jsonAll=rules.variablesAND?.trim();
         jsonAny=rules.variablesOR?.trim();
-        if(rules.variablesMission)unlockSource=String(rules.variablesMission);
+        if(rules.variablesMission){unlockSource=String(rules.variablesMission);jsonSource=true;}
         if (!Array.isArray(completedMissions) || !Array.isArray(persistentEquals)) throw Error();
         jsonPrerequisites=!!(completedMissions.length||persistentEquals.length);
         for (const id of completedMissions) {
@@ -84,12 +75,23 @@ export function unlockRules(s:IniSection) {
             throw Error();
           conditions.push(pair.key+" = "+pair.value);
         }
-        if (Object.keys(rules).some(key=>!["completedMissions","persistentEquals"].includes(key))) conditions.push(k.value);
+        if (Object.keys(rules).some(key=>!["completedMissions","persistentEquals","variablesAND","variablesOR","variablesMission"].includes(key))) conditions.push(k.value);
       } catch {warnings.push("Invalid UnlockConditionsJSON");}
     }
   }
-  return {parents,conditions,required:[...required],warnings:[...new Set(warnings)],unlockSource,jsonAll,jsonAny,jsonPrerequisites,
-    unlockAll:field(s,"unlockbyvariableand")?.value,unlockAny:field(s,"unlockbyvariableor")?.value};
+  const unlockAll=field(s,"unlockbyvariableand")?.value,unlockAny=field(s,"unlockbyvariableor")?.value;
+  function group(raw:string,join:string) {
+    if(!raw)return;
+    conditions.push(raw.split("|").map(test=>{
+      const term=variableTerm(test);
+      return term?term.name+" "+comparisonValue(term.check,term.value):test;
+    }).join(join));
+  }
+  group(jsonAll||unlockAll," AND ");
+  group(jsonAny||unlockAny," OR ");
+  if(unlockSource)conditions.push("Variables from #"+unlockSource);
+  return {parents,conditions,required:[...required],warnings:[...new Set(warnings)],unlockSource,jsonSource,
+    jsonAll,jsonAny,jsonPrerequisites,unlockAll,unlockAny};
 }
 
 const section=(doc:Doc,name:string)=>doc.sections.find(s=>s.name.toLowerCase()===name);
@@ -194,6 +196,12 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
   text("Description_"+language,input.description,"description");
   text("UnlockByVariableAND",input.unlockAll,"unlock condition");
   text("UnlockByVariableOR",input.unlockAny,"unlock condition");
+  if(input.unlockSource!==undefined) {
+    if(node?.jsonSource)throw Error("The variable source is defined in UnlockConditionsJSON.");
+    if(input.unlockSource&&!entries.some(n=>String(n.id)===input.unlockSource&&n.type==="Mission"&&n.id!==node?.id))
+      throw Error("Select a different mission in this campaign for the unlock variables.");
+    text("UnlockVariablesMission",input.unlockSource,"unlock variable source");
+  }
   if (type==="NewspaperEvent") {
     text("NewspaperArticle1Headline_"+language,input.headline,"headline",true);
     text("NewspaperArticle1Body_"+language,input.body,"article");

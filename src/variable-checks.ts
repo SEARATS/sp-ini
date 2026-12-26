@@ -25,6 +25,18 @@ export function variableTerm(text:string) {
   return {name,check,value};
 }
 
+export function comparisonValue(check:string,value:string) {
+  switch(comparisonName(check)) {
+    case "IsTrue":return "= True";
+    case "IsFalse":return "= False";
+    case "NumberGreaterThan":return "> "+value;
+    case "NumberLessThan":return "< "+value;
+    case "StringEqual":return "= "+JSON.stringify(value);
+    case "NumberEqual":case "BoolEqual":return "= "+value;
+    default:return "· "+check;
+  }
+}
+
 export function scenarioVariables(sections:IniSection[]) {
   const names=new Set<string>();
   for(const section of sections) {
