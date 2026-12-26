@@ -262,7 +262,8 @@ async function activate(context) {
   const indexed = new vscode.EventEmitter<void>();
   context.subscriptions.push(
     registerScenarioActions(),
-    registerCampaignEditor(context,(params,token)=>client.sendRequest("seapower/campaignPreviews",params,token),indexed.event),
+    registerCampaignEditor(context,(params,token)=>client.sendRequest("seapower/campaignPreviews",params,token),indexed.event,
+      ()=>client.sendRequest("seapower/scenarioCatalog",{locale:vscode.env.language})),
     registerEventEditor(context,options,indexed.event));
   const meshIndex = new vscode.EventEmitter<string[] | undefined>();
   context.subscriptions.push(meshIndex);

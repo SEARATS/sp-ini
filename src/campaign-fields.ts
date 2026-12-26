@@ -9,6 +9,7 @@ export const campaignOptions:Record<string,string[]>={
     "MarginalDefeat","TechnicalDefeat","PyrrhicVictory","Draw","CostlyVictory","MarginalVictory","MinorVictory","Victory",
     "SignificantVictory","MajorVictory","DecisiveVictory"],
   campaignGeneration:["Authored","Generated","Replaced"],
+  campaignDisposition:["Formation","Dispersed"],
   campaignSetting:["Choice","Toggle","Number"]
 };
 
@@ -21,16 +22,18 @@ const fields:Fields={
   Missions:{count:"NumberOfMissions"},
   Mission1:{
     campaignEntry:"Type",campaignResult:"RequiredResult",campaignGeneration:"TaskForceModeMissionGenerationType",
+    campaignDisposition:"TaskForceModeDefaultDisposition",
     path:"MissionFile FilePath_en",
-    text:"Parents Name_en MissionSequenceName_en Description_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits",
-    boolean:"IsUnlocked IsComplete SingleAttempt UseAuthoredNavigation DocumentFollowsGameLanguage TaskForceModeIncludesTaskForce TaskForceModeEnableTaskForceBuilder TaskForceModeRearm TaskForceModeRepair TaskForceModeFinalMission TaskForceModeAirTaskingAvailable TaskForceModeAirbasePrepAvailable",
+    text:"Parents Name_en MissionSequenceName_en Description_en MissionSpecialNote_en MissionSpecialNoteHighlightColor AssetsPath_en OriginalLanguage NewspaperDate_en NewspaperArticle1Headline_en NewspaperArticle1Body_en UnlockByVariableAND UnlockByVariableOR UnlockVariablesMission CampaignVariablesMission UnlockConditionsJSON OnCompleteActionJSON TaskForceModeLoadoutsToUnlock TaskForceModeCompletionRewardedUnits TaskForceModeThreatProfileShip TaskForceModeThreatProfileAir TaskForceModeThreatProfileSub TaskForceModeThreatProfileLand TaskForceModeAllowedVesselTypes TaskForceModeAllowedRosterUnits TaskForceModeRequiredUnitType TaskForceModeReplacementSlotAllowedVesselTypes TaskForceModeRibbonAwards TaskForceModeRibbonAwardRules TaskForceModeRearmByVariableAND TaskForceModeAirbaseSection CampaignForcePresets HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter",
+    boolean:"IsUnlocked IsComplete SingleAttempt UseAuthoredNavigation DocumentFollowsGameLanguage TaskForceModeIncludesTaskForce TaskForceModeEnableTaskForceBuilder TaskForceModeRearm TaskForceModeRepair TaskForceModeFinalMission TaskForceModeAirTaskingAvailable TaskForceModeAirbasePrepAvailable TaskForceModeDeploymentOptions TaskForceModeIncludesAirwing TaskForceModeIncludesSubmarine TaskForceModeRequireEntireTaskForce TaskForceModeDeploymentZoneRestrictions DynamicGenerationPersistent HistoricalReinforcementsToReserve",
+    integer:"ExpiresAfterMissionComplete OnCompleteForceOpen MinTaskForces MaxTaskForces MinVessels MaxVessels MinSubmarines MaxSubmarines MinHelicopter MaxHelicopter TaskForceModeMaxUnits TaskForceModeLoadoutYearReward TaskForceModeMinFilledReplacementSlots TaskForceModeCommanderIncreaseRank TaskForceModeAirbasePrepReadySlots TaskForceModeAirbasePrepInProgressSlots TaskForceModeShipPrepReadyAircraft TaskForceModeShipPrepInProgressAircraft",
     number:"TaskForceModeCompletionPoints TaskForceModeCompletionCapPoints"
   },
   TaskForceMode:{
-    path:"RosterFile FormationsFile CampaignLocalizationFile AirbasesFile PortsFile CommanderSettingsFile",
-    boolean:"Enabled EnableCommander EnableMultipleTaskForces UseReserveTaskForce TaskForceRequireFlagship ShipIncludesAirwing PurchaseLoadouts EnableStoresEditor",
-    number:"StartingPoints PointCap",integer:"MinTaskForces MaxTaskForces MinVessels MaxVessels",
-    text:"DefaultTaskForceName UnitAcquisitionRules DefaultUnitAcquisitionRule TaskForceDifficultyPresets DefaultTaskForceDifficultyPreset"
+    path:"RosterFile TheaterOrbatFile FormationsFile CampaignLocalizationFile AirbasesFile PortsFile CommanderSettingsFile",
+    boolean:"Enabled EnableCommander EnableMultipleTaskForces UseReserveTaskForce TaskForceRequireFlagship ShipIncludesAirwing PurchaseLoadouts EnableStoresEditor ForceFlagshipMustSurvive TaskForceModeShowDeploymentPanel RepairIncludesRearm",
+    number:"StartingPoints PointCap",integer:"MinTaskForces MaxTaskForces MinVessels MaxVessels MaxUnitYear MaxLoadoutYear NewTaskForceNameStartIndex",
+    text:"DefaultTaskForceName TaskForceNameOptions NewTaskForceNameFormat UnitAcquisitionRules DefaultUnitAcquisitionRule TaskForceDifficultyPresets DefaultTaskForceDifficultyPreset"
   },
   DynamicUnitGeneration:{path:"Taskforce2RosterFile"},
   CampaignVariables:{},

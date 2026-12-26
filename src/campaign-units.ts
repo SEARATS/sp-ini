@@ -3,6 +3,7 @@ import {createHash} from "node:crypto";
 import {parse} from "./ini";
 import {requiredConditions} from "./campaign-effects";
 import {graphData} from "./campaign-graph";
+import {oobGroup,oobChoices} from "./campaign-oob";
 import type {VariableFile} from "./campaign-variables";
 import {find,get,unitPattern,placement,mapCenter,sides,createItem,editScenario,editIniSections,valid,geo,type Position,type Point,type Scenario,type Change} from "./scenario";
 import {scenarioLabel,sectionDetail,type UnitInfo} from "./scenario-details";
@@ -108,18 +109,14 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
     const roster=/^(.+)RosterFile$/i.exec(key.name)?.[1],file=docs.get(key.value);
     if(!roster||!file)continue;
     for(const group of file.sections) {
-      const family=/^(Surface(?:MajorFlagships|Persistent|Reusable)|SubmarinesPersistent|AircraftReusable|HelicoptersReusable)/i.exec(group.name)?.[1];
-      if(!family||!group.name.includes("_"))continue;
-      const kind:Kind=/^air/i.test(family)?"Aircraft":/^heli/i.test(family)?"Helicopter":/^sub/i.test(family)?"Submarine":"Vessel";
-      // Surface pools use variant lists followed by tags. Air pools use
-      // pipe-separated squadron,count pairs. The count is never a selector.
-      const hulls=group.keys.flatMap(k=>{
-        if(kind==="Vessel"||kind==="Submarine")return split(k.value.split("|")[0]).map(v=>hull(k.name,v));
-        return split(k.value,"|").flatMap(pair=>{
-          const [squadron,raw]=pair.split(",").map(v=>v.trim()),count=Number(raw);
-          return squadron?[{...hull(k.name,squadron),count:Number.isSafeInteger(count)&&count>0?count:1}]:[];
-        });
-      });
+      const pool=oobGroup(group.name);
+      if(!pool?.pool)continue;
+      const {kind,pool:family}=pool;
+      const hulls=group.keys.flatMap(k=>oobChoices({...pool,unit:k.name,value:k.value}).map(choice=>{
+        const unit=hull(k.name,choice.reference);
+        if(kind==="Aircraft"||kind==="Helicopter")unit.count=choice.count||1;
+        return unit;
+      }));
       if(key===enemyFiles[0]) {
         const nation=group.name.slice(group.name.lastIndexOf("_")+1);
         if(nation)nationalities.add(nation);

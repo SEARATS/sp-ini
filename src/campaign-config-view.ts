@@ -1,0 +1,179 @@
+import {threatLevel} from "./campaign-settings";
+import {configType,missionGroups,type ConfigGroup,type ConfigAction} from "./campaign-config";
+
+const labelFor=(s:string)=>s.replace(/^TaskForceMode(?=.)/,"").replace(/([a-z\d])([A-Z])/g,"$1 $2").replace(/_/g," ");
+const hints:Record<string,string>={
+  DefaultTaskForceName:"Name of the first task force",
+  NewTaskForceNameFormat:"Use {0} for the number, e.g. CTG 317.{0}",
+  TaskForceNameOptions:"Separate the available names with |",
+  TaskForceDifficultyPresets:"Separate preset IDs with |. Apply to edit each preset.",
+  Settings:"Separate player setting IDs with |. Apply to edit their options.",
+  MaxUnitYear:"Latest year for purchasing units",MaxLoadoutYear:"Latest year for purchasing loadouts",
+  RosterFile:"Player roster, relative to this campaign",TheaterOrbatFile:"Overrides RosterFile when present",
+  Taskforce2RosterFile:"OPFOR roster, relative to this campaign",
+  CommanderNations:"Separate nations with |. Apply to edit each navy and its ranks.",
+  CommanderStartingRankLevel:"Use the numeric level listed in Officer ranks.",
+  SameNationUnitDiscount:"Fraction of the unit price, e.g. 0.2 for 20%.",
+  TaskForceModeDefaultDisposition:"Initial positioning of deployed ships",
+  TaskForceModeMissionGenerationType:"Authored uses placed units. Generated deploys the fleet. Replaced fills slots.",
+  TaskForceModeDeploymentOptions:"Deployment zones override the selected generation type."
+};
+
+export function configForm(commit:(action:ConfigAction)=>void) {
+  const dialog=document.createElement("dialog");
+  dialog.className="campaign-config";
+  dialog.innerHTML='<form><div class="bar"><h2></h2><input type="search" aria-label="Filter settings" placeholder="Filter settings"><button type="button" aria-label="Close" class="codicon codicon-close"></button></div>'+
+    '<div class="fields"></div><footer><span class="warning" role="status"></span><button type="button">Cancel</button><button class="primary">Apply</button></footer></form>';
+  const form=dialog.querySelector("form"),fields=dialog.querySelector(".fields"),error=dialog.querySelector<HTMLElement>(".warning");
+  const filter=dialog.querySelector<HTMLInputElement>('input[type="search"]');
+  filter.oninput=()=>{
+    const query=filter.value.trim().toLowerCase().replace(/[\s_]/g,"");
+    let group:HTMLElement;
+    for(const row of fields.querySelectorAll<HTMLElement>(":scope > *")) {
+      if(row.tagName==="H3"){group=row;row.hidden=true;continue;}
+      const control=row.querySelector("input,select,textarea");
+      const text=[group?.textContent,row.firstChild?.textContent,control?.getAttribute("name")].join(" ");
+      row.hidden=!text.toLowerCase().replace(/[\s_]/g,"").includes(query);
+      if(group&&!row.hidden)group.hidden=false;
+    }
+    dialog.scrollTop=0;
+  };
+  dialog.onkeydown=e=>{
+    if(!filter.hidden&&(e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();filter.focus();filter.select();}
+    if(e.target===filter&&e.key==="Enter")e.preventDefault();
+  };
+  let submitting=false;
+  const apply=dialog.querySelector<HTMLButtonElement>(".primary");
+  for(const b of dialog.querySelectorAll<HTMLButtonElement>("button[type=button]"))b.onclick=()=>dialog.close();
+  function open(group:ConfigGroup,locked:boolean) {
+    submitting=false;
+    const {keys,values,section}=group;
+    apply.hidden=locked;apply.disabled=true;
+    error.textContent="";
+    dialog.querySelector("h2").textContent=group.title;
+    fields.replaceChildren();filter.value="";filter.hidden=keys.length<10;
+    const dirty=new Map<string,string>();
+    function record(key:string,value:string) {
+      if(value===(values[key]??""))dirty.delete(key);else dirty.set(key,value);
+      apply.disabled=!dirty.size;error.textContent="";
+    }
+    function heading(title:string) {
+      const h=document.createElement("h3");h.textContent=title;fields.append(h);
+    }
+    function flag(key:string,name:string,checked:boolean) {
+      const label=document.createElement("label"),input=document.createElement("input");
+      input.type="checkbox";input.name=key;input.checked=checked;input.disabled=locked;
+      label.className="check";label.title=key;label.append(input,name);fields.append(label);
+      input.onchange=()=>record(key,input.checked?"True":"False");
+      return input;
+    }
+    function threat(key:string,name:string) {
+      const score=threatLevel(values[key]),active=!!score;
+      const input=flag(key,name,active),level=document.createElement("select");
+      level.ariaLabel=name+" threat level";level.disabled=locked||!active;
+      for(let i=1;i<=5;i++)level.add(new Option(i+" / 5",String(i)));
+      level.add(new Option("?  Unknown","?"));
+      level.value=score||"3";
+      input.onchange=level.onchange=()=>{
+        level.disabled=!input.checked;
+        record(key,input.checked?"True,"+level.value:"False");
+      };
+      const row=document.createElement("div");
+      row.className="threat";row.append(input.parentElement,level);fields.append(row);
+    }
+    const mission=/^mission\d+$/i.test(section);
+    const generation="TaskForceModeMissionGenerationType",deployment="TaskForceModeDeploymentOptions";
+    const valueOf=(key:string)=>dirty.get(key)??values[key]??"";
+    const deploymentHint=document.createElement("small");
+    function reflectZones() {
+      const mode=form.elements.namedItem(generation) as HTMLSelectElement;
+      const zones=/^true$/i.test(valueOf(deployment)),stored=valueOf(generation);
+      mode.value=zones?"Generated":stored;
+      deploymentHint.textContent=zones&&stored!=="Generated"?
+        "Deployment zones override "+(stored||"the default mode")+". Choosing another mode disables zones.":hints[deployment];
+    }
+    function field(key:string) {
+      const current=values[key]??"",label=document.createElement("label");
+      const ranks=section==="OfficerRanks",multi=ranks||key==="RibbonIds";
+      const type=key==="CommanderDefaultNation"&&values.CommanderNations?values.CommanderNations.split("|").map(n=>n.trim()):
+        /^Ribbon_/i.test(section)||ranks?"text":configType(key,current);
+      if(type==="threat")return threat(key,({Ship:"Ship",Air:"Air",Sub:"Submarine",Land:"Land"})[key.slice("TaskForceModeThreatProfile".length)]);
+      if(mission&&/^(TaskForceMode(Includes(TaskForce|Airwing|Submarine)|RequireEntireTaskForce|EnableTaskForceBuilder))$/.test(key)) {
+        const fallback=key.endsWith("TaskForceBuilder")||key.endsWith("IncludesTaskForce");
+        flag(key,labelFor(key).replace("Airwing","Air Wing"),current?/^true$/i.test(current):fallback);
+        return;
+      }
+      const control=Array.isArray(type)?document.createElement("select"):multi||current.length>95||/^(Description|Name_)/.test(key)?document.createElement("textarea"):document.createElement("input");
+      label.textContent=labelFor(key);
+      label.title="["+section+"] "+key;
+      control.name=key;control.disabled=locked;
+      if(control instanceof HTMLSelectElement&&Array.isArray(type)) {
+        control.add(new Option("Default (unset)",""));
+        if(current&&!type.includes(current))control.add(new Option(current,current));
+        for(const value of type)control.add(new Option(value==="True"?"On":value==="False"?"Off":value,value));
+      } else if(control instanceof HTMLInputElement) {
+        control.placeholder="Unset";
+        if(type==="integer"||type==="number") {
+          control.type="number";control.step=type==="integer"?"1":"any";
+          if(type==="integer"||key==="SameNationUnitDiscount")control.min="0";
+        }
+        if(key==="DefaultTaskForceDifficultyPreset") {
+          const list=document.createElement("datalist");list.id="preset-names";
+          for(const name of (values.TaskForceDifficultyPresets||"").split("|"))list.append(new Option(name,name));
+          control.setAttribute("list",list.id);label.append(list);
+        }
+      } else if(control instanceof HTMLTextAreaElement) {
+        label.className="wide";control.rows=multi?6:3;
+        if(multi)control.wrap="off";
+      }
+      control.value=multi?current.replaceAll("|","\n"):current;
+      control.oninput=control.onchange=()=>{
+        const value=control.value.trim();
+        record(key,multi?value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).join("|"):value);
+        if(mission&&(key===generation||key===deployment)) {
+          if(key===generation&&value!=="Generated"&&/^true$/i.test(valueOf(deployment))) {
+            (form.elements.namedItem(deployment) as HTMLSelectElement).value="False";
+            record(deployment,"False");
+          }
+          reflectZones();
+        }
+      };
+      label.append(control);
+      const help=ranks?"One rank per line. Name, abbreviation, grade, level, insignia path":multi?"One ribbon ID per line":hints[key];
+      if(help) {
+        const hint=key===deployment?deploymentHint:document.createElement("small");hint.textContent=help;label.append(hint);
+      }
+      fields.append(label);
+    }
+    if(mission) {
+      const other=new Set(keys);
+      for(const [title,options] of Object.entries(missionGroups)) {
+        heading(title);
+        for(const key of options)if(other.delete(key))field(key);
+      }
+      if(other.size)heading("Additional mission settings");
+      other.forEach(field);
+      reflectZones();
+    } else keys.forEach(field);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(!locked&&dirty.size&&!apply.disabled) {
+        submitting=true;apply.disabled=true;
+        commit({kind:"configure",section,values:Object.fromEntries(dirty)});
+      }
+    };
+    dialog.showModal();dialog.scrollTop=0;
+  }
+  function result(message:string) {
+    if(!dialog.open)return;
+    if(!submitting) {
+      error.textContent="The campaign changed. Close and reopen these settings.";
+      for(const control of fields.querySelectorAll<HTMLInputElement>("input,select,textarea"))control.disabled=true;
+      apply.disabled=true;return;
+    }
+    submitting=false;
+    if(!message)dialog.close();
+    else {error.textContent=message;apply.disabled=false;}
+  }
+  return {dialog,open,result};
+}

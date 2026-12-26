@@ -124,7 +124,7 @@ export function editScenario(text:string,changes:Change[]) {
 }
 
 // Missions and theater rosters share the same line-preserving edits.
-export function editIniSections(text:string,doc:Scenario,changes:Change[]) {
+export function editIniSections(text:string,doc:Scenario,changes:Change[],allowIdentical=false) {
   if(doc.modifiers.length)throw Error("Edit this file in the text editor.");
   const eol=text.match(/\r\n|\n|\r/)?.[0]??"\n";
   const lines=text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
@@ -139,16 +139,16 @@ export function editIniSections(text:string,doc:Scenario,changes:Change[]) {
     const id=normalized+"\n"+key.toLowerCase();
     const matches=doc.sections.filter(s=>s.name.toLowerCase()===normalized);
     const entries=matches[0]?.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase())??[];
-    if (touched.has(id) || matches.length>1 || entries.length>1) throw Error("Ambiguous entry in ["+section+"] for "+key+".");
+    if (touched.has(id) || matches.length>1 || entries.length>1&&(!allowIdentical||entries.some(k=>k.value!==entries[0].value))) throw Error("Ambiguous entry in ["+section+"] for "+key+".");
     touched.add(id);
-    const k=entries[0];
     if (value!==null && parse(key+"="+value).entries[0]?.value!==value.trim())
       throw Error("The value contains an INI comment marker. Edit it in source.");
-    if(k) {
+    for(const k of entries) {
       const line=lines[k.line];
       if(value===null) lines[k.line]="";
       else lines[k.line]=line.slice(0,k.start)+(rename??k.name)+line.slice(k.start+k.name.length,k.valueStart)+value+line.slice(k.valueStart+k.value.length);
-    } else if(value!==null) {
+    }
+    if(!entries.length&&value!==null) {
       const name=matches[0]?.name??section;
       if (!additions.has(name)) additions.set(name,[]);
       additions.get(name).push(key+"="+value);
@@ -175,7 +175,7 @@ export function sides(doc:Scenario) {
     ...["Player","Enemy","Neutral"].map(k=>get(mission,k+"Taskforce")),
     ...doc.sections.map(s=>unitPattern.exec(s.name)?.[1])].filter(Boolean))];
 }
-export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[]) {
+export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[],reference?:string) {
   const changes:Change[]=[];
   function put(section:string,values:Record<string,string>) {
     for(const [key,value] of Object.entries(values)) changes.push({section,key,value});
@@ -194,7 +194,7 @@ export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Po
     if(unit) {
       if(!name) throw Error("Select a unit type.");
       const air=["Aircraft","Helicopter"].includes(kind);
-      put(section,{Type:name,...(air?{SquadronReference:"Squadron1"}:{VariantReference:"Variant1"}),
+      put(section,{Type:name,...(air?{SquadronReference:reference||"Squadron1"}:{VariantReference:reference||"Variant1"}),
         GeoPosition:geo(p)+","+(air?"1000":"0"),Heading:"0",Telegraph:"2",CrewSkill:"Trained"});
     } else if(kind==="Trigger") put(section,{Name:name||section,Disabled:"False",Condition_Condition1_Type:"Time",
       Condition_Condition1_Time:"60",ConditionsCompleted:"<Condition1>"});

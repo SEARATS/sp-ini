@@ -5,6 +5,7 @@ import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
 import {campaignReadOnly} from "./campaign-editor";
 import {parse} from "./ini";
+import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
 import {conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
@@ -140,7 +141,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   web.options={enableScripts:true,localResourceRoots:[dist]};
   const refresh=async(error="",focus?:string,applied=false)=>{
     const locked=await campaignReadOnly(doc);
-    await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus,applied});
+    await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus,applied,inCampaign:/\/campaigns\/[^/]+\//i.test(doc.uri.path)});
   };
   let applying=false;
   const update=vscode.workspace.onDidChangeTextDocument(e=>{
@@ -168,6 +169,27 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       if(msg.type==="ready") {
         await refresh();
         names();
+      } else if(msg.type==="openOob") {
+        const match=/^(.*\/campaigns\/[^/]+)\//i.exec(doc.uri.path);
+        const dir=match?doc.uri.with({path:match[1]}):vscode.Uri.joinPath(doc.uri,"..");
+        const role=msg.role;
+        let file:vscode.Uri;
+        if(match&&(role==="player"||role==="opfor")) {
+          const campaign=await vscode.workspace.openTextDocument(vscode.Uri.joinPath(dir,"campaign.ini"));
+          const name=oobFiles(parse(campaign.getText()))[role];
+          if(!name)throw Error("No "+role+" roster is linked. Choose Load roster to select one.");
+          if(!/^[\w .-]+\.ini$/i.test(name))throw Error("Select this roster with Load roster.");
+          file=vscode.Uri.joinPath(dir,name);
+          if((await vscode.workspace.fs.stat(file)).type!==vscode.FileType.File)throw Error("Choose a local roster file.");
+        } else {
+          [file]=await vscode.window.showOpenDialog({defaultUri:dir,canSelectMany:false,
+            title:"Select a campaign roster",filters:{"Sea Power roster":["ini"]}})??[];
+        }
+        if(!file)return;
+        if(/\/unit_roster_descriptions_/i.test(file.path))throw Error("Choose a roster file. This file contains unit descriptions.");
+        const roster=await vscode.workspace.openTextDocument(file);
+        const choices=orderOfBattle(parse(roster.getText())).rows.filter(r=>!role||r.side===(role==="player"?1:2)).flatMap(oobChoices);
+        return web.postMessage({type:"oob",file:file.path.split("/").at(-1),choices});
       } else if(msg.type==="source") {
         const line=find(parse(doc.getText()),msg.section)?.line??0;
         await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:doc.lineAt(line).range});
@@ -182,7 +204,10 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         await apply(doc,msg.version,msg.changes);
         await refresh("",msg.focus,true);
       }
-    } catch(e) {await refresh(e.message);}
+    } catch(e) {
+      if(msg.type==="openOob")return web.postMessage({type:"oob",error:e.message});
+      await refresh(e.message);
+    }
     finally {applying=false;}
   });
   panel.onDidDispose(()=>{generation++;messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
