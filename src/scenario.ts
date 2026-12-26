@@ -1,3 +1,4 @@
+import {oppositeKey} from "./variable-checks";
 import {field,parse,type IniSection} from "./ini";
 
 export type Scenario = ReturnType<typeof parse>;
@@ -117,6 +118,30 @@ export function editRoute(value:string,origin:Point|undefined,target:Point|null,
   return parts.length===1 && /^loop$/i.test(parts[0]) ? "" : parts.join("|");
 }
 
+// Clearing a scenario rule must remove the key. For an AND/OR switch,
+// rename in place so spacing, ordering and inline comments survive.
+export function scenarioDraftChanges(s:IniSection,drafts:ReadonlyMap<string,string>):Change[] {
+  const changes:Change[]=[];
+  const byName=new Map([...drafts].map(([key,value])=>[key.toLowerCase(),{key,value}]));
+  for(const [key,value] of drafts) {
+    const peer=oppositeKey(key);
+    if(peer&&unitPattern.test(s.name)) {
+      const other=byName.get(peer.toLowerCase());
+      if(!value) {
+        if(other?.value&&get(s,peer)===undefined)continue;
+        changes.push({section:s.name,key,value:null});
+        continue;
+      }
+      if(other?.value===""&&get(s,key)===undefined&&get(s,peer)!==undefined) {
+        changes.push({section:s.name,key:other.key,rename:key,value});
+        continue;
+      }
+    }
+    changes.push({section:s.name,key,value});
+  }
+  return changes;
+}
+
 export function editScenario(text:string,changes:Change[]) {
   const doc=parse(text);
   if(!find(doc,"Mission"))throw Error("Edit this file in the text editor.");
@@ -134,7 +159,7 @@ export function editIniSections(text:string,doc:Scenario,changes:Change[],allowI
     if (!section.trim() || !key.trim() || /[\[\]\r\n;#=]|\/\//.test(section+key) ||
         (value!==null && (typeof value!=="string" || /[\r\n]/.test(value))) ||
         (rename && !((oldKey.test(key)||/^geoposition$/i.test(key))&&rename==="GeoPosition") &&
-          !(/^spawnbyvariableor$/i.test(key)&&rename==="SpawnByVariableAND"&&get(find(doc,section),rename)===undefined)))
+          !(unitPattern.test(section)&&oppositeKey(key)?.toLowerCase()===rename.toLowerCase()&&get(find(doc,section),rename)===undefined)))
       throw Error("Invalid section, key or value.");
     const id=normalized+"\n"+key.toLowerCase();
     const matches=doc.sections.filter(s=>s.name.toLowerCase()===normalized);

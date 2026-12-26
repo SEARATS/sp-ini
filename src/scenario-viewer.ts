@@ -1,4 +1,7 @@
 import "./scenario-viewer.css";
+import "./variable-condition-view.css";
+import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
+import {variableActions,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listEditor,listField,routeFields,splitList} from "./scenario-lists";
@@ -13,7 +16,7 @@ import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
-import {copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,shiftedSpawn,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {scenarioDraftChanges,copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,shiftedSpawn,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={selected:string;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
@@ -194,9 +197,9 @@ function showPending() {
   if(row.hidden) notice.textContent="";
 }
 function commit() {
-  const invalid=panel.querySelector<HTMLInputElement>("input:invalid");
+  const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *)");
   if(invalid){invalid.reportValidity();return;}
-  const changes:Change[]=Array.from(drafts,([key,value])=>({section:selected,key,value}));
+  const changes=scenarioDraftChanges(find(doc,selected),drafts);
   if(positionDraft) {
     const {lat,lon,height}=positionDraft;
     if(!lat.trim()||!lon.trim())throw Error("Enter latitude and longitude.");
@@ -850,6 +853,34 @@ function inspect(keep=false) {
   else viewport.querySelector(".unit-visual")?.remove();
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
+  function current(key:string) {
+    const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
+    const name=source?.name??key;
+    if(!drafts.has(name))return source?.value;
+    const next=drafts.get(name);
+    return variableKey.test(name)&&!next?undefined:next;
+  }
+  if(unit) {
+    const group=el("details",box,"","unit-checks");
+    el("summary",group,"Variable conditions");
+    group.open=s.keys.some(k=>variableKey.test(k.name))||[...drafts.keys()].some(k=>variableKey.test(k));
+    for(const action of variableActions) {
+      const base=action+"ByVariable",all=current(base+"AND"),any=current(base+"OR");
+      const exists=all!==undefined||any!==undefined;
+      if(!exists&&(locked||action!=="Spawn"&&!/(vessel|submarine)\d+$/i.test(section)))continue;
+      const checks=actionConditions(action,base,all,any,locked,(key,value)=>{
+        stage(key,value);showPending();
+      });
+      group.append(checks);
+      const override="Campaign"+action;
+      if(action!=="Spawn"&&get(s,override)!==undefined)
+        el("small",checks,override+" overrides these conditions. Remove it in Properties to use them.","check-warning");
+    }
+    if(!group.querySelector(".action-conditions"))group.remove();
+    group.onkeydown=e=>{
+      if(!locked&&(e.ctrlKey||e.metaKey)&&e.key==="Enter"){e.preventDefault();commit();}
+    };
+  }
   const formations=s.keys.filter(k=>listField(section,k.name)?.mode==="formation");
   formations.forEach((k,i)=>formationForm(box,k.name,drafts.get(k.name)??k.value,value=>{
     stage(k.name,value);showPending();
@@ -873,13 +904,17 @@ function inspect(keep=false) {
   function stage(key:string,value:string) {
     const original=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=original?.name??key;
-    if(value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
+    const removeBlank=unit&&original&&variableKey.test(name)&&!value;
+    if(!removeBlank&&value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
   }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string}) {
+    if(unit&&variableKey.test(k.name))return;
     if(routes.has(k.name.toLowerCase())||listField(section,k.name)?.mode==="formation")return;
     if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))return;
     const part=conditionField(s,k.name),action=/^Trigger\d+$/i.test(section)&&/^Action_/i.test(k.name);
+    const check=part&&/^VariableCheck$/i.test(current(part.prefix+"Type"))&&comparisonName(current(part.prefix+"CheckType")||"IsTrue");
+    if(check&&/^(Variable|CheckType|CompareTo)$/i.test(part.field))return;
     const parent=part?groupFor(part.prefix,pretty(part.name)):action?groupFor("action","Actions"):
       /^ConditionsCompleted$/i.test(k.name)?groupFor("expression","Combine conditions"):details;
     const label=el("div",parent,"","property");
@@ -932,6 +967,17 @@ function inspect(keep=false) {
     const context=dependent.has(k.name)&&drafts.size?
       {...s,keys:s.keys.map(entry=>({...entry,value:drafts.get(entry.name)??entry.value}))}:s;
     propertyControl(label,row,data,context,k.name,drafts.get(k.name)??k.value,locked,update,commit);
+    if(check&&/^type$/i.test(field)) {
+      const prefix=part.prefix,wrap=el("div",label,"","variable-checks");
+      const name=current(prefix+"Variable")??"",value=current(prefix+"CompareTo")??"";
+      variableControls(el("div",wrap,"","condition-row"),{name,check,value},locked,next=>{
+        stage(prefix+"Variable",next.name);
+        const explicit=get(s,prefix+"CheckType");
+        stage(prefix+"CheckType",!explicit&&next.check==="IsTrue"?"":next.check);
+        if(!next.check.startsWith("Is"))stage(prefix+"CompareTo",next.value);
+        showPending();
+      });
+    }
     if(!locked&&get(s,k.name)!==undefined) {
       const del=button(row,"Remove "+k.name,()=>{
         if(del.textContent==="Remove?")set(k.name,null);
@@ -974,6 +1020,12 @@ function inspect(keep=false) {
     const add=button(extra,"Add property",()=>{
       const field=key.value.trim(),value=readValue();
       if(get(s,field)!==undefined) throw Error("This property is already listed.");
+      if(variableKey.test(field)) {
+        const bad=container.querySelector<HTMLInputElement>(":invalid");
+        if(bad){bad.reportValidity();return;}
+        if(!value)throw Error("Add a condition first.");
+        if(get(s,oppositeKey(field))!==undefined)throw Error("Change the match mode in Variable conditions.");
+      }
       if(/^recoverypoint$/i.test(field)) {
         const home=value.startsWith("HomeBase:");
         const changes=[{section,key:field,value:home?"":value}];
@@ -1033,7 +1085,10 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     if(!conflict && data.version===version && data.locked===locked)return;
     const next=parse(data.text),before=find(doc,selected),after=find(next,selected);
     const changed=!after || next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
-      [...drafts.keys()].some(k=>get(before,k)!==get(after,k)) ||
+      [...drafts.keys()].some(k=>{
+        const other=oppositeKey(k);
+        return get(before,k)!==get(after,k)||other&&get(before,other)!==get(after,other);
+      }) ||
       (positionDraft && (JSON.stringify(placement(before,origin)?.point)!==JSON.stringify(placement(after,mapCenter(next))?.point) ||
         get(before,"RandomSpawnCenter")!==get(after,"RandomSpawnCenter")));
     if(changed||conflict||data.locked||next.modifiers.length||!find(next,"Mission")) {
@@ -1052,6 +1107,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     selected=saved.selected;group.value=saved.filter;search.value=saved.query;
     layers.forEach((layer,i)=>layer.checked=saved.layers[i]??true);
   }
+  setVariableNames(scenarioVariables(doc.sections));
   bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
   locked=data.locked||!!doc.modifiers.length||!mission;
