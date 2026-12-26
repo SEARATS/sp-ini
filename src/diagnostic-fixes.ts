@@ -2,6 +2,7 @@ import {moveMainMesh,rootScaleCode} from "./main-mesh";
 import { CodeActionKind, Range, TextEdit, type CodeAction, type Diagnostic } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { family, type Catalog } from "./catalog";
+import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { field, type IniEntry, type parse } from "./ini";
 import { ignoredRules } from "./ini-edits";
@@ -100,6 +101,10 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
     }
     case "missing-reference":
       for (const fix of deckPointFixes(document,doc,catalog,key,issue)) offer(fix.title,fix.edits);
+      break;
+    case "unused-affected-units":
+      if(group==="mission"&&affectedUnitIssues(doc).some(i=>i.key===key&&i.hint))
+        offer("Comment out unused affected units",TextEdit.insert({line,character:key.start},"; "));
       break;
     case "duplicate-key":
     case "conflicting-duplicate-key": {
