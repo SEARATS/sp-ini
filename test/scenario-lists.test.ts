@@ -2,6 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,scenarioDraftChanges} from "../src/scenario";
+import {triggerClauses,triggerExpression} from "../src/trigger-logic";
 import {scenarioVariables,variableTerm} from "../src/variable-checks";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
 
@@ -47,6 +48,16 @@ test("list editors preserve separators, repeated entries and embedded orders wit
   assert.equal(listField("Language_en","Message_Units"),undefined);
   assert.equal(listField("Taskforce1Vessel1","GeoPosition"),undefined);
   assert.equal(listField("Trigger1","Name"),undefined);
+});
+
+test("trigger rows preserve nested logic, including negation when removing the first reference",()=>{
+  const expression="<Present> AND NOT (<Lost> OR (<Damaged> AND NOT <Saved>))";
+  const terms=triggerClauses(expression);
+  assert.equal(triggerExpression(terms),expression);
+  terms.shift();
+  assert.equal(triggerExpression(terms),"NOT (<Lost> OR (<Damaged> AND NOT <Saved>))");
+  for(const custom of ["<A> AND", "(<A>", "<A>)", "<A> XOR <B>", "<A> <B>", "<A> AND ()","<A> OR NOT rubbish"])
+    assert.equal(triggerClauses(custom),undefined);
 });
 
 test("variable conditions switch modes in place, preserve other checks, and remove empty keys",()=>{

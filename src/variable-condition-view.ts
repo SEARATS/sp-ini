@@ -25,15 +25,12 @@ function conditionRow(row:HTMLElement,item:string,i:number,locked:boolean,update
   },i+1);
 }
 
-type Term=ReturnType<typeof variableTerm>;
-export function variableControls(row:HTMLElement,term:Term,locked:boolean,update:(term:Term)=>void,index?:number) {
+export function variablePicker(value:string,locked:boolean,update:(value:string)=>void,suffix="") {
   if(!names)setVariableNames([]);
-  const suffix=index?" "+index:"";
-  const variable=select("Variable"+suffix),compare=select("Comparison"+suffix),arg=element("input");
-  let name:HTMLSelectElement|HTMLInputElement=variable;
+  const variable=select("Variable"+suffix);
   variable.disabled=locked;variable.required=true;
-  variable.add(new Option(term.name||"Select variable…",term.name));
-  variable.title=term.name;
+  variable.add(new Option(value||"Select variable…",value));
+  variable.title=value;
   // Resolve options on demand, including variables indexed after this form opened.
   let first:Element;
   function fill() {
@@ -47,15 +44,24 @@ export function variableControls(row:HTMLElement,term:Term,locked:boolean,update
   }
   variable.onfocus=variable.onpointerdown=variable.onkeydown=fill;
   variable.onchange=()=>{
-    if(variable.value){variable.title=variable.value;save();return;}
+    if(variable.value){variable.title=variable.value;update(variable.value);return;}
     const input=element("input");
     input.required=true;input.placeholder="Campaign variable";input.spellcheck=false;
     input.setAttribute("list",names.id);input.ariaLabel=variable.ariaLabel;
     input.pattern="[^,\\|\\s]+";
     input.value=variable.title;
-    input.oninput=save;
-    variable.replaceWith(input);name=input;input.focus();input.select();
+    input.oninput=()=>update(input.value);
+    variable.replaceWith(input);input.focus();input.select();
   };
+  return variable;
+}
+
+type Term=ReturnType<typeof variableTerm>;
+export function variableControls(row:HTMLElement,term:Term,locked:boolean,update:(term:Term)=>void,index?:number) {
+  const suffix=index?" "+index:"";
+  let name=term.name;
+  const variable=variablePicker(name,locked,next=>{name=next;save();},suffix);
+  const compare=select("Comparison"+suffix),arg=element("input");
   for(const [id,label] of Object.entries(comparisons))compare.add(new Option(label,id));
   compare.value=term.check;compare.disabled=locked;
   arg.setAttribute("list",names.id);arg.spellcheck=false;arg.pattern="[^,\\|]*";
@@ -68,7 +74,7 @@ export function variableControls(row:HTMLElement,term:Term,locked:boolean,update
     arg.placeholder=type==="BoolEqual"?"True, False or variable":type==="StringEqual"?"Text or variable":"Number or variable";
   }
   function save() {
-    update({name:name.value,check:compare.value,value:arg.value});
+    update({name,check:compare.value,value:arg.value});
   }
   arg.oninput=save;
   compare.onchange=()=>{reflect();save();};

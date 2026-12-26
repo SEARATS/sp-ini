@@ -125,6 +125,46 @@ canvas.picking{cursor:crosshair}
 .unit-checks>.action-conditions+.action-conditions{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
 .unit-checks .variable-checks{font-size:12px}
 .unit-checks .check-tools{gap:4px}
+.trigger .trigger-definition>summary{font-size:13px;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
+.trigger-definition summary small{color:var(--subtle);margin:1px 0 0 6px}
+.trigger .trigger-definition{margin-top:0}
+.trigger .trigger-definition>summary{padding:6px 0}
+.trigger .trigger-definition>summary:hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
+.trigger .trigger-definition[open]{padding-bottom:5px}
+.trigger .property textarea[aria-label=Name]{min-height:3.7em}
+.trigger .trigger-add{margin-top:4px}
+.trigger .trigger-field .list-body{margin-top:4px}
+.trigger .trigger-field .row{margin-bottom:4px}
+.trigger .trigger-field .row .list-toggle{margin-left:0}
+.trigger summary>.list-toggle,.trigger summary>.remove-expression{float:right;margin:-3px 0 0 5px;padding:2px;text-transform:none;letter-spacing:0}
+.trigger summary>.remove-expression{color:var(--subtle)}
+.trigger summary>.remove-expression:hover,.trigger :is(.logic-row,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
+.trigger .logic-row,.trigger .trigger-types{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}
+.trigger select{padding-inline:4px;text-overflow:ellipsis}
+.trigger :is(.logic-row,.trigger-types)>select:first-child{font-size:12px;font-weight:500;align-self:stretch}
+.trigger .logic-row>button,.trigger .assignment>.codicon-close{padding:3px;color:var(--subtle)}
+.trigger .logic-label{font-size:12px;color:var(--subtle)}
+.trigger .logic-group{padding-left:6px;border-left:1px solid var(--vscode-tree-indentGuidesStroke,var(--line))}
+.trigger .trigger-link,.trigger .use-condition{color:var(--vscode-textLink-foreground,#75beff);font-size:12px;padding:3px}
+.trigger .use-condition{width:auto;max-width:100%;background:var(--panel)}
+.trigger .use-condition:hover{background:var(--vscode-toolbar-hoverBackground,#ffffff12)}
+.trigger .use-condition option{color:var(--vscode-dropdown-foreground,#ddd);background:var(--vscode-dropdown-background,#313131)}
+.trigger .trigger-add [hidden]{display:none}
+.trigger .trigger-add .row{justify-content:flex-end;margin-top:6px}
+.trigger .trigger-types select[hidden]+select{grid-column:1/-1}
+.trigger .trigger-add input[type=checkbox]{margin:0 6px 0 0}
+.trigger .trigger-fields{margin:4px 0}
+.trigger .trigger-fields>select{margin-bottom:6px}
+.trigger .assignment{display:grid;grid-template-columns:minmax(0,1fr) auto;align-items:center;gap:4px}
+.trigger .assignment+.assignment{border-top:1px solid var(--line);padding-top:7px;margin-top:7px}
+.trigger .assignment>label{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;align-items:center;grid-column:1/-1;color:var(--subtle)}
+.trigger .assignment>label :is(input,select){margin:0;font-size:var(--vscode-font-size,13px)}
+.trigger .assignment>.codicon-close{grid-column:2;grid-row:1}
+.trigger .assignment>.trigger-link{font:16px codicon;grid-column:2}
+.trigger .assignment:has(label)>.trigger-link{grid-row:2}
+.trigger .assignment>label:has(~.trigger-link){grid-column:1}
+.trigger .assignment:has(label):not(:has(.codicon-close))>:first-child{grid-column:1/-1}
+.trigger .extra{padding-top:0}
 .condition>summary{color:var(--vscode-foreground,#ccc)}
 .picker input{margin-top:4px}
 .picker select{margin:4px 0}
