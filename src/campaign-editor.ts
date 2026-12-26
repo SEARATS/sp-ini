@@ -5,7 +5,7 @@ import {basename,isAbsolute,relative,sep} from "node:path";
 import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
-import {selectUnit,unitEdits,persistenceTargets,persistenceEdits,type Fleet,type UnitAction} from "./campaign-units";
+import {selectUnit,unitEdits,rosterEdit,persistenceTargets,persistenceEdits,type Fleet,type UnitAction} from "./campaign-units";
 import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
 import {storyArt} from "./event-templates";
@@ -41,11 +41,13 @@ async function checkCampaignFile(document:vscode.TextDocument,uri:vscode.Uri) {
 
 async function editUnit(document:vscode.TextDocument,fleet:Fleet,scan:VariableScan,action:UnitAction,current:()=>boolean) {
   if(await campaignReadOnly(document)||graphData(parse(document.getText())).notice)throw Error("This campaign is read-only.");
-  if(action.createLoss&&scan.locations.some(r=>r.name.toLowerCase()===action.loss?.toLowerCase()))
+  if(action.mode!=="roster"&&action.createLoss&&scan.locations.some(r=>r.name.toLowerCase()===action.loss?.toLowerCase()))
     throw Error("This variable is already in use. Choose a new name.");
   const docs=new Map<string,vscode.TextDocument>();
   async function open(file:string,writable=true) {
-    const uri=vscode.Uri.parse(scan.sources.find(s=>s.file===file).uri);
+    const ref=scan.sources.find(s=>s.file===file);
+    if(!ref)throw Error("Cannot locate "+file+" in the campaign.");
+    const uri=vscode.Uri.parse(ref.uri);
     await checkCampaignFile(document,uri);
     const doc=await vscode.workspace.openTextDocument(uri);
     if([...docs.values()].includes(doc))throw Error("These entries use the same mission file.");
@@ -54,7 +56,13 @@ async function editUnit(document:vscode.TextDocument,fleet:Fleet,scan:VariableSc
   }
   const changes=new Map<string,string>();
   let result={id:action.from,section:action.section};
-  if(action.mode==="persist") {
+  if(action.mode==="roster") {
+    const {source}=selectUnit(fleet,action),roster=fleet.enemyRoster;
+    if(!roster||roster.problem)throw Error(roster?.problem||"Configure Taskforce2RosterFile first.");
+    await open(source.file,false);
+    await open(roster.file);
+    changes.set(roster.file,rosterEdit(fleet,action,docs.get(source.file).getText(),docs.get(roster.file).getText()));
+  } else if(action.mode==="persist") {
     for(const {mission} of persistenceTargets(fleet,action))await open(mission.file);
     const texts=new Map([...docs].map(([file,doc])=>[file,doc.getText()]));
     for(const [file,text] of persistenceEdits(fleet,action,texts))changes.set(file,text);
@@ -200,7 +208,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
             fleet=result.fleet;
             for(const mission of fleet?.missions??[]) {
               const file=scan.sources.find(s=>s.file===mission.file);
-              if(file)for(const unit of [...mission.ships,...mission.aircraft])
+              if(file)for(const unit of [...mission.ships,...mission.aircraft,...mission.ground])
                 unit.index=sources.push({uri:file.uri,line:unit.line,start:unit.start,width:unit.section.length})-1;
             }
             await web.postMessage({type:"variables",problems,fleet,report:scan.report,revision:++revision,groups:context.workspaceState.get(groupsKey,[]),version});
