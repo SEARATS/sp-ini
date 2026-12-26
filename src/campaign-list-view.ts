@@ -1,4 +1,4 @@
-import type {ListCatalog,ListKind} from "./campaign-lists";
+import {referenceName,type ListCatalog,type ListKind,type UnitOption} from "./campaign-lists";
 
 function element<K extends keyof HTMLElementTagNameMap>(tag:K,text="",cls="") {
   const item=document.createElement(tag);item.className=cls;item.textContent=text;return item;
@@ -9,6 +9,58 @@ function button(label:string,run:()=>void,icon?:string) {
 }
 function select(label:string) {
   const s=element("select");s.ariaLabel=label;return s;
+}
+
+// The popover lives above the scrollable list. Build it on demand from the latest index.
+function variantPicker(tags:HTMLElement,noun:string,unit:()=>UnitOption,selected:string[],pick:(ref?:string)=>void) {
+  const trigger=button("Add "+noun,()=>{},"add"),menu=element("div","","variant-menu");
+  trigger.classList.add("variant-add");
+  trigger.popoverTargetElement=menu;
+  menu.popover="auto";menu.setAttribute("role","group");menu.ariaLabel=trigger.ariaLabel;
+  menu.addEventListener("beforetoggle",event=>{
+    if((event as ToggleEvent).newState!=="open")return;
+    const info=unit(),used=new Set(selected.map(ref=>ref.toLowerCase()));
+    const choices=[...info?.references??[]].filter(([key])=>!used.has(key));
+    trigger.scrollIntoView({block:"nearest",inline:"nearest"});
+    const box=trigger.getBoundingClientRect(),below=innerHeight-box.bottom,above=box.top>below&&below<260;
+    menu.style.left=Math.max(6,Math.min(innerWidth-306,box.right-300))+"px";
+    menu.style.top=above?"auto":box.bottom+4+"px";
+    menu.style.bottom=above?innerHeight-box.top+4+"px":"auto";
+    menu.style.maxHeight=Math.min(300,(above?box.top:below)-10)+"px";
+    const search=element("input"),body=element("div","","variant-choices");
+    search.type="search";search.placeholder=search.ariaLabel="Find "+noun+" by name or number";
+    search.hidden=choices.length<7;search.autofocus=!search.hidden;
+    function option(label:string,ref?:string) {
+      const item=button(label,()=>{menu.hidePopover();pick(ref);});
+      item.title=ref||label;
+      if(ref)item.dataset.ref=ref;
+      return item;
+    }
+    function filter() {
+      const q=search.value.trim().toLowerCase();
+      body.replaceChildren();
+      if(!q&&selected.length)body.append(option("All "+noun+"s"));
+      for(const linked of [true,false]) {
+        const matches=choices.filter(([key,v])=>info.roster.has(key)===linked&&
+          [key,v.label,referenceName(v.ref)].some(s=>s.toLowerCase().includes(q)));
+        if(matches.length)body.append(element("small",linked?"Player roster":"Other references"));
+        for(const [,{label,ref}] of matches)body.append(option(label,ref));
+      }
+      if(!body.childElementCount)body.append(element("small",q?"No matches":"No more "+noun+"s. Use Raw to enter a custom ID."));
+    }
+    menu.onkeydown=e=>{
+      if(e.key==="Enter"&&e.target===search){e.preventDefault();body.querySelector<HTMLButtonElement>("button[data-ref]")?.click();}
+      if(e.key==="ArrowDown"||e.key==="ArrowUp") {
+        e.preventDefault();
+        const options=[...body.querySelectorAll("button")];
+        const index=options.indexOf(document.activeElement as HTMLButtonElement);
+        options[index+(e.key==="ArrowDown"?1:-1)]?.focus();
+      }
+    };
+    search.oninput=filter;menu.replaceChildren(search,body);filter();
+    if(search.hidden)body.querySelector<HTMLButtonElement>("button[data-ref]")?.setAttribute("autofocus","");
+  });
+  tags.append(trigger,menu);
 }
 
 export function listField(key:string,title:string,kind:ListKind,initial:string|undefined,locked:boolean,
@@ -107,43 +159,43 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     row.append(model);
     if(!id)return;
     const air=reward?tokens.length===2:u?.air??tokens.some(t=>/^squadron/i.test(t));
-    const refs=select((air?"Squadron ":"Variant ")+(i+1));
-    const reference=(id:string)=>u?.references.get(id.toLowerCase())?.label||id;
-    const selected=new Set(tokens.map(v=>v.toLowerCase()));
+    row.dataset.unit=id.toLowerCase();
+    const reference=(ref:string)=>u?.references.get(ref.toLowerCase())?.label||referenceName(ref);
     if(allowed) {
-      const tags=element("div","","list-tags");
+      const tags=element("div","","list-tags"),noun=air?"squadron":"variant";
       for(const [index,ref] of tokens.entries()) {
         const tag=element("span",reference(ref));
+        tag.title=tag.dataset.ref=ref;
         if(!locked)tag.append(button("Remove "+ref,()=>{
           tokens.splice(index,1);update(i,[id,...tokens].join(","));render();
         },"close"));
         tags.append(tag);
       }
-      const noun=air?"squadrons":"variants";
-      refs.add(new Option(tokens.length?"Add "+(air?"squadron":"variant")+"…":"All "+noun,""));
-      if(tokens.length)refs.add(new Option("All "+noun,"*"));
-      refs.onchange=()=>{
-        if(!refs.value)return;
-        update(i,refs.value==="*"?id:[id,...tokens,refs.value].join(","));
+      if(!tokens.length)tags.append(element("small","All "+noun+"s"));
+      if(!locked)variantPicker(tags,noun,()=>catalog().byId.get(id.toLowerCase()),tokens,ref=>{
+        update(i,ref?[id,...tokens,ref].join(","):id);
         render();
-      };
-      if(tokens.length)row.append(tags);
-    } else {
-      const current=tokens[0]||"Default";
-      refs.add(new Option(reference(current),current));
-      refs.onchange=()=>{tokens[0]=refs.value;update(i,[id,...tokens].join(","));};
+        rows.children[i]?.querySelector<HTMLButtonElement>(".variant-add")?.focus({preventScroll:true});
+      });
+      row.append(tags);
+      return;
     }
-    if(!allowed&&tokens[0]&&tokens[0].toLowerCase()!=="default")refs.add(new Option("Default","Default"));
+    const refs=select((air?"Squadron ":"Variant ")+(i+1)),current=tokens[0]||"Default";
+    refs.title=current;
+    refs.add(new Option(reference(current),current));
+    refs.onchange=()=>{refs.title=tokens[0]=refs.value;update(i,[id,...tokens].join(","));};
+    if(current.toLowerCase()!=="default")refs.add(new Option("Default","Default"));
     const linked=element("optgroup"),other=element("optgroup");
     linked.label="Player roster";other.label="Other references";
     for(const [key,{ref,label}] of u?.references??[]) {
-      if(allowed?selected.has(key):key===(tokens[0]||"Default").toLowerCase()||key==="default")continue;
-      (u.roster.has(key)?linked:other).append(new Option(label,ref));
+      if(key===current.toLowerCase()||key==="default")continue;
+      const option=new Option(label,ref);option.title=ref;
+      (u.roster.has(key)?linked:other).append(option);
     }
     for(const group of [linked,other])if(group.childElementCount)refs.append(group);
     refs.disabled=locked||refs.options.length===1;
     row.append(refs);
-    if(reward&&air) {
+    if(air) {
       const amount=element("input");amount.type="number";amount.min="1";amount.step="1";amount.required=true;
       amount.value=tokens[1];amount.disabled=locked;amount.title=amount.ariaLabel="Aircraft quantity "+(i+1);
       amount.oninput=()=>{tokens[1]=amount.value;update(i,[id,...tokens].join(","));};
@@ -184,7 +236,12 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
   function refresh() {
     if(!raw.hidden||!typed&&kind!=="vessels")return;
     pending=rows.contains(document.activeElement);
-    if(!pending)render();
+    if(!pending)return render();
+    for(const tag of rows.querySelectorAll<HTMLElement>(".list-tags>span[data-ref]")) {
+      const id=tag.closest<HTMLElement>("[data-unit]").dataset.unit;
+      const entry=catalog().byId.get(id)?.references.get(tag.dataset.ref.toLowerCase());
+      if(entry&&tag.firstChild?.nodeType===Node.TEXT_NODE)tag.firstChild.textContent=entry.label;
+    }
   }
   rows.addEventListener("focusout",e=>{
     if(pending&&!rows.contains(e.relatedTarget as Node))queueMicrotask(refresh);

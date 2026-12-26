@@ -473,9 +473,17 @@ dialog.campaign-config{width:min(640px,96vw)}
 .list-row .reward-count{display:flex;align-items:center;gap:6px;flex:0 0 80px;color:var(--dim)}
 .list-row .reward-count input{width:60px}
 .list-row>.codicon{padding:4px;color:var(--dim);margin-left:auto}
-.list-tags{flex:1 1 230px;flex-wrap:wrap;min-width:0}
+.list-tags{flex:2 1 300px;flex-wrap:wrap;min-width:0}
 .list-tags>span{font-size:12px;background:var(--vscode-badge-background,#424242);color:var(--vscode-badge-foreground,#eee);padding:1px 3px 1px 6px;border-radius:3px;gap:2px;overflow-wrap:anywhere}
 .list-tags button.codicon{padding:1px;font-size:13px;flex:none}
+.list-tags .variant-add.codicon{color:var(--vscode-textLink-foreground,#75beff);padding:3px;font-size:16px}
+.variant-menu{position:fixed;inset:auto;margin:0;width:min(300px,calc(100vw - 12px));padding:4px;background:var(--vscode-quickInput-background,var(--panel));color:var(--vscode-quickInput-foreground,var(--fg));border:1px solid var(--vscode-widget-border,var(--line));border-radius:4px;box-shadow:0 3px 12px var(--vscode-widget-shadow,#0006)}
+.variant-menu:popover-open{display:flex;flex-direction:column;gap:4px}
+.variant-menu .variant-choices{overflow:auto;min-height:0}
+.variant-menu .variant-choices small{display:block;padding:5px 7px}
+.variant-menu .variant-choices button{white-space:normal;overflow-wrap:anywhere;text-align:left;width:100%;justify-content:flex-start;padding:5px 7px}
+.variant-menu .variant-choices button:is(:hover,:focus){background:var(--selection);color:var(--selected)}
+.variant-menu input[type=search]{flex:none}
 .config-list textarea{font:var(--vscode-editor-font-size,13px) var(--vscode-editor-font-family,monospace);resize:vertical}
 @container (max-width:640px){
   .unit-row{flex-wrap:wrap}
