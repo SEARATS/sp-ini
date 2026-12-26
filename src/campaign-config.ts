@@ -35,7 +35,7 @@ const special=new Set(["Enabled","EnableCommander","EnableMultipleTaskForces","S
 const custom="Type Options Default Label_en Description_en OptionLabels_en EditableInCampaign DisplayAsToggle";
 const list=(s:string)=>s?.split("|").map(v=>v.trim()).filter(Boolean)??[];
 export type ConfigGroup={title:string;section:string;keys:string[];values:Record<string,string>};
-export type ConfigAction={kind:"configure";section:string;values:Record<string,string>};
+export type ConfigAction={kind:"configure";section:string;values:Record<string,string|null>};
 
 // Include unrecognized authored options without offering to create arbitrary keys.
 export function configGroupsFor(doc:Scenario) {
@@ -97,7 +97,9 @@ export function configure(doc:Scenario,action:ConfigAction,eol:string) {
   const changes:Change[]=[];
   for(const [key,value] of Object.entries(values)) {
     const group=groups.find(g=>g.keys.includes(key));
-    if(!group||typeof value!=="string"||/[:\r\n]/.test(key))throw Error("Unknown campaign option.");
+    // Missing permits the entire roster. An explicit empty restriction permits no units.
+    const restriction=key==="TaskForceModeAllowedRosterUnits";
+    if(!group||typeof value!=="string"&&!(restriction&&value===null)||/[:\r\n]/.test(key))throw Error("Unknown campaign option.");
     const type=configType(key,group.values[key]);
     if(value) {
       if(Array.isArray(type)&&!type.some(v=>v.toLowerCase()===value.toLowerCase()))throw Error("Invalid "+key+".");
@@ -106,7 +108,7 @@ export function configure(doc:Scenario,action:ConfigAction,eol:string) {
       if(type==="number"&&!Number.isFinite(Number(value)))throw Error(key+" needs a number.");
       if(/^(TaskForceDifficultyPresets|Settings)$/.test(key)&&list(value).some(id=>!/^[\w .-]+$/.test(id)))throw Error("Invalid preset or setting name.");
     }
-    changes.push({section,key,value:value||null});
+    changes.push({section,key,value:restriction?value:value||null});
   }
   const before=doc.lines.join(eol),after=editIniSections(before,doc,changes,true);
   const s=find(parse(after),section);

@@ -1,3 +1,6 @@
+import {listCatalog} from "./campaign-lists";
+import type {OobChoice} from "./campaign-oob";
+import type {UnitInfo} from "./scenario-details";
 import {configFields} from "./campaign-config-view";
 import {missionGroups,type ConfigGroup} from "./campaign-config";
 import {storyPicker} from "./story-picker";
@@ -67,6 +70,13 @@ export function entryDialog(post:(message:unknown)=>void) {
   const details=get<HTMLFieldSetElement>(".entry-fields"),options=get(".mission-options");
   const rules=get<HTMLFieldSetElement>(".mission-options .fields");
   const settings=configFields(dialog,rules,get<HTMLInputElement>(".mission-options input[type=search]"));
+  let groups:ConfigGroup[]=[],units:UnitInfo[]=[],roster:OobChoice[]=[];
+  function catalog(data:{units?:UnitInfo[];roster?:OobChoice[];groups?:ConfigGroup[]}) {
+    if(data.units)units=data.units;
+    if(data.roster)roster=data.roster;
+    if(data.groups)groups=data.groups;
+    if(dialog.open&&type.value==="Mission")settings.setCatalog(listCatalog(groups,units,roster));
+  }
   let current:MissionNode,original:UpdateEntry["changes"],next:number;
   let version:number,folder:string,request=0,manuallySet=false;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
@@ -123,7 +133,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     post({type:"edit",version,action,template:picker.choice()});
   };
   return {
-    stationery:picker.stationery,
+    stationery:picker.stationery,catalog,
     get open(){return dialog.open;},
     show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode,group?:ConfigGroup,locked=false) {
       current=entry;next=graph.entries.length+1;
@@ -164,9 +174,13 @@ export function entryDialog(post:(message:unknown)=>void) {
         row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=entry ? entry.parents.includes(n.id) : n.id===parent;
         row.append(check,"#"+n.id+"  "+n.name);row.title=row.textContent;choices.append(row);
       }
-      if(!entry||entry.type==="Mission")settings.load(group??{
-        title:"Mission settings",section:"Mission"+next,keys:Object.values(missionGroups).flat(),values:{}
-      },locked);
+      if(!entry||entry.type==="Mission") {
+        if(!units.length)post({type:"oobCatalog"});
+        settings.setCatalog(listCatalog(groups,units,roster));
+        settings.load(group??{
+          title:"Mission settings",section:"Mission"+next,keys:Object.values(missionGroups).flat(),values:{}
+        },locked);
+      }
       sync();original=values();dialog.showModal();dialog.scrollTop=0;
       details.scrollTop=rules.scrollTop=get(".story-body").scrollTop=0;
       const checked=choices.querySelector<HTMLInputElement>("input:checked");
