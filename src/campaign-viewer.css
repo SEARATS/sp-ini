@@ -366,6 +366,40 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 
 /* Campaign units */
 .campaign-tabs.unit-tabs{margin:0;padding:0 12px;gap:18px;min-height:34px;border-bottom:1px solid var(--line);background:var(--panel);overflow-x:auto}
+
+.campaign-settings{flex:1;min-height:0;overflow:auto;line-height:1.45;padding:20px clamp(16px,4vw,60px) 40px}
+.campaign-settings>div{max-width:920px;margin:auto}
+.campaign-settings h2{font-size:1.55em;font-weight:500}
+.campaign-settings h3{margin:24px 0 4px;font-size:1.12em;font-weight:600}
+.settings-heading,.settings-select,.settings-bulk{display:flex;align-items:center;gap:8px 16px;flex-wrap:wrap}
+.settings-heading{justify-content:space-between}
+.settings-heading button{color:var(--vscode-textLink-foreground,#3794ff);padding-inline:0}
+.settings-heading button:hover{text-decoration:underline}
+.settings-heading input{width:min(240px,100%)}
+.settings-heading h3{margin:0}
+.settings-options{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,315px),1fr));gap:14px 28px;margin:16px 0}
+.settings-option{display:flex;gap:9px;align-items:flex-start;cursor:pointer}
+.settings-option input{margin-top:3px}
+.settings-mode{border-block:1px solid var(--line);padding:14px 0;margin-top:15px;font-weight:600}
+.campaign-settings small,.settings-hint{display:block;font-weight:400;color:var(--dim)}
+.settings-select{gap:5px 12px}
+.settings-select select{width:auto;max-width:100%;min-width:145px}
+.settings-bulk{padding:14px 0 20px;gap:10px 32px}
+.settings-bulk+.settings-heading{padding:14px 0 8px;border-top:1px solid var(--line)}
+.campaign-settings table{border-collapse:collapse;width:100%;table-layout:fixed}
+.campaign-settings th{font-weight:500;background:var(--panel);color:var(--dim);position:sticky;top:-20px;z-index:1}
+.campaign-settings td,.campaign-settings th{border-bottom:1px solid var(--line);text-align:center;width:clamp(78px,15vw,130px)}
+.campaign-settings tr>:first-child{width:auto;text-align:left;padding:6px 9px;overflow-wrap:anywhere}
+.campaign-settings td label{display:grid;place-items:center;cursor:pointer;padding:12px}
+.campaign-settings tbody tr:is(:hover,:focus-within){background:var(--hover)}
+.campaign-settings label:has(:disabled){cursor:default}
+@media(max-width:600px){
+  .settings-bulk,.settings-select{display:grid;grid-template-columns:1fr}
+  .settings-select{grid-template-columns:minmax(85px,auto) 1fr}
+  .settings-select select{min-width:0;width:100%}
+  .settings-heading input{width:100%}
+}
+
 .unit-info{flex:1;min-height:0;display:grid;grid-template-columns:clamp(216px,22vw,290px) minmax(0,1fr)}
 .unit-info nav{background:var(--panel);border-right:1px solid var(--line);overflow:auto;padding-top:12px}
 .unit-info nav input{width:calc(100% - 24px);margin:0 12px 12px}

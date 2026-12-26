@@ -1,14 +1,17 @@
 import {field,parse,sectionDetail,type IniSection} from "./ini";
 import {campaignOptions,isLinearCampaign} from "./campaign-fields";
+import {campaignSettings,missionSettings,validateSetting,type SettingsAction} from "./campaign-settings";
 
 type Doc=ReturnType<typeof parse>;
 export interface MissionNode {
+  force?:ReturnType<typeof missionSettings>;
   id:number; line:number; name:string; type:string; parents:number[]; required:number[]; file:string;
   englishName:string; englishFile:string; description:string; headline:string; body:string; note:string; specialNote:string;
   locale?:string; englishAssets?:string; assets?:string; tile?:string; newspaperDate?:string;
   unlocked:boolean; result:string; conditions:string[]; warnings:string[];
 }
 export interface CampaignGraph {
+  settings:ReturnType<typeof campaignSettings>;
   title:string; entries:MissionNode[]; notice:string; canAppend:boolean; canAnalyze:boolean;
 }
 interface EntryValues {
@@ -21,7 +24,7 @@ export type UpdateEntry={kind:"update";id:number;changes:Partial<Omit<EntryValue
 export type GraphAction=
   | {kind:"connect"|"disconnect";id:number;parent:number}
   | {kind:"IsUnlocked"|"RequiredResult";id:number;value:string}
-  | NewEntry | UpdateEntry;
+  | NewEntry | UpdateEntry | SettingsAction;
 
 // Only the tagged comment block directly below the header belongs to the editor.
 const prefix="# @note ";
@@ -121,6 +124,7 @@ export function graphData(doc:Doc):CampaignGraph {
       description:value(s,"description_en"),note:notes(doc,s).join("\n"),specialNote:value(s,"missionspecialnote_en"),
       name:(sectionDetail(s) || file.split(/[\\/]/).pop() || s.name).replace(/\\n/g," "),
       result:value(s,"requiredresult"),unlocked:/^true$/i.test(field(s,"isunlocked")?.value??"True")};
+    if (type==="Mission") node.force=missionSettings(s);
     if (raw && !/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(raw)) node.warnings.push("Invalid Parents list");
     if (!file && (type==="Mission" || type==="FreeEvent")) node.warnings.push("Missing "+(type==="Mission" ? "MissionFile" : "event page"));
     byId.set(id,{section:s,node});
@@ -137,7 +141,7 @@ export function graphData(doc:Doc):CampaignGraph {
   // Analyze a complete numbered prefix when only trailing definitions are absent.
   // A lower count could hide real entries from the game.
   const canAnalyze=unambiguous && contiguous && entries.length>0 && count>=entries.length && count<=2147483647;
-  return {title,entries,notice,canAppend,canAnalyze};
+  return {title,entries,notice,canAppend,canAnalyze,settings:campaignSettings(section(doc,"taskforcemode"))};
 }
 
 function singleLine(raw:string,label:string) {
@@ -214,9 +218,50 @@ function entryFields(type:string,input:Partial<EntryValues>,entries:MissionNode[
 }
 
 export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art?:string) {
-  const {entries,notice,canAppend}=graphData(doc);
+  const {entries,notice,canAppend,settings}=graphData(doc);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
+  if (action.kind==="setting") {
+    validateSetting(action,settings);
+    const {key,value:next,mission}=action;
+    const edits:ReturnType<typeof replace>[]=[];
+    function set(s:IniSection) {
+      const keys=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());
+      // Pacific Strike #17 repeats the same inclusion setting. Keep identical copies in sync.
+      if(keys.some(k=>k.value.toLowerCase()!==keys[0].value.toLowerCase()))
+        throw Error("Resolve conflicting duplicate "+key+" values in ["+s.name+"] first.");
+      if(keys.length) {
+        for(const old of keys)if(old.value.toLowerCase()!==next.toLowerCase())
+          edits.push(replace(old.line,old.valueStart,old.valueStart+old.value.length,next));
+      } else {
+        // Preserve editor notes immediately below a mission header.
+        const line=s.line+notes(doc,s).length,end=doc.lines[line].length;
+        edits.push(replace(line,end,end,eol+key+"="+next));
+      }
+    }
+    if(mission!==undefined) {
+      const targets=entries.filter(n=>n.force&&(mission==="all"||n.id===mission));
+      if(!targets.length)throw Error("Choose a mission. Story events have no fleet settings.");
+      const sections=new Map(doc.sections.map(s=>[s.line,s]));
+      for(const n of targets) {
+        const s=sections.get(n.line);
+        // Don't materialize omitted defaults in every mission in a bulk edit.
+        if(mission==="all"&&!field(s,key.toLowerCase())&&next==="True")continue;
+        set(s);
+      }
+    } else {
+      const force=doc.sections.filter(s=>/^taskforcemode$/i.test(s.name));
+      if(force.length>1)throw Error("Resolve duplicate [TaskForceMode] sections in the INI first.");
+      if(force.length)set(force[0]);
+      else {
+        const campaign=section(doc,"campaign");
+        if(!campaign)throw Error("Add a [Campaign] section first.");
+        const line=campaign.keys.at(-1)?.line??campaign.line,end=doc.lines[line].length;
+        edits.push(replace(line,end,end,eol+eol+"[TaskForceMode]"+eol+key+"="+next));
+      }
+    }
+    return edits.sort((a,b)=>a.line-b.line);
+  }
   if (action.kind==="append") {
     if (!canAppend) throw Error("Check [Missions] and the entry numbers before adding a mission.");
     const fields=entryFields(action.type,action,entries,undefined,art);

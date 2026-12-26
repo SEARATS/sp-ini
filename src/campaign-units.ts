@@ -93,7 +93,7 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
     return {id,label:name||[info?.title||type,variant].filter(Boolean).join(" · ")};
   };
   const pools:UnitPool[]=[],missions:UnitMission[]=[];
-  const taskForceMode=yes(get(find(campaign,"TaskForceMode"),"Enabled"));
+  const {entries,settings}=graphData(campaign),taskForceMode=settings.switches.Enabled;
   const rosterFiles=find(campaign,"DynamicUnitGeneration")?.keys??[];
   const enemyFiles=rosterFiles.filter(k=>/^taskforce2rosterfile$/i.test(k.name));
   const path=enemyFiles[0]?.value,rosterDoc=docs.get(path);
@@ -144,7 +144,7 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
   // when importing, but offer submarine pools for the actual hull.
   const subs=new Set(pools.filter(p=>p.kind==="Submarine").flatMap(p=>p.hulls.map(h=>h.id.split(",")[0].toLowerCase())));
   const uses=new Map(files.map(f=>[f.file,f.uses]));
-  for(const {id,type,file} of graphData(campaign).entries) {
+  for(const {id,type,file} of entries) {
     const doc=docs.get(file);
     if(type!=="Mission"||!doc||!find(doc,"Mission"))continue;
     const {control,role,importSides}=deployment(campaign,id,doc,taskForceMode);
