@@ -1,0 +1,128 @@
+import {parse} from "./ini";
+import {campaignOptions} from "./campaign-fields";
+import {find,get,editIniSections,type Change,type Scenario} from "./scenario";
+
+const campaign="Campaign",force="TaskForceMode",dynamic="DynamicUnitGeneration";
+const preset="TaskForceModeDifficulty_";
+const configGroups={
+  "Campaign":{section:campaign,keys:"Difficulty Length DisplayFormat CampaignMapUI HideCompletedMissionNodes BackgroundImage"},
+  "Task forces":{section:force,keys:"DefaultTaskForceName TaskForceNameOptions NewTaskForceNameFormat NewTaskForceNameStartIndex MinTaskForces MaxTaskForces MinVessels MaxVessels UseReserveTaskForce TaskForceRequireFlagship ForceFlagshipMustSurvive HistoricalForceFlagship DefaultManagerPresentation TaskForceModeShowDeploymentPanel"},
+  "Rosters and files":{section:force,keys:"RosterFile TheaterOrbatFile FormationsFile AirbasesFile PortsFile CommanderSettingsFile CampaignLocalizationFile"},
+  "OPFOR":{section:dynamic,keys:"Taskforce2RosterFile"},
+  "Years and acquisition":{section:force,keys:"MaxUnitYear MaxLoadoutYear UnitAcquisitionRules DefaultUnitAcquisitionRule BasicShipLoadoutVariants InitialUnlockedLoadouts"},
+  "Points and crew":{section:force,keys:"StartingPoints PointCap CompletionPointRewardMultiplier CSARPointModifier UnitDecommissionPointReturnModifier UnitDismissPointReturnModifier CrewSkillInitial CrewSkillThresholds DynamicGenerationFormationMultiplier"},
+  "Repairs":{section:force,keys:"RepairMode RepairDays RepairPointsCost RepairCostModifier RepairTimeMultiplier RepairIncludesRearm DamageToAllowRepair DamageToDisallowRepair"},
+  "Victory":{section:force,keys:"VictoryByVariableAND VictoryEvent"},
+  "Difficulty presets":{section:force,keys:"TaskForceDifficultyPresets DefaultTaskForceDifficultyPreset"},
+  "Player settings":{section:"CampaignSettings",keys:"Settings"}
+};
+const difficulty="Name StartingPoints PointCap PurchaseLoadouts ShipIncludesAirwing InitialUnlockedLoadouts CrewSkillInitial CompletionPointRewardMultiplier RepairCostModifier RepairTimeMultiplier DynamicGenerationFormationMultiplier UnitDecommissionPointReturnModifier UnitDismissPointReturnModifier";
+const forceKeys=(fields:string)=>fields.split(" ").map(key=>force+key);
+export const missionGroups={
+  "Deployment":forceKeys("MissionGenerationType DefaultDisposition EnableTaskForceBuilder DeploymentOptions"),
+  "Fleet participation":forceKeys("IncludesTaskForce IncludesAirwing IncludesSubmarine RequireEntireTaskForce"),
+  "Threat profiles":forceKeys("ThreatProfileShip ThreatProfileAir ThreatProfileSub ThreatProfileLand"),
+  "Force limits":[..."MinTaskForces MaxTaskForces MinVessels MaxVessels MinSubmarines MaxSubmarines MinHelicopter MaxHelicopter".split(" "),...forceKeys("MaxUnits MinFilledReplacementSlots")],
+  "Unit restrictions":forceKeys("AllowedRosterUnits AllowedVesselTypes RequiredUnitType ReplacementSlotAllowedVesselTypes DeploymentZoneRestrictions"),
+  "Support and air operations":forceKeys("Rearm Repair RearmByVariableAND AirTaskingAvailable AirbaseSection AirbasePrepAvailable AirbasePrepReadySlots AirbasePrepInProgressSlots ShipPrepReadyAircraft ShipPrepInProgressAircraft"),
+  "Reinforcements":"CampaignForcePresets DynamicGenerationPersistent HistoricalReinforcementsToReserve HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter".split(" "),
+  "Completion and rewards":["SingleAttempt","ExpiresAfterMissionComplete","OnCompleteForceOpen",...forceKeys("CompletionPoints CompletionCapPoints CompletionRewardedUnits LoadoutsToUnlock LoadoutYearReward FinalMission CommanderIncreaseRank RibbonAwards RibbonAwardRules")]
+};
+const mission=Object.values(missionGroups).flat();
+const threat=/^TaskForceModeThreatProfile(Ship|Sub|Air|Land)$/;
+const special=new Set(["Enabled","EnableCommander","EnableMultipleTaskForces","ShipIncludesAirwing","PurchaseLoadouts","EnableStoresEditor",
+  "TaskForceModeMissionGenerationType","TaskForceModeEnableTaskForceBuilder","TaskForceModeIncludesTaskForce"].map(k=>k.toLowerCase()));
+const custom="Type Options Default Label_en Description_en OptionLabels_en EditableInCampaign DisplayAsToggle";
+const list=(s:string)=>s?.split("|").map(v=>v.trim()).filter(Boolean)??[];
+export type ConfigGroup={title:string;section:string;keys:string[];values:Record<string,string>};
+export type ConfigAction={kind:"configure";section:string;values:Record<string,string>};
+
+// Include unrecognized authored options without offering to create arbitrary keys.
+export function configGroupsFor(doc:Scenario) {
+  const groups:ConfigGroup[]=[],seen=new Set<string>();
+  function group(title:string,section:string,keys:string[],other=false) {
+    const s=find(doc,section);
+    const values:Record<string,string>={};
+    const included=keys.filter(key=>{
+      const id=(section+"\n"+key).toLowerCase();
+      if(seen.has(id)||other&&special.has(key.toLowerCase()))return false;
+      seen.add(id);
+      const value=get(s,key);
+      if(value!==undefined)values[key]=value;
+      return true;
+    });
+    if(included.length)groups.push({title,section,keys:included,values});
+  }
+  for(const [title,{section,keys}] of Object.entries(configGroups))group(title,section,keys.split(" "));
+  for(const [section,key,prefix,fields] of [[force,"TaskForceDifficultyPresets",preset,difficulty],["CampaignSettings","Settings","CampaignSetting_",custom]]) {
+    for(const name of list(get(find(doc,section),key)))group((prefix===preset?"Difficulty · ":"Setting · ")+name,prefix+name,fields.split(" "));
+  }
+  for(const s of doc.sections) {
+    const number=/^Mission([1-9]\d*)$/i.exec(s.name)?.[1];
+    if(number&&get(s,"Type")==="Mission") {
+      group("Mission #"+number,s.name,[...mission,...s.keys.map(k=>k.name).filter(k=>/^(TaskForceMode|Min|Max|CampaignAirbase|CampaignVariableSet_|MissionType$)/i.test(k)&&!special.has(k.toLowerCase())&&!/_[a-z]{2}$/i.test(k))]);
+    } else if(/^(Campaign|TaskForceMode|DynamicUnitGeneration|CampaignSettings|CampaignAirbases|TaskForceModeDifficulty_.+|CampaignSetting_.+)$/i.test(s.name)) {
+      group("Other · "+s.name,s.name,s.keys.map(k=>k.name).filter(k=>!(s.name.toLowerCase()==="campaign"&&/^type$/i.test(k))),true);
+    }
+  }
+  return groups;
+}
+
+const numeric=/^(?:(?:Min|Max)(?:Vessels|TaskForces|Submarines|Helicopter|UnitYear|LoadoutYear)$|ExpiresAfterMissionComplete$|OnCompleteForceOpen$|Difficulty$|Length$|NewTaskForceNameStartIndex|PointCap|StartingPoints|VictoryEvent|TaskForceMode(?:Completion(Cap)?Points|LoadoutYearReward|MinFilledReplacementSlots|MaxUnits|CommanderIncreaseRank|AirbasePrep(InProgress|Ready)Slots|ShipPrep(InProgress|Ready)Aircraft)$)/i;
+const decimal=/Modifier$|Multiplier$/i;
+const toggle=/^(SingleAttempt|DynamicGenerationPersistent|HistoricalReinforcementsToReserve|HideCompletedMissionNodes|Enable\w+|UseReserveTaskForce|TaskForceRequireFlagship|ForceFlagshipMustSurvive|RepairIncludesRearm|PurchaseLoadouts|ShipIncludesAirwing|EditableInCampaign|DisplayAsToggle|TaskForceMode(ShowDeploymentPanel|Rearm|Repair|FinalMission|IncludesTaskForce|EnableTaskForceBuilder|DeploymentZoneRestrictions|IncludesAirwing|IncludesSubmarine|DeploymentOptions|AirTaskingAvailable|AirbasePrepAvailable|RequireEntireTaskForce))$/i;
+const choices:Record<string,string[]>={
+  TaskForceModeDefaultDisposition:campaignOptions.campaignDisposition,TaskForceModeMissionGenerationType:campaignOptions.campaignGeneration,
+  DisplayFormat:["Legacy","MapView"],UnitAcquisitionRules:["points","waves","points|waves","waves|points"],
+  DefaultUnitAcquisitionRule:["points","waves"],Type:["Choice","Toggle","Number"]
+};
+export function configType(key:string,current:string) {
+  if(threat.test(key))return "threat";
+  if(Object.hasOwn(choices,key))return choices[key];
+  if(toggle.test(key)||key!=="Default"&&/^(true|false)$/i.test(current))return ["True","False"];
+  if(key==="CommanderStartingRankLevel"||numeric.test(key))return "integer";
+  if(key==="SameNationUnitDiscount"||decimal.test(key))return "number";
+  return "text";
+}
+
+export function configure(doc:Scenario,action:ConfigAction,eol:string) {
+  const {section}=action,values={...action.values};
+  const mode=values.TaskForceModeMissionGenerationType;
+  if(mode!==undefined&&mode!=="Generated"&&/^mission\d+$/i.test(section)) {
+    if(values.TaskForceModeDeploymentOptions==="True")throw Error("Deployment zones require Generated mode.");
+    if(/^true$/i.test(get(find(doc,section),"TaskForceModeDeploymentOptions")))values.TaskForceModeDeploymentOptions="False";
+  }
+  const groups=configGroupsFor(doc).filter(g=>g.section===section);
+  if(!groups.length)throw Error("Choose an existing campaign settings group.");
+  const changes:Change[]=[];
+  for(const [key,value] of Object.entries(values)) {
+    const group=groups.find(g=>g.keys.includes(key));
+    if(!group||typeof value!=="string"||/[:\r\n]/.test(key))throw Error("Unknown campaign option.");
+    const type=configType(key,group.values[key]);
+    if(value) {
+      if(Array.isArray(type)&&!type.some(v=>v.toLowerCase()===value.toLowerCase()))throw Error("Invalid "+key+".");
+      if(type==="threat"&&!/^(False|True,[1-5?])$/.test(value))throw Error("Choose a threat level from 1 to 5 or unknown.");
+      if(type==="integer"&&(!/^\d+$/.test(value)||Number(value)>2147483647))throw Error(key+" needs a nonnegative whole number.");
+      if(type==="number"&&!Number.isFinite(Number(value)))throw Error(key+" needs a number.");
+      if(/^(TaskForceDifficultyPresets|Settings)$/.test(key)&&list(value).some(id=>!/^[\w .-]+$/.test(id)))throw Error("Invalid preset or setting name.");
+    }
+    changes.push({section,key,value:value||null});
+  }
+  const before=doc.lines.join(eol),after=editIniSections(before,doc,changes,true);
+  const s=find(parse(after),section);
+  for(const suffix of ["TaskForces","Vessels","Submarines","Helicopter"]) {
+    const min="Min"+suffix,max="Max"+suffix;
+    if((min in values||max in values)&&Number(get(s,min))>Number(get(s,max)))throw Error(min+" exceeds "+max+".");
+  }
+  if(section===force) {
+    const names="TaskForceDifficultyPresets",choice="DefaultTaskForceDifficultyPreset";
+    if((names in values||choice in values)&&get(s,choice)&&!list(get(s,names)).includes(get(s,choice)))throw Error("Choose a default from the listed difficulty presets.");
+    if("NewTaskForceNameFormat" in values&&values.NewTaskForceNameFormat&&!values.NewTaskForceNameFormat.includes("{0}"))throw Error("Use {0} for the task force number.");
+    if("UnitAcquisitionRules" in values||"DefaultUnitAcquisitionRule" in values) {
+      const allowed=list(get(s,"UnitAcquisitionRules")||"points");
+      const rule=get(s,"DefaultUnitAcquisitionRule");
+      if(rule&&!allowed.some(v=>v.toLowerCase()===rule.toLowerCase()))throw Error("Choose a default from the available acquisition rules.");
+    }
+  }
+  return after;
+}

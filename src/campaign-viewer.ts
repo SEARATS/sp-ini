@@ -1,7 +1,9 @@
 import "./campaign-viewer.css";
 import {unitView} from "./campaign-unit-view";
 import {unitInfoView} from "./campaign-unit-info";
+import {commanderView} from "./campaign-commander-view";
 import {settingsView} from "./campaign-settings-view";
+import {oobView} from "./campaign-oob-view";
 import type {UnitTab} from "./campaign-units";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
@@ -14,7 +16,7 @@ import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign
 import {campaignOptions} from "./campaign-fields";
 
 type UnitsPage=UnitTab|"info";
-type View="graph"|"variables"|"settings"|UnitsPage;
+type View="graph"|"variables"|"settings"|"commander"|"oob"|UnitsPage;
 type State={view?:View;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
@@ -77,6 +79,8 @@ function modify(n:MissionNode) {
 const fields:[string,string,string,(node:MissionNode)=>string][]=[
   ["result","Minimum result","trophy",n=>n.type!=="Mission" ? "" :
     !n.result || n.result==="Incomplete" ? "No minimum" : "Min. "+n.result.replace(/([a-z])([A-Z])/g,"$1 $2")],
+  ["deployment","Deployment","settings-gear",n=>n.force?[n.force.zones?"Generated":n.force.generation,n.force.disposition].filter(Boolean).join(" · "):""],
+  ["threats","Threat profiles","shield",n=>n.force?.threats],
   ["description","Description","symbol-text",n=>n.description],
   ["file","File name","file-code",n=>n.file.split(/[\\/]/).pop()],
   ["parents","Prerequisites","git-merge",n=>n.required.map(id=>"#"+id).join(", ")],
@@ -213,7 +217,15 @@ const varsTab=button("Variables","symbol-variable",()=>changeView("variables"));
 const graphCount=el("span","var-count"),variableCount=el("span","var-count");
 const unitsTab=button("Units","symbol-namespace",()=>changeView(lastUnit));
 const settingsTab=button("Settings","gear",()=>changeView("settings"));
-const settings=settingsView(edit,()=>changeView("info"));
+const settingsNav=el("div","campaign-tabs unit-tabs");
+const generalTab=button("Campaign","",()=>changeView("settings")),commanderTab=button("Commander","",()=>changeView("commander"));
+commanderTab.title="Commander settings, ranks and ribbons";
+settingsNav.append(generalTab,commanderTab);
+const commander=commanderView(message=>api.postMessage({...message,type:"commander",version}));
+const settings=settingsView(edit,()=>changeView("info"),()=>changeView("oob"));
+const orderTab=button("Roster","list-tree",()=>changeView("oob"));
+orderTab.title="Campaign roster";
+const order=oobView(message=>api.postMessage({...message,version}));
 const subnav=el("div","campaign-tabs unit-tabs");
 subnav.setAttribute("aria-label","Unit category");
 const subbuttons=categories.map(key=>{
@@ -225,14 +237,19 @@ const info=unitInfoView(),infoTab=button("Info","info",()=>changeView("info"));
 subnav.append(infoTab);
 readOnly.hidden=true;
 graphTab.append(graphCount);varsTab.append(variableCount);
-tabs.append(graphTab,varsTab,unitsTab,settingsTab);
+tabs.append(graphTab,varsTab,unitsTab,settingsTab,orderTab);
 header.append(title,readOnly,tabs,search,tools,add,variables.addButton,source);
 function changeView(next:View) {
   hover.hide();
   view=next;
-  const isUnit=next!=="graph"&&next!=="variables"&&next!=="settings";
+  const isUnit=next!=="graph"&&next!=="variables"&&next!=="settings"&&next!=="commander"&&next!=="oob";
+  order.root.hidden=view!=="oob";orderTab.setAttribute("aria-pressed",String(view==="oob"));
   settings.root.hidden=view!=="settings";
-  settingsTab.setAttribute("aria-pressed",String(view==="settings"));
+  commander.root.hidden=view!=="commander";
+  settingsNav.hidden=view!=="settings"&&view!=="commander";
+  settingsTab.setAttribute("aria-pressed",String(!settingsNav.hidden));
+  generalTab.setAttribute("aria-pressed",String(view==="settings"));
+  commanderTab.setAttribute("aria-pressed",String(view==="commander"));
   if(isUnit)lastUnit=next;
   info.root.hidden=view!=="info";
   infoTab.setAttribute("aria-pressed",String(view==="info"));
@@ -252,6 +269,8 @@ function changeView(next:View) {
   if(view==="graph")size();
   else if(view==="variables")variables.reveal();
   else if(view==="settings")settings.update(graph,locked);
+  else if(view==="commander")commander.open();
+  else if(view==="oob")order.open();
   else if(view==="info")info.highlight();
   else unitViews.get(view).reveal();
   remember();
@@ -264,7 +283,8 @@ sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
 variables.root.hidden=subnav.hidden=true;
 for(const tab of unitViews.values())tab.root.hidden=true;
-document.body.append(header,subnav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,menu);
+settingsNav.hidden=true;
+document.body.append(header,subnav,settingsNav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,settings.dialog,commander.root,order.root,menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -448,6 +468,20 @@ function inspect() {
     outcome.value=n.result || "Incomplete";outcome.disabled=locked;
     outcome.onchange=()=>edit({kind:"RequiredResult",id:n.id,value:outcome.value});
     caption.append(outcome);props.append(caption);
+    const mode=el("select"),disposition=el("select");
+    const row=(label:string,select:HTMLSelectElement,values:string[],value:string)=>{
+      const field=el("label","property",label);
+      for(const v of new Set([...values,value]))select.add(new Option(v||"Default",v));
+      select.value=value;select.disabled=locked;
+      field.append(select);props.append(field);
+    };
+    row("Generation",mode,campaignOptions.campaignGeneration,n.force.zones?"Generated":n.force.generation);
+    mode.title="Choosing Authored or Replaced turns off deployment zones and preserves their definitions.";
+    mode.onchange=()=>edit({kind:"setting",key:"TaskForceModeMissionGenerationType",mission:n.id,value:mode.value});
+    row("Disposition",disposition,["",...campaignOptions.campaignDisposition],n.force.disposition);
+    disposition.onchange=()=>edit({kind:"configure",section:n.force.section,values:{TaskForceModeDefaultDisposition:disposition.value}});
+    const rules=button("Mission settings","gear",()=>settings.openMission(n.id,n.name,locked));
+    rules.className="var-entry";props.append(rules);
   }
   const refs=button("Variables in this entry","symbol-variable",()=>{changeView("variables");variables.filter(n.id);});
   refs.className="var-entry";props.append(refs);
@@ -543,6 +577,10 @@ function draw() {
     };
     b.ondblclick=()=>modify(n);
     node.append(b);
+    if(n.force) {
+      const rules=button("Mission settings for "+label(n.id),"gear",()=>{select(n.id);settings.openMission(n.id,n.name,locked);},true);
+      rules.className="plus mission-rules";node.append(rules);
+    }
     if (graph.canAppend && !locked) {
       const plus=button("Add after "+label(n.id),"add",()=>create(n.id),true);
       plus.className="plus";node.append(plus);
@@ -568,12 +606,12 @@ search.onkeydown=e=>{
 document.addEventListener("keydown",e=>{
   if(view!=="graph") {
     if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
-      const input=view==="settings"?settings.search:view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
+      const input=view==="commander"?commander.search:view==="oob"?order.search:view==="settings"?settings.search:view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
       e.preventDefault();input.focus();input.select();
     }
     return;
   }
-  if (!dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
+  if (!dialog.open && !settings.dialog.open && !menu.matches(":popover-open") && e.key==="Escape") select(connecting ? selected : undefined);
 });
 stage.onscroll=overview;
 stage.addEventListener("wheel",e=>{
@@ -602,6 +640,8 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  if(msg.type==="commander")return commander.receive(msg);
+  if(msg.type==="oob")return order.receive(msg);
   if(msg.type==="unitResult"){unitViews.get(msg.tab)?.result(msg);return;}
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
@@ -630,7 +670,9 @@ window.addEventListener("message",e=>{
   pages={};
   updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
+  settings.config(msg.config,msg.error);
   if(view==="settings")settings.update(graph,locked);
+  if(view==="commander")commander.open();
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
   if (first) {
     visible=new Set(saved?.details ?? msg.details ?? visible);

@@ -33,7 +33,7 @@ export function variableLinks(doc:Doc) {
     if(!k.value)continue;
     if(id && /^(filepath|oncompletepath)_\w+$/i.test(k.name) && /\.x(?:a)?ml$/i.test(k.value))
       links.push({file:k.value,entry:Number(id),snapshot:field(k.section,"campaignvariablesmission")?.value});
-    if((/^(?:mission|(?:taskforce\d+)?roster|ports|airbases|formations|commandersettings|campaignlocalization)file$/i.test(k.name)
+    if((/^(?:mission|(?:taskforce\d+)?roster|theaterorbat|ports|airbases|formations|commandersettings|campaignlocalization)file$/i.test(k.name)
         || /^dynamicunitgeneration$/i.test(k.section?.name)&&/^.+rosterfile$/i.test(k.name))
         && /\.ini$/i.test(k.value)) {
       const mission=!!id&&field(k.section,"type")?.value==="Mission"&&field(k.section,"missionfile")===k;

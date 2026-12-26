@@ -38,7 +38,8 @@
         ],
         "filenamePatterns": [
           "**/Sea Power_Data/StreamingAssets/**/*.ini",
-          "**/campaigns/*/campaign.ini",
+          "**/campaigns/*/*.ini",
+          "**/unit_roster_descriptions_*.ini",
           "**/campaigns/*/missions/**/*.ini",
           "**/workshop/content/1286220/**/*.ini"
         ],

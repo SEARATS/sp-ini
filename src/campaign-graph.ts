@@ -1,4 +1,5 @@
 import {field,parse,sectionDetail,type IniSection} from "./ini";
+import {configure,type ConfigAction} from "./campaign-config";
 import {campaignOptions,isLinearCampaign} from "./campaign-fields";
 import {campaignSettings,missionSettings,validateSetting,type SettingsAction} from "./campaign-settings";
 
@@ -24,7 +25,7 @@ export type UpdateEntry={kind:"update";id:number;changes:Partial<Omit<EntryValue
 export type GraphAction=
   | {kind:"connect"|"disconnect";id:number;parent:number}
   | {kind:"IsUnlocked"|"RequiredResult";id:number;value:string}
-  | NewEntry | UpdateEntry | SettingsAction;
+  | NewEntry | UpdateEntry | SettingsAction | ConfigAction;
 
 // Only the tagged comment block directly below the header belongs to the editor.
 const prefix="# @note ";
@@ -221,11 +222,15 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
   const {entries,notice,canAppend,settings}=graphData(doc);
   if (notice) throw Error(notice);
   const replace=(line:number,start:number,end:number,text:string,endLine=line)=>({line,start,endLine,end,text});
+  if(action.kind==="configure") {
+    const text=configure(doc,action,eol),end=doc.lines.length-1;
+    return text===doc.lines.join(eol)?[]:[replace(0,0,doc.lines[end].length,text,end)];
+  }
   if (action.kind==="setting") {
     validateSetting(action,settings);
     const {key,value:next,mission}=action;
     const edits:ReturnType<typeof replace>[]=[];
-    function set(s:IniSection) {
+    function set(s:IniSection,key:string,next:string) {
       const keys=s.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());
       // Pacific Strike #17 repeats the same inclusion setting. Keep identical copies in sync.
       if(keys.some(k=>k.value.toLowerCase()!==keys[0].value.toLowerCase()))
@@ -247,12 +252,15 @@ export function graphEdit(doc:Doc,action:GraphAction,eol:string,base?:string,art
         const s=sections.get(n.line);
         // Don't materialize omitted defaults in every mission in a bulk edit.
         if(mission==="all"&&!field(s,key.toLowerCase())&&next==="True")continue;
-        set(s);
+        set(s,key,next);
+        // Deployment options override the authored generation type in the game.
+        if(key==="TaskForceModeMissionGenerationType"&&next!=="Generated"&&n.force.zones)
+          set(s,"TaskForceModeDeploymentOptions","False");
       }
     } else {
       const force=doc.sections.filter(s=>/^taskforcemode$/i.test(s.name));
       if(force.length>1)throw Error("Resolve duplicate [TaskForceMode] sections in the INI first.");
-      if(force.length)set(force[0]);
+      if(force.length)set(force[0],key,next);
       else {
         const campaign=section(doc,"campaign");
         if(!campaign)throw Error("Add a [Campaign] section first.");
