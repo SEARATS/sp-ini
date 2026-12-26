@@ -486,8 +486,28 @@ dialog.campaign-config{width:min(640px,96vw)}
 .list-row :is(input,select){flex:1 1 150px;text-overflow:ellipsis}
 .list-row.unit-row>select:first-child{flex:1.5 1 220px}
 #unlock-tests{min-width:0}
-#unlock-tests summary{cursor:pointer}
-#unlock-tests .variable-checks{margin-top:8px}
+#unlock-tests>summary{gap:6px}
+#unlock-tests>small,.unlock-group>small{display:block;line-height:1.45;margin:4px 0}
+#unlock-tests>label:not([hidden]){display:grid;gap:4px;color:var(--dim);font-size:12px;margin:10px 0}
+#unlock-tests>label select{font-size:var(--vscode-font-size,13px)}
+.unlock-group{margin-top:12px}
+.unlock-heading,.unlock-actions{display:flex;align-items:center;gap:6px}
+.unlock-heading{margin-bottom:5px}
+.unlock-heading strong{font-weight:500}
+.unlock-rule{margin:4px 0;background:var(--bg);border-radius:3px}
+.unlock-rule summary{background:none;border:0;text-transform:none;font:inherit;padding:6px;gap:6px}
+.unlock-rule summary:hover{background:var(--hover)}
+.unlock-rule summary span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.unlock-rule summary span:first-child{font-weight:500;min-width:0}
+.unlock-rule summary span+span{margin-left:auto;color:var(--vscode-debugTokenExpression-value,var(--fg));max-width:50%;flex-shrink:0}
+.unlock-rule[open] summary span+span{display:none}
+.unlock-fields{padding:0 8px 7px;display:grid;gap:6px}
+.unlock-fields label{display:grid;grid-template-columns:6.2em minmax(0,1fr);align-items:center;gap:6px;color:var(--dim);font-size:12px}
+.unlock-fields label:has([hidden]){display:none}
+.unlock-fields :is(select,input){font-size:var(--vscode-font-size,13px);text-overflow:ellipsis}
+.unlock-group button{color:var(--vscode-textLink-foreground,#75beff);font-size:12px;padding:4px}
+.unlock-actions .codicon-trash{margin-left:auto;color:var(--dim);font-size:15px}
+.unlock-actions .codicon-trash:hover{color:var(--vscode-errorForeground,#f88)}
 .list-row .reward-count{display:flex;align-items:center;gap:6px;flex:0 0 80px;color:var(--dim)}
 .list-row .reward-count input{width:60px}
 .list-row>.codicon{padding:4px;color:var(--dim);margin-left:auto}

@@ -1,4 +1,4 @@
-import {conditionList} from "./variable-condition-view";
+import {unlockEditor} from "./campaign-unlocks";
 import {listCatalog} from "./campaign-lists";
 import type {OobChoice} from "./campaign-oob";
 import type {UnitInfo} from "./scenario-details";
@@ -45,12 +45,9 @@ export function entryDialog(post:(message:unknown)=>void) {
         <div class="choices"></div>
         <small id="rules"></small>
       </fieldset>
-      <details id="unlock-tests"><summary>Unlock conditions</summary>
-        <small>Each nonempty group must pass. <span id="unlock-source"></span></small>
-        <div id="unlock-groups"></div>
-        <small class="warning" id="unlock-warning"></small>
-      </details>
+      <details id="unlock-tests"></details>
       <label class="check"><input type="checkbox" id="initial">Initially unlocked</label>
+      <small class="warning" id="unlock-warning"></small>
       <label>Author notes<textarea id="note" rows="3" placeholder="Planning notes, reminders, open questions…"></textarea>
         <small>Saved as comments in campaign.ini. Hidden in game.</small></label>
     </fieldset>
@@ -86,7 +83,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     if(data.groups)groups=data.groups;
     if(dialog.open&&type.value==="Mission")settings.setCatalog(listCatalog(groups,units,roster));
   }
-  let unlockAll:string,unlockAny:string;
+  let unlock:ReturnType<typeof unlockEditor>;
   let current:MissionNode,original:UpdateEntry["changes"],next:number;
   let version:number,folder:string,request=0,manuallySet=false,language:string;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
@@ -113,7 +110,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   get("#template").addEventListener("change",()=>{request++;warning.textContent="";});
   type.onchange=()=>{source=undefined;file.value="";sync();};
   function reflectUnlock() {
-    const gated=!!(unlockAll||unlockAny||current?.jsonAll||current?.jsonAny);
+    const gated=unlock.gated();
     if(!manuallySet)initial.checked=!parents().length&&!gated;
     get("#unlock-warning").textContent=gated&&initial.checked?"Initially unlocked bypasses these conditions.":"";
   }
@@ -127,7 +124,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   dialog.querySelectorAll<HTMLButtonElement>(".cancel").forEach(b=>b.onclick=()=>dialog.close());
   function values() {
     const path=file.value.trim().replaceAll("\\","/");
-    return {name:name.value,unlockAll,unlockAny,assets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
+    return {name:name.value,...unlock.values(),assets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
       file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
       headline:headline.value,body:article.value,result:result.value,intro:intro.value.replaceAll("\n","\\n"),note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
   }
@@ -202,22 +199,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     choices.replaceChildren();
     const candidates=entries.filter(n=>n.id!==current?.id);
     const conditions=get("#rules");
-    unlockAll=entry?.unlockAll??"";unlockAny=entry?.unlockAny??"";
-    get<HTMLDetailsElement>("#unlock-tests").open=!!(unlockAll||unlockAny||entry?.jsonAll||entry?.jsonAny);
-    get("#unlock-source").textContent=entry?.unlockSource?"Read variables from entry #"+entry.unlockSource+".":"";
-    const tests=get("#unlock-groups");
-    tests.replaceChildren();
-    function groupTests(key:string,title:string,value:string,json:string,save:(value:string)=>void) {
-      const list=conditionList(key,title,json||value,locked||!!json,v=>{save(v);reflectUnlock();});
-      if(json) {
-        const note=document.createElement("small");
-        note.textContent="Defined by UnlockConditionsJSON. Edit this group in the source.";
-        list.root.append(note);
-      }
-      tests.append(list.root);
-    }
-    groupTests("UnlockByVariableAND","Match all",unlockAll,entry?.jsonAll,value=>unlockAll=value);
-    groupTests("UnlockByVariableOR","Match any",unlockAny,entry?.jsonAny,value=>unlockAny=value);
+    unlock=unlockEditor(get<HTMLDetailsElement>("#unlock-tests"),entry,entries,locked,reflectUnlock);
     conditions.hidden=!entry?.jsonPrerequisites;
     conditions.textContent=conditions.hidden?"":"Additional JSON prerequisites apply. Edit them in the source.";
     get("#prerequisites").hidden=!candidates.length && conditions.hidden;

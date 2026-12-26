@@ -6,7 +6,7 @@ import {completions,diagnostics,inspect} from "../src/features";
 import {copyUnit,editScenario,find,get,mapCenter,pasteUnit} from "../src/scenario";
 import {deploymentFocus} from "../src/scenario-focus";
 import {scenarioBounds} from "../src/scenario-bounds";
-import {conditionField,missionSuggestions,recoveryPoints} from "../src/scenario-fields";
+import {conditionField,missionSuggestions,recoveryPoints,requiredScenarioField} from "../src/scenario-fields";
 import {TextDocument} from "vscode-languageserver-textdocument";
 import {diagnosticFixes} from "../src/diagnostic-fixes";
 import {affectedUnits} from "../src/trigger-units";
@@ -129,6 +129,17 @@ test("named and legacy conditions use their own type keys and retain raw names",
     {prefix:"Condition_Ship_Lost_",name:"Ship_Lost",field:"Units"});
   assert.equal(conditionField(doc.sections[0],"Action_Units"),undefined);
   assert.equal(conditionField(doc.sections[1],"Condition_Time").field,"Time");
+});
+
+test("only required fields lose their delete action, including the last area selector",()=>{
+  const s=parse("[Trigger1]\nCondition_Exit_Type=UnitsInTheArea\nCondition_Exit_Units=Taskforce1Vessel1\n"+
+    "Condition_Exit_PositionNM=geo,1,2,0\nCondition_Clear_Type=HasNoUnitsOfType\nCondition_Clear_Taskforce=Taskforce2").sections[0];
+  const required=(name:string)=>requiredScenarioField(s,"Condition_"+name);
+  assert.ok(required("Exit_Type")&&required("Exit_PositionNM")&&required("Exit_Units")&&required("Clear_Taskforce"));
+  assert.ok(!required("Exit_MinimumUnits")&&!required("Clear_UnitType")&&!required("Exit_AreaRadiusNM"));
+  const dynamic=(key:string)=>({Condition_Exit_Taskforce:"Taskforce1",Condition_Exit_UnitType:"Vessel"})[key]??get(s,key);
+  assert.equal(requiredScenarioField(s,"Condition_Exit_Units",dynamic),false);
+  assert.ok(requiredScenarioField(parse("[Taskforce1Vessel1]\nType=test").sections[0],"Type"));
 });
 
 test("affected units follow trigger actions and diagnostics highlight only the broken selection",()=>{

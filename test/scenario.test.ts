@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {sectionSource} from "../src/ini-section";
-import {withSectionEdits,replaceSection,renameCondition} from "../src/scenario-text";
+import {withSectionEdits,replaceSection,renameCondition,removeCondition} from "../src/scenario-text";
 import {actionGroup} from "../src/trigger-units";
 import {parse} from "../src/ini";
 import {addCondition,removeUnit,conversions,createItem,editRoute,editScenario,find,get,mapCenter,moved,placement,starter} from "../src/scenario";
@@ -20,6 +20,16 @@ test("renaming a condition updates only that definition and its exact references
   const condition=addCondition(parse(next).sections[0],"Time","OR",{lat:0,lon:0},false,"Delay");
   assert.equal(condition.find(k=>k.key==="Condition_Delay_Type").value,"Time");
   assert.ok(condition.find(k=>k.key==="ConditionsCompleted").value.endsWith(" OR <Delay>"));
+});
+
+test("deleting a named condition prunes nested references without changing its neighbours or affected units",()=>{
+  const raw="[Trigger1]\nName=Exit\nCondition_Exit_Type=UnitsInTheArea\nCondition_Exit_Units=BlueVessel1\n"+
+    "Condition_Exit_East_Type=Time\nCondition_Exit_East_Time=150\nConditionsCompleted=(<Exit> OR <EXIT>) AND NOT <Exit_East> OR <Exit> ; keep";
+  const next=removeCondition(raw,"Exit");
+  assert.equal(next,"[Trigger1]\nName=Exit\nCondition_Exit_East_Type=Time\nCondition_Exit_East_Time=150\nConditionsCompleted=NOT <Exit_East> ; keep");
+  assert.equal(removeCondition(next,"Exit_East"),"[Trigger1]\nName=Exit");
+  assert.throws(()=>removeCondition(raw+"\nAction_UnitsFromCondition=Exit","Exit"),/affected units/);
+  assert.throws(()=>removeCondition(raw.replace(" OR "," XOR "),"Exit"),/Text mode/);
 });
 
 test("trigger form and text edits round-trip together without changing the next trigger",()=>{
