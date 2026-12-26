@@ -110,6 +110,23 @@ test("graph and mission settings share deployment, inclusion and threat options 
   assert.throws(()=>apply(source.replace("True ; same","False ; same"),action),/Ambiguous/);
 });
 
+test("one entry edit applies metadata and settings together, including for new missions",()=>{
+  const source=campaign.replace("IsUnlocked=True","IsUnlocked=True\nTaskForceModeDefaultDisposition=Dispersed ; keep").replaceAll("\n","\r\n");
+  const settings={TaskForceModeDefaultDisposition:"Formation",TaskForceModeThreatProfileAir:"True,3"};
+  const update={kind:"update" as const,id:1,changes:{name:"Arrival",note:"Check timing",result:"Victory"},settings};
+  assert.equal(graphEdit(parse(source),update,"\r\n").length,1);
+  const text=apply(source,update);
+  assert.match(text,/\[Mission1\]\r\n# @note Check timing\r\nRequiredResult=Victory/);
+  assert.match(text,/Name_en=Arrival\r\nIsUnlocked=True\r\nTaskForceModeDefaultDisposition=Formation ; keep\r\nTaskForceModeThreatProfileAir=True,3/);
+  const append={kind:"append" as const,type:"Mission" as const,name:"Departure",file:"campaigns/trial/exit.ini",parents:[1],unlocked:false,settings};
+  const next=graphData(parse(apply(text,append))).entries.at(-1);
+  assert.equal(next.name,"Departure");
+  assert.equal(next.force.disposition,"Formation");
+  assert.equal(next.force.threats,"Air 3");
+  assert.throws(()=>apply(source,{...update,settings:{MinVessels:"5",MaxVessels:"2"}}),/exceeds/);
+  assert.throws(()=>apply(source,{...update,id:2,changes:{name:"Story"}}),/group/);
+});
+
 test("commander defaults and ribbon colors preserve comments and unrelated sections",()=>{
   const text=["[CommanderSettings]","CommanderNations=US|UK","CommanderDefaultNation=US", "CommanderStartingRankLevel=5",
     "[OfficerRanks]","UK=Commander,CDR,OF-4,5,cdr.png","[Ribbon_trial]","StripeColors=#041E42|#FFFFFF # note","Name_en=Trial",""].join("\r\n");

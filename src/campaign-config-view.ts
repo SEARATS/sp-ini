@@ -25,7 +25,44 @@ export function configForm(commit:(action:ConfigAction)=>void) {
   dialog.innerHTML='<form><div class="bar"><h2></h2><input type="search" aria-label="Filter settings" placeholder="Filter settings"><button type="button" aria-label="Close" class="codicon codicon-close"></button></div>'+
     '<div class="fields"></div><footer><span class="warning" role="status"></span><button type="button">Cancel</button><button class="primary">Apply</button></footer></form>';
   const form=dialog.querySelector("form"),fields=dialog.querySelector(".fields"),error=dialog.querySelector<HTMLElement>(".warning");
-  const filter=dialog.querySelector<HTMLInputElement>('input[type="search"]');
+  const apply=dialog.querySelector<HTMLButtonElement>(".primary");
+  const settings=configFields(dialog,fields,dialog.querySelector('input[type="search"]'),dirty=>{
+    apply.disabled=!dirty;error.textContent="";
+  });
+  let submitting=false;
+  for(const b of dialog.querySelectorAll<HTMLButtonElement>("button[type=button]"))b.onclick=()=>dialog.close();
+  function open(group:ConfigGroup,locked:boolean) {
+    submitting=false;
+    apply.hidden=locked;apply.disabled=true;
+    error.textContent="";
+    dialog.querySelector("h2").textContent=group.title;
+    settings.load(group,locked);
+    form.onsubmit=e=>{
+      e.preventDefault();
+      if(!locked&&settings.dirty&&!apply.disabled) {
+        submitting=true;apply.disabled=true;
+        commit({kind:"configure",section:group.section,values:settings.values()});
+      }
+    };
+    dialog.showModal();dialog.scrollTop=0;
+  }
+  function result(message:string) {
+    if(!dialog.open)return;
+    if(!submitting) {
+      error.textContent="The campaign changed. Close and reopen these settings.";
+      for(const control of fields.querySelectorAll<HTMLInputElement>("input,select,textarea"))control.disabled=true;
+      apply.disabled=true;return;
+    }
+    submitting=false;
+    if(!message)dialog.close();
+    else {error.textContent=message;apply.disabled=false;}
+  }
+  return {dialog,open,result};
+}
+
+// Shared by the standalone settings dialog and the mission pane of the entry editor.
+export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTMLInputElement,changed?:(dirty:boolean)=>void) {
+  const form=dialog.querySelector("form"),dirty=new Map<string,string>();
   filter.oninput=()=>{
     const query=filter.value.trim().toLowerCase().replace(/[\s_]/g,"");
     let group:HTMLElement;
@@ -36,26 +73,19 @@ export function configForm(commit:(action:ConfigAction)=>void) {
       row.hidden=!text.toLowerCase().replace(/[\s_]/g,"").includes(query);
       if(group&&!row.hidden)group.hidden=false;
     }
-    dialog.scrollTop=0;
+    fields.scrollTop=0;dialog.scrollTop=0;
   };
   dialog.onkeydown=e=>{
-    if(!filter.hidden&&(e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();filter.focus();filter.select();}
+    if(!filter.closest("[hidden]")&&(e.ctrlKey||e.metaKey)&&e.key==="f"){e.preventDefault();filter.focus();filter.select();}
     if(e.target===filter&&e.key==="Enter")e.preventDefault();
   };
-  let submitting=false;
-  const apply=dialog.querySelector<HTMLButtonElement>(".primary");
-  for(const b of dialog.querySelectorAll<HTMLButtonElement>("button[type=button]"))b.onclick=()=>dialog.close();
-  function open(group:ConfigGroup,locked:boolean) {
-    submitting=false;
+  function load(group:ConfigGroup,locked:boolean) {
     const {keys,values,section}=group;
-    apply.hidden=locked;apply.disabled=true;
-    error.textContent="";
-    dialog.querySelector("h2").textContent=group.title;
     fields.replaceChildren();filter.value="";filter.hidden=keys.length<10;
-    const dirty=new Map<string,string>();
+    dirty.clear();
     function record(key:string,value:string) {
       if(value===(values[key]??""))dirty.delete(key);else dirty.set(key,value);
-      apply.disabled=!dirty.size;error.textContent="";
+      changed?.(!!dirty.size);
     }
     function heading(title:string) {
       const h=document.createElement("h3");h.textContent=title;fields.append(h);
@@ -155,25 +185,6 @@ export function configForm(commit:(action:ConfigAction)=>void) {
       other.forEach(field);
       reflectZones();
     } else keys.forEach(field);
-    form.onsubmit=e=>{
-      e.preventDefault();
-      if(!locked&&dirty.size&&!apply.disabled) {
-        submitting=true;apply.disabled=true;
-        commit({kind:"configure",section,values:Object.fromEntries(dirty)});
-      }
-    };
-    dialog.showModal();dialog.scrollTop=0;
   }
-  function result(message:string) {
-    if(!dialog.open)return;
-    if(!submitting) {
-      error.textContent="The campaign changed. Close and reopen these settings.";
-      for(const control of fields.querySelectorAll<HTMLInputElement>("input,select,textarea"))control.disabled=true;
-      apply.disabled=true;return;
-    }
-    submitting=false;
-    if(!message)dialog.close();
-    else {error.textContent=message;apply.disabled=false;}
-  }
-  return {dialog,open,result};
+  return {load,get dirty(){return dirty.size>0;},values:()=>Object.fromEntries(dirty)};
 }
