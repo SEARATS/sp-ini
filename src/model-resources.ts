@@ -10,6 +10,11 @@ function resource(folder:string,raw:string) {
 }
 export const looseObjCode="loose-obj-extension";
 export type ModelResource=ReturnType<typeof resource>;
+// Mesh CutOut paths are rooted at the mod, independent of the target's ResourcesFolder.
+export function cutoutResource(section:IniSection) {
+  const root=field(section,"cutoutrootmesh")?.value;
+  return root ? resource("",root) : undefined;
+}
 export function modelResources(section:IniSection,models:IniSection) {
   const root=field(models,"resourcesroot")?.value || field(models,"resourcesmesh")?.value;
   const primary=root ? [resource(field(models,"resourcesfolder")?.value || "",root)] : [];
