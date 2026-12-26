@@ -11,7 +11,7 @@ const topics:{title:string;rules:Rule[]}[]=[
     ["On","The campaign can supply the player’s fleet. Each mission decides whether to use it. The campaign records losses against the ships that actually deploy.","[TaskForceMode] Enabled=True"],
     ["Off","The game loads the mission as written. An anchor or replacement can spawn as the named ship. A loss in an earlier mission alone won’t prevent it returning. Check its spawn rules.","[TaskForceMode] Enabled=False"],
     ["Mission settings","Generated missions place the selected force. Replaced missions fill numbered slots. Authored missions use the units in the file. Deployment options can also make the game generate the player’s force.","TaskForceModeMissionGenerationType / TaskForceModeDeploymentOptions"],
-    ["Builder access","Hiding the builder still lets the mission use the campaign fleet. Set IncludesTaskForce to False for a mission that should use its own ships.","TaskForceModeEnableTaskForceBuilder=False / TaskForceModeIncludesTaskForce=False"]
+    ["Builder access","Open Settings to change access for one mission or all missions. The builder requires Task Force Mode and points. Historical reinforcements hide it. Turn off Use fleet for a mission that should use its own ships.","TaskForceModeEnableTaskForceBuilder=False / TaskForceModeIncludesTaskForce=False"]
   ]},
   {title:"Ship assignments",rules:[
     ["Fixed ship","The mission specifies the ship type and variant. Check its roster and variable conditions to learn whether a previous loss prevents it spawning.","Type / VariantReference"],

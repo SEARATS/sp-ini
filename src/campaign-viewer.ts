@@ -1,6 +1,7 @@
 import "./campaign-viewer.css";
 import {unitView} from "./campaign-unit-view";
 import {unitInfoView} from "./campaign-unit-info";
+import {settingsView} from "./campaign-settings-view";
 import type {UnitTab} from "./campaign-units";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
@@ -13,7 +14,7 @@ import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign
 import {campaignOptions} from "./campaign-fields";
 
 type UnitsPage=UnitTab|"info";
-type View="graph"|"variables"|UnitsPage;
+type View="graph"|"variables"|"settings"|UnitsPage;
 type State={view?:View;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
@@ -211,6 +212,8 @@ const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()
 const varsTab=button("Variables","symbol-variable",()=>changeView("variables"));
 const graphCount=el("span","var-count"),variableCount=el("span","var-count");
 const unitsTab=button("Units","symbol-namespace",()=>changeView(lastUnit));
+const settingsTab=button("Settings","gear",()=>changeView("settings"));
+const settings=settingsView(edit,()=>changeView("info"));
 const subnav=el("div","campaign-tabs unit-tabs");
 subnav.setAttribute("aria-label","Unit category");
 const subbuttons=categories.map(key=>{
@@ -222,12 +225,14 @@ const info=unitInfoView(),infoTab=button("Info","info",()=>changeView("info"));
 subnav.append(infoTab);
 readOnly.hidden=true;
 graphTab.append(graphCount);varsTab.append(variableCount);
-tabs.append(graphTab,varsTab,unitsTab);
+tabs.append(graphTab,varsTab,unitsTab,settingsTab);
 header.append(title,readOnly,tabs,search,tools,add,variables.addButton,source);
 function changeView(next:View) {
   hover.hide();
   view=next;
-  const isUnit=next!=="graph"&&next!=="variables";
+  const isUnit=next!=="graph"&&next!=="variables"&&next!=="settings";
+  settings.root.hidden=view!=="settings";
+  settingsTab.setAttribute("aria-pressed",String(view==="settings"));
   if(isUnit)lastUnit=next;
   info.root.hidden=view!=="info";
   infoTab.setAttribute("aria-pressed",String(view==="info"));
@@ -246,6 +251,7 @@ function changeView(next:View) {
   unitsTab.setAttribute("aria-pressed",String(isUnit));
   if(view==="graph")size();
   else if(view==="variables")variables.reveal();
+  else if(view==="settings")settings.update(graph,locked);
   else if(view==="info")info.highlight();
   else unitViews.get(view).reveal();
   remember();
@@ -258,7 +264,7 @@ sheet.append(world);stage.append(sheet);canvas.append(stage,mini,status);
 area.append(canvas,panel);
 variables.root.hidden=subnav.hidden=true;
 for(const tab of unitViews.values())tab.root.hidden=true;
-document.body.append(header,subnav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,menu);
+document.body.append(header,subnav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,menu);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -562,7 +568,7 @@ search.onkeydown=e=>{
 document.addEventListener("keydown",e=>{
   if(view!=="graph") {
     if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
-      const input=view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
+      const input=view==="settings"?settings.search:view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
       e.preventDefault();input.focus();input.select();
     }
     return;
@@ -624,6 +630,7 @@ window.addEventListener("message",e=>{
   pages={};
   updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
+  if(view==="settings")settings.update(graph,locked);
   selected=msg.focus ?? (byId(selected) ? selected : undefined);
   if (first) {
     visible=new Set(saved?.details ?? msg.details ?? visible);
