@@ -1,6 +1,6 @@
 import {TerrainReader} from "./scenario-dem";
 import {campaignProblems} from "./campaign-problems";
-import {campaignShips} from "./campaign-ships";
+import {campaignUnits} from "./campaign-units";
 import {variableUses,type VariableFile} from "./campaign-variables";
 import type {CampaignRequest} from "./campaign-events";
 import {campaignEventFiles,campaignPreviews,unitInfo} from "./scenario-index";
@@ -130,23 +130,24 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
-connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],pageFiles}:CampaignRequest,token)=>{
+connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],pageFiles,dirtyInis=[]}:CampaignRequest,token)=>{
   await building;
   const index=catalog,cancelled=()=>token.isCancellationRequested||index!==catalog;
   const variableFiles:VariableFile[]=[];
   const loaded=new Map<string,ReturnType<typeof parse>>();
-  const missions=await campaignPreviews(index,uri,files,file=>materials.readIni(file),cancelled,
+  const dirty=new Map(dirtyInis.map(([path,text])=>[uriKey(path),parse(text)]));
+  const missions=await campaignPreviews(index,uri,files,async file=>dirty.get(uriKey(file.uri))??materials.readIni(file),cancelled,
     (file,uri,doc)=>{
       loaded.set(uri,doc);
       variableFiles.push({file,uri,...variableUses(doc)});
     });
   const file=index.filesByUri.get(uriKey(uri));
-  const campaign=openIni(uri)??(file&&await materials.readIni(file));
+  const campaign=dirty.get(uriKey(uri))??openIni(uri)??(file&&await materials.readIni(file));
   const checked=indexes.checked;
   const problems=campaign&&!cancelled()&&(!file||!indexes.excludes(file.full))?
     await campaignProblems(campaign,uri,checked,async f=>loaded.get(f.uri)??materials.readIni(f),
       (doc,src)=>diagnostics(doc,checked,src,missing,index,options.exportPrecision),cancelled):[];
-  const fleet=campaign&&!cancelled()?campaignShips(campaign,
+  const fleet=campaign&&!cancelled()?campaignUnits(campaign,
     new Map(variableFiles.map(f=>[f.file,loaded.get(f.uri)])),variableFiles,unitInfo(index)):undefined;
   return {missions,variableFiles,problems,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
 });

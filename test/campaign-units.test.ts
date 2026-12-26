@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {variableLinks,variableUses} from "../src/campaign-variables";
-import {campaignShips,persistenceEdits,shipEdits,type PersistShip,type ShipChange} from "../src/campaign-ships";
+import {campaignUnits,persistenceEdits,unitEdits,type PersistUnit,type UnitChange} from "../src/campaign-units";
 
 const campaign=parse(`[Campaign]
 Type=Linear
@@ -39,15 +39,15 @@ const second="[Mission]\r\nEnemyTaskforce=Taskforce2\r\nNumberOfTaskforce2Vessel
 function load(one=first,two=second,three=second) {
   const files=new Map([["one.ini",parse(one)],["two.ini",parse(two)],["three.ini",parse(three)],
     ["roster.ini",parse("[SurfacePersistent_Escorts]\nescort=Variant1,Variant2\n[SubmarinesPersistent_SS]\nsub=Variant1")]]);
-  return campaignShips(campaign,files,variableLinks(campaign).map(({file})=>({file,uri:file,...variableUses(files.get(file))})));
+  return campaignUnits(campaign,files,variableLinks(campaign).map(({file})=>({file,uri:file,...variableUses(files.get(file))})));
 }
-const change:ShipChange={from:1,section:"Taskforce2Vessel1",to:2,side:"Taskforce2",point:{lat:12,lon:-20},
+const change:UnitChange={from:1,section:"Taskforce2Vessel1",to:2,side:"Taskforce2",point:{lat:12,lon:-20},
   mode:"dynamic",roster:"Taskforce2",allowed:["escort,Variant1","escort,Variant2"],loss:"SwiftLost",createLoss:true,recordLoss:true};
 
 test("import through three missions, record losses, then pin a dynamic slot to one variant",()=>{
   const fleet=load();
   assert.equal(fleet.missions[0].ships[0].links.some(l=>l.loss),false);
-  const {source,target}=shipEdits(fleet,change,first,second);
+  const {source,target}=unitEdits(fleet,change,first,second);
   assert.match(source,/NumberOfTriggers=2/);
   assert.match(source,/Condition_Destroyed_Units=Taskforce2Vessel1/);
   assert.match(target,/NumberOfTaskforce2Vessels=1 ; reserved\r\n/);
@@ -57,11 +57,11 @@ test("import through three missions, record losses, then pin a dynamic slot to o
   assert.equal(slot.name,"Swift");
   assert.deepEqual(slot.allowed,change.allowed);
   assert.deepEqual(slot.links.filter(l=>l.loss).map(l=>l.name),["SwiftLost"]);
-  const next=shipEdits(updated,{...change,from:2,to:3,createLoss:false,recordLoss:false},target,second);
+  const next=unitEdits(updated,{...change,from:2,to:3,createLoss:false,recordLoss:false},target,second);
   assert.equal(next.source,undefined);
   assert.match(next.target,/SpawnByVariableAND=SwiftLost,IsFalse/);
   assert.doesNotMatch(next.target,/\[Trigger/);
-  const pin=shipEdits(updated,{from:2,section:slot.section,mode:"fixed",hull:"escort,Variant1"},target);
+  const pin=unitEdits(updated,{from:2,section:slot.section,mode:"fixed",hull:"escort,Variant1"},target);
   assert.match(pin.target,/VariantReference=Variant1/);
   assert.match(pin.target,/DynamicGenerationSlot=False/);
   assert.doesNotMatch(pin.target,/DynamicGenerationAllowedTypes|DynamicGenerationRoster|NameOverride/);
@@ -73,7 +73,7 @@ test("convert existing appearances in place, preserve spawn rules and avoid dupl
     "[Taskforce2Vessel1]\r\nType=escort\r\nVariantReference=Variant2\r\nWaypoints=4,5,0\r\n"+condition+" ; authored\r\n";
   const two=mission("SpawnByVariableAND=PortOpen,IsTrue"),three=mission("SpawnByVariableOR=Night,IsFalse");
   const docs=new Map([["one.ini",first],["two.ini",two],["three.ini",three]]);
-  const persist:PersistShip={mode:"persist",from:1,section:change.section,loss:"SwiftLost",createLoss:true,pin:true,
+  const persist:PersistUnit={mode:"persist",from:1,section:change.section,loss:"SwiftLost",createLoss:true,pin:true,
     later:[2,3].map(id=>({id,section:change.section}))};
   const edits=persistenceEdits(load(first,two,three),persist,docs);
   assert.equal(edits.size,3);
@@ -136,7 +136,7 @@ SpawnByVariableAND=Ready,IsTrue
 Type=helo
 HomeBase=Taskforce2Vessel3`;
   const docs=new Map(["one.ini","two.ini","three.ini"].map(file=>[file,parse(template)]));
-  const fleet=campaignShips(config,docs,[...docs].map(([file,doc])=>({file,uri:file,...variableUses(doc)})));
+  const fleet=campaignUnits(config,docs,[...docs].map(([file,doc])=>({file,uri:file,...variableUses(doc)})));
   const [one,two,three]=fleet.missions;
   assert.deepEqual(one.ships.map(s=>s.managed),["Deployment anchor","Deployment anchor",undefined,"Campaign fleet",undefined]);
   assert.equal(one.ships[0].links[0].loss,false);
@@ -144,7 +144,7 @@ HomeBase=Taskforce2Vessel3`;
   assert.equal(two.ships[0].links[0].loss,true);
   assert.equal(two.ships[1].managed,"Replacement slot");
   assert.ok(three.ships.every(s=>!s.managed));
-  assert.throws(()=>shipEdits(fleet,change,template,template),/campaign manages/);
+  assert.throws(()=>unitEdits(fleet,change,template,template),/campaign manages/);
   assert.throws(()=>persistenceEdits(fleet,{mode:"persist",from:1,section:"Taskforce2Vessel3",
     later:[{id:2,section:"Taskforce2Vessel2"}],loss:"Lost",createLoss:true,pin:true},new Map()),/campaign manages/);
   const [plane,helo]=one.aircraft;
@@ -153,14 +153,64 @@ HomeBase=Taskforce2Vessel3`;
   assert.equal(plane.flight.base,"West");
   assert.equal(plane.links[0].name,"Ready");
   assert.equal(helo.flight.home,"Taskforce2Vessel3");
-  assert.throws(()=>shipEdits(fleet,{...change,section:plane.section},template,template),/unavailable/);
+  assert.throws(()=>unitEdits(fleet,{...change,section:plane.section},template,template),/eligible/);
+});
+
+test("import a flight, assign a squadron and track one aircraft without gating its wingman",()=>{
+  const aircraft="Taskforce2Aircraft1",helo="Taskforce2Helicopter1";
+  const flight=`[Mission]
+PlayerTaskforce=Taskforce2
+NumberOfTaskforce2Aircraft=1
+NumberOfTaskforce2Helicopters=1
+[Taskforce2Aircraft1]
+Type=fighter
+SquadronReference=Squadron2
+LoadoutVariant=CAP
+GeoPosition=50,2,8000
+CampaignAirbase=West
+HomeBase=Taskforce2LandUnit1
+[Taskforce2Helicopter1]
+Type=helo
+SquadronReference=Squadron3
+GeoPosition=50,2,60`;
+  const roster="[AircraftReusable_West]\nfighter=Squadron2,12|Squadron3,4\n[HelicoptersReusable_West]\nhelo=Squadron3,2";
+  const scan=(one:string,two:string,three=flight)=>{
+    const docs=new Map([["one.ini",parse(one)],["two.ini",parse(two)],["three.ini",parse(three)],["roster.ini",parse(roster)]]);
+    return campaignUnits(campaign,docs,[...docs].map(([file,doc])=>({file,uri:file,...variableUses(doc)})),
+      [{name:"fighter",kinds:["aircraft"],loadouts:["CAP","Strike"]}]);
+  };
+  const fleet=scan(flight,flight),base={...change,section:aircraft,loss:"FalconLost",allowed:["fighter,Squadron3"]};
+  assert.deepEqual(fleet.pools[0].hulls.map(h=>[h.id,h.count]),[["fighter,Squadron2",12],["fighter,Squadron3",4]]);
+  const {source,target,section}=unitEdits(fleet,base,flight,flight);
+  assert.equal(section,"Taskforce2Aircraft2");
+  assert.match(source,/Condition_Destroyed_Units=Taskforce2Aircraft1/);
+  assert.match(target,/NumberOfTaskforce2Aircraft=2/);
+  const added=target.split("[Taskforce2Aircraft2]")[1];
+  assert.match(added,/DynamicGenerationAllowedTypes=fighter,Squadron3\s/);
+  assert.match(added,/GeoPosition=[^\n]+,8000/);
+  assert.match(added,/SpawnByVariableAND=FalconLost,IsFalse/);
+  assert.doesNotMatch(added,/HomeBase|CampaignAirbase|VariantReference/);
+  const pinned=unitEdits(scan(source,target),{from:2,section,mode:"fixed",hull:"fighter,Squadron3",loadout:"Strike"},target).target;
+  assert.match(pinned,/SquadronReference=Squadron3/);
+  assert.match(pinned,/LoadoutVariant=Strike/);
+  assert.doesNotMatch(pinned,/DynamicGenerationAllowedTypes|VariantReference/);
+  const edits=persistenceEdits(scan(source,pinned),{mode:"persist",from:2,section,loss:"FalconLost",createLoss:false,pin:true,
+    later:[{id:3,section:aircraft}]},new Map([["two.ini",pinned],["three.ini",flight]]));
+  assert.equal(edits.size,1);
+  assert.match(edits.get("three.ini"),/SpawnByVariableAND=FalconLost,IsFalse/);
+  assert.equal((pinned.match(/SpawnByVariableAND/g)??[]).length,1);
+  const rotary=unitEdits(fleet,{...base,section:helo,allowed:["helo,Squadron3"],altitude:250},flight,flight).target;
+  assert.match(rotary,/NumberOfTaskforce2Helicopters=2/);
+  assert.match(rotary,/\[Taskforce2Helicopter2\][^[]*GeoPosition=[^\n]+,250/);
+  assert.throws(()=>unitEdits(fleet,{...base,section:helo},flight,flight),/eligible/);
+  assert.throws(()=>unitEdits(fleet,{from:1,section:aircraft,mode:"fixed",loadout:"Bogus"},flight),/loadout/);
 });
 
 test("reject stale missions, unrelated variables, backward imports and invalid pool members",()=>{
   const fleet=load();
-  assert.throws(()=>shipEdits(fleet,change,first+" ",second),/changed/);
-  assert.throws(()=>shipEdits(fleet,change,first,second+" "),/changed/);
-  assert.throws(()=>shipEdits(fleet,{...change,loss:"Success",createLoss:false},first,second),/no longer exists/);
-  assert.throws(()=>shipEdits(fleet,{...change,to:1},first),/later/);
-  assert.throws(()=>shipEdits(fleet,{...change,allowed:["sub,Variant1"]},first,second),/eligible/);
+  assert.throws(()=>unitEdits(fleet,change,first+" ",second),/changed/);
+  assert.throws(()=>unitEdits(fleet,change,first,second+" "),/changed/);
+  assert.throws(()=>unitEdits(fleet,{...change,loss:"Success",createLoss:false},first,second),/no longer exists/);
+  assert.throws(()=>unitEdits(fleet,{...change,to:1},first),/later/);
+  assert.throws(()=>unitEdits(fleet,{...change,allowed:["sub,Variant1"]},first,second),/eligible/);
 });
