@@ -1,6 +1,7 @@
 import "./scenario-viewer.css";
 import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
+import {affectedUnits} from "./trigger-units";
 import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
@@ -814,7 +815,7 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
     body.append(footer);
   }
   const options=["Action_VariableSet","Action_VariableAdd","Action_VariableMultiply","Action_VariableDivide","Action_VariableInvertBool",
-    "Action_Units","Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
+    "Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
     "Action_ObjectivesCompleted","Action_Victory","Action_EndMission",...sides(doc).map(side=>"Action_"+side+"_Message")]
     .filter(k=>get(s,k)===undefined);
   if(!options.length)return;
@@ -839,6 +840,8 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
 }
 
 function actionTitle(key:string) {
+  if(/^Action_Units$/i.test(key))return "Affected units";
+  if(/^Action_UnitsFromCondition$/i.test(key))return "Affected units from condition";
   const op=variableAction.exec(key)?.[1].toLowerCase();
   return op?actionLabels[op]+(key.match(/_\d+$/)?.[0].replace("_"," ")??""):pretty(key.slice(7));
 }
@@ -947,6 +950,7 @@ function inspect(keep=false) {
     const name=original?.name??key;
     const removeBlank=unit&&original&&variableKey.test(name)&&!value;
     if(!removeBlank&&value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
+    if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
   }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string}) {
@@ -1041,9 +1045,36 @@ function inspect(keep=false) {
         del.addEventListener("click",e=>e.preventDefault());
       }
     }
+    return label;
   }
-  for(const k of s.keys)renderField(k);
+  let affected:{key:string;label:HTMLElement;warning:HTMLElement};
+  // These fields are derived from the current actions, including pending edits.
+  // Hiding the picker never removes an authored value or resets another draft.
+  function refreshAffectedUnits() {
+    const section=drafts.size?{...s,keys:s.keys.map(k=>({...k,value:drafts.get(k.name)??k.value}))}:s;
+    const {show,matching,required}=affectedUnits(section);
+    const key=show?"Action_Units":matching?"Action_UnitsFromCondition":undefined;
+    if(affected&&affected.key!==key) {
+      affected.label.remove();
+      affected=undefined;
+    }
+    if(!key)return;
+    if(!affected) {
+      const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
+      const label=renderField(source??{name:key,value:""});
+      label.classList.add("affected-units");
+      const add=groups.get("action").querySelector(".trigger-add");
+      if(add)add.before(label);
+      affected={key,label,warning:el("small",label,"","check-warning")};
+    }
+    affected.warning.textContent=current(key)?.trim()?"":matching?"Choose an area condition.":required?"Select the units this action affects.":"";
+  }
+  for(const k of s.keys) {
+    if(trigger&&/^action_units(?:fromcondition)?$/i.test(k.name))continue;
+    renderField(k);
+  }
   if(trigger) {
+    refreshAffectedUnits();
     box.classList.add("trigger");
     const named=get(s,"Condition_Type")===undefined;
     if(!locked&&named&&definitions.length&&get(s,"ConditionsCompleted")===undefined)
@@ -1064,12 +1095,17 @@ function inspect(keep=false) {
     const extra=el(trigger?"details":"div",box,"","extra");
     el(trigger?"summary":"strong",extra,"Add property");
     const more=unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading","Disabled"]:[];
-    const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined));
+    const managed=(key:string)=>trigger&&/^action_units$/i.test(key);
+    const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined&&!managed(k)));
     const container=el("div",extra);
     let readValue:()=>string;
     const refresh=()=>{
       container.replaceChildren();
       const field=key.value.trim();
+      if(managed(field)) {
+        el("small",container,"Select affected units under Actions after adding a unit action.");
+        return;
+      }
       const options=properties(data,s,field);
       if(/^(Disabled|LockPosition|UnlimitedFuel|AircraftRecovery|TaskForceModeAnchor|TaskForceModePlaceholderUnit)$/i.test(field)) {
         const flag=el("input",el("label",container,pretty(field)));
@@ -1091,7 +1127,9 @@ function inspect(keep=false) {
     };
     key.oninput=refresh;refresh();
     const add=button(extra,"Add property",()=>{
-      const field=key.value.trim(),value=readValue();
+      const field=key.value.trim();
+      if(managed(field))throw Error("Select affected units under Actions after adding a unit action.");
+      const value=readValue();
       if(get(s,field)!==undefined) throw Error("This property is already listed.");
       if(variableKey.test(field)) {
         const bad=container.querySelector<HTMLInputElement>(":invalid");

@@ -145,6 +145,8 @@ export const fieldHelp:Record<string,string>={
   positionrelativeto:"The placement is anchored to another unit. Automatic conversion would lose that relationship.",
   mapcenterlatitude:"Latitude of the scenario origin. Legacy north/south offsets depend on it.",
   mapcenterlongitude:"Longitude of the scenario origin. Legacy east/west offsets depend on it.",
+  action_units:"Units that receive this trigger's unit actions. Variable updates and messages do not use this list.",
+  action_unitsfromcondition:"Select units inside a matching UnitsInTheArea condition. If no units match, the trigger does not run.",
   conditionscompleted:"Expression combining named trigger conditions, for example <Condition1> AND <Condition2>.",
   geoposition:"Latitude, longitude, then altitude or depth.",
   relativepositioninnm:"Legacy placement in east offset, height or depth, north offset order. The horizontal offsets are nautical miles.",

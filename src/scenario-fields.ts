@@ -50,6 +50,9 @@ export function missionSuggestions(doc:Scenario,s:IniSection,key:string):string[
   const fixed=missionOptions[missionRule(s.name,key)];
   if(fixed)return fixed;
   if(/^recoverypoint$/i.test(key))return recoveryPoints(doc,s).map(p=>p.name);
+  if(/^action_unitsfromcondition$/i.test(key))return s.keys
+    .filter(k=>/^condition_.+_type$/i.test(k.name)&&/^unitsinthearea$/i.test(k.value))
+    .map(k=>k.name.slice(10,-5));
   if(/^unitType$|^condition_.*_unittype$/i.test(key))return kinds;
   if(/^side$|taskforce$|_victory$/i.test(key))return sides(doc);
   if(/^relations$/i.test(s.name))return ["Friendly","Hostile","Neutral"];
