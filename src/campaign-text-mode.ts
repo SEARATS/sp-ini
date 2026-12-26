@@ -21,7 +21,7 @@ export function campaignTextMode(dialog:HTMLDialogElement,content:HTMLElement,wa
     function change(enabled:boolean) {
       try {
         if(enabled) {
-          const invalid=content.querySelector<HTMLInputElement>("input[type=number]:invalid,select:invalid");
+          const invalid=content.querySelector<HTMLInputElement>("input[type=number]:invalid,.flight input:invalid,select:invalid");
           if(invalid){toggle.checked=false;invalid.reportValidity();return;}
           raw.value=write();
           raw.setSelectionRange(0,0);raw.scrollTop=0;

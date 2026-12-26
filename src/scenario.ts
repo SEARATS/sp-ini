@@ -320,12 +320,23 @@ export function conditionDefaults(type:string,center:Point):Record<string,string
     default:return {};
   }
 }
-export function addCondition(s:IniSection,type:string,operator:string,center:Point,group=false) {
-  if(!/^Trigger\d+$/i.test(s.name)||get(s,"Condition_Type")!==undefined)
-    throw Error("This trigger uses a single unnamed condition. Edit it under Properties.");
+export function nextConditionName(s:IniSection) {
   let n=1;
   while(s.keys.some(k=>k.name.toLowerCase().startsWith("condition_condition"+n+"_")))n++;
-  const id="Condition"+n,prefix="Condition_"+id+"_";
+  return "Condition"+n;
+}
+
+export function checkConditionName(s:IniSection,name:string,previous?:string) {
+  if(!/^[\p{L}\p{N}_-]+$/u.test(name))throw Error("Use letters, numbers, underscores or hyphens for the condition name.");
+  if(name.toLowerCase()!==previous?.toLowerCase()&&get(s,"Condition_"+name+"_Type")!==undefined)
+    throw Error("A condition named "+name+" already exists.");
+}
+
+export function addCondition(s:IniSection,type:string,operator:string,center:Point,group=false,id=nextConditionName(s)) {
+  if(!/^Trigger\d+$/i.test(s.name)||get(s,"Condition_Type")!==undefined)
+    throw Error("This trigger uses a single unnamed condition. Edit it under Properties.");
+  checkConditionName(s,id);
+  const prefix="Condition_"+id+"_";
   const existing=get(s,"ConditionsCompleted")?.trim();
   if(!existing && s.keys.some(k=>/^Condition_/i.test(k.name)))throw Error("Set ConditionsCompleted before adding another condition.");
   const fields:Record<string,string>={[prefix+"Type"]:type,ConditionsCompleted:(existing?(group?"("+existing+")":existing)+" "+operator+" ":"")+"<"+id+">"};

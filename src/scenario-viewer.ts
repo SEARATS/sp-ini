@@ -4,7 +4,7 @@ import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
 import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
 import {readSection,sectionSource} from "./ini-section";
-import {formChanges,includeSpawnMove,withSectionEdits,type PositionDraft} from "./scenario-text";
+import {formChanges,includeSpawnMove,renameCondition,withSectionEdits,type PositionDraft} from "./scenario-text";
 import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
@@ -21,7 +21,7 @@ import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
-import {copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={selected:string;textMode?:boolean;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
@@ -829,7 +829,9 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
     const open=button(form,title,()=>{
       if(unapplied())return;
       body.hidden=false;open.hidden=true;
-      body.querySelector<HTMLElement>("select:not([hidden])")?.focus();
+      const name=body.querySelector<HTMLInputElement>('input[aria-label="Condition name"]');
+      if(name){name.focus();name.select();}
+      else body.querySelector<HTMLElement>("select:not([hidden])")?.focus();
       body.scrollIntoView({block:"nearest"});
     },"add");
     open.className="trigger-link";
@@ -840,15 +842,21 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
   }
   if(conditions) {
     const {body,footer}=tool(conditions,"New condition");
-    const row=el("div",body,"","trigger-types"),op=select(row,joins,"Combine");
-    const type=select(row,conditionTypes,"Condition type");
+    conditions.classList.add("condition-list");
+    conditions.querySelector("summary").after(body.parentElement);
+    el("strong",body,"New condition");
+    const name=input(el("label",body,"Name"),nextConditionName(s),"Condition name");
+    const type=select(el("label",body,"Type"),conditionTypes,"Condition type");
     for(const option of type.options)option.text=pretty(option.value);
     const existing=get(s,"ConditionsCompleted");
-    op.hidden=!existing;
+    const op=select(el("label",body,"Combine with existing conditions"),joins,"Combine");
+    op.parentElement.hidden=!existing;
     const label=el("label",body),whole=el("input",label);
     whole.type="checkbox";label.append("Group existing expression");
     label.hidden=!existing||!/\b(AND|OR)\b/i.test(existing);
-    button(footer,"Add condition",()=>send(addCondition(s,type.value,op.value,map.center,whole.checked))).className="primary";
+    const create=button(footer,"Add condition",()=>send(addCondition(s,type.value,op.value,map.center,whole.checked,name.value.trim())));
+    create.className="primary";
+    name.onkeydown=e=>{if(e.key==="Enter")create.click();};
     body.append(footer);
   }
   const options=["Action_VariableSet","Action_VariableAdd","Action_VariableMultiply","Action_VariableDivide","Action_VariableInvertBool",
@@ -978,6 +986,33 @@ function inspect(keep=false) {
   const data={doc,catalog:catalog.units,label:labelFor};
   const definitions=trigger?s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5)):[];
   const groups=new Map<string,HTMLDetailsElement>();
+  function renameControl(panel:HTMLDetailsElement,head:HTMLElement,name:string) {
+    const form=el("div",panel,"","rename-condition");form.hidden=true;
+    const field=input(form,name,"Condition name");
+    const start=button(head,"Rename "+name,()=>{
+      form.hidden=false;panel.open=true;field.value=name;field.focus();field.select();
+    },"edit",false);
+    start.className="rename";
+    start.addEventListener("click",e=>e.preventDefault());
+    const cancel=()=>{form.hidden=true;notice.textContent="";start.focus();};
+    const save=button(form,"Rename",()=>{
+      const next=field.value.trim();
+      if(next===name)return cancel();
+      if(pending||conflict)throw Error("Resolve the pending changes first.");
+      const original=sectionSource(doc,find(doc,selected));
+      const updated=renameCondition(withSectionEdits(sectionDraft??original,drafts),name,next);
+      sectionDraft=updated===original?undefined:updated;
+      drafts.clear();notice.textContent="";
+      panel.dataset.prefix="Condition_"+next+"_";
+      inspect(true);
+    });
+    save.className="primary";
+    button(form,"Cancel",cancel,"close",false);
+    field.onkeydown=e=>{
+      if(e.key==="Enter"){e.preventDefault();save.click();}
+      if(e.key==="Escape"){e.stopPropagation();cancel();}
+    };
+  }
   const groupFor=(id:string,name:string)=>{
     if(groups.has(id))return groups.get(id);
     const panel=el("details",box,"","condition");panel.open=true;
@@ -985,6 +1020,7 @@ function inspect(keep=false) {
     if(/^Condition_.+_$/i.test(id)) {
       panel.classList.add("trigger-definition");panel.dataset.prefix=id;
       panel.open=expanded.get(id)??(keep||!get(s,"ConditionsCompleted"));
+      if(!locked)renameControl(panel,head,name);
       el("small",head,pretty(current(id+"Type")??""));
     }
     groups.set(id,panel);

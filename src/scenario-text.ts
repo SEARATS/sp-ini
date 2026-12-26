@@ -1,6 +1,31 @@
 import {parse,type IniSection} from "./ini";
-import {editIniSections,get,moved,placement,scenarioDraftChanges,shiftedSpawn,type Change,type Point} from "./scenario";
+import {conditionField} from "./scenario-fields";
+import {checkConditionName,editIniSections,get,moved,placement,scenarioDraftChanges,shiftedSpawn,type Change,type Point} from "./scenario";
 import {lastLine,readSection,sectionSource} from "./ini-section";
+
+// Only rename keys belonging to this definition and actual condition references.
+// Use the longest matching definition so "Exit" cannot consume "Exit_East".
+export function renameCondition(source:string,previous:string,name:string) {
+  const doc=parse(source),s=doc.sections[0];
+  const matches=(id:string)=>id.toLowerCase()===previous.toLowerCase();
+  if(!s||!/^Trigger\d+$/i.test(s.name)||doc.sections.length!==1||get(s,"Condition_"+previous+"_Type")===undefined)
+    throw Error("Choose a named trigger condition.");
+  checkConditionName(s,name,previous);
+  for(const k of s.keys) {
+    const part=conditionField(s,k.name),line=doc.lines[k.line];
+    if(part&&matches(part.name)) {
+      const key="Condition_"+name+"_"+part.field;
+      if(!matches(name)&&get(s,key)!==undefined)throw Error("A field named "+key+" already exists.");
+      doc.lines[k.line]=line.slice(0,k.start+10)+name+line.slice(k.start+10+previous.length);
+    } else {
+      let value=k.value;
+      if(/^ConditionsCompleted$/i.test(k.name))value=value.replace(/<([^<>]+)>/g,(all,id)=>matches(id.trim())?"<"+name+">":all);
+      if(/^Action_UnitsFromCondition$/i.test(k.name)&&matches(value))value=name;
+      if(value!==k.value)doc.lines[k.line]=line.slice(0,k.valueStart)+value+line.slice(k.valueStart+k.value.length);
+    }
+  }
+  return doc.lines.join("\n");
+}
 
 export type PositionDraft={lat:string;lon:string;height:string};
 

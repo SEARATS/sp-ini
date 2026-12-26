@@ -502,7 +502,17 @@ dialog.campaign-config{width:min(640px,96vw)}
 .variant-menu .variant-choices button{white-space:normal;overflow-wrap:anywhere;text-align:left;width:100%;justify-content:flex-start;padding:5px 7px}
 .variant-menu .variant-choices button:is(:hover,:focus){background:var(--selection);color:var(--selected)}
 .variant-menu input[type=search]{flex:none}
-.config-list textarea{font:var(--vscode-editor-font-size,13px) var(--vscode-editor-font-family,monospace);resize:vertical}
+.flights{min-width:0;container-type:inline-size}
+.flights>.list-head{margin:0}
+.flight{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) minmax(0,1fr);gap:8px;padding:9px 0;border-top:1px solid var(--line)}
+.flight:first-child{margin-top:5px}
+.flight-tools{display:flex;align-items:center;gap:2px;grid-column:1/-1}
+.flight-tools strong{margin-right:auto;font-weight:500}
+.flight-tools button{padding:2px 4px}
+.flight label{display:grid;gap:3px;font-size:12px;color:var(--dim)}
+.flight input{font-size:var(--vscode-font-size,13px)}
+@container (min-width:880px){.flight{grid-template-columns:1fr 1.15fr 68px 1fr 1.2fr 1.2fr}}
+@container (max-width:430px){.flight{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @container (max-width:640px){
   .unit-row{flex-wrap:wrap}
   .list-tags{order:1;flex-basis:100%}
