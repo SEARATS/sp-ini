@@ -135,7 +135,9 @@ test("list choices combine player roster references with authored and indexed na
   const choices=listCatalog(groups,[{name:"USN_DDG_KIDD",title:"Kidd class",kinds:["vessel"],variants:{variant3:"Scott DDG-995"}}],
     orderOfBattle(roster).rows.flatMap(oobChoices));
   assert.equal(choices.byId.get("usn_ddg_kidd").source,"Player roster");
-  assert.match(choices.byId.get("usn_ddg_kidd").references.get("variant3").label,/Scott/);
+  const refs=choices.byId.get("usn_ddg_kidd").references;
+  assert.equal(refs.get("variant3").label,"Scott DDG-995");
+  assert.equal(refs.get("variant4").label,"Variant 4");
   assert.equal(choices.byId.get("mod_air").air,true);
   assert.deepEqual([...choices.byId.get("usn_p-3c").references.keys()],["squadron14","squadron31"]);
   assert.equal(listKind("Custom","first,a|second,b"),"pipe");
