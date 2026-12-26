@@ -5,7 +5,7 @@ import {basename,isAbsolute,relative,sep} from "node:path";
 import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
-import {selectShip,shipEdits,persistenceTargets,persistenceEdits,type Fleet,type ShipAction} from "./campaign-ships";
+import {selectUnit,unitEdits,persistenceTargets,persistenceEdits,type Fleet,type UnitAction} from "./campaign-units";
 import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
 import {storyArt} from "./event-templates";
@@ -39,7 +39,7 @@ async function checkCampaignFile(document:vscode.TextDocument,uri:vscode.Uri) {
     throw Error(uri.fsPath+" is outside this workspace. Create a local override first.");
 }
 
-async function editShip(document:vscode.TextDocument,fleet:Fleet,scan:VariableScan,action:ShipAction,current:()=>boolean) {
+async function editUnit(document:vscode.TextDocument,fleet:Fleet,scan:VariableScan,action:UnitAction,current:()=>boolean) {
   if(await campaignReadOnly(document)||graphData(parse(document.getText())).notice)throw Error("This campaign is read-only.");
   if(action.createLoss&&scan.locations.some(r=>r.name.toLowerCase()===action.loss?.toLowerCase()))
     throw Error("This variable is already in use. Choose a new name.");
@@ -59,21 +59,21 @@ async function editShip(document:vscode.TextDocument,fleet:Fleet,scan:VariableSc
     const texts=new Map([...docs].map(([file,doc])=>[file,doc.getText()]));
     for(const [file,text] of persistenceEdits(fleet,action,texts))changes.set(file,text);
   } else {
-    const {source,target}=selectShip(fleet,action);
+    const {source,target}=selectUnit(fleet,action);
     await open(source.file,source===target||!!action.createLoss);
     if(source!==target)await open(target.file);
-    const next=shipEdits(fleet,action,docs.get(source.file).getText(),docs.get(target.file).getText());
+    const next=unitEdits(fleet,action,docs.get(source.file).getText(),docs.get(target.file).getText());
     if(next.source)changes.set(source.file,next.source);
     changes.set(target.file,next.target);
     result={id:target.id,section:next.section};
   }
-  if(!current())throw Error("Campaign changed. Reopen the ship to review it.");
+  if(!current())throw Error("Campaign changed. Reopen the unit to review it.");
   const edits=new vscode.WorkspaceEdit();
   for(const [file,text] of changes) {
     const doc=docs.get(file);
     if(text!==doc.getText())edits.replace(doc.uri,new vscode.Range(doc.positionAt(0),doc.positionAt(doc.getText().length)),text);
   }
-  if(edits.size&&!await vscode.workspace.applyEdit(edits))throw Error("Could not apply the ship changes.");
+  if(edits.size&&!await vscode.workspace.applyEdit(edits))throw Error("Could not apply the unit changes.");
   return result;
 }
 
@@ -144,6 +144,10 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       let imageRoots="",artRevision=0;
       let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
+      function linked(doc:vscode.TextDocument) {
+        const name=basename(doc.uri.path).toLowerCase();
+        return links.some(({file})=>basename(file.replaceAll("\\","/")).toLowerCase()===name);
+      }
       function previews(delay=150) {
         clearTimeout(timer);
         scan=undefined;
@@ -155,7 +159,11 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           try {
             const cancelled=()=>disposed||pending.token.isCancellationRequested||version!==document.version;
             const files=links.map(l=>l.file),pageFiles=files.filter(f=>/\.x(?:a)?ml$/i.test(f));
-            const result:CampaignResponse=await load({uri:uri.toString(),files:files.filter(f=>/\.ini$/i.test(f)),events,pageFiles},pending.token)
+            // Missions edited in the background may still be plain INIs, outside LSP document sync.
+            const dirtyInis=vscode.workspace.textDocuments
+              .filter(d=>d.isDirty&&d.languageId!=="seapower-ini"&&/\.ini$/i.test(d.uri.path)&&(d===document||linked(d)))
+              .map((d):[string,string]=>[d.uri.toString(),d.getText()]);
+            const result:CampaignResponse=await load({uri:uri.toString(),files:files.filter(f=>/\.ini$/i.test(f)),events,pageFiles,dirtyInis},pending.token)
               .catch(()=>({missions:{},events:[],images:{}}));
             const roots=new Map<string,vscode.Uri>();
             const url=(path:string)=>{
@@ -204,8 +212,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       }
       const refresh=indexed(()=>{artRevision++;previews(0);});
       function changed(doc:vscode.TextDocument) {
-        const name=basename(doc.uri.path).toLowerCase();
-        if(links.some(({file})=>basename(file.replaceAll("\\","/")).toLowerCase()===name))previews();
+        if(linked(doc))previews();
       }
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
@@ -231,15 +238,15 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
         if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
-        if(msg.type==="shipEdit") {
+        if(msg.type==="unitEdit") {
           const current=()=>!disposed&&!!scan&&!!fleet&&msg.version===document.version&&msg.revision===revision;
-          if(busy||!current())return web.postMessage({type:"shipResult",error:"Campaign changed. Reopen the ship to review it."});
+          if(busy||!current())return web.postMessage({type:"unitResult",tab:msg.tab,error:"Campaign changed. Reopen the unit to review it."});
           busy=true;
           try {
-            const result=await editShip(document,fleet,scan,msg.change,current);
-            await web.postMessage({type:"shipResult",...result});
+            const result=await editUnit(document,fleet,scan,msg.change,current);
+            await web.postMessage({type:"unitResult",tab:msg.tab,...result});
             previews(0);
-          } catch(e) {await web.postMessage({type:"shipResult",error:e.message});}
+          } catch(e) {await web.postMessage({type:"unitResult",tab:msg.tab,error:e.message});}
           finally {busy=false;}
           return;
         }

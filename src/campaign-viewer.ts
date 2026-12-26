@@ -1,5 +1,5 @@
 import "./campaign-viewer.css";
-import {unitView} from "./campaign-ship-view";
+import {unitView} from "./campaign-unit-view";
 import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
 import {entryHover,entryCard} from "./campaign-preview";
@@ -120,7 +120,7 @@ const unitActions:Parameters<typeof unitView>[0]={
   open:(index,unit)=>api.postMessage({type:unit?"problemSource":"variableSource",index,revision:variableRevision,version}),
   jump:id=>{changeView("graph");select(id,true);},
   variable:name=>{changeView("variables");variables.focus(name);},
-  edit:(change,revision)=>api.postMessage({type:"shipEdit",change,revision,version}),
+  edit:(change,revision,tab)=>api.postMessage({type:"unitEdit",tab,change,revision,version}),
   regroup:remember
 };
 const ships=unitView(unitActions,"ships",saved?.shipsByMission);
@@ -571,7 +571,7 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
-  if(msg.type==="shipResult"){ships.result(msg);return;}
+  if(msg.type==="unitResult"){(msg.tab==="aircraft"?aircraft:ships).result(msg);return;}
   if(msg.type==="variableResult"){variables.result(msg);return;}
   if(msg.type==="variables"&&msg.version===version) {
     variableRevision=msg.revision;
