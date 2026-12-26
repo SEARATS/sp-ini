@@ -465,6 +465,8 @@ dialog.campaign-config{width:min(640px,96vw)}
 .list-head .check{font-size:12px;margin-right:4px}
 .list-rows{max-height:236px;overflow:auto;border:1px solid var(--line);background:var(--bg);border-radius:2px}
 .list-rows>small{display:block;padding:6px 9px}
+.unit-add{padding:4px 7px;border:1px solid var(--line);background:var(--bg);border-radius:2px}
+.list-rows:not([hidden])+.unit-add{border-top:0}
 .list-row{padding:4px 7px;gap:8px}
 .list-row+.list-row{border-top:1px solid var(--line)}
 .list-row:focus-within{background:var(--hover)}
