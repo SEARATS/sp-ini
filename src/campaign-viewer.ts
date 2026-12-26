@@ -15,8 +15,8 @@ import type {EventPreview} from "./campaign-events";
 import type {MissionPreview} from "./scenario-details";
 import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
-import type {CampaignGraph,MissionNode,GraphAction,UpdateEntry} from "./campaign-graph";
-import {campaignOptions} from "./campaign-fields";
+import type {CampaignGraph,MissionNode,GraphAction} from "./campaign-graph";
+import {campaignLanguages,campaignOptions} from "./campaign-fields";
 
 type UnitsPage=UnitTab|"info";
 type View="graph"|"variables"|"settings"|"commander"|"oob"|UnitsPage;
@@ -91,10 +91,11 @@ const fields:[string,string,string,(node:MissionNode)=>string][]=[
   ["file","File name","file-code",n=>n.file.split(/[\\/]/).pop()],
   ["parents","Prerequisites","git-merge",n=>n.required.map(id=>"#"+id).join(", ")],
   ["conditions","Unlock conditions","filter",n=>n.conditions.join(" · ")],
+  ["intro","Mission intro","book",n=>n.intro.replaceAll("\\n"," ")],
   ["specialNote","Mission note","megaphone",n=>n.specialNote],
   ["note","Author notes","comment",n=>n.note]
 ];
-let visible=new Set(["result","note","specialNote","scenario"]);
+let visible=new Set(["result","intro","note","specialNote","scenario"]);
 const menu=el("details","node-details");
 menu.append(el("summary","","Node details"));
 for (const [key,name] of [["scenario","Scenario map"],["events","Event preview"],...fields.map(([key,name])=>[key,name])]) {
@@ -289,6 +290,7 @@ const family=(n:MissionNode)=>n.type==="Mission" ? "mission" : "event";
 function checkValues() {
   const keys=[...visible];
   if(!visible.has("scenario"))keys.push("hideScenario");
+  if(!visible.has("intro"))keys.push("hideIntro");
   if(!visible.has("events"))keys.push("hideEvents");
   return keys;
 }
@@ -366,46 +368,59 @@ function group(name:string) {
   details.open=true;details.append(head,body);panel.append(details);
   return body;
 }
-// Keep drafts local to this webview when switching nodes. Drop a draft when the
-// source note changes, including on undo, so applying it can't overwrite a newer note.
-const drafts=new Map<number,{note:string;specialNote:string}>();
+// Keep drafts separate when the user changes the campaign language mid-edit.
+type Notes={note:string;intro:string;specialNote:string};
+const drafts=new Map<string,{id:number;language:string;original:Notes;values:Notes}>();
+const draftKey=(id:number)=>id+":"+graph.language;
+const multiline=(value:string)=>value.replaceAll("\\n","\n");
 function noteEditor(n:MissionNode) {
   if (locked || !campaignOptions.campaignEntry.includes(n.type)) {
-    if (n.specialNote) group("Mission note").append(el("p","notes",n.specialNote));
-    if (n.note) group("Author notes").append(el("p","notes",n.note));
+    if(n.intro)group("Mission intro · "+n.introLanguage.toUpperCase()).append(el("p","notes",multiline(n.intro)));
+    if(n.specialNote)group("Mission note").append(el("p","notes",multiline(n.specialNote)));
+    if(n.note)group("Author notes").append(el("p","notes",n.note));
     return;
   }
-  const body=group("Notes"),inputs=el("div","note-fields");
-  const draft=drafts.get(n.id) ?? {note:n.note,specialNote:n.specialNote};
+  const language=graph.language,id=draftKey(n.id);
+  const body=group(n.type==="Mission"?"Mission text · "+campaignLanguages[language]:"Notes"),inputs=el("div","note-fields");
+  const original={intro:n.local.intro,specialNote:n.local.specialNote,note:n.note};
+  const draft=drafts.get(id)?.values??{...original};
+  const changes=()=>Object.fromEntries(Object.entries(draft).filter(([k,v])=>v!==original[k]));
   const controls=el("div","row");
   function submit() {
-    const changes:UpdateEntry["changes"]={};
-    if (draft.specialNote!==n.specialNote) changes.specialNote=draft.specialNote;
-    if (draft.note!==n.note) changes.note=draft.note;
-    if (Object.keys(changes).length) edit({kind:"update",id:n.id,changes});
+    if(drafts.has(id))edit({kind:"update",id:n.id,language,changes:changes()});
   }
-  const apply=button("Apply notes","",submit);
-  apply.className="primary";apply.title="Apply notes (Ctrl+Enter)";
-  controls.append(apply,button("Discard","",()=>{drafts.delete(n.id);inspect();}));
+  const apply=button("Apply changes","",submit);
+  apply.className="primary";apply.title="Apply changes (Ctrl+Enter)";
+  controls.append(apply,button("Discard","",()=>{drafts.delete(id);inspect();}));
   function sync() {
-    controls.hidden=draft.note===n.note && draft.specialNote===n.specialNote;
-    if (controls.hidden) drafts.delete(n.id);
-    else drafts.set(n.id,draft);
+    controls.hidden=!Object.keys(changes()).length;
+    if(controls.hidden)drafts.delete(id);
+    else drafts.set(id,{id:n.id,language,original,values:draft});
   }
-  function editor(key:"note"|"specialNote",caption:string,hint:string) {
+  function editor(key:keyof Notes,caption:string,hint:string) {
     const label=el("label","",caption),area=el("textarea");
-    area.rows=3;area.value=key==="specialNote" ? draft[key].replaceAll("\\n","\n") : draft[key];area.placeholder=hint;area.setAttribute("aria-label",caption);
+    area.rows=key==="intro"?6:3;
+    area.value=key==="note"?draft[key]:multiline(draft[key]);
+    area.placeholder=hint;area.ariaLabel=caption;
     area.oninput=()=>{
-      draft[key]=key==="specialNote" ? area.value.replaceAll("\n","\\n") : area.value;
+      draft[key]=key==="note"?area.value:area.value.replaceAll("\n","\\n");
       sync();
     };
     area.onkeydown=e=>{
       if ((e.ctrlKey || e.metaKey) && e.key==="Enter") {e.preventDefault();submit();}
       if (e.key==="Escape") {e.stopPropagation();area.blur();}
     };
-    label.append(area);inputs.append(label);
+    label.append(area);
+    if(key==="intro") {
+      const fallback=n.intro&&!original.intro?" · "+(campaignLanguages[n.introLanguage]||n.introLanguage)+" fallback":"";
+      label.append(el("small","","MissionIntro_"+language+fallback));
+    }
+    inputs.append(label);
   }
-  if (n.type==="Mission") editor("specialNote","Mission note","Shown to players");
+  if(n.type==="Mission") {
+    editor("intro","Mission intro",multiline(n.intro)||"Introduction shown before the mission");
+    editor("specialNote","Mission note",multiline(n.specialNote)||"Shown to players");
+  }
   editor("note","Author notes","Hidden in game");
   inputs.append(controls);body.append(inputs);sync();
 }
@@ -420,7 +435,7 @@ function inspectSource(n:MissionNode,head:HTMLElement) {
   const stale=draft&&draft.original!==n.source;
   toggle.checked=textMode||!!draft;
   toggle.onchange=()=>{
-    if(drafts.has(n.id)||sectionDrafts.has(n.id)) {
+    if(drafts.has(draftKey(n.id))||sectionDrafts.has(n.id)) {
       toggle.checked=!toggle.checked;
       notice.textContent="Apply or discard your changes before switching the sidebar.";
       return;
@@ -434,7 +449,7 @@ function inspectSource(n:MissionNode,head:HTMLElement) {
   raw.ariaLabel="Mission"+n.id+" INI";raw.spellcheck=false;raw.readOnly=locked||stale;
   raw.value=draft?.source??n.source;
   const apply=button("Apply changes","check",()=>{
-    if(!raw.readOnly&&sectionDrafts.has(n.id))edit({kind:"update",id:n.id,changes:{},source:raw.value});
+    if(!raw.readOnly&&sectionDrafts.has(n.id))edit({kind:"update",id:n.id,language:graph.language,changes:{},source:raw.value});
   });
   apply.className="primary";apply.disabled=raw.readOnly;
   actions.append(apply,button("Discard","discard",()=>{sectionDrafts.delete(n.id);notice.textContent="";inspect();}));
@@ -639,7 +654,7 @@ function matches(id:number) {
   const q=search.value.trim().toLowerCase();
   if (/^#?\d+$/.test(q)) return id===Number(q.replace("#",""));
   const n=byId(id);
-  return [n.name,n.file,n.note,n.specialNote,n.description].some(s=>s.toLowerCase().includes(q));
+  return [n.name,n.file,n.intro,n.note,n.specialNote,n.description].some(s=>s.toLowerCase().includes(q));
 }
 search.oninput=()=>highlight();
 search.onkeydown=e=>{
@@ -716,9 +731,11 @@ window.addEventListener("message",e=>{
     const next=msg.data.entries.find(n=>n.id===id);
     if(!next||next.source===draft.source||msg.focus===id&&!msg.error&&next.source===draft.source.trimEnd())sectionDrafts.delete(id);
   }
-  for (const id of drafts.keys()) {
-    const prior=byId(id),next=msg.data.entries.find(n=>n.id===id);
-    if (!next || prior.note!==next.note || prior.specialNote!==next.specialNote) drafts.delete(id);
+  for(const [key,{id,language,original}] of drafts) {
+    const next=msg.data.entries.find(n=>n.id===id);
+    // A save in another language also changes the section's source.
+    if(!next||next.note!==original.note||language===msg.data.language&&
+      (next.local.intro!==original.intro||next.local.specialNote!==original.specialNote))drafts.delete(key);
   }
   pages={};
   updateProblems([]);
@@ -731,6 +748,7 @@ window.addEventListener("message",e=>{
   if (first) {
     visible=new Set(saved?.details ?? msg.details ?? visible);
     if(!visible.delete("hideScenario"))visible.add("scenario");
+    if(!visible.delete("hideIntro"))visible.add("intro");
     if(!visible.delete("hideEvents"))visible.add("events");
     for (const check of menu.querySelectorAll("input")) check.checked=visible.has(check.value);
   }

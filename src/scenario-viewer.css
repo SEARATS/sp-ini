@@ -131,6 +131,15 @@ canvas.picking{cursor:crosshair}
 .trigger .trigger-definition>summary{font-size:13px;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
 .trigger-definition summary small{color:var(--subtle);margin:1px 0 0 6px}
 .trigger .trigger-definition{margin-top:0}
+.trigger-definition .rename{float:right;color:var(--subtle);padding:2px 4px;margin:-1px 0 0 2px}
+.trigger-definition .rename:hover{color:var(--vscode-foreground,#ddd)}
+.rename-condition{display:flex;gap:5px;align-items:center;margin:4px 0 10px}
+.rename-condition[hidden]{display:none}
+.trigger .condition-list>.trigger-add{margin:0 0 6px}
+.trigger .condition-list .trigger-link{width:100%;justify-content:center;border:1px dashed var(--vscode-input-border,var(--line));padding:6px}
+.trigger .condition-list .trigger-fields{padding:10px;border:1px solid var(--focus);background:var(--vscode-editor-background,#1e1e1e)}
+.trigger .condition-list .trigger-fields>label{margin:7px 0}
+.trigger .condition-list .trigger-fields select{margin-top:4px}
 .trigger .trigger-definition>summary{padding:6px 0}
 .trigger .trigger-definition>summary:hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
 .trigger .trigger-definition[open]{padding-bottom:5px}
@@ -142,9 +151,9 @@ canvas.picking{cursor:crosshair}
 .trigger summary>.remove-expression{float:right;margin:-3px 0 0 5px;padding:2px;text-transform:none;letter-spacing:0}
 .trigger summary>.remove-expression{color:var(--subtle)}
 .trigger summary>.remove-expression:hover,.trigger :is(.logic-row,.assignment)>.codicon-close:hover{color:var(--vscode-errorForeground,#f88)}
-.trigger .logic-row,.trigger .trigger-types{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}
+.trigger .logic-row{display:grid;grid-template-columns:88px minmax(0,1fr) auto;gap:4px;align-items:center;margin:4px 0}
 .trigger select{padding-inline:4px;text-overflow:ellipsis}
-.trigger :is(.logic-row,.trigger-types)>select:first-child{font-size:12px;font-weight:500;align-self:stretch}
+.trigger .logic-row>select:first-child{font-size:12px;font-weight:500;align-self:stretch}
 .trigger .logic-row>button,.trigger .assignment>.codicon-close{padding:3px;color:var(--subtle)}
 .trigger .logic-label{font-size:12px;color:var(--subtle)}
 .trigger .logic-group{padding-left:6px;border-left:1px solid var(--vscode-tree-indentGuidesStroke,var(--line))}
@@ -154,7 +163,6 @@ canvas.picking{cursor:crosshair}
 .trigger .use-condition option{color:var(--vscode-dropdown-foreground,#ddd);background:var(--vscode-dropdown-background,#313131)}
 .trigger .trigger-add [hidden]{display:none}
 .trigger .trigger-add .row{justify-content:flex-end;margin-top:6px}
-.trigger .trigger-types select[hidden]+select{grid-column:1/-1}
 .trigger .trigger-add input[type=checkbox]{margin:0 6px 0 0}
 .trigger .trigger-fields{margin:4px 0}
 .trigger .trigger-fields>select{margin-bottom:6px}

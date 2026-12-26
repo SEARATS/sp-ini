@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {commanderGroups,editCommander} from "../src/campaign-commander";
 import {listKind,listCatalog,allowedKey,rewardKey} from "../src/campaign-lists";
-import {configGroupsFor,groupSource,groupChanges} from "../src/campaign-config";
+import {configGroupsFor,groupSource,groupChanges,flightParts} from "../src/campaign-config";
 import {newOob,editOob,linkOob,oobFiles,oobChoices,orderOfBattle} from "../src/campaign-oob";
 import {createItem,editScenario,find,get,starter} from "../src/scenario";
 import {graphData,graphEdit,entryDraft,type GraphAction,type NewEntry} from "../src/campaign-graph";
@@ -43,6 +43,40 @@ function apply(text:string,action:GraphAction) {
   }
   return doc.lines.join(eol);
 }
+test("localized mission and event edits never write the displayed fallback into another language",()=>{
+  const source=campaign.replace("Name_en=Landing","Name_en=Landing\nMissionIntro_en=Day one\\nBriefing\nName_de=Landung\nMissionIntro_de=Tag eins")
+    .replace("FilePath_de=","FilePath_en=campaigns/trial/english.xml\nFilePath_de=");
+  const [mission,page]=graphData(parse(source),true,"de").entries;
+  assert.equal(mission.name,"Landung");
+  assert.equal(mission.intro,"Tag eins");
+  assert.equal(page.file,"campaigns/trial/news.xml");
+  const fr=graphData(parse(source),true,"fr").entries[0];
+  assert.equal(fr.intro,"Day one\\nBriefing");
+  assert.equal(fr.local.intro,"");
+  const action={kind:"update",language:"fr",id:1,changes:{intro:"Jour un\\nOrdres"}} as const;
+  const raw=entryDraft(fr.source,action,[fr]);
+  const next=apply(source,{...action,changes:{},source:raw});
+  assert.equal(next.replace("MissionIntro_fr=Jour un\\nOrdres\n",""),source);
+  const edited=apply(next,{kind:"update",language:"de",id:1,changes:{intro:"Neuer Text"}});
+  assert.equal(edited,next.replace("Tag eins","Neuer Text"));
+});
+
+test("tasking flights keep compact and extended rows, separate unit restrictions and sparse slot numbers",()=>{
+  for(const raw of ["CAP|Carrier CAP|Fighter|2|AirToAir","Recon|Patrol|1|Recon,Default","Flight|Name||1|Default|extension"]) {
+    const {fields,encode}=flightParts(raw);
+    assert.equal(encode(),raw);
+    fields[3]="4";
+    assert.equal(encode(),raw.replace(/\|[12]\|/,"|4|"));
+  }
+  const flight="TaskForceModeAirTaskingFlight",helo="TaskForceModeHelicopterTaskingFlight";
+  const change=(values:Record<string,string>)=>({kind:"update" as const,id:1,changes:{},settings:values});
+  const source=apply(campaign,change({[flight+2]:"CAP|Patrol|Fighter|2|AirToAir",[flight+"2_AllowedUnitTypes"]:"type_a,type_b",[helo+32]:"ASW|Search|1|ASW"}));
+  const edited=apply(source,change({[flight+2]:"",[flight+"2_AllowedUnitTypes"]:""}));
+  assert.ok(!edited.includes(flight)&&edited.includes(helo+"32=ASW|Search|1|ASW"));
+  assert.throws(()=>apply(campaign,change({[flight+33]:"CAP|Patrol|1|Default"})));
+  assert.throws(()=>apply(campaign,change({[flight+1]:"CAP|Patrol|0|Default"})));
+});
+
 test("campaign entry text shares form validation and retains translations, notes and empty roster rules",()=>{
   const text=campaign.replace("Name_en=Landing","Name_en=Landing\nName_de=Landung  ; keep\nCustom=1").replaceAll("\n","\r\n");
   const {entries}=graphData(parse(text),true);
@@ -370,9 +404,9 @@ test("editing events preserves custom asset folders and leaves unrelated article
   assert.match(story,/AssetsPath_en=campaigns\/trial\/custom\nFilePath_de=/);
   assert.match(story,/FilePath_en=campaigns\/trial\/page.xaml/);
   assert.match(story,/   # preserve/);
-  const moved=apply(story,{kind:"update",id:2,changes:{englishAssets:"campaigns/trial/images"}});
+  const moved=apply(story,{kind:"update",id:2,changes:{assets:"campaigns/trial/images"}});
   assert.equal(graphData(parse(moved)).entries[1].assets,"campaigns/trial/images");
-  assert.throws(()=>apply(story,{kind:"update",id:2,changes:{englishAssets:"campaigns/../images"}}));
+  assert.throws(()=>apply(story,{kind:"update",id:2,changes:{assets:"campaigns/../images"}}));
   const news=apply(story,{kind:"update",id:3,changes:{headline:"Dispatch",body:"At sea",parents:[1,2]}});
   const third=graphData(parse(news)).entries[2];
   assert.equal(third.headline,"Dispatch");

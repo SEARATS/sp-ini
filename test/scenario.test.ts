@@ -1,7 +1,7 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {sectionSource} from "../src/ini-section";
-import {withSectionEdits,replaceSection} from "../src/scenario-text";
+import {withSectionEdits,replaceSection,renameCondition} from "../src/scenario-text";
 import {actionGroup} from "../src/trigger-units";
 import {parse} from "../src/ini";
 import {addCondition,removeUnit,conversions,createItem,editRoute,editScenario,find,get,mapCenter,moved,placement,starter} from "../src/scenario";
@@ -9,6 +9,19 @@ import {addCondition,removeUnit,conversions,createItem,editRoute,editScenario,fi
 const base="[Mission]\r\n[Environment]\r\nMapCenterLatitude=-54\r\nMapCenterLongitude=179.5\r\n";
 const ship="[Taskforce1Vessel1]\r\n";
 const old="  RelativePositionInNm  =  60,Deep,-60   // keep";
+test("renaming a condition updates only that definition and its exact references",()=>{
+  const raw="[Trigger6]\nCondition_Exit_Type=UnitsInTheArea\n  Condition_Exit_Units = BlueVessel1 ; keep Exit\n"+
+    "Condition_Exit_East_Type=Time\nConditionsCompleted=(<Exit> OR <Exit_East>) AND NOT <EXIT>\nAction_UnitsFromCondition=Exit\nName=Exit";
+  const next=renameCondition(raw,"Exit","Leave");
+  assert.equal(next,raw.replaceAll("Condition_Exit_Type","Condition_Leave_Type").replace("Condition_Exit_Units","Condition_Leave_Units")
+    .replace(/<(Exit|EXIT)>/g,"<Leave>").replace("FromCondition=Exit","FromCondition=Leave"));
+  assert.throws(()=>renameCondition(raw,"Exit","EXIT_East"));
+  assert.throws(()=>renameCondition(raw,"Exit","Bad>Name"));
+  const condition=addCondition(parse(next).sections[0],"Time","OR",{lat:0,lon:0},false,"Delay");
+  assert.equal(condition.find(k=>k.key==="Condition_Delay_Type").value,"Time");
+  assert.ok(condition.find(k=>k.key==="ConditionsCompleted").value.endsWith(" OR <Delay>"));
+});
+
 test("trigger form and text edits round-trip together without changing the next trigger",()=>{
   const block="[Trigger6]\nName=Release DOGO\nCondition_Condition1_Time = 150  ; seconds\nAction_SetEnabledStatus=True\nAction_Units=BlueVessel1\nAction_EnableTriggers=Trigger7";
   const next="\r\n\r\n; other trigger\r\n[Trigger7]\r\nName=Return";

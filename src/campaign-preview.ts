@@ -131,5 +131,5 @@ export function entryHover(n:MissionNode,m:MissionPreview,event:EventPreview,loa
   const kind=mission?"Mission":n.type==="NewspaperEvent"?"Newspaper":"Story page";
   const subtitle=mission&&!m?(loading&&n.file?"Loading scenario…":n.file?"Scenario unavailable":"No scenario linked"):m?.name!==n.name?m?.name:"";
   return detailView({title:n.name,subtitle:[kind+" "+n.id,subtitle].filter(Boolean).join(" · "),
-    rows,description:(m?.description||n.description)?.replaceAll("\\n"," "),note:n.file},preview);
+    rows,description:(n.intro||m?.description||n.description)?.replaceAll("\\n","\n"),note:n.file},preview);
 }

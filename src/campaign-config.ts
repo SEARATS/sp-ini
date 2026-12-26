@@ -29,6 +29,19 @@ export const missionGroups={
   "Reinforcements":"CampaignForcePresets DynamicGenerationPersistent HistoricalReinforcementsToReserve HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter".split(" "),
   "Completion and rewards":["SingleAttempt","ExpiresAfterMissionComplete","OnCompleteForceOpen",...forceKeys("CompletionPoints CompletionCapPoints CompletionRewardedUnits LoadoutsToUnlock LoadoutYearReward FinalMission CommanderIncreaseRank RibbonAwards RibbonAwardRules")]
 };
+export const flightKey=/^TaskForceMode(Air|Helicopter)TaskingFlight([1-9]|[12]\d|3[0-2])(_AllowedUnitTypes)?$/i;
+
+// Four fields omit unit roles. Preserve that encoding and any extra fields.
+export function flightParts(value:string) {
+  const parts=value.split("|"),compact=parts.length===4;
+  if(compact)parts.splice(2,0,"");
+  while(parts.length<5)parts.push("");
+  return {
+    fields:parts,
+    encode:()=>compact&&!parts[2]?[parts[0],parts[1],parts[3],parts[4]].join("|"):parts.join("|")
+  };
+}
+
 const mission=Object.values(missionGroups).flat();
 const threat=/^TaskForceModeThreatProfile(Ship|Sub|Air|Land)$/;
 const special=new Set(["Enabled","EnableCommander","EnableMultipleTaskForces","ShipIncludesAirwing","PurchaseLoadouts","EnableStoresEditor",
@@ -134,8 +147,14 @@ export function configure(doc:Scenario,action:ConfigAction,eol:string) {
     const group=groups.find(g=>g.keys.includes(key));
     // Missing permits the entire roster. An explicit empty restriction permits no units.
     const restriction=key==="TaskForceModeAllowedRosterUnits";
-    if(!group||typeof value!=="string"&&!(restriction&&value===null)||/[:\r\n]/.test(key))throw Error("Unknown campaign option.");
-    const type=configType(key,group.values[key]);
+    const flight=/^mission\d+$/i.test(section)&&flightKey.exec(key);
+    if(!group&&!flight||typeof value!=="string"&&!(restriction&&value===null)||/[:\r\n]/.test(key))throw Error("Unknown campaign option.");
+    const type=configType(key,group?.values[key]);
+    if(flight&&value&&!flight[3]) {
+      const {fields}=flightParts(value);
+      if(!fields[0].trim()||!/^\d+$/.test(fields[3].trim())||+fields[3]<1||+fields[3]>2147483647||value.split("|").length<4)
+        throw Error(key+" needs a role ID and a positive whole slot count.");
+    }
     if(value) {
       if(Array.isArray(type)&&!type.some(v=>v.toLowerCase()===value.toLowerCase()))throw Error("Invalid "+key+".");
       if(type==="threat"&&!/^(False|True,[1-5?])$/.test(value))throw Error("Choose a threat level from 1 to 5 or unknown.");

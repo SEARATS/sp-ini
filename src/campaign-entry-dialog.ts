@@ -5,7 +5,7 @@ import type {UnitInfo} from "./scenario-details";
 import {configFields} from "./campaign-config-view";
 import {missionGroups,type ConfigGroup} from "./campaign-config";
 import {storyPicker} from "./story-picker";
-import {campaignOptions} from "./campaign-fields";
+import {campaignLanguages,campaignOptions} from "./campaign-fields";
 import {campaignTextMode} from "./campaign-text-mode";
 import {entryDraft,readEntry,type CampaignGraph,type MissionNode,type NewEntry,type UpdateEntry} from "./campaign-graph";
 
@@ -23,6 +23,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       <small id="translation"></small>
       <label>Name<input id="name" required autofocus autocomplete="off"></label>
       <label>Description<textarea id="description" rows="3"></textarea></label>
+      <label>Mission intro<textarea id="intro" rows="5"></textarea><small id="intro-key"></small></label>
       <label hidden>Template<select id="template"><option value="">Link an existing or planned page</option></select></label>
       <label hidden id="reference-field">Vanilla reference<select id="reference"></select></label>
       <label hidden>Image name (optional)<input id="image" placeholder="e.g. harbour" autocomplete="off" spellcheck="false">
@@ -33,8 +34,8 @@ export function entryDialog(post:(message:unknown)=>void) {
           <button id="browse" type="button" class="secondary"><i class="codicon codicon-folder-opened"></i>Browse…</button></div>
         <small>Relative to <span id="folder"></span> or enter a full campaigns/ path.</small>
       </div>
-      <label hidden>English artwork folder<input id="english-assets" spellcheck="false" placeholder="Use page folder">
-        <small>AssetsPath_en stays separate from the page path.</small></label>
+      <label hidden>Artwork folder<input id="localized-assets" spellcheck="false" placeholder="Use page folder">
+        <small>Artwork can use a different folder from the page.</small></label>
       <label>Minimum result<select id="result"></select></label>
       <label>Mission note (shown to players)<textarea id="special" rows="2" placeholder="MissionSpecialNote_en"></textarea></label>
       <label>Headline<input id="headline"></label>
@@ -69,9 +70,10 @@ export function entryDialog(post:(message:unknown)=>void) {
   const get=<T extends HTMLElement>(selector:string)=>dialog.querySelector<T>(selector);
   const input=(key:string)=>get<HTMLInputElement>("#"+key);
   const form=get<HTMLFormElement>("form"),type=get<HTMLSelectElement>("#type"),name=input("name");
-  const assets=input("english-assets"),file=input("file"),headline=input("headline"),article=input("article"),initial=input("initial");
+  const assets=input("localized-assets"),file=input("file"),headline=input("headline"),article=input("article"),initial=input("initial");
   const result=get<HTMLSelectElement>("#result"),choices=get(".choices"),filter=get<HTMLInputElement>("[type=search]");
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
+  const intro=get<HTMLTextAreaElement>("#intro");
   const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=get<HTMLTextAreaElement>("#description");
   const picker=storyPicker(dialog);
   const details=get<HTMLFieldSetElement>(".entry-fields"),options=get(".mission-options");
@@ -86,7 +88,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   }
   let unlockAll:string,unlockAny:string;
   let current:MissionNode,original:UpdateEntry["changes"],next:number;
-  let version:number,folder:string,request=0,manuallySet=false;
+  let version:number,folder:string,request=0,manuallySet=false,language:string;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
   function sync() {
     request++;
@@ -97,14 +99,14 @@ export function entryDialog(post:(message:unknown)=>void) {
     picker.reset(!current && type.value==="FreeEvent",folder,next);
     get("#path").hidden=news;
     assets.parentElement.hidden=!current || type.value!=="FreeEvent";
-    file.required=!news && (!current || !!current.englishFile);
-    headline.required=news && (!current || !!current.headline);
+    file.required=!news && (!current || !!current.local.file);
+    headline.required=news && (!current || !!current.local.headline);
     headline.parentElement.hidden=article.parentElement.hidden=!news;
-    special.parentElement.hidden=result.parentElement.hidden=!mission;
+    intro.parentElement.hidden=special.parentElement.hidden=result.parentElement.hidden=!mission;
     get("#file-label").textContent=mission ? "Mission INI" : "Story page";
     get("#folder").textContent=folder+"/";
     file.placeholder=mission ? "missions/Patrol.ini" : "art/Orders.xml";
-    if (current && !current.englishFile && current.file) file.placeholder=current.file;
+    if (current && !current.local.file && current.file) file.placeholder=current.file;
     if (!current && news && !headline.value) headline.value=name.value;
     warning.textContent="";
   }
@@ -125,16 +127,16 @@ export function entryDialog(post:(message:unknown)=>void) {
   dialog.querySelectorAll<HTMLButtonElement>(".cancel").forEach(b=>b.onclick=()=>dialog.close());
   function values() {
     const path=file.value.trim().replaceAll("\\","/");
-    return {name:name.value,unlockAll,unlockAny,englishAssets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
+    return {name:name.value,unlockAll,unlockAny,assets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
       file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
-      headline:headline.value,body:article.value,result:result.value,note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
+      headline:headline.value,body:article.value,result:result.value,intro:intro.value.replaceAll("\n","\\n"),note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
   }
   const mode=campaignTextMode(dialog,get(".story-body"),warning);
   let entries:MissionNode[],source:string;
   function update():UpdateEntry {
     const changes=Object.fromEntries(Object.entries(values()).filter(([k,v])=>
       Array.isArray(v)?v.join()!==original.parents.join():v!==original[k]));
-    return {kind:"update",id:current?.id??next,changes,
+    return {kind:"update",language,id:current?.id??next,changes,
       settings:type.value==="Mission"&&settings.dirty?settings.values():undefined};
   }
   function write() {
@@ -142,8 +144,8 @@ export function entryDialog(post:(message:unknown)=>void) {
     let base=source??current?.source;
     if(!base) {
       const v=values(),mission=type.value==="Mission";
-      base=["[Mission"+next+"]","Type="+type.value,"Name_en=",
-        mission?"MissionFile=":type.value==="FreeEvent"?"FilePath_en=":"NewspaperArticle1Headline_en=",
+      base=["[Mission"+next+"]","Type="+type.value,"Name_"+language+"=",
+        mission?"MissionFile=":type.value==="FreeEvent"?"FilePath_"+language+"=":"NewspaperArticle1Headline_"+language+"=",
         "IsComplete=False"].join("\n");
       action.changes={...v,name:v.name||undefined,file:v.file||undefined,headline:v.headline||undefined};
     }
@@ -151,7 +153,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   }
   function read(text:string) {
     const base=current?.source??"[Mission"+next+"]\nType="+type.value;
-    const {entry,group}=readEntry(text,base,entries);
+    const {entry,group}=readEntry(text,base,entries,language);
     manuallySet=true;
     populate(entry,group);
     source=text;
@@ -162,7 +164,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     if(submit.disabled||submit.hidden)return;
     try {
       if(mode.active)read(mode.raw.value);
-      const action:NewEntry|UpdateEntry=current?update():{kind:"append",type:type.value as NewEntry["type"],...values()};
+      const action:NewEntry|UpdateEntry=current?update():{kind:"append",language,type:type.value as NewEntry["type"],...values()};
       if(source!==undefined) {
         action.source=mode.active?source:write();
         action.settings=undefined;
@@ -176,14 +178,22 @@ export function entryDialog(post:(message:unknown)=>void) {
   function populate(entry?:MissionNode,group?:ConfigGroup,parent?:number) {
     const locked=submit.hidden;
     filter.value="";
-    name.value=entry?.englishName ?? "";
-    description.value=entry?.description?.replaceAll("\\n","\n") ?? "";
-    assets.value=entry?.englishAssets ?? "";
-    file.value=entry?.englishFile ?? "";
-    if (file.value.startsWith(folder+"/")) file.value=file.value.slice(folder.length+1);
-    headline.value=entry?.headline ?? "";article.value=entry?.body ?? "";
-    initial.checked=entry?.unlocked ?? !parent;
-    note.value=entry?.note ?? "";special.value=entry?.specialNote.replaceAll("\\n","\n") ?? "";
+    const local=entry?.local;
+    name.value=local?.name??"";
+    description.value=local?.description.replaceAll("\\n","\n")??"";
+    description.placeholder=entry?.description.replaceAll("\\n","\n")??"";
+    assets.value=local?.assets??"";
+    file.value=local?.file??"";
+    if(file.value.startsWith(folder+"/"))file.value=file.value.slice(folder.length+1);
+    headline.value=local?.headline??"";article.value=local?.body??"";
+    headline.placeholder=entry?.headline??"";article.placeholder=entry?.body??"";
+    initial.checked=entry?.unlocked??!parent;
+    note.value=entry?.note??"";
+    special.value=local?.specialNote.replaceAll("\\n","\n")??"";
+    special.placeholder=entry?.specialNote.replaceAll("\\n","\n")||"MissionSpecialNote_"+language;
+    intro.value=local?.intro.replaceAll("\\n","\n")??"";
+    intro.placeholder=entry?.intro.replaceAll("\\n","\n")||"Introduction shown before the mission";
+    get("#intro-key").textContent="MissionIntro_"+language+(entry?.intro&&!local.intro?" · Showing "+(campaignLanguages[entry.introLanguage]||entry.introLanguage)+" fallback":"");
     const minimum=entry ? entry.result || "Incomplete" : "CostlyVictory";
     result.replaceChildren();
     for (const item of new Set([...campaignOptions.campaignResult,minimum]))
@@ -230,19 +240,19 @@ export function entryDialog(post:(message:unknown)=>void) {
     stationery:picker.stationery,catalog,
     get open(){return dialog.open;},
     show(graph:CampaignGraph,base:string,revision:number,parent?:number,entry?:MissionNode,group?:ConfigGroup,locked=false) {
-      current=entry;entries=graph.entries;next=entries.length+1;source=undefined;
+      current=entry;language=graph.language;entries=graph.entries;next=entries.length+1;source=undefined;
       form.reset();folder=base;version=revision;manuallySet=!!entry;submit.disabled=false;
       details.disabled=submit.hidden=locked;
       get("#new-title").textContent=entry?.type==="Mission"?(locked?"View mission":"Edit mission")+" · "+entry.name:
         entry?(locked?"View campaign entry":"Edit campaign entry"):"New campaign entry";
-      get("#translation").textContent="Editing English fields (_en)."+(entry?.type==="FreeEvent"
+      get("#translation").textContent=(locked?"Viewing ":"Editing ")+campaignLanguages[language]+" fields (_"+language+")."+(entry?.type==="FreeEvent"
         ? " Preview: "+entry.locale+" · Artwork: "+(entry.assets || "page folder") : "");
       submit.textContent=entry ? "Apply changes" : "Create entry";
       get("#number").textContent="[Mission"+(entry?.id ?? graph.entries.length+1)+"]";
       type.disabled=!!entry;
       type.value=entry?.type ?? "Mission";
-      name.required=!entry || !!entry.englishName;
-      name.placeholder=entry && !entry.englishName ? entry.name : "";
+      name.required=!entry || !!entry.local.name;
+      name.placeholder=entry && !entry.local.name ? entry.name : "";
       populate(entry,group,parent);
       sync();original=values();
       mode.open("Mission"+(entry?.id??next),locked,write,read);
