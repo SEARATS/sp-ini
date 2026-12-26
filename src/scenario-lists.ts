@@ -45,41 +45,6 @@ export function splitList(value:string,field:ListField) {
 }
 
 type Change=(value:string)=>void;
-type Draw=(body:HTMLElement,value:string,update:Change)=>void|boolean;
-
-// Mount just one view. Switching representation never writes or normalizes
-// the value. Each subsequent view starts with the latest pending edit.
-export function listEditor(parent:HTMLElement,header:HTMLElement,key:string,value:string,locked:boolean,
-    change:Change,apply:()=>void,draw:Draw) {
-  const toggle=document.createElement("button"),body=document.createElement("div");
-  body.className="list-body";
-  toggle.type="button";toggle.className="list-toggle";header.append(toggle);parent.append(body);
-  let text=false;
-  const update=(next:string)=>{value=next;change(next);};
-  function render() {
-    body.replaceChildren();
-    if(!text&&draw(body,value,update)===false) {
-      text=true;
-      body.append(Object.assign(document.createElement("small"),{textContent:"Custom syntax. Edit the original text below."}));
-    }
-    toggle.textContent=text?"View list":"View text";
-    toggle.title=toggle.textContent+" · "+key;
-    if(!text)return;
-    const raw=document.createElement("textarea");
-    raw.className="list-source";raw.value=value;raw.ariaLabel=key;
-    raw.readOnly=locked;raw.spellcheck=false;
-    raw.oninput=()=>update(raw.value);
-    raw.onkeydown=e=>{if(!locked&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)){e.preventDefault();apply();}};
-    body.append(raw);
-    if(document.activeElement===toggle)raw.focus({preventScroll:true});
-  }
-  toggle.onclick=e=>{
-    e.preventDefault();
-    if(parent instanceof HTMLDetailsElement)parent.open=true;
-    text=!text;render();
-  };
-  render();
-}
 
 let serial=0;
 export function orderedList(parent:HTMLElement,key:string,field:ListField,options:Option[],value:string,change:Change,locked:boolean) {

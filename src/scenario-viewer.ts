@@ -2,12 +2,12 @@ import "./scenario-viewer.css";
 import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
 import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
-import {readTrigger,triggerSource,withTriggerEdits} from "./trigger-text";
+import {formChanges,includeSpawnMove,readSection,sectionSource,withSectionEdits,type PositionDraft} from "./scenario-text";
 import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
-import {formationInfo,formationUnits,listEditor,listField,routeFields,splitList} from "./scenario-lists";
+import {formationInfo,formationUnits,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
 import {conditionTypes,conditionField,pretty} from "./scenario-fields";
 import {types,picker,propertyControl,properties} from "./scenario-properties";
@@ -19,8 +19,8 @@ import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
-import {scenarioDraftChanges,copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,shiftedSpawn,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
-type ViewState={selected:string;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
+import {copyUnit,pasteUnit,addCondition,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+type ViewState={selected:string;textMode?:boolean;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
 const el=<T extends keyof HTMLElementTagNameMap>(tag:T,parent:HTMLElement,text="",className="")=>{
@@ -186,48 +186,51 @@ function mode(action?:(p:Point)=>void,message="") {
   } else el("span",hint,"Natural Earth coastline");
 }
 const drafts=new Map<string,string>();
-let positionDraft:{lat:string;lon:string;height:string}|undefined;
+let positionDraft:PositionDraft|undefined;
 let conflict:{text:string;locked:boolean;version:number}|undefined;
-let triggerTextMode=false,triggerDraft:string|undefined;
-const hasDraft=()=>drafts.size>0||!!positionDraft||triggerDraft!==undefined;
+let textMode=saved?.textMode??false,sectionDraft:string|undefined;
+const hasDraft=()=>drafts.size>0||!!positionDraft||sectionDraft!==undefined;
 
-function triggerMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
-  const original=triggerSource(doc,section);
-  heading.classList.add("trigger-heading");
-  const label=el("label",heading,"Text mode","trigger-mode");
+function sectionMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
+  const original=sectionSource(doc,section);
+  heading.classList.add("inspector-heading");
+  const label=el("label",heading,"Text mode","section-mode");
   const toggle=el("input",label);
-  toggle.type="checkbox";toggle.role="switch";toggle.checked=triggerTextMode;
+  toggle.type="checkbox";toggle.role="switch";toggle.checked=textMode;
   toggle.ariaLabel="Text mode";
   toggle.onchange=()=>{
     try {
       if(pending)throw Error("Wait for the current edit to finish.");
       if(locked&&conflict)throw Error("Discard the conflicting draft first.");
       if(toggle.checked) {
-        const source=withTriggerEdits(triggerDraft??original,drafts);
-        triggerDraft=source===original?undefined:source;
-        drafts.clear();
-      } else if(triggerDraft!==undefined)readTrigger(section.name,triggerDraft);
-      triggerTextMode=toggle.checked;
+        if(!validForm()){toggle.checked=false;return;}
+        const source=withSectionEdits(sectionDraft??original,drafts,origin,positionDraft,keepSpawn);
+        sectionDraft=source===original?undefined:source;
+        drafts.clear();positionDraft=undefined;
+      } else if(sectionDraft!==undefined)readSection(section.name,sectionDraft,original);
+      textMode=toggle.checked;remember();
       if(!conflict)notice.textContent="";
       inspect(true);
-      panel.querySelector<HTMLElement>(triggerTextMode?".trigger-source":".trigger-mode input")?.focus({preventScroll:true});
+      panel.querySelector<HTMLElement>(textMode?".section-source":".section-mode input")?.focus({preventScroll:true});
     } catch(e) {
-      toggle.checked=triggerTextMode;
+      toggle.checked=textMode;
       notice.textContent=e.message;
     }
   };
-  if(!triggerTextMode)return;
-  box.classList.add("trigger-text");
-  const raw=el("textarea",box,"","trigger-source");
-  raw.ariaLabel=section.name+" INI";raw.spellcheck=false;raw.readOnly=locked;
-  raw.value=triggerDraft??original;
+  if(!textMode)return;
+  box.classList.add("section-text");
+  const raw=el("textarea",box,"","section-source");
+  const duplicate=doc.sections.some(s=>s!==section&&s.name.toLowerCase()===section.name.toLowerCase());
+  raw.ariaLabel=section.name+" INI";raw.spellcheck=false;raw.readOnly=locked||duplicate;
+  if(duplicate)el("small",box,"Duplicate section name. Edit this section in source.","check-warning");
+  raw.value=sectionDraft??original;
   raw.oninput=()=>{
-    triggerDraft=raw.value===original?undefined:raw.value;
+    sectionDraft=raw.value===original?undefined:raw.value;
     if(!conflict)notice.textContent="";
     showPending();
   };
   raw.onkeydown=e=>{
-    if(!locked&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)) {
+    if(!raw.readOnly&&e.key==="Enter"&&(e.ctrlKey||e.metaKey)) {
       e.preventDefault();
       panel.querySelector<HTMLButtonElement>(".pending .primary").click();
     }
@@ -244,36 +247,27 @@ function showPending() {
   row.hidden=!hasDraft();
   if(row.hidden) notice.textContent="";
 }
-function commit() {
+function validForm() {
   const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *, .trigger-add *)");
-  if(invalid){invalid.reportValidity();return;}
-  if(triggerDraft!==undefined) {
+  return !invalid||invalid.reportValidity();
+}
+function commit() {
+  if(!validForm())return;
+  if(sectionDraft!==undefined) {
     if(locked||pending||conflict)return;
-    const source=withTriggerEdits(triggerDraft,drafts);
-    readTrigger(selected,source);
+    const source=withSectionEdits(sectionDraft,drafts,origin,positionDraft,keepSpawn);
+    readSection(selected,source,sectionSource(doc,find(doc,selected)));
     pending=true;mode();
-    api.postMessage({type:"edit",changes:{trigger:selected,source},focus:selected,version});
+    api.postMessage({type:"edit",changes:{section:selected,source},focus:selected,version});
     return;
   }
-  const changes=scenarioDraftChanges(find(doc,selected),drafts);
-  if(positionDraft) {
-    const {lat,lon,height}=positionDraft;
-    if(!lat.trim()||!lon.trim())throw Error("Enter latitude and longitude.");
-    changes.push(moved(find(doc,selected),origin,{lat:Number(lat),lon:Number(lon)},height.trim()));
-  }
-  send(changes,selected,true);
+  send(formChanges(find(doc,selected),drafts,origin,positionDraft),selected,true);
 }
 function send(changes:Change[],focus=selected,applying=false) {
   if(!applying&&unapplied())return;
   if(locked || conflict || !changes.length || pending) return;
-  const move=changes.find(c=>c.rename==="GeoPosition");
-  if(move && keepSpawn && !changes.some(c=>/^RandomSpawnCenter$/i.test(c.key))) {
-    const s=find(doc,move.section),raw=get(s,"RandomSpawnCenter");
-    if(raw) {
-      const [lat,lon]=move.value.split(",").map(Number);
-      changes.push({section:s.name,key:"RandomSpawnCenter",value:shiftedSpawn(raw,placement(s,origin).point,{lat,lon})});
-    }
-  }
+  const move=keepSpawn&&changes.find(c=>c.rename==="GeoPosition");
+  if(move)includeSpawnMove(changes,find(doc,move.section),origin);
   pending=true;mode();api.postMessage({type:"edit",changes,focus,version});
 }
 function choose(name:string,pan=false) {
@@ -358,7 +352,7 @@ let rememberTimer:number;
 function remember() {
   window.clearTimeout(rememberTimer);
   rememberTimer=window.setTimeout(()=>{
-    if(doc)api.setState?.({selected,center:map.center,zoom:map.zoom,layers:layers.map(l=>l.checked),filter:group.value,query:search.value,collapsed:[...collapsed]});
+    if(doc)api.setState?.({selected,textMode,center:map.center,zoom:map.zoom,layers:layers.map(l=>l.checked),filter:group.value,query:search.value,collapsed:[...collapsed]});
   },120);
 }
 function draw() {
@@ -693,54 +687,52 @@ function positionForm(parent:HTMLElement,s:IniSection) {
 }
 function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,value:string)=>void) {
   const section=s.name,list=el("details",parent);list.open=true;
-  const title=el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
-  const update=(value:string)=>{stage(key,value);showPending();};
-  listEditor(list,title,key,drafts.get(key)??get(s,key)??"",locked,update,commit,(body,value,change)=>{
-    // Normal map edits are immediate. A route edited as text remains part of
-    // the same pending change when switching back to the waypoint controls.
-    const set=(next:string)=>{
-      if(!hasDraft())return send([{section,key,value:next||null}]);
-      change(next);render(next);
-    };
-    function render(raw:string) {
-      body.replaceChildren();
-      body.classList.add("route-list");
-      const loop=/\|Loop$/i.test(raw);
-      for(const {point,index} of route(raw,origin)) {
-        if(!point) {
-          const token=raw.split("|")[index];
-          if(token&&!/^loop$/i.test(token))el("p",body,(index+1)+" · "+token.split(",")[0]+" · Edit in text view","route-note");
-          continue;
-        }
-        const row=el("div",body,"","row");
-        const waypoint=button(row,(index+1)+"   "+geo(point),()=>{
-          if(editing){if(unapplied())return;editing=false;inspect(true);}
-          map.center=point;draw();
-        },"location");
-        hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s),raw)));
-        if(!locked) {
-          button(row,"Reposition",()=>{
-            if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
-          },"move",false);
-          button(row,"Remove waypoint",()=>set(editRoute(raw,origin,null,index)),"close",false);
-        }
+  el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
+  const body=el("div",list,"","route-list");
+  const value=drafts.get(key)??get(s,key)??"";
+  // Normal map edits are immediate. A route edited as text remains part of
+  // the same pending change when switching back to the waypoint controls.
+  const set=(next:string)=>{
+    if(!hasDraft())return send([{section,key,value:next||null}]);
+    stage(key,next);showPending();render(next);
+  };
+  function render(raw:string) {
+    body.replaceChildren();
+    const loop=/\|Loop$/i.test(raw);
+    for(const {point,index} of route(raw,origin)) {
+      if(!point) {
+        const token=raw.split("|")[index];
+        if(token&&!/^loop$/i.test(token))el("p",body,(index+1)+" · "+token.split(",")[0]+" · Edit in Text mode","route-note");
+        continue;
       }
+      const row=el("div",body,"","row");
+      const waypoint=button(row,(index+1)+"   "+geo(point),()=>{
+        if(editing){if(unapplied())return;editing=false;inspect(true);}
+        map.center=point;draw();
+      },"location");
+      hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s),raw)));
       if(!locked) {
-        button(body,"Waypoint",()=>{
-          if(!unapplied())mode(p=>set(editRoute(raw,origin,p,undefined,placement(s,origin)?.point.height)),"Click to add a waypoint");
-        },"add");
-        if(raw)button(body,loop?"Stop looping":"Loop",()=>set(loop?raw.slice(0,-5):raw+"|Loop"),"sync");
-        if(get(s,key)!==undefined) {
-          const remove=button(body,"Remove route",()=>{
-            if(remove.textContent==="Remove?")send([{section,key,value:null}]);
-            else remove.textContent="Remove?";
-          },"trash",false);
-          remove.className="remove-route";
-        }
+        button(row,"Reposition",()=>{
+          if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
+        },"move",false);
+        button(row,"Remove waypoint",()=>set(editRoute(raw,origin,null,index)),"close",false);
       }
     }
-    render(value);
-  });
+    if(!locked) {
+      button(body,"Waypoint",()=>{
+        if(!unapplied())mode(p=>set(editRoute(raw,origin,p,undefined,placement(s,origin)?.point.height)),"Click to add a waypoint");
+      },"add");
+      if(raw)button(body,loop?"Stop looping":"Loop",()=>set(loop?raw.slice(0,-5):raw+"|Loop"),"sync");
+      if(get(s,key)!==undefined) {
+        const remove=button(body,"Remove route",()=>{
+          if(remove.textContent==="Remove?")send([{section,key,value:null}]);
+          else remove.textContent="Remove?";
+        },"trash",false);
+        remove.className="remove-route";
+      }
+    }
+  }
+  render(value);
 }
 // Shared by the Mission inspector and Add Formation. Order matters: the
 // first entry is the leader, even if it cannot be resolved on the map.
@@ -810,22 +802,13 @@ function formationMembers(parent:HTMLElement,side:string,entries:string[],change
   render();
 }
 
-function formationForm(parent:HTMLElement,key:string,value:string,change:(raw:string)=>void,apply:()=>void,open=true) {
+function formationForm(parent:HTMLElement,key:string,value:string,change:(raw:string)=>void,open=true) {
   const list=el("details",parent,"","formation");list.open=open;
-  const heading=el("summary",list),name=el("span",heading,"","formation-title");
-  const field=listField("Mission",key),side=key.replace(/_Formation\d+$/i,"");
-  const title=(raw:string)=>{
-    const info=formationInfo(raw);
-    name.textContent=info.name||pretty(key);
-    name.title=key;
-    return info;
-  };
-  title(value);
-  listEditor(list,heading,key,value,locked,change,apply,(body,current,update)=>{
-    const info=title(current),{entries,join}=splitList(current,field);
-    el("div",body,[pretty(side),pretty(info.mode),pretty(info.shape)].filter(Boolean).join(" · "),"formation-info");
-    formationMembers(el("div",body),side,entries,members=>update(join(members)));
-  });
+  const side=key.replace(/_Formation\d+$/i,""),info=formationInfo(value);
+  const {entries,join}=splitList(value,listField("Mission",key));
+  el("span",el("summary",list),info.name||pretty(key),"formation-title").title=key;
+  el("div",list,[pretty(side),pretty(info.mode),pretty(info.shape)].filter(Boolean).join(" · "),"formation-info");
+  formationMembers(el("div",list),side,entries,members=>change(join(members)));
 }
 
 function unitActions(parent:HTMLElement,s:IniSection) {
@@ -929,31 +912,30 @@ function missionSummary(box:HTMLElement) {
 function inspect(keep=false) {
   const section=selected,original=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
   const trigger=/^Trigger\d+$/i.test(section);
-  const s=trigger&&!triggerTextMode&&triggerDraft!==undefined?readTrigger(section,triggerDraft):original;
+  const s=!textMode&&sectionDraft!==undefined?readSection(section,sectionDraft,sectionSource(doc,original)):original;
   const expanded=new Map(keep?[...panel.querySelectorAll<HTMLDetailsElement>(".trigger-definition")].map(d=>[d.dataset.prefix,d.open]):[]);
-  if(editing&&(!s||!items.some(m=>m.unit&&m.section===s)||!get(s,"Type")))editing=false;
+  if(editing&&(!s||!items.some(m=>m.unit&&m.section===original)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
-  const preview=visualFor("inspector",s)??(s&&symbolPreview(s));
+  const preview=visualFor("inspector",textMode&&!editing?undefined:s)??(!textMode&&s&&symbolPreview(s));
   panel.replaceChildren();if(!s)return;
-  const heading=el("h3",panel,s.name);
-  if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,heading);
+  const heading=el("h3",panel),caption=el("span",heading,s.name);
+  if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,caption);
   const pendingRow=el("div",panel,"","pending");
   pendingRow.hidden=!hasDraft();
   const apply=button(pendingRow,"Apply changes",commit,"check");
   apply.className="primary";apply.disabled=locked||!!conflict;
-  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;triggerDraft=undefined;notice.textContent="";
+  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;sectionDraft=undefined;notice.textContent="";
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
     else inspect(true);},"discard");
   const box=el("div",panel,"","scroll form");
-  if(trigger) {
-    triggerMode(heading,box,original);
-    if(triggerTextMode)return;
-    box.classList.add("trigger");
-  }
+  sectionMode(heading,box,original);
+  if(editing&&preview)viewport.append(preview);
+  else viewport.querySelector(".unit-visual")?.remove();
+  if(textMode)return;
+  if(trigger)box.classList.add("trigger");
   const unit=unitPattern.test(section);
   if(/^Mission$/i.test(section))missionSummary(box);
-  if(preview)(editing?viewport:box).append(preview);
-  else viewport.querySelector(".unit-visual")?.remove();
+  if(preview&&!editing)box.append(preview);
   if(unit)positionForm(box,s);
   if(unit&&!locked)unitActions(box,s);
   function current(key:string) {
@@ -987,7 +969,7 @@ function inspect(keep=false) {
   const formations=s.keys.filter(k=>listField(section,k.name)?.mode==="formation");
   formations.forEach((k,i)=>formationForm(box,k.name,drafts.get(k.name)??k.value,value=>{
     stage(k.name,value);showPending();
-  },commit,i<2));
+  },i<2));
   const routes=routeFields(s);
   if(!trigger)for(const key of routes.values())routeForm(box,s,key,stage);
   const set=(key:string,value:string)=>send([{section,key,value}]);
@@ -1093,8 +1075,12 @@ function inspect(keep=false) {
     if(expression||op) {
       label.classList.add("trigger-field");
       label.dataset.key=k.name;
-      listEditor(label,row,k.name,value,locked,update,commit,(body,raw,save)=>expression?
-        expressionRows(body,raw,definitions,locked,save):assignmentRows(body,raw,op,locked,save));
+      const body=el("div",label,"","list-body");
+      const rendered=expression?expressionRows(body,value,definitions,locked,update):assignmentRows(body,value,op,locked,update);
+      if(rendered===false) {
+        el("code",body,value);
+        el("small",body,"Custom syntax. Edit in Text mode.","check-warning");
+      }
     } else propertyControl(label,row,data,context,k.name,value,locked,update,commit);
     if(check&&/^type$/i.test(field)) {
       const prefix=part.prefix,wrap=el("div",label,"","variable-checks");
@@ -1113,7 +1099,6 @@ function inspect(keep=false) {
         else del.textContent="Remove?";
       },"trash",false);
       if(expression) {
-        row.querySelector(".list-toggle").before(del);
         del.className="remove-expression";
         del.addEventListener("click",e=>e.preventDefault());
       }
@@ -1187,7 +1172,7 @@ function inspect(keep=false) {
       } else if(listField(section,field)) {
         let value="";
         const update=(next:string)=>{value=next;};
-        if(listField(section,field).mode==="formation")formationForm(container,field,"",update,()=>add.click());
+        if(listField(section,field).mode==="formation")formationForm(container,field,"",update);
         else propertyControl(container,el("div",container,"","row"),data,s,field,"",false,update,()=>add.click());
         readValue=()=>value;
       } else if(options.length) {
@@ -1269,7 +1254,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     if(!conflict && data.version===version && data.locked===locked)return;
     const next=parse(data.text),before=find(doc,selected),after=find(next,selected);
     const changed=!after || next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
-      (triggerDraft!==undefined&&triggerSource(doc,before)!==triggerSource(next,after))||
+      (sectionDraft!==undefined&&sectionSource(doc,before)!==sectionSource(next,after))||
       [...drafts.keys()].some(k=>{
         const other=oppositeKey(k);
         return get(before,k)!==get(after,k)||other&&get(before,other)!==get(after,other);
@@ -1283,7 +1268,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
       notice.textContent="Source changed or became read-only. Copy any needed draft values before discarding to reload.";
       return;
     }
-  } else {drafts.clear();positionDraft=undefined;triggerDraft=undefined;}
+  } else {drafts.clear();positionDraft=undefined;sectionDraft=undefined;}
   menu.close();
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);

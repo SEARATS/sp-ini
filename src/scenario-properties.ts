@@ -1,5 +1,5 @@
 import {conditionList} from "./variable-condition-view";
-import {listEditor,listField,orderedList} from "./scenario-lists";
+import {listField,orderedList} from "./scenario-lists";
 import type {IniSection} from "./ini";
 import {missionSuggestions,optionLabel,pretty,recoveryPoints} from "./scenario-fields";
 import {find,get,kinds,unitPattern,type Scenario} from "./scenario";
@@ -113,7 +113,7 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
 export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,section:IniSection,key:string,value:string,locked:boolean,change:(v:string)=>void,apply:()=>void) {
   const field=listField(section.name,key);
   if(field?.mode==="conditions") {
-    parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change).root);
+    parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change,false).root);
     return;
   }
   const options=properties(data,section,key);
@@ -126,10 +126,8 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
     return;
   }
   if(field) {
-    listEditor(parent,row,key,value,locked,change,apply,(body,current,update)=>{
-      if(field.mode==="choices"&&options.length)multiple(body,key,options,current,update,locked,field.separator);
-      else orderedList(body,key,field,options,current,update,locked);
-    });
+    if(field.mode==="choices"&&options.length)multiple(parent,key,options,value,change,locked,field.separator);
+    else orderedList(parent,key,field,options,value,change,locked);
     return;
   }
   if(options.length) {
