@@ -1,3 +1,4 @@
+import {comparisons} from "./variable-checks";
 import type {IniSection} from "./ini";
 import {find,get,kinds,sides,unitPattern,type Scenario} from "./scenario";
 
@@ -16,7 +17,7 @@ export const missionOptions:Record<string,string[]>={
   missionCondition:conditionTypes,
   missionDamage:["IntegrityBelow","AnySensorInoperable","AllSensorsInoperable","AnyWeaponInoperable",
     "AllWeaponsInoperable","AnyPropulsionInoperable","AllPropulsionInoperable"],
-  missionCheck:["IsTrue","IsFalse","BoolEqual","NumberEqual","NumberGreaterThan","NumberLessThan","StringEqual"]
+  missionCheck:Object.keys(comparisons)
 };
 export function missionRule(section:string,key:string) {
   if(unitPattern.test(section)) {

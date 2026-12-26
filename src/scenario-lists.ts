@@ -1,5 +1,6 @@
 import type {IniSection} from "./ini";
 import {unitPattern,type Scenario} from "./scenario";
+import {variableKey} from "./variable-checks";
 import type {Option} from "./scenario-properties";
 
 // Match the route editor even for empty keys, newly added actions and
@@ -16,7 +17,8 @@ export function routeFields(s:IniSection) {
 export function listField(section:string,key:string) {
   if(/^language_/i.test(section))return;
   if(/^Mission$/i.test(section)&&/^.+_Formation\d+$/i.test(key))return {mode:"formation",separator:","} as const;
-  if(/^(areaPoints|spawnByVariableAND|spawnByVariableOR|Action_SetRelation)$/i.test(key))return {mode:"rows",separator:"|"} as const;
+  if(variableKey.test(key)&&!/^CampaignVariables$/i.test(section))return {mode:"conditions",separator:"|"} as const;
+  if(/^(areaPoints|Action_SetRelation)$/i.test(key))return {mode:"rows",separator:"|"} as const;
   if(/^(AllowedUnits|SpawnInterval|DynamicGenerationAllowedNations)$|_UnitsRoles$/i.test(key))return {mode:"rows",separator:","} as const;
   if(/^DynamicGeneration(AllowedTypes|SpawnZone)$/i.test(key))return {mode:"choices",separator:"|"} as const;
   if(/_(units|triggers|enabletriggers|disabletriggers|reactivatetriggers|objectivescompleted|objectivesfailed|objectivescancel|unittypes)$|^(attachedunits|attachedairbases|visiblein|allowedunittypes|weather|spawndifficulty)$/i.test(key))

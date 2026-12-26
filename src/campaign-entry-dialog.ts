@@ -1,4 +1,4 @@
-import {listField} from "./campaign-list-view";
+import {conditionList} from "./variable-condition-view";
 import {listCatalog} from "./campaign-lists";
 import type {OobChoice} from "./campaign-oob";
 import type {UnitInfo} from "./scenario-details";
@@ -183,7 +183,7 @@ export function entryDialog(post:(message:unknown)=>void) {
       const tests=get("#unlock-groups");
       tests.replaceChildren();
       function groupTests(key:string,title:string,value:string,json:string,save:(value:string)=>void) {
-        const list=listField(key,title,"conditions",json||value,locked||!!json,v=>{save(v);reflectUnlock();});
+        const list=conditionList(key,title,json||value,locked||!!json,v=>{save(v);reflectUnlock();});
         if(json) {
           const note=document.createElement("small");
           note.textContent="Defined by UnlockConditionsJSON. Edit this group in the source.";

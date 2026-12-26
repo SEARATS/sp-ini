@@ -122,6 +122,9 @@ canvas.picking{cursor:crosshair}
 .form .ref-picker label:not([hidden]){display:flex;gap:6px;align-items:center;margin:5px 0;overflow-wrap:anywhere}
 .form .ref-picker label[hidden]{display:none}
 .form .ref-picker input[type=checkbox]{flex:none}
+.unit-checks>.action-conditions+.action-conditions{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.unit-checks .variable-checks{font-size:12px}
+.unit-checks .check-tools{gap:4px}
 .condition>summary{color:var(--vscode-foreground,#ccc)}
 .picker input{margin-top:4px}
 .picker select{margin:4px 0}
