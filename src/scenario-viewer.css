@@ -128,21 +128,24 @@ canvas.picking{cursor:crosshair}
 .inspector-heading .unit-heading{flex-direction:column;gap:2px}
 .inspector-heading .unit-heading small{overflow-wrap:anywhere}
 .trigger>.trigger-add{border-top:1px solid var(--line);padding-top:6px}
-.trigger .trigger-definition>summary{font-size:13px;text-transform:none;letter-spacing:0;overflow-wrap:anywhere}
-.trigger-definition summary small{color:var(--subtle);margin:1px 0 0 6px}
-.trigger .trigger-definition{margin-top:0}
-.trigger-definition .rename{float:right;color:var(--subtle);padding:2px 4px;margin:-1px 0 0 2px}
+.trigger .trigger-definition{margin:0 0 5px;border:0;padding:0 8px 0 18px;background:var(--vscode-editor-background,#1f1f1f);border-radius:3px}
+.trigger .trigger-definition>summary{display:flex;align-items:center;gap:5px;margin:0 -8px 0 -18px;padding:6px 5px;font-size:13px;text-transform:none;letter-spacing:0;border-radius:3px}
+.trigger .trigger-definition>summary:hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
+.trigger-definition[open]>summary>.codicon-chevron-right{transform:rotate(90deg)}
+.trigger-definition>summary>.codicon{flex:none}
+.condition-title{flex:1;min-width:0;overflow-wrap:anywhere}
+.condition-title>.row>span{min-width:0;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.condition-title small{display:block;float:none;margin-top:2px;color:var(--subtle)}
+.condition-value{max-width:60%;font-weight:500;font-variant-numeric:tabular-nums}
+.trigger-definition[open]>summary .condition-value,.condition-value:empty{display:none}
+.trigger-definition .rename{flex:none;color:var(--subtle);padding:3px}
+.trigger .trigger-definition[open]{padding-bottom:1px}
 .trigger-definition .rename:hover{color:var(--vscode-foreground,#ddd)}
 .rename-condition{display:flex;gap:5px;align-items:center;margin:4px 0 10px}
 .rename-condition[hidden]{display:none}
-.trigger .condition-list>.trigger-add{margin:0 0 6px}
-.trigger .condition-list .trigger-link{width:100%;justify-content:center;border:1px dashed var(--vscode-input-border,var(--line));padding:6px}
 .trigger .condition-list .trigger-fields{padding:10px;border:1px solid var(--focus);background:var(--vscode-editor-background,#1e1e1e)}
 .trigger .condition-list .trigger-fields>label{margin:7px 0}
 .trigger .condition-list .trigger-fields select{margin-top:4px}
-.trigger .trigger-definition>summary{padding:6px 0}
-.trigger .trigger-definition>summary:hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
-.trigger .trigger-definition[open]{padding-bottom:5px}
 .trigger .property textarea[aria-label=Name]{min-height:3.7em}
 .trigger .trigger-add{margin-top:4px}
 .trigger .trigger-field .list-body{margin-top:4px}
