@@ -6,6 +6,7 @@ import { PNG } from "pngjs";
 import { Catalog, uriKey } from "./catalog";
 import { usesAirbaseRadarAtlas } from "./kitbash-material-key";
 import {modelResources,type ModelResource} from "./model-resources";
+import {cutGeometry,meshCutout} from "./mesh-cutout";
 import { Materials } from "./materials";
 import { MeshFiles } from "./meshes";
 import {stockPaint} from "./material-paint";
@@ -143,7 +144,8 @@ async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: 
         !(hoverSection==="colliders" && part.collider) && !(flightHover && scene.elevators.some(e=>e.part===part.id))) return;
     if (part.primitive || !mesh || /^dummy$/i.test(mesh.value)) return;
     const roots=modelResources(part.collider ? models : mesh.section,models);
-    const key=JSON.stringify([roots,mesh.value]);
+    const cut=part.collider ? undefined : meshCutout(mesh.section,warnings);
+    const key=JSON.stringify([roots,mesh.value,cut]);
     let newGeometry=false;
     if (!geometry.has(key)) {
       let data:EntityScene["geometry"][number];
@@ -152,6 +154,17 @@ async function buildEntity(doc: ReturnType<typeof parse>, uri: string, catalog: 
         if (data || (roots.length>1 && !resources.groups.has(root.key) && await stock?.read("MeshExists",mesh.value,root.stem))) break;
       }
       if (!data) warnings.add("Missing mesh "+mesh.value);
+      if (data && cut) {
+        try {
+          const mask=await readPart(cut.root,cut.name);
+          signal.throwIfAborted();
+          if (!mask) throw Error("missing "+cut.name+" in "+cut.root.key);
+          data=cutGeometry(data,mask,cut);
+        } catch (error) {
+          signal.throwIfAborted();
+          warnings.add("CutOutMesh skipped in ["+mesh.section.name+"]: "+(error instanceof Error ? error.message : error));
+        }
+      }
       if (data) {
         const digest=geometryHash(data);
         newGeometry=!buffers.has(digest);
