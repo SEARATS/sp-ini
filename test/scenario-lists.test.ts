@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,scenarioDraftChanges} from "../src/scenario";
-import {triggerClauses,triggerExpression} from "../src/trigger-logic";
+import {groupWithNext,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
 import {scenarioVariables,variableTerm} from "../src/variable-checks";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
 
@@ -54,6 +54,16 @@ test("trigger rows preserve nested logic, including negation when removing the f
   const expression="<Present> AND NOT (<Lost> OR (<Damaged> AND NOT <Saved>))";
   const terms=triggerClauses(expression);
   assert.equal(triggerExpression(terms),expression);
+  groupWithNext(terms,0);
+  assert.equal(triggerExpression(terms),"("+expression+")");
+  ungroup(terms,0);
+  ungroup(terms,1); // Negating a whole group is different from negating its first member.
+  assert.equal(triggerExpression(terms),expression);
+  const joined=triggerClauses("<A> OR NOT <B> AND <C>");
+  groupWithNext(joined,1);
+  assert.equal(triggerExpression(joined),"<A> OR (NOT <B> AND <C>)");
+  ungroup(joined,1);
+  assert.equal(triggerExpression(joined),"<A> OR NOT <B> AND <C>");
   terms.shift();
   assert.equal(triggerExpression(terms),"NOT (<Lost> OR (<Damaged> AND NOT <Saved>))");
   for(const custom of ["<A> AND", "(<A>", "<A>)", "<A> XOR <B>", "<A> <B>", "<A> AND ()","<A> OR NOT rubbish"])
