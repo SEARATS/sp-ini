@@ -89,7 +89,6 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     items.splice(i,1);sync();render();
   }
   function add() {
-    all.checked=false;
     items.push("");render();
     rows.lastElementChild?.querySelector<HTMLElement>("select,input")?.focus();
   }
@@ -109,7 +108,15 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     entire.append(all,"Entire roster");entire.title="Omit this setting to permit the entire roster. An empty list permits no units.";
     head.append(entire);
   }
-  head.append(mode,plus);root.append(head,raw,rows);
+  head.append(mode);
+  if(!typed&&!locked)head.append(plus);
+  root.append(head,raw,rows);
+  // Keep the unit selector outside the scroll area and the serialized list.
+  const picker=typed&&!locked?element("div","","unit-add"):undefined;
+  if(picker) {
+    picker.append(unitSelect());
+    root.append(picker);
+  }
   raw.oninput=()=>{all.checked=false;items=split();changed();};
   function text(i:number) {
     const input=element("input");
@@ -117,14 +124,9 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     input.oninput=()=>update(i,input.value);
     return input;
   }
-  function unitRow(row:HTMLElement,i:number) {
-    const [id,...tokens]=items[i].split(",").map(t=>t.trim());
+  function unitSelect(i?:number,id="",quantity?:string) {
     const u=catalog().byId.get(id.toLowerCase());
-    // Nonstandard records remain editable without dropping unknown tokens.
-    if(items[i]&&(!id||reward&&(tokens.length<1||tokens.length>2||tokens.length===2&&!/^[1-9]\d*$/.test(tokens[1])))) {
-      row.append(text(i));return;
-    }
-    const model=select("Unit "+(i+1));
+    const model=select(i===undefined?"Add unit to "+title:"Unit "+(i+1));
     model.add(new Option(u?.title||id||"Select unit…",id));
     model.title=u?.title||id;model.disabled=locked;
     // A campaign can have dozens of rows and thousands of unit definitions.
@@ -142,7 +144,6 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
       }
     }
     model.onfocus=model.onpointerdown=model.onkeydown=fill;
-    if(!id)fill();
     model.onblur=()=>{if(model.value===id)model.replaceChildren(model.options[0]);};
     model.onchange=()=>{
       const next=catalog().byId.get(model.value.toLowerCase());
@@ -151,12 +152,26 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
       const parts=[next.id];
       if(reward) {
         parts.push(first);
-        if(next.air)parts.push(u?.air&&tokens[1]||"1");
+        if(next.air)parts.push(u?.air&&quantity||"1");
       }
-      update(i,parts.join(","));
+      if(i===undefined) {
+        all.checked=false;
+        model.selectedIndex=0;
+      }
+      update(i??items.length,parts.join(","));
       render();
+      if(i===undefined)rows.scrollTop=rows.scrollHeight;
     };
-    row.append(model);
+    return model;
+  }
+  function unitRow(row:HTMLElement,i:number) {
+    const [id,...tokens]=items[i].split(",").map(t=>t.trim());
+    const u=catalog().byId.get(id.toLowerCase());
+    // Nonstandard records remain editable without dropping unknown tokens.
+    if(items[i]&&(!id||reward&&(tokens.length<1||tokens.length>2||tokens.length===2&&!/^[1-9]\d*$/.test(tokens[1])))) {
+      row.append(text(i));return;
+    }
+    row.append(unitSelect(i,id,tokens[1]));
     if(!id)return;
     const air=reward?tokens.length===2:u?.air??tokens.some(t=>/^squadron/i.test(t));
     row.dataset.unit=id.toLowerCase();
@@ -207,11 +222,12 @@ export function listField(key:string,title:string,kind:ListKind,initial:string|u
     mode.textContent=raw.hidden?"Raw":"List";
     mode.setAttribute("aria-pressed",String(!raw.hidden));
     count.textContent=raw.hidden&&!unrestricted()?String(items.length):"";
-    plus.hidden=locked||!raw.hidden;
+    plus.hidden=!raw.hidden;
+    if(picker)picker.hidden=!raw.hidden;
     raw.placeholder=unrestricted()?"Entire roster (unset)":"";
     const top=rows.scrollTop;
-    rows.replaceChildren();rows.hidden=!raw.hidden;
-    if(!raw.hidden)return;
+    rows.replaceChildren();rows.hidden=!raw.hidden||reward&&!!picker&&!items.length;
+    if(rows.hidden)return;
     if(unrestricted()||!items.length) {
       rows.append(element("small",unrestricted()?"No restriction":allowed?"No units allowed":"No entries"));
       return;
