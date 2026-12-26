@@ -229,7 +229,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
       async function update(error="",focus?:number,details?:string[]) {
         const locked=await campaignReadOnly(document);
-        const doc=parse(document.getText()),data=graphData(doc);
+        const doc=parse(document.getText()),data=graphData(doc,true);
         const version=document.version;
         await web.postMessage({data,config:configGroupsFor(doc),base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;

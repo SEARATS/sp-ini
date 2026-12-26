@@ -1,4 +1,5 @@
-import {parse} from "./ini";
+import {activeText,parse} from "./ini";
+import {readSection} from "./ini-section";
 import {campaignOptions} from "./campaign-fields";
 import {find,get,editIniSections,type Change,type Scenario} from "./scenario";
 
@@ -36,6 +37,39 @@ const custom="Type Options Default Label_en Description_en OptionLabels_en Edita
 const list=(s:string)=>s?.split("|").map(v=>v.trim()).filter(Boolean)??[];
 export type ConfigGroup={title:string;section:string;keys:string[];values:Record<string,string>};
 export type ConfigAction={kind:"configure";section:string;values:Record<string,string|null>};
+
+
+// A settings group owns only some keys in a section. Leave other groups,
+// author comments and ordering in place by submitting the same field edits.
+export function groupSource(group:ConfigGroup,edits:ConfigAction["values"]) {
+  const lines=["["+group.section+"]"];
+  for(const key of group.keys) {
+    const value=Object.hasOwn(edits,key)?edits[key]:group.values[key];
+    if(value||value===""&&key==="TaskForceModeAllowedRosterUnits")lines.push(key+"="+value);
+  }
+  return lines.join("\n");
+}
+
+export function groupChanges(group:ConfigGroup,source:string) {
+  const s=readSection(group.section,source);
+  const allowed=new Map(group.keys.map(key=>[key.toLowerCase(),key]));
+  const fields=new Map<string,string>();
+  for(const entry of s.keys) {
+    const key=allowed.get(entry.name.toLowerCase());
+    if(!key)throw Error(entry.name+" is outside this settings group.");
+    if(fields.has(key))throw Error("Duplicate "+key+".");
+    fields.set(key,entry.value);
+  }
+  if(source.split(/\r?\n/).some(line=>line.trim()!==activeText(line).trim()))
+    throw Error("Edit comments in the source file.");
+  const edits:ConfigAction["values"]={};
+  for(const key of group.keys) {
+    const absent=key==="TaskForceModeAllowedRosterUnits"?null:"";
+    const value=fields.get(key)??absent;
+    if(value!==(group.values[key]??absent))edits[key]=value;
+  }
+  return edits;
+}
 
 // Include unrecognized authored options without offering to create arbitrary keys.
 export function configGroupsFor(doc:Scenario) {
