@@ -1,3 +1,4 @@
+import {listField} from "./campaign-list-view";
 import {listCatalog} from "./campaign-lists";
 import type {OobChoice} from "./campaign-oob";
 import type {UnitInfo} from "./scenario-details";
@@ -42,6 +43,11 @@ export function entryDialog(post:(message:unknown)=>void) {
         <div class="choices"></div>
         <small id="rules"></small>
       </fieldset>
+      <details id="unlock-tests"><summary>Unlock conditions</summary>
+        <small>Each nonempty group must pass. <span id="unlock-source"></span></small>
+        <div id="unlock-groups"></div>
+        <small class="warning" id="unlock-warning"></small>
+      </details>
       <label class="check"><input type="checkbox" id="initial">Initially unlocked</label>
       <label>Author notes<textarea id="note" rows="3" placeholder="Planning notes, reminders, open questions…"></textarea>
         <small>Saved as comments in campaign.ini. Hidden in game.</small></label>
@@ -77,6 +83,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     if(data.groups)groups=data.groups;
     if(dialog.open&&type.value==="Mission")settings.setCatalog(listCatalog(groups,units,roster));
   }
+  let unlockAll:string,unlockAny:string;
   let current:MissionNode,original:UpdateEntry["changes"],next:number;
   let version:number,folder:string,request=0,manuallySet=false;
   const parents=()=>Array.from(choices.querySelectorAll<HTMLInputElement>("input:checked"),c=>Number(c.value));
@@ -102,8 +109,13 @@ export function entryDialog(post:(message:unknown)=>void) {
   }
   get("#template").addEventListener("change",()=>{request++;warning.textContent="";});
   type.onchange=()=>{file.value="";sync();};
-  initial.onchange=()=>{manuallySet=true;};
-  choices.onchange=()=>{if (!manuallySet) initial.checked=!parents().length;};
+  function reflectUnlock() {
+    const gated=!!(unlockAll||unlockAny||current?.jsonAll||current?.jsonAny);
+    if(!manuallySet)initial.checked=!parents().length&&!gated;
+    get("#unlock-warning").textContent=gated&&initial.checked?"Initially unlocked bypasses these conditions.":"";
+  }
+  initial.onchange=()=>{manuallySet=true;reflectUnlock();};
+  choices.onchange=reflectUnlock;
   filter.oninput=()=>{
     const query=filter.value.trim().toLowerCase();
     for (const row of choices.querySelectorAll("label")) row.hidden=!row.textContent.toLowerCase().includes(query);
@@ -112,7 +124,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   dialog.querySelectorAll<HTMLButtonElement>(".cancel").forEach(b=>b.onclick=()=>dialog.close());
   function values() {
     const path=file.value.trim().replaceAll("\\","/");
-    return {name:name.value,englishAssets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
+    return {name:name.value,unlockAll,unlockAny,englishAssets:assets.value,parents:parents(),unlocked:initial.checked,description:description.value.replaceAll("\n","\\n"),
       file:!path || /^campaigns\//i.test(path) ? path : folder+"/"+path,
       headline:headline.value,body:article.value,result:result.value,note:note.value,specialNote:special.value.replaceAll("\n","\\n")};
   }
@@ -165,8 +177,24 @@ export function entryDialog(post:(message:unknown)=>void) {
       choices.replaceChildren();
       const candidates=graph.entries.filter(n=>n.id!==entry?.id);
       const conditions=get("#rules");
-      conditions.hidden=!entry?.conditions.length;
-      conditions.textContent=conditions.hidden ? "" : "Additional conditions in the INI still apply. Edit them in the source.";
+      unlockAll=entry?.unlockAll??"";unlockAny=entry?.unlockAny??"";
+      get<HTMLDetailsElement>("#unlock-tests").open=!!(unlockAll||unlockAny||entry?.jsonAll||entry?.jsonAny);
+      get("#unlock-source").textContent=entry?.unlockSource?"Read variables from entry #"+entry.unlockSource+".":"";
+      const tests=get("#unlock-groups");
+      tests.replaceChildren();
+      function groupTests(key:string,title:string,value:string,json:string,save:(value:string)=>void) {
+        const list=listField(key,title,"conditions",json||value,locked||!!json,v=>{save(v);reflectUnlock();});
+        if(json) {
+          const note=document.createElement("small");
+          note.textContent="Defined by UnlockConditionsJSON. Edit this group in the source.";
+          list.root.append(note);
+        }
+        tests.append(list.root);
+      }
+      groupTests("UnlockByVariableAND","Match all",unlockAll,entry?.jsonAll,value=>unlockAll=value);
+      groupTests("UnlockByVariableOR","Match any",unlockAny,entry?.jsonAny,value=>unlockAny=value);
+      conditions.hidden=!entry?.jsonPrerequisites;
+      conditions.textContent=conditions.hidden?"":"Additional JSON prerequisites apply. Edit them in the source.";
       get("#prerequisites").hidden=!candidates.length && conditions.hidden;
       filter.hidden=candidates.length<6;
       for (const n of candidates) {
@@ -174,6 +202,7 @@ export function entryDialog(post:(message:unknown)=>void) {
         row.className="check";check.type="checkbox";check.value=String(n.id);check.checked=entry ? entry.parents.includes(n.id) : n.id===parent;
         row.append(check,"#"+n.id+"  "+n.name);row.title=row.textContent;choices.append(row);
       }
+      reflectUnlock();
       if(!entry||entry.type==="Mission") {
         if(!units.length)post({type:"oobCatalog"});
         settings.setCatalog(listCatalog(groups,units,roster));
