@@ -53,7 +53,7 @@ function svg<K extends keyof SVGElementTagNameMap>(tag:K,attrs:Record<string,str
   for (const [name,value] of Object.entries(attrs)) item.setAttribute(name,String(value));
   return item;
 }
-const title=el("h1"),stats=el("span","stats"),search=el("input"),header=el("header");
+const title=el("h1"),readOnly=el("span","stats","Read-only"),search=el("input"),header=el("header");
 const stage=el("main"),sheet=el("div","sheet"),world=el("div","world"),panel=el("aside");
 const area=el("div","area"),tools=el("div","tools"),notice=el("div","notice"),mini=svg("svg",{class:"mini"});
 const box=svg("rect",{class:"window"}),status=el("div","status"),canvas=el("div","canvas");
@@ -204,11 +204,14 @@ function updateProblems(items:Finding[]) {
 }
 
 const tabs=el("div","campaign-tabs"),graphTab=button("Graph","type-hierarchy",()=>changeView("graph"));
-const varsTab=button("Variables","symbol-variable",()=>changeView("variables")),total=el("span","var-count");
+const varsTab=button("Variables","symbol-variable",()=>changeView("variables"));
+const graphCount=el("span","var-count"),variableCount=el("span","var-count");
 const shipsTab=button("Ships","symbol-namespace",()=>changeView("ships"));
 const airTab=button("Aircraft","send",()=>changeView("aircraft"));
-varsTab.append(total);tabs.append(graphTab,varsTab,shipsTab,airTab);
-header.append(title,stats,tabs,search,tools,add,variables.addButton,source);
+readOnly.hidden=true;
+graphTab.append(graphCount);varsTab.append(variableCount);
+tabs.append(graphTab,varsTab,shipsTab,airTab);
+header.append(title,readOnly,tabs,search,tools,add,variables.addButton,source);
 function changeView(next:View) {
   hover.hide();
   view=next;
@@ -577,7 +580,7 @@ window.addEventListener("message",e=>{
     variableRevision=msg.revision;
     updateProblems(msg.problems??[]);
     for(const tab of [ships,aircraft])tab.update(msg.fleet,msg.report,graph.entries,msg.revision,locked);
-    total.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
+    variableCount.textContent=String(variables.update(msg.report,graph.entries,msg.revision,locked,msg.groups));
     return;
   }
   if(msg.type==="previews") {
@@ -603,7 +606,8 @@ window.addEventListener("message",e=>{
     for (const check of menu.querySelectorAll("input")) check.checked=visible.has(check.value);
   }
   title.textContent=graph.title;title.title=graph.title;
-  stats.textContent=locked ? "Read-only" : graph.entries.length+" entries";
+  readOnly.hidden=!locked;
+  graphCount.textContent=String(graph.entries.length);
   add.hidden=locked||view!=="graph";add.disabled=!graph.canAppend;
   add.title=graph.canAppend ? "New entry" : "Check NumberOfMissions and numbering first";
   notice.textContent=(dialog.open ? "" : msg.error) || graph.notice || (!graph.entries.length ? "No entries yet." : "");
