@@ -2,6 +2,7 @@
 
 ## Unreleased
 
+- Start a story page from a vanilla event’s actual layout and reference its installed artwork. Edit the new XML in your campaign without changing the original.
 - Get VSCodium, Sea Power INI and SP Theme together in a portable Windows x64 ZIP or a per-user installer.
 - Open the Campaign Editor from `campaign.ini` to trace branching missions and events, edit prerequisites and create mission, story page and newspaper entries.
 - Author linear campaigns with mission and event completions, Ctrl+click navigation between entries and checks for broken branches, missing files and incorrect mission counts.

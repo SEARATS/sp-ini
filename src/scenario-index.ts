@@ -1,5 +1,6 @@
 import {raster} from "./event-xml";
-import {stationeryPaths} from "./event-templates";
+import type {StoryLibrary} from "./story-parent";
+import {stationeryPaths,templates} from "./event-templates";
 import {posix} from "node:path";
 import type {CampaignResponse,EventLink} from "./campaign-events";
 import {campaignFolder,campaignPath} from "./campaign";
@@ -79,9 +80,26 @@ export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[],
     for(const dir of folders)wanted.add(dir);
     return {id,page,folders,tile:art&&raster.test(art)?lookup(art):undefined};
   });
-  if(wanted.size)for(const key of catalog.assets.keys()) {
+  // Only installed game files can supply a template. Mod overrides still win on the graph.
+  const library:StoryLibrary={pages:[],images:Object.create(null),campaigns:{}};
+  const vanilla=(key:string)=>catalog.assets.get(key)?.find(ref=>ref.file.source==="Vanilla")?.file.uri;
+  for(const {sources} of templates)for(const {path} of sources) {
+    const page=vanilla(normalize(path));
+    if(page)library.pages.push([path,page]);
+    const folder=posix.dirname(path);
+    if(!library.images[folder]) {
+      library.images[folder]=[];
+      const ini=catalog.paths.get(posix.join(folder,"../campaign.ini"))?.find(ref=>ref.file.source==="Vanilla");
+      if(ini)library.campaigns[folder]=ini.file.uri;
+    }
+  }
+  for(const key of catalog.assets.keys()) {
     if(!raster.test(key))continue;
     const dir=posix.dirname(key);
+    if(library.images[dir]) {
+      const uri=vanilla(key);
+      if(uri)library.images[dir].push([posix.basename(key).replace(raster,""),uri]);
+    }
     if(wanted.has(dir))(images[dir]??=[]).push([posix.basename(key).replace(raster,""),lookup(key)]);
   }
   const stationery:[string,string][]=[];
@@ -94,5 +112,5 @@ export function campaignEventFiles(catalog:Catalog,uri:string,links:EventLink[],
     const path=relative(file),url=path&&/\.x(?:a)?ml$/i.test(path)&&lookup(path);
     if(url)pageUris.push([file,url]);
   }
-  return {events,images,stationery,pageUris};
+  return {events,images,stationery,pageUris,library};
 }

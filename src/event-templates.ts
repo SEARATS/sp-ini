@@ -1,6 +1,6 @@
 const campaigns={
   argentina:"south-atlantic-1982-argentina",uk:"south-atlantic-1982-uk",
-  pacific:"pacific-strike-task-force",molniya:"strike-group-molniya-campaign",linear:"linear-campaign-proto-1"
+  pacific:"pacific-strike-task-force",molniya:"strike-group-molniya-1985",linear:"linear-campaign-proto-1"
 };
 export type Campaign=keyof typeof campaigns;
 type Examples=Partial<Record<Campaign,string[]>>;
@@ -27,7 +27,7 @@ export const templates=[
       uk:series("END_V_",2,"_en")
     })),
   layout("chapter","Illustrated chapter",story,true,
-    examples("chapter","Illustrated chapter",{pacific:series("s01_window_",8)})),
+    examples("chapter","Illustrated chapter",{pacific:series("s01_window_",8).slice(1)})),
   layout("map","Map briefing",story,true,
     examples("map","Map briefing",{linear:["free_event_8"]})),
   layout("notice","Notice or communiqué",story,false,
@@ -51,7 +51,7 @@ export const templates=[
     examples("gazette","State gazette",{linear:["free_event_7","free_event_17"]})),
   layout("magazine","Magazine and weekly cover",press,true,
     examples("cover","Magazine cover",{argentina:["19820506_magazine_event","19820503_extra_carrier_event","END_V_gente_carriers_en","END_V_gente_en"]}),
-    examples("weekly","Illustrated weekly",{uk:["19820426_headline_empire","19820426_newspaper_event"]})),
+    examples("weekly","Illustrated weekly",{molniya:["18_weekly_event"],uk:["19820426_headline_empire","19820426_newspaper_event"]})),
   layout("broadcast","Breaking news",press,true,
     examples("broadcast","Breaking news",{pacific:["19850626_breakingnews_event","19850708_breakingnews_event","19850812_breakingnews_event","19850930_breakingnews_event","19851012_breakingnews_event"]})),
   layout("message","Signal, cable or intercept",dispatch,false,
@@ -74,10 +74,10 @@ export const templates=[
     examples("citation","Award citation",{linear:["free_event_12"]}),
     examples("surrender","Instrument of surrender",{uk:["19820614_surrender_event"]})),
   layout("record","Combat record",end,false,
-    examples("record","Combat record",{pacific:["event_task_force_77_combat_record"],argentina:["final_results_0_en"],uk:["final_results_en"]}))
+    examples("record","Combat record",{pacific:["event_task_force_77_combat_record"],molniya:["combat_record"],argentina:["final_results_0_en"],uk:["final_results_en"]}))
 ];
 
-export interface TemplateChoice {id:string;source:string;image?:string;stock?:boolean}
+export interface TemplateChoice {id:string;source:string;image?:string;stock?:boolean;parent?:number}
 export type Inspiration=typeof templates[number]["sources"][number];
 
 // Sea Power resolves bindings through one AssetsPath per language. Keep custom

@@ -52,9 +52,23 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     if (!url) missing.add(key);
     return url;
   }
+  // Newspaper mastheads and columns often define type and spacing in named
+  // resources. Resolve simple setters through the same inert attribute readers.
+  const styles=new Map<string,Map<string,string>>();
+  for(const style of root.getElementsByTagName("Style")) {
+    const key=attr(style,"x:Key");
+    if(!key)continue;
+    const values=new Map<string,string>();
+    for(const child of style.children)if(child.localName==="Setter"&&child.hasAttribute("Value"))
+      values.set(attr(child,"Property"),attr(child,"Value"));
+    styles.set(key,values);
+  }
   function build(e:Element,depth:number):HTMLElement {
     if (depth>80) throw Error("Too many nested elements.");
-    const tag=e.localName,get=(key:string)=>attr(e,key);
+    const tag=e.localName;
+    const resource=/^\{StaticResource\s+([^}]+)\}$/.exec(attr(e,"Style"));
+    const defaults=resource&&styles.get(resource[1]);
+    const get=(key:string)=>e.getAttribute(key)??defaults?.get(key)??"";
     const text=["TextBlock","Run","Span","Bold","Italic","Underline"].includes(tag);
     const node=document.createElement(tag==="LineBreak" ? "br" : tag==="Image" ? "img" :
       text && tag!=="TextBlock" ? "span" : "div");
@@ -141,6 +155,9 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
       if (url) img.src=url;
       else node.className="missing";
       style.objectFit=get("Stretch")==="UniformToFill" ? "cover" : get("Stretch")==="Fill" ? "fill" : "contain";
+      if (parent==="StackPanel"&&!get("Width")&&!get("Height")) {
+        style.maxWidth="100%";style.maxHeight="100%";
+      }
       if (parent==="Grid" || parent==="Border") {
         const margin=get("Margin").split(",").map(v=>num(v));
         const [l,t=l,r=l,b=t]=margin;

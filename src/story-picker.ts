@@ -1,14 +1,18 @@
-import {renderPage} from "./event-render";
+import {parsePage,renderPage} from "./event-render";
+import type {ParentPage} from "./story-parent";
 import {sampleStory} from "./story-copy";
 import {templates,inspiration,stationery,type TemplateChoice} from "./event-templates";
 import {storyPage} from "./story-page";
 
-export function storyPicker(dialog:HTMLDialogElement) {
+export function storyPicker(dialog:HTMLDialogElement,post:(message:unknown)=>void) {
   const get=<T extends HTMLElement>(id:string)=>dialog.querySelector<T>("#"+id);
   const style=get<HTMLSelectElement>("template"),source=get<HTMLSelectElement>("reference");
   const input=(id:string)=>get<HTMLInputElement>(id);
   const file=input("file"),image=input("image"),name=input("name"),description=get<HTMLTextAreaElement>("description");
   const preview=get("story-preview"),credit=get("credit"),sample=get("sample");
+  const useParent=input("parent-page"),note=get("parent-note");
+  let request=0,pending=false,parent:ParentPage;
+  const original=()=>useParent.checked?parent:undefined;
   let active=false,number=0,lastPath="",link="",campaign="";
   const groups=new Map<string,HTMLOptGroupElement>();
   for (const t of templates) {
@@ -22,6 +26,7 @@ export function storyPicker(dialog:HTMLDialogElement) {
   function choice():TemplateChoice|undefined {
     if (!active || !style.value) return;
     const value={id:style.value,source:source.value,image:image.parentElement.hidden ? "" : image.value.trim()};
+    if(original())return {id:value.id,source:value.source,parent:request};
     const stock=!value.image&&!!stationery(inspiration(value))?.paths.every(p=>art.has(p));
     return {...value,stock};
   }
@@ -34,16 +39,21 @@ export function storyPicker(dialog:HTMLDialogElement) {
     if (!selected) return;
     credit.textContent=selected.source;
     sample.replaceChildren();
+    if(pending) {
+      sample.textContent="Loading vanilla page…";
+      get("art-credit").textContent="";
+      return;
+    }
     try {
       const stock=selected.stock&&stationery(inspiration(selected));
-      const images=new Map<string,string>();
+      const images=new Map<string,string>(original()?.images);
       if(stock)stock.keys.forEach((key,i)=>images.set(key.toLowerCase(),art.get(stock.paths[i])));
-      get("art-credit").textContent=stock?"Game artwork · "+stock.keys.join(", "):
+      get("art-credit").textContent=original()?
+        (parent.images.length?"Artwork · "+parent.dir+" · "+parent.images.length+" linked":"Original layout · No external artwork"):stock?"Game artwork · "+stock.keys.join(", "):
         selected.image?"Your image will appear when the new page opens.":"";
       // Never request a URL from a typed image name.
-      const xml=storyPage({...selected,image:""},name.value,description.value);
-      const doc=new DOMParser().parseFromString(xml,"application/xml");
-      const page=renderPage(doc.documentElement,new Map(),images);
+      const xml=original()?.xml??storyPage({...selected,image:""},name.value,description.value);
+      const page=renderPage(parsePage(xml),new Map(),images);
       const ratio=Math.min((sample.clientWidth-16)/page.width,Math.max(250,innerHeight*.94-244)/page.height);
       sample.style.height=page.height*ratio+"px";
       page.paper.style.transform="scale("+ratio+")";
@@ -56,10 +66,31 @@ export function storyPicker(dialog:HTMLDialogElement) {
   function defaults() {
     const selected=choice();
     if(!selected)return;
-    const sample=sampleStory(inspiration(selected).variant);
+    const ref=inspiration(selected);
+    const sample=original()?{
+      name:parent.name||ref.label+" · "+ref.file.replace(/_en$/,"").replaceAll("_"," "),
+      description:parent.description?.replaceAll("\\n","\n")??""
+    }:sampleStory(ref.variant);
     if(autoName||!name.value) {name.value=sample.name;autoName=true;}
     if(autoDescription||!description.value) {description.value=sample.description;autoDescription=true;}
     suggest();render();
+  }
+  function showSource() {
+    useParent.parentElement.hidden=!parent;
+    image.parentElement.hidden=!!original()||!templates.find(t=>t.id===style.value)?.photo;
+    note.hidden=false;
+    note.textContent=original()
+      ?"Name and description appear on the campaign map. Edit the page text after creation. Artwork stays in the game folder and original navigation commands are removed."
+      :parent?"Use sample text and optional local artwork.":"Original unavailable. Using the editable sample layout.";
+    defaults();
+  }
+  function loadSource() {
+    const choice={id:style.value,source:source.value};
+    parent=undefined;
+    pending=true;
+    note.hidden=useParent.parentElement.hidden=image.parentElement.hidden=true;
+    post({type:"storyParent",choice,request:++request});
+    render();
   }
   function clearDefaults() {
     if(autoName)name.value="";
@@ -68,6 +99,8 @@ export function storyPicker(dialog:HTMLDialogElement) {
   }
   function refresh() {
     const t=active && templates.find(t=>t.id===style.value);
+    ++request;pending=false;parent=undefined;
+    note.hidden=useParent.parentElement.hidden=true;
     preview.hidden=!t;
     dialog.classList.toggle("templated",!!t);
     get("browse").hidden=!!t;
@@ -85,7 +118,7 @@ export function storyPicker(dialog:HTMLDialogElement) {
       }
       const local=t.sources.find(s=>s.path.startsWith(campaign+"/"));
       if (local) source.value=local.path;
-      defaults();
+      loadSource();
     }
   }
   style.onchange=()=>{
@@ -93,7 +126,8 @@ export function storyPicker(dialog:HTMLDialogElement) {
     if (!style.value) {file.value=link;clearDefaults();}
     refresh();
   };
-  source.onchange=defaults;
+  source.onchange=loadSource;
+  useParent.onchange=showSource;
   image.oninput=render;
   description.addEventListener("input",()=>{autoDescription=false;render();});
   name.addEventListener("input",()=>{autoName=false;if (choice()) {suggest();render();}});
@@ -102,13 +136,19 @@ export function storyPicker(dialog:HTMLDialogElement) {
   new ResizeObserver(()=>{
     if (preview.clientWidth && width!==preview.clientWidth) {width=preview.clientWidth;render();}
   }).observe(preview);
-  return {choice,stationery(files:[string,string][]) {
+  return {choice,loading:()=>pending,receive(msg) {
+    if(msg.request!==request||!pending)return;
+    pending=false;
+    parent=msg.xml?msg:undefined;
+    showSource();
+  },stationery(files:[string,string][]) {
     art=new Map(files);
-    if(dialog.open)render();
+    if(dialog.open&&choice()&&!parent)loadSource();
   },reset(enabled:boolean,base:string,next:number) {
     if(dialog.open)clearDefaults();
     autoName=autoDescription=false;
     active=enabled;campaign=base;number=next;
+    useParent.checked=true;
     style.value=lastPath=link=image.value="";
     style.parentElement.hidden=!active;
     refresh();

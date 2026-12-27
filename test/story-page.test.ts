@@ -37,7 +37,7 @@ test("every vanilla inspiration generates an attributed, editable starter withou
       }
     }
   }
-  assert.equal(sources.size,109);
+  assert.equal(sources.size,110);
 });
 
 test("every style creates a filled page, binds only reusable stock art and keeps custom images local",()=>{
