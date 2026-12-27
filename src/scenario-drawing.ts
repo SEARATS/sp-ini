@@ -4,7 +4,9 @@ import {createItem,find,format,geo,get,wrap,type Point,type Scenario,type Change
 import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenario-placement";
 
 export const trafficKinds=["Trade route","Air corridor","Fishing area","Port anchorage","Biological area","Aircraft area","Spawn circle"];
-export type Traffic={kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
+export type SpawnOptions={course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
+  repeats:boolean;randomVariant:boolean;fuel:boolean;movement:"Wander"|"Random turns"|"Hold course"};
+export type Traffic={spawn?:SpawnOptions;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
   direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean};
 
 function lane(points:Point[],offset:number){
@@ -55,11 +57,24 @@ export function generateTraffic(o:Traffic):Spawn[] {
     }
     throw Error("Draw a larger, non-crossing area.");
   }
+  const spec=disk&&o.spawn;
+  const air=/Aircraft|Helicopter/.test(o.unitKind);
+  const choices=types.slice();
+  if(spec){
+    if(!spec.repeats&&count>new Set(types).size)throw Error("Choose more types or allow repeats.");
+    if(![spec.course,spec.endCourse,spec.topSpeed,spec.topHeight,spec.chance].every(Number.isFinite)||
+      spec.course<0||spec.course>360||spec.endCourse<0||spec.endCourse>360||spec.chance<0||spec.chance>100||
+      !Number.isInteger(spec.topSpeed)||spec.topSpeed<o.speed||spec.topSpeed>5||o.speed<(air?2:-1)||spec.topHeight<altitude||
+      spec.topHeight>70000||altitude< -35000||o.unitKind==="Submarine"&&spec.topHeight>0||
+      !["Wander","Random turns","Hold course"].includes(spec.movement))throw Error("Check speed, course, height and spawn limits.");
+  }
   const offset=random();
   const both=!o.direction||o.direction==="Both";
   const units:Spawn[]=Array.from({length:count},(_,i)=>{
     let loop=true;
-    const type=types[Math.floor(random()*types.length)];
+    const j=Math.floor(random()*choices.length);
+    const type=spec&&!spec.repeats?choices.splice(j,1)[0]:choices[j];
+    const height=spec?Math.round(altitude+random()*(spec.topHeight-altitude)):altitude;
     let point:Point,path:Point[]=[];
     if(line) {
       const back=o.direction==="Reverse"||both&&i%2===1;
@@ -81,12 +96,22 @@ export function generateTraffic(o:Traffic):Spawn[] {
       if(kind==="Fishing area"&&o.wander!==false){
         const bearing=random()*360;
         path=Array.from({length:4},(_,k)=>destination(point,clearance*(.5+.5*random()),bearing+k*90));
-      }else if(kind!=="Port anchorage"&&o.wander!==false)path=Array.from({length:4},sample);
+      }else if(spec?spec.movement==="Wander":kind!=="Port anchorage"&&o.wander!==false)path=Array.from({length:4},sample);
     }
     const fields:Record<string,string>={Heading:format(path.length?measure(point,path[0]).bearing:random()*360),
       Telegraph:kind==="Port anchorage"?"0":String(o.speed)};
-    if(path.length)fields.Waypoints=path.map(p=>"geo,"+geo(p)+","+altitude).concat(loop?["Loop"]:[]).join("|");
-    return {type,kind:o.unitKind,point,height:String(altitude),fields};
+    if(spec){
+      const span=spec.endCourse-spec.course;
+      const bearing=heading(spec.course+random()*(span<0?span+360:span));
+      if(path.length)path[0]=destination(point,Math.min(spread*.4,Math.max(0,spread-measure(start,point).range))*.9,bearing);
+      fields.Heading=format(bearing);
+      fields.Telegraph=String(o.speed+Math.floor(random()*(spec.topSpeed-o.speed+1)));
+      if(spec.chance<100)fields.SpawnChance=format(spec.chance/100);
+      if(air&&spec.fuel)fields.UnlimitedFuel="True";
+      if(spec.movement==="Random turns")fields.Waypoints="RandomTurns,4,-45/45,"+format(Math.max(.5,spread/3))+"/"+format(Math.max(1,spread))+",current";
+    }
+    if(path.length)fields.Waypoints=path.map(p=>"geo,"+geo(p)+","+height).concat(loop?["Loop"]:[]).join("|");
+    return {type,kind:o.unitKind,point,height:String(height),fields,reference:spec&&spec.randomVariant?"Random":undefined};
   });
   return units;
 }

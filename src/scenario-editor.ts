@@ -12,11 +12,13 @@ import {gameCliPath} from "./open-in-game";
 import {replaceSection} from "./scenario-text";
 import {importAis} from "./scenario-ais";
 import {missionArea} from "./scenario-passages";
+import {triggerPlan} from "./scenario-triggers";
+import {editWithCourse} from "./scenario-operations";
 import {editTraffic} from "./scenario-traffic";
 import type {Edit} from "./scenario-toolkit";
 import {deletionPlan} from "./scenario-remove";
 import {importGroups,type Fleet} from "./scenario-placement";
-import {geo,conversions,editScenario,find,scenarioUnit,starter} from "./scenario";
+import {geo,conversions,find,scenarioUnit,starter} from "./scenario";
 
 const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
@@ -27,9 +29,10 @@ async function apply(doc:vscode.TextDocument,version:number,changes:Edit,
   const text=doc.getText(),plan=!layer&&remove?deletionPlan(text,remove):undefined;
   if(plan?.blocked.length)throw Error("Resolve references first · "+plan.blocked.join(", "));
   changes??=[];
-  if(layer&&"traffic" in changes)throw Error("Traffic belongs to a scenario.");
-  const next=remove&&!layer?plan.result:"traffic" in changes?editTraffic(text,changes.traffic):
-    layer?editPois(text,changes,remove,rename):Array.isArray(changes)?editScenario(text,changes):replaceSection(text,changes.section,changes.source);
+  if(layer&&("traffic" in changes||"trigger" in changes))throw Error("This operation requires a scenario.");
+  const next=remove&&!layer?plan.result:"trigger" in changes?triggerPlan(text,changes.trigger).result:
+    "traffic" in changes?editTraffic(text,changes.traffic):
+    layer?editPois(text,changes,remove,rename):Array.isArray(changes)?editWithCourse(text,changes):replaceSection(text,changes.section,changes.source);
   if(next===text) return;
   const edit=new vscode.WorkspaceEdit();
   let start=0,end=text.length,last=next.length;
@@ -265,6 +268,15 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       const patch=await server("seapower/scenarioTerrain",{x,y,step,terrain}).catch(()=>undefined);
       if(step&&terrain!==active?.terrain)return;
       return web.postMessage({type:step?"relief":"terrain",ticket,patch});
+    }
+    if(!layer&&(msg.type==="equipmentBatch"||msg.type==="orderEquipment")){
+      const {type,version,ticket,sections}=msg;
+      if(doc.version!==version||!Array.isArray(sections))return;
+      try{
+        const data=await server("seapower/scenarioEquipmentBatch",{text:doc.getText(),sections});
+        await web.postMessage({type,version,ticket,data});
+      }catch(e){await web.postMessage({type,version,ticket,data:{},error:e.message});}
+      return;
     }
     if(!layer&&msg.type==="equipment") {
       const {section,version,ticket}=msg;

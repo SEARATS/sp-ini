@@ -9,7 +9,7 @@ import {deletionPlan} from "./scenario-remove";
 // slots to the sections so renumbering, file moves and sharing preserve identity.
 export type Lane=Pick<Traffic,"points"|"reverse"|"direction"|"count"|"types"|"spread"|"seed"|"fromStart"> &
   {source?:string;enabled:boolean;ais?:Omit<import("./scenario-hulls").Track,"points">};
-export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"speed"|"wander"> &
+export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"speed"|"wander"|"spawn"> &
   {side:string;name:string;routes:Lane[];fishing?:FishingZone};
 export type TrafficEdit={id?:string;recipe?:Recipe;replace?:boolean};
 type Member={section:string;line:number};
@@ -43,10 +43,10 @@ export function trafficUnits(r:Recipe){
   const total=r.routes.reduce((n,p)=>p.enabled?n+p.count:n,0);
   if(!total)throw Error("Enable at least one route.");
   if(total+(r.fishing?.count??0)>500)throw Error("Use at most 500 units across all routes.");
-  const {kind,unitKind,altitude,speed,wander}=r;
+  const {kind,unitKind,altitude,speed,wander,spawn}=r;
   r.routes.forEach((lane,i)=>{
     if(!lane.enabled)return;
-    const ships=generateTraffic({...lane,kind,unitKind,altitude,speed,wander});
+    const ships=generateTraffic({...lane,kind,unitKind,altitude,speed,wander,spawn});
     ships.forEach((u,j)=>units.set("r"+i+"m"+j,u));
   });
   if(r.fishing){
@@ -93,7 +93,9 @@ export function trafficBatches(doc:Scenario){
 }
 
 function fields(u:Spawn){
-  return {Type:u.type,GeoPosition:geo(u.point)+","+u.height,
+  const air=/Aircraft|Helicopter/.test(u.kind);
+  return {Type:u.type,[air?"SquadronReference":"VariantReference"]:u.reference||(air?"Squadron1":"Variant1"),
+    SpawnChance:u.fields.SpawnChance??null,UnlimitedFuel:u.fields.UnlimitedFuel??null,GeoPosition:geo(u.point)+","+u.height,
     Heading:u.fields.Heading,Telegraph:u.fields.Telegraph,Waypoints:u.fields.Waypoints??null};
 }
 
@@ -121,8 +123,7 @@ export function editTraffic(text:string,edit:TrafficEdit){
     const s=find(doc,ref.section),prior=fields(u),newUnit=next.get(key);
     if(!newUnit){
       // Never silently remove a hand-edited or referenced unit on a count decrease.
-      const initial:Record<string,string>={...prior,CrewSkill:"Trained",[/Aircraft|Helicopter/.test(u.kind)?"SquadronReference":"VariantReference"]:
-        /Aircraft|Helicopter/.test(u.kind)?"Squadron1":"Variant1"};
+      const initial:Record<string,string>={...prior,CrewSkill:"Trained"};
       if(s.keys.some(k=>initial[k.name]!==k.value)||Object.keys(prior).some(k=>prior[k]!=null&&!get(s,k))||
         doc.sections.some(t=>t!==s&&(t.name.startsWith(s.name+"_")||t.keys.some(k=>k.name.startsWith(s.name)&&!/^\d/.test(k.name.slice(s.name.length))||
           k.value.split(/[,|\s/]/).includes(s.name)))))

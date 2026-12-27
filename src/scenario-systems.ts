@@ -3,7 +3,7 @@
 import type {Catalog} from "./catalog";
 import type {Materials} from "./materials";
 import {readEntityDefinition,selectEntity} from "./entity-selection";
-import {find,get,type Scenario} from "./scenario";
+import {find,get,unitPattern,type Scenario} from "./scenario";
 import {readWing} from "./scenario-placement";
 import {carried,type Equipment,type Ring} from "./scenario-equipment";
 
@@ -91,5 +91,17 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
       add("Anti-air",name,launch,file.source);
     else if(/^missile$/i.test(type)||/ASM|ASUW|ARM/i.test(role))add("Anti-surface",name,launch,file.source);
   }
-  return {stores,wing,rings:[...rings.values()]};
+  return {stores,wing,rings:[...rings.values()],ammunition:[...ammo].filter(Boolean).sort()};
+}
+
+export async function equipmentBatch(doc:Scenario,ids:string[],catalog:Catalog,materials:Materials){
+  const requested=new Set(ids);
+  const results:Record<string,Equipment>={};
+  const units=doc.sections.filter(s=>unitPattern.test(s.name)&&requested.has(s.name));
+  // Bound simultaneous asset reads even when a whole side is selected.
+  for(let i=0;i<units.length;i+=4)await Promise.all(units.slice(i,i+4).map(async s=>{
+    const data=await equipment(doc,s.name,catalog,materials).catch(()=>undefined);
+    if(data)results[s.name]=data;
+  }));
+  return results;
 }

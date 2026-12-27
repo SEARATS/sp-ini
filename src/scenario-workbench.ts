@@ -1,5 +1,6 @@
 import "./scenario-tools.css";
 import {groupTool,stationsTool} from "./scenario-groups-view";
+import {missionChecks} from "./scenario-operations-view";
 import {trafficTool,rulerTool,boundsTool,symbolTool} from "./scenario-drawing-view";
 import {logicTool,statusTool,messagesTool} from "./scenario-logic-view";
 import {equipmentTool} from "./scenario-equipment-view";
@@ -8,7 +9,7 @@ import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
+const views={"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Unit status":statusTool,"Messages":messagesTool,"Equipment":equipmentTool};
 export type View=keyof typeof views|"Remove unit";
 export const toolNames=Object.keys(views) as View[];
@@ -43,6 +44,13 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(msg.type==="groups"){
       if(msg.error)active?.status(msg.error);
       else if(msg.groups){groups=msg.groups;active?.library?.(groups);}
+      return true;
+    }
+    if(msg.type==="equipmentBatch"){
+      if(active&&msg.ticket===ticket)active.guard(()=>{
+        if(msg.error)throw Error(msg.error);
+        active.equipmentBatch?.(msg.data);
+      });
       return true;
     }
     if(msg.type==="equipment"){
