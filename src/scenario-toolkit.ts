@@ -23,7 +23,7 @@ export interface Tool {
   pick?:(p:Point)=>void;finish?:()=>void;back?:()=>void;
   lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number}[];
   roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;equipment?:(data:Equipment)=>void;
-  drag?:(p:Point,index:number)=>void;
+  drag?:(p:Point,index:number,snap?:boolean)=>void;
 }
 export const el=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,text="",cls="")=>{
   const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n;

@@ -3,13 +3,13 @@ import {groupTool,stationsTool} from "./scenario-groups-view";
 import {missionChecks} from "./scenario-operations-view";
 import {trafficTool,rulerTool,boundsTool,symbolTool} from "./scenario-drawing-view";
 import {logicTool,statusTool,messagesTool} from "./scenario-logic-view";
-import {equipmentTool} from "./scenario-equipment-view";
+import {equipmentTool,rangesTool} from "./scenario-equipment-view";
 import {deletionPlan} from "./scenario-remove";
 import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
+const views={"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Unit status":statusTool,"Messages":messagesTool,"Equipment":equipmentTool};
 export type View=keyof typeof views|"Remove unit";
 export const toolNames=Object.keys(views) as View[];
@@ -48,8 +48,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     }
     if(msg.type==="equipmentBatch"){
       if(active&&msg.ticket===ticket)active.guard(()=>{
+        active.equipmentBatch?.(msg.data??{});
         if(msg.error)throw Error(msg.error);
-        active.equipmentBatch?.(msg.data);
       });
       return true;
     }
@@ -131,9 +131,9 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(!active.pick)return false;
     canvas.focus();active.guard(()=>active.pick(p));return true;
   }
-  function moving(p:Point){
+  function moving(p:Point,snap=false){
     if(!active||handle<0)return false;
-    if(p)active.guard(()=>active.drag(p,handle));return true;
+    if(p)active.guard(()=>active.drag(p,handle,snap));return true;
   }
   function release(){handle=-1;}
   canvas.addEventListener("pointerup",release);

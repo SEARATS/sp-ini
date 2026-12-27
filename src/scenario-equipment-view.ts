@@ -6,6 +6,64 @@ import {members} from "./scenario-operations";
 import {pretty,telegraph} from "./scenario-fields";
 import type {IniSection} from "./ini";
 
+// Inspired by null's force overlays. Use the same resolved systems as the unit inspector.
+const rangeColors={"Air radar":"#6abaff","Surface radar":"#ffce71","Active sonar":"#68eac7","Passive sonar":"#ed8a85",
+  "Anti-air":"#cfa2ff","Anti-surface":"#d7e885","ASW":"#9aaaf8","Guns":"#ff8acb"};
+const ringColor=(category:string)=>rangeColors[category]??"#eee";
+export function rangesTool(t:Tool){
+  const origin=mapCenter(t.doc);
+  const units=t.doc.sections.flatMap(s=>{
+    const side=unitPattern.exec(s.name)?.[1],center=side&&placement(s,origin)?.point;
+    return center?[{s,side,center}]:[];
+  });
+  if(!units.length)throw Error("No units with known positions.");
+  const sides=[...new Set(units.map(u=>u.side))];
+  const options:[string,string][]=sides.map(side=>[side,side+" · "+units.filter(u=>u.side===side).length]);
+  if(t.ids.length)options.unshift(["selection","Selected units · "+t.ids.length]);
+  options.push(["*","All units · "+units.length]);
+  const scope=pick(t.body,"Show ranges for",options);
+  el("small",t.body,"Nominal maximum per unit and system category. Actual detection and engagement depend on conditions.");
+  const summary=el("strong",t.body);
+  const fit=action(t.body,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points));t.draw();},"","screen-full");
+  const controls=el("div",t.body,"","tool-stack");
+  const cache=new Map<string,Equipment>(),hidden=new Set<string>();
+  function refresh(){
+    const rows=units.filter(({s,side})=>scope.value==="*"||(scope.value==="selection"?t.ids.includes(s.name):scope.value===side));
+    controls.replaceChildren();t.lines=[];fit.disabled=true;t.draw();
+    const missing=rows.filter(u=>!cache.has(u.s.name));
+    if(missing.length){
+      summary.textContent="Reading equipment for "+missing.length+" units…";
+      scope.disabled=true;
+      t.equipmentBatch=data=>{
+        for(const {s} of missing)cache.set(s.name,data[s.name]);
+        scope.disabled=false;refresh();
+      };
+      t.request({type:"equipmentBatch",sections:missing.map(u=>u.s.name)});
+      return;
+    }
+    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,points:circle(u.center,r.nm)}))??[]);
+    const available=new Set(rings.map(u=>u.s)).size;
+    function paint(){
+      t.lines=rings.filter(u=>!hidden.has(u.r.category)).map(u=>({points:u.points,color:ringColor(u.r.category)}));
+      summary.textContent=t.lines.length+" rings · "+available+" of "+rows.length+" units with known ranges";
+      fit.disabled=!t.lines.length;t.draw();
+    }
+    for(const category of Object.keys(rangeColors)){
+      const group=rings.filter(u=>u.r.category===category).sort((a,b)=>b.r.nm-a.r.nm);
+      if(!group.length)continue;
+      const box=el("div",controls,"","tool-item equipment-range"),line=row(box);
+      const check=toggle(line,category+" · "+group.length,!hidden.has(category));
+      check.onchange=()=>{if(check.checked)hidden.delete(category);else hidden.add(category);paint();};
+      el("strong",line,group[0].r.nm.toFixed(1)+" NM").style.color=ringColor(category);
+      const details=el("details",box);
+      el("summary",details,"Systems");
+      for(const {s,r} of group)el("p",details,t.label(s)+" · "+r.name+" · "+r.nm.toFixed(1)+" NM").title=r.source;
+    }
+    paint();
+  }
+  scope.onchange=refresh;refresh();
+}
+
 export function equipmentTool(t:Tool){
   const s=find(t.doc,t.selected);
   if(!s||!unitPattern.test(s.name))throw Error("Select a unit first.");
@@ -21,20 +79,19 @@ export function equipmentTool(t:Tool){
   t.equipment=(data:Equipment)=>{
     loading.remove();
     const center=placement(s,mapCenter(t.doc))?.point;
-    const colors=["#6abaff","#ffce71","#68eac7","#ed8a85","#cfa2ff","#d7e885","#9aaaf8","#ff8acb"];
     const rings=el("div",t.body,"","tool-stack");
     el("h3",rings,"Nominal ranges");
     el("small",rings,[get(find(t.doc,"Environment"),"Date")?.split(",")[0],get(s,"LoadoutVariant")||"Default","Detection depends on conditions"].filter(Boolean).join(" · "));
     const enabled=data.rings.map(()=>true);
     function refresh(){
-      t.lines=center?data.rings.flatMap((r,i)=>enabled[i]?[{points:circle(center,r.nm),color:colors[i]}]:[]):[];
+      t.lines=center?data.rings.flatMap((r,i)=>enabled[i]?[{points:circle(center,r.nm),color:ringColor(r.category)}]:[]):[];
       t.draw();
     }
     data.rings.forEach((r,i)=>{
       const box=el("div",rings,"","tool-item equipment-range"),line=row(box);
       const field=toggle(line,r.category,true);
       field.onchange=()=>{enabled[i]=field.checked;refresh();};
-      const label=el("strong",line,r.nm.toFixed(1)+" NM");label.style.color=colors[i];
+      const label=el("strong",line,r.nm.toFixed(1)+" NM");label.style.color=ringColor(r.category);
       el("small",box,r.name).title=r.source;
     });
     if(!data.rings.length)el("small",rings,"No supported ranges resolved.");

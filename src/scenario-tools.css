@@ -66,3 +66,13 @@ main{position:relative}
 .traffic-routes .editing small{color:inherit}
 .tool-check small{margin-left:auto;text-align:right;white-space:nowrap}
 .message-sample{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-editor-background,#202020);padding:10px;line-height:1.45}
+.logic-toolbar{flex-wrap:wrap}
+.logic-toolbar>.tool-field{min-width:125px}
+.logic-toolbar>[hidden],.logic-toolbar>.tool-field[hidden]{display:none}
+.logic-node:has(.logic-port)>small:first-of-type{padding-right:20px}
+.logic-node .logic-port{position:absolute;top:4px;right:4px;width:24px;height:24px;display:grid;place-items:center;color:var(--vscode-textLink-foreground,#6abaff);font:16px codicon;cursor:crosshair;touch-action:none;border-radius:3px}
+.logic-node .logic-port:hover{background:var(--vscode-toolbar-hoverBackground,#ffffff20)}
+.logic-node.link-target{outline:2px solid var(--focus);outline-offset:2px}
+.logic-wire{pointer-events:none;stroke:var(--focus);stroke-width:2;stroke-dasharray:6 3}
+.viewport>.selection-box{pointer-events:none;position:absolute;border:1px solid var(--focus);background:color-mix(in srgb,var(--focus) 18%,transparent)}
+.tool-body .station-plot{display:block;width:min(100%,320px);aspect-ratio:1;align-self:center;flex:none;background:#102333;cursor:crosshair;border-radius:3px}

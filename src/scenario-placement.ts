@@ -140,21 +140,86 @@ export function moveUnits(doc:Scenario,targets:Map<string,Point>,routes:boolean,
   }
   for(const {ids} of formations(doc))for(const id of ids.slice(1)) {
     if(!targets.has(id)&&!targets.has(ids[0]))continue;
-    const s=find(doc,id),station=s&&get(s,"StationPosition");
-    if(!station)continue;
-    const leader=point(ids[0]),member=point(id),parts=station.split(",");
-    if(!leader||!member)throw Error("Cannot resolve the station for "+id);
-    if(/^rangebearing,/i.test(station)){
-      const {range,bearing}=measure(leader,member);
-      parts.splice(1,2,format(range),format(bearing));
-    } else if(parts.length===3&&parts.every(n=>n.trim()&&Number.isFinite(+n))){
-      // Legacy X/Z stations use the same flat world units as RelativePositionInNM.
-      // Preserve the vertical component, including submergence.
-      const scale=1653.5697936324739;
-      parts[0]=format(wrap(member.lon-leader.lon)*scale);
-      parts[2]=format((member.lat-leader.lat)*scale);
-    }else throw Error("Unsupported station format on "+id+". Review it in source.");
-    changes.push({section:id,key:"StationPosition",value:parts.join(",")});
+    const change=stationChange(doc,id,point(ids[0]),point(id));
+    if(change)changes.push(change);
   }
   return changes;
+}
+
+function stationChange(doc:Scenario,id:string,leader:Point,member:Point):Change|undefined {
+  const station=get(find(doc,id),"StationPosition");
+  if(!station)return;
+  if(!leader||!member)throw Error("Cannot resolve the station for "+id);
+  const parts=station.split(",");
+  if(/^rangebearing,/i.test(station)){
+    const {range,bearing}=measure(leader,member);
+    parts.splice(1,2,format(range),format(bearing));
+  } else if(parts.length===3&&parts.every(n=>n.trim()&&Number.isFinite(+n))){
+    // Legacy X/Z use the same flat units as RelativePositionInNM. Preserve depth.
+    const scale=1653.5697936324739;
+    parts[0]=format(wrap(member.lon-leader.lon)*scale);
+    parts[2]=format((member.lat-leader.lat)*scale);
+  }else throw Error("Unsupported station format on "+id+". Review it in source.");
+  return {section:id,key:"StationPosition",value:parts.join(",")};
+}
+
+export function formationType(id:string){
+  const m=unitPattern.exec(id);
+  if(!m)return;
+  return m[1].toLowerCase()+":"+(/^(vessel|submarine)$/i.test(m[2])?"sea":/^(aircraft|helicopter)$/i.test(m[2])?"air":m[2].toLowerCase());
+}
+
+// Move membership separately from the station drag. Keep the destination leader,
+// preserve custom formation fields and rebuild only the affected side's numbering.
+export function transferMembers(doc:Scenario,ids:string[],target:string,name=""){
+  const side=unitPattern.exec(ids[0])?.[1],mission=find(doc,"Mission");
+  const count=side+"_NumberOfFormations",prefix=side+"_Formation";
+  const groups=formations(doc).filter(g=>g.key.name.toLowerCase().startsWith(prefix.toLowerCase()))
+    .sort((a,b)=>Number(a.key.name.slice(prefix.length))-Number(b.key.name.slice(prefix.length)));
+  if(doc.sections.filter(s=>/^Mission$/i.test(s.name)).length>1)throw Error("Resolve duplicate [Mission] sections before moving units.");
+  if(!side||!mission||ids.some(id=>formationType(id)!==formationType(ids[0])||!find(doc,id))||new Set(ids).size!==ids.length)
+    throw Error("Choose compatible units on one side.");
+  if(groups.length!==Number(get(mission,count)??0)||groups.some((g,i)=>g.key.repeated||g.key.name.toLowerCase()!==(prefix+(i+1)).toLowerCase()))
+    throw Error("Check formation counts and numbering first.");
+  const original=groups.flatMap(g=>g.ids.map(id=>id.toLowerCase()));
+  if(original.length!==new Set(original).size)throw Error("Resolve overlapping memberships first.");
+  const dest=groups.find(g=>g.key.name===target);
+  if(target&&!dest&&target!=="new")throw Error("Select a formation on the same side.");
+  if(dest&&dest.ids.some(id=>formationType(id)!==formationType(ids[0])))throw Error("Choose a compatible formation.");
+  const moved=new Set(ids.map(id=>id.toLowerCase()));
+  const changes:Change[]=[],updates:string[]=[],values:string[]=[],origin=mapCenter(doc);
+  const changed=new Set<string>();
+  const leaders=new Map<string,string>();
+  for(const g of groups){
+    const after=g===dest?[...g.ids,...ids.filter(id=>!g.ids.some(x=>x.toLowerCase()===id.toLowerCase()))]:
+      g.ids.filter(id=>!moved.has(id.toLowerCase()));
+    if(after.length===g.ids.length){values.push(g.key.value);continue;}
+    for(const id of g===dest?after:g.ids)if(moved.has(id.toLowerCase()))changed.add(id);
+    updates.push(g.name+" · "+g.ids.length+" → "+(after.length<2?"dissolve":after.length));
+    if(after.length<2){if(after[0])changed.add(after[0]);continue;}
+    values.push([after.join(","),...g.tail].join("|"));
+    if(after[0]!==g.ids[0])for(const id of after)changed.add(id);
+    for(const id of after.slice(1))leaders.set(id,after[0]);
+  }
+  if(target==="new"){
+    if(ids.length<2||/[|\r\n]/.test(name))throw Error("Choose at least two units and a valid formation name.");
+    const label=name.trim()||prefix+(values.length+1);
+    values.push(ids.join(",")+"|Local|"+label+"|LineAstern|1.5|OverrideSpawnPositions");
+    updates.push(label+" · new formation of "+ids.length);
+    for(const id of ids)changed.add(id);
+    for(const id of ids.slice(1))leaders.set(id,ids[0]);
+  }
+  if(!updates.length)throw Error("No memberships would change.");
+  for(let i=0;i<Math.max(groups.length,values.length);i++){
+    if(values[i]!==groups[i]?.key.value)changes.push({section:mission.name,key:prefix+(i+1),value:values[i]??null});
+  }
+  if(groups.length!==values.length)changes.push({section:mission.name,key:count,value:String(values.length)});
+  const point=(id:string)=>placement(find(doc,id),origin)?.point;
+  for(const id of changed){
+    const s=find(doc,id),leader=leaders.get(id);
+    if(!s||/^true$/i.test(get(s,"LockPosition")))throw Error(id+" is missing or locked.");
+    if(!get(s,"StationPosition"))continue;
+    changes.push(leader?stationChange(doc,id,point(leader),point(id)):{section:id,key:"StationPosition",value:null});
+  }
+  return {changes,updates};
 }
