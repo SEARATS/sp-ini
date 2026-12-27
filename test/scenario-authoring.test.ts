@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,find,get,route,starter} from "../src/scenario";
-import {customStations,deploy,destination,formations,importGroups,moveUnits,spawnBatch,type Fleet} from "../src/scenario-placement";
+import {stationLayout,deploy,destination,formations,importGroups,moveUnits,spawnBatch,type Fleet} from "../src/scenario-placement";
 import {generateTraffic,playable,graphic} from "../src/scenario-drawing";
 import {scenarioBounds} from "../src/scenario-bounds";
 import {deletionPlan} from "../src/scenario-remove";
@@ -10,15 +10,14 @@ import {activation,edges,linkEdit,timeline} from "../src/scenario-logic";
 import {readyTasks,readyChanges} from "../src/scenario-equipment";
 
 const center={lat:12,lon:179.9};
-test("custom stations survive leader toggles and place the same ships with or without a formation",()=>{
-  const fleet:Fleet={name:"Escort",shape:"Custom",units:["leader","port","starboard"].map(type=>({type}))};
-  const [leader,port,starboard]=fleet.units;
-  customStations(fleet.units,new Set(),"LineAbreast",2);
+test("preview saved stations with a different leader and place the same ships grouped or independently",()=>{
+  const fleet:Fleet={name:"Escort",shape:"Loose",units:stationLayout(["leader","port","starboard"].map(type=>({type})),"LineAbreast",2)};
+  const [,port,starboard]=fleet.units;
   port.bearing=270;
-  customStations([port,starboard],new Set([leader]),"LineAbreast",2);
-  assert.equal(port.range,0);
-  assert.equal(starboard.range,6);
-  customStations(fleet.units,new Set(),"LineAbreast",2);
+  const pair=stationLayout([port,starboard],"Loose",2);
+  assert.equal(pair[0].range,0);
+  assert.equal(pair[1].range,6);
+  assert.equal(stationLayout(fleet.units,"LineAstern",2)[1].bearing,180);
   const batch=deploy(fleet,center,0,2,new Map());
   assert.deepEqual(batch[1].point,destination(center,2,270));
   const place=(grouped:boolean)=>parse(editScenario(starter,spawnBatch(parse(starter),"Taskforce1",batch,

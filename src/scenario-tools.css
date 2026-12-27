@@ -35,10 +35,14 @@ main{position:relative}
 .fleet-filters{flex-wrap:wrap;justify-content:flex-start;column-gap:14px;font-size:12px}
 .tool-body .fleet-list{min-height:86px;height:86px;padding:0}
 .fleet-list option{padding:5px 7px}
-.fleet-member>.tool-row>button{flex:none;padding:3px;color:var(--subtle)}
-.fleet-member>.tool-row>button:hover{color:var(--vscode-textLink-foreground,#75beff)}
+.fleet-member summary.tool-row{padding:0;gap:6px;color:inherit;font:inherit}
+.fleet-member summary>.codicon{color:var(--subtle)}
+.fleet-member details[open]>summary>.codicon{transform:rotate(90deg)}
+.fleet-member summary>input{margin:0;flex:none}
+.fleet-member summary>span:last-of-type{flex:1;min-width:0}
+.fleet-member summary>button{flex:none;padding:3px;color:var(--subtle)}
+.fleet-member summary>button:hover{color:var(--vscode-textLink-foreground,#75beff)}
 .fleet-member details>.tool-field{grid-template-columns:5em minmax(0,1fr);align-items:center;column-gap:8px}
-.fleet-member .tool-check{min-width:0}
 .fleet-member select{overflow:hidden;text-overflow:ellipsis}
 .tool-apply{position:sticky;bottom:-14px;z-index:2;background:var(--panel);border-top:1px solid var(--line);padding:10px 0 14px}
 .tool-angle:has(+.tool-field[hidden]){flex:1}
@@ -105,7 +109,8 @@ main{position:relative}
 .logic-node.link-target{outline:2px solid var(--focus);outline-offset:2px}
 .logic-wire{pointer-events:none;stroke:var(--focus);stroke-width:2;stroke-dasharray:6 3}
 .viewport>.selection-box{pointer-events:none;position:absolute;border:1px solid var(--focus);background:color-mix(in srgb,var(--focus) 18%,transparent)}
-.tool-body .station-plot{display:block;width:min(100%,320px);aspect-ratio:1;align-self:center;flex:none;background:#102333;cursor:crosshair;border-radius:3px}
+.tool-body .station-plot{display:block;width:min(100%,320px);aspect-ratio:1;align-self:center;flex:none;background:#102333;border-radius:3px}
+.station-plot.editable{cursor:crosshair}
 .tool-body .transport{position:sticky;top:-14px;margin:-14px -14px 0;padding:14px;border-bottom:1px solid var(--line);background:var(--panel);z-index:2;font-variant-numeric:tabular-nums}
 .transport>.tool-row:first-child strong{font:600 22px var(--vscode-editor-font-family,monospace);letter-spacing:-.5px}
 .transport>.tool-row:first-child span,.playback-readout small{color:var(--subtle)}

@@ -131,7 +131,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         const pt=active.map.project(d.p);
         return !(title.textContent==="Traffic"&&d.label)&&!d.label?.match(/^F?\d+$/)&&!pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
-      if(handle<0&&(title.textContent==="Stations"||title.textContent==="Place group"))handle=active.dots.findIndex(d=>{
+      if(handle<0&&title.textContent==="Stations")handle=active.dots.findIndex(d=>{
         const pt=active.map.project(d.p);return !pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
       if(handle>=0){grab(e,handle);return true;}
