@@ -82,3 +82,32 @@ test("AIS matches civilian role before size, splits reporting gaps, prefers obse
     routes:[{points:track.points,enabled:true,count:1,types:[best.name],fromStart:true,direction:"Forward",spread:0,seed:7}]});
   assert.ok(Math.abs(units.get("r0m0").point.lon+.29)<1e-7);
 });
+
+test("shrinking a fishing region reserves linked ships, reuses the closest hull and keeps the new slots on reload",()=>{
+  const points=[{lat:0,lon:0},{lat:.3,lon:0},{lat:0,lon:.3}];
+  const lane={points,count:5,enabled:true,seed:17,types:["civ_a","civ_b","civ_c"],spread:0};
+  const recipe:Recipe={name:"Trawlers",kind:"Fishing area",side:"Neutral",unitKind:"Vessel",speed:2,altitude:0,routes:[lane]};
+  const placed=editTraffic(mission,{recipe});
+  const before=parse(placed),last=find(before,"NeutralVessel5");
+  const linked=placed+"\n[Trigger1]\nCondition_Type=UnitDetected\nCondition_Units=NeutralVessel5\n"+
+    "Action_Units=NeutralVessel2,NeutralVessel5\nAction_SetEnabledStatus=True\n";
+  lane.count=1;
+  assert.throws(()=>editTraffic(linked,{id:"t1",recipe}),/references/);
+  lane.count=3;
+  const reduced=editTraffic(linked,{id:"t1",recipe}),doc=parse(reduced);
+  // Ships 2 and 5 are required. The surviving free ship is one already at
+  // a requested point, and no reference can silently change its target.
+  const trigger=find(doc,"Trigger1");
+  assert.equal(get(trigger,"Condition_Units"),"NeutralVessel3");
+  assert.ok(get(trigger,"Action_Units").endsWith(",NeutralVessel3"));
+  assert.equal(get(find(doc,"NeutralVessel3"),"Type"),get(last,"Type"));
+  const batch=trafficBatches(doc).get("t1");
+  assert.equal(batch.members.size,3);
+  const targets=trafficUnits(batch.recipe);
+  for(const [key,m] of batch.members)assert.equal(get(find(doc,m.section),"Type"),targets.get(key).type);
+  assert.equal(editTraffic(reduced,{id:"t1",recipe:batch.recipe}),reduced);
+  lane.count=6;
+  const expanded=parse(editTraffic(reduced,{id:"t1",recipe}));
+  assert.equal(trafficBatches(expanded).get("t1").members.size,6);
+  assert.equal(get(find(expanded,"Trigger1"),"Condition_Units"),"NeutralVessel3");
+});

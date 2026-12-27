@@ -57,7 +57,7 @@ export function deletionPlan(text:string,id:string,others:string[]=[]) {
       let value=String(count-skipped);
       if(!counter) {
         const formation=/_Formation\d+$/i.test(k.name);
-        const refs=formation||/^(?:Action_(?:Target)?Units|Condition_.+_Units|AttachedUnits|AttachedAirbases|AllowedTargetForMissiles)$/i.test(k.name);
+        const refs=formation||/^(?:Action_(?:Target)?Units|Condition_(?:.+_)?Units|AttachedUnits|AttachedAirbases|AllowedTargetForMissiles)$/i.test(k.name);
         const single=/^(HomeBase|RecoveryPoint|SpawnFrom|DespawnAt|PositionRelativeTo|ParentUnit|TargetUnit)$/i.test(k.name);
         if(!refs&&!single){blocked.push(loc);continue;}
         const [head,...metadata]=formation?k.value.split("|"):[k.value];
