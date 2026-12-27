@@ -1,4 +1,4 @@
-import {type Tool,row,el,pick,applyButton,input,numeric,number,action,multiPoint,toggle} from "./scenario-toolkit";
+import {type Tool,row,el,pick,applyButton,input,angleInput,numeric,number,action,multiPoint,toggle} from "./scenario-toolkit";
 import {trafficBatches,trafficUnits,editTraffic,type Recipe,type Lane} from "./scenario-traffic";
 import {aisPicker} from "./scenario-ais-view";
 import {civilianRole} from "./scenario-hulls";
@@ -90,7 +90,9 @@ export function trafficTool(t:Tool){
   const wander=toggle(t.body,"Loop between area points",true);
   const spawnBox=el("div",t.body,"","tool-stack"),upper=row(spawnBox),bearings=row(spawnBox);
   const topHeight=numeric(upper,"Max height ft",0,-35000,70000),topSpeed=numeric(upper,"Max telegraph",2,-1,5);
-  const course=numeric(bearings,"From °",0,0,360),endCourse=numeric(bearings,"To °",360,0,360),chance=numeric(bearings,"Chance %",100,0,100);
+  const chance=numeric(upper,"Chance %",100,0,100);
+  const {field:course,set:setCourse}=angleInput(bearings,"From °",0);
+  const {field:endCourse,set:setEndCourse}=angleInput(bearings,"To °",360,1,{upperBound:true});
   const movement=pick(spawnBox,"Movement",["Wander","Random turns","Hold course"]);
   const repeats=toggle(spawnBox,"Allow repeated types",true),randomVariant=toggle(spawnBox,"Random variant or squadron");
   const fuel=toggle(spawnBox,"Unlimited fuel");
@@ -102,7 +104,7 @@ export function trafficTool(t:Tool){
     alt.parentElement.firstChild.textContent=spawnBox.hidden?"Height ft":"Min height ft";
     speed.parentElement.firstChild.textContent=spawnBox.hidden?"Telegraph":"Min telegraph";
     topHeight.value=alt.value;topSpeed.value=speed.value;
-    movement.selectedIndex=0;course.value="0";endCourse.value="360";chance.value="100";repeats.checked=true;
+    movement.selectedIndex=0;setCourse(0);setEndCourse(360);chance.value="100";repeats.checked=true;
     fuel.checked=randomVariant.checked=false;
   }
   const fleet=el("details",t.body),summary=el("summary",fleet);
@@ -496,7 +498,7 @@ export function trafficTool(t:Tool){
     spawnSettings();
     if(r.spawn){
       const p=r.spawn;
-      course.value=String(p.course);endCourse.value=String(p.endCourse);chance.value=String(p.chance);
+      setCourse(p.course);setEndCourse(p.endCourse);chance.value=String(p.chance);
       topSpeed.value=String(p.topSpeed);topHeight.value=String(p.topHeight);movement.value=p.movement;
       repeats.checked=p.repeats;randomVariant.checked=p.randomVariant;fuel.checked=p.fuel;
     }
@@ -530,7 +532,7 @@ export function boundsTool(t:Tool) {
   const original=scenarioBounds(t.doc);
   const length=(+get(env,"LambertParallel2")-45)*180;
   const fields=row(t.body),edge=numeric(fields,"Edge NM",length>=1&&length<=5000?+length.toFixed(3):original?Math.round(original.limit/926):100,1,5000,.001);
-  const angle=numeric(fields,"Rotation °",+measure(center,pole).bearing.toFixed(3)||0,0,360,.001);
+  const {field:angle,set:setAngle}=angleInput(fields,"Rotation °",+measure(center,pole).bearing.toFixed(3)||0,.001);
   const margin=numeric(t.body,"Margin NM",Number(get(env,"LambertMarginNm")??1),0,500,.001);
   const readout=el("p",t.body);
   const units=t.doc.sections.filter(s=>unitPattern.test(s.name)).map(s=>placement(s,mapCenter(t.doc))?.point).filter(Boolean);
@@ -558,11 +560,11 @@ export function boundsTool(t:Tool) {
       // diagonals can differ in length and bearing on a large Lambert map.
       const from=measure(center,t.dots[i].p),to=measure(center,p);
       edge.value=String(Math.min(5000,Math.max(1,Math.round(+edge.value*to.range/from.range*10)/10)));
-      if(!lockRotation&&to.range)angle.value=heading(+angle.value+to.bearing-from.bearing).toFixed(1);
+      if(!lockRotation&&to.range)setAngle(+heading(+angle.value+to.bearing-from.bearing).toFixed(1));
     }
     preview();
   };
-  edge.onchange=angle.onchange=margin.onchange=()=>t.guard(preview);
+  edge.onchange=angle.oninput=margin.onchange=()=>t.guard(preview);
   action(t.body,"Fit units",()=>t.guard(()=>{
     const result=fitPlayArea(units,+angle.value);center=result.center;edge.value=String(result.edge);
     preview();if(t.lines[0])t.map.fit(t.lines[0].points);t.draw();

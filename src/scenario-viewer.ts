@@ -1448,8 +1448,7 @@ function inspect(keep=false) {
       return;
     }
     const label=el("div",parent,"","property");
-    const direction=directionKey.test(k.name);
-    if(direction)label.addEventListener("lostpointercapture",showPending);
+    let direction=false;
     if(unit&&/^(variantreference|squadronreference|loadoutvariant|homebase|recoverypoint)$/i.test(k.name)) {
       dependent.get(k.name)?.replaceWith(label);
       dependent.set(k.name,label);
@@ -1513,7 +1512,11 @@ function inspect(keep=false) {
         el("code",body,value);
         el("small",body,"Custom syntax. Edit in Text mode.","check-warning");
       }
-    } else propertyControl(label,row,data,context,k.name,value,locked,update,commit);
+    } else {
+      propertyControl(label,row,data,context,k.name,value,locked,update,commit);
+      direction=!!label.querySelector(".direction-dial");
+      if(direction)label.addEventListener("lostpointercapture",showPending);
+    }
     if(check&&isType)renderVariableCheck(label);
     function renderVariableCheck(label:HTMLElement) {
       const prefix=part.prefix,wrap=el("div",label,"","variable-checks");
