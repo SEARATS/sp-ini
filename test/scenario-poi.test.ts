@@ -7,7 +7,9 @@ import {pathToFileURL} from "node:url";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {ScenarioMaps} from "../src/scenario-maps";
-import {backgroundSettings,editPois,isPoiFile,pointOfInterest} from "../src/scenario-poi";
+import {backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest} from "../src/scenario-poi";
+import {editScenario} from "../src/scenario";
+import {groupedTree} from "../src/grouped-tree";
 
 test("map selection isolates replacements, extends vanilla and respects scenario background counts",async t=>{
   const base=await mkdtemp(join(tmpdir(),"sp-map-"));
@@ -35,6 +37,16 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   const data=await maps.map(extension);
   assert.equal(data.terrain,uri(earth));
   assert.deepEqual(data.layers.flatMap(l=>l.points.map(p=>p.title)),["Airport name","More","Updated"]);
+  const mission=uri(join(mod,"missions","test.ini"));
+  const empty=await maps.map(mission,undefined,undefined,[]);
+  assert.ok(!empty.layers.some(l=>l.enabled));
+  const layer=empty.layers.find(l=>l.uri===extension);
+  const source="[Mission]\n";
+  const text=editScenario(source,backgroundChanges(parse(source),layer,true));
+  assert.match(text,/LoadBackgroundData=True/);
+  assert.match(text,/BackgroundAirportFile1_Path=\\campaigns\\airports.ini/);
+  const reload=await maps.map(mission,undefined,undefined,backgroundSettings(text));
+  assert.deepEqual(reload.layers.filter(l=>l.enabled).map(l=>l.file),["campaigns/airports.ini","campaigns/new.ini"]);
   const buffers=new Map([[extension,"#!extend campaigns/airports.ini\n[More]\nLocation=33,40"]]);
   const changed=await maps.map(extension,undefined,undefined,backgroundSettings("[BackgroundData]\nNumberOfBackgroundAirportFiles=0\nNumberOfBackgroundPortFiles=0"),buffers);
   assert.equal(changed.layers.find(l=>l.uri===extension).points[0].lat,33);
@@ -48,6 +60,33 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   assert.equal((await maps.map(extension,uri(custom))).source,uri(custom));
   assert.equal((await maps.map(uri(join(base,"copy.ini")),undefined,undefined,backgroundSettings(
     "[BackgroundData]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini"))).source,uri(custom));
+});
+
+test("layer edits keep numbered settings together and disabling loading preserves the selection",()=>{
+  const files=["a","b","c"].map(name=>({file:name+".ini",target:name+".ini",kind:"Port" as const}));
+  let text="[Mission]\r\n[Environment]\r\nLoadBackgroundData=False\r\n[BackgroundData]\r\nNumberOfBackgroundPortFiles=2\r\n"+
+    "BackgroundPortFile1_Path=\\A.ini\r\nBackgroundPortFile1_DefaultGroupFile=first\r\n"+
+    "BackgroundPortFile2_Path=\\b.ini ; keep\r\nBackgroundPortFile2_DefaultGroupFile=second\r\nOther=7\r\n";
+  const toggle=(index:number,on:boolean)=>text=editScenario(text,backgroundChanges(parse(text),files[index],on));
+  toggle(2,true);
+  assert.match(text,/NumberOfBackgroundPortFiles=3/);
+  assert.match(text,/LoadBackgroundData=True/);
+  assert.equal(editScenario(text,[loadBackground(false)]),text.replace("=True","=False"));
+  toggle(0,false);
+  assert.match(text,/BackgroundPortFile1_Path=\\b.ini ; keep\r\nBackgroundPortFile1_DefaultGroupFile=second/);
+  assert.match(text,/BackgroundPortFile2_Path=\\c.ini/);
+  toggle(2,false);
+  toggle(1,false);
+  assert.match(text,/LoadBackgroundData=False/);
+  assert.match(text,/NumberOfBackgroundPortFiles=0\r\nOther=7\r\n/);
+  assert.doesNotMatch(text,/BackgroundPortFile\d/);
+});
+
+test("layer prefixes branch only when shared and preserve the full file identity",()=>{
+  const rows=["us_cities_atlantic","us_cities_gulf","us_ports_atlantic","asia_ports"].map(name=>({name}));
+  const tree=groupedTree(rows);
+  assert.deepEqual(tree.map(n=>"path" in n?n.label:n.display),["us","cities","atlantic","gulf","ports_atlantic","asia_ports"]);
+  assert.deepEqual(tree.flatMap(n=>"item" in n?[n.item]:[]),rows);
 });
 
 test("POI edits preserve extension directives, line endings and unrelated fields",()=>{

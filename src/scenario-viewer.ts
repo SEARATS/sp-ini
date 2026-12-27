@@ -188,7 +188,9 @@ routeLabel.title="Show orders from all triggers in amber. The selected trigger a
 const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
 let layer:{filename:string;kind:PoiKind},terrain:string;
-const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw);
+const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw,plan=>{
+  try {send(plan());} catch(e) {notice.textContent=e.message;}
+});
 const mapButton=button(bar,"Map layers",()=>{
   overlays.panel.hidden=!overlays.panel.hidden;
   mapButton.setAttribute("aria-expanded",String(!overlays.panel.hidden));
@@ -197,6 +199,7 @@ canvas.addEventListener("pointerdown",()=>{overlays.panel.hidden=true;mapButton.
 const showPoi=el("label",bar),poiToggle=el("input",showPoi);
 poiToggle.type="checkbox";poiToggle.checked=saved?.layers[5]??true;
 showPoi.append("POIs");poiToggle.onchange=draw;
+showPoi.title="Show or hide map overlays in the editor. Use Map layers to change mission files.";
 function openPoint(m:Mark) {
   api.postMessage({type:"openLayer",uri:m.layer,name:m.poi.name});
 }
@@ -1619,7 +1622,7 @@ window.addEventListener("message",({data})=>{
     }
     const previous=overlays.own?.uri;
     overlays.receive(value,data.current);
-    overlays.update(bounds,layer&&doc.sections);
+    overlays.update(bounds,doc,!!layer,locked);
     if(layer&&locked&&previous!==overlays.own?.uri&&!hasDraft())inspect(true);
     if(!addPoint)mode();
     draw();return;
@@ -1729,7 +1732,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
   locked=data.locked||(layer?!editableLayer(doc):!!doc.modifiers.length||!mission);
-  overlays.update(bounds,layer&&doc.sections);
+  overlays.update(bounds,doc,!!layer,locked);
   title.textContent=layer?.filename||get(find(doc,"Language_en"),"Name")||"Scenario";
   notice.textContent=data.error||(layer?editableLayer(doc)?"":"Edit this layer's directives in source.":!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
   const {changes,skipped,reasons:causes}=conversions(doc);
