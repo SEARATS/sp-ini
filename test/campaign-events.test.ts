@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import {Catalog,uriKey} from "../src/catalog";
 import {graphData} from "../src/campaign-graph";
 import {campaignEventFiles} from "../src/scenario-index";
+import {parentPage} from "../src/story-parent";
 import {eventPreviews} from "../src/campaign-events";
 import {parse} from "../src/ini";
 import {variableChanges,variableLinks,variableReport,variableUses} from "../src/campaign-variables";
@@ -19,6 +20,34 @@ function fixture() {
   }
   return index;
 }
+
+test("a story template keeps the installed page and its declared cross-campaign art, even with a local override",async()=>{
+  const choice={id:"slides",source:"campaigns/south-atlantic-1982-argentina/art/AR00_intro_en.xml"};
+  const folder="campaigns/south-atlantic-1982-uk/art",index=fixture();
+  const asset=(rel:string)=>["Workspace","Vanilla"].map(source=>({
+    name:rel,line:0,start:0,file:{source,rel,uri:"file:///"+source+"/"+rel}
+  }));
+  const own=choice.source.split("/art/")[0];
+  index.assets.set(choice.source.toLowerCase(),asset(choice.source));
+  index.paths.set(own+"/campaign.ini",asset(own+"/campaign.ini"));
+  for(const base of [own+"/art",folder])index.assets.set(base+"/photo.jpg",asset(base+"/photo.jpg"));
+  const read=async (path:string)=>{
+    assert.match(path,/^file:\/\/\/Vanilla\//);
+    return path.endsWith(".ini")?"[Mission1]\nName_en=Opening\nFilePath_en="+choice.source+"\nAssetsPath_en="+folder:
+      '<?xml version="1.0"?><Viewbox><Grid Width="1560"><Image Source="{Binding Assets[Photo]}"/><Button Command="{Binding OpenFileCommand}" CommandParameter="another.xml"/></Grid></Viewbox>';
+  };
+  const {library}=campaignEventFiles(index,uri,[]);
+  const page=await parentPage(choice,library,read);
+  assert.equal(page.name,"Opening");
+  assert.equal(page.dir,folder);
+  assert.deepEqual(page.images,[["photo","file:///Vanilla/"+folder+"/photo.jpg"]]);
+  assert.ok(page.xml.startsWith('<?xml version="1.0"?><!-- SP.ini'));
+  assert.ok(page.xml.includes('<Grid Width="1560"><Image Source="{Binding Assets[Photo]}"/>'));
+  assert.doesNotMatch(page.xml,/Command|another.xml/);
+  assert.equal(await parentPage(choice,{...library,images:{}},read),undefined);
+  assert.equal(await parentPage(choice,{...library,pages:[]},()=>assert.fail()),undefined);
+  await assert.rejects(parentPage({...choice,source:"../unsafe.xml"},library,read),/matching vanilla/);
+});
 
 test("story previews match the page locale, resolve overrides, and share XML without mixing art folders",async()=>{
   const {entries}=graphData(parse(String.raw`[Campaign]

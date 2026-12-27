@@ -26,6 +26,8 @@ export function entryDialog(post:(message:unknown)=>void) {
       <label>Mission intro<textarea id="intro" rows="5"></textarea><small id="intro-key"></small></label>
       <label hidden>Template<select id="template"><option value="">Link an existing or planned page</option></select></label>
       <label hidden id="reference-field">Vanilla reference<select id="reference"></select></label>
+      <label hidden class="check"><input id="parent-page" type="checkbox" checked>Use original layout and artwork</label>
+      <small id="parent-note" hidden></small>
       <label hidden>Image name (optional)<input id="image" placeholder="e.g. harbour" autocomplete="off" spellcheck="false">
         <small>Use a file in the page folder, without its extension. A local image replaces the stock artwork.</small></label>
       <div id="path">
@@ -72,7 +74,7 @@ export function entryDialog(post:(message:unknown)=>void) {
   const submit=get<HTMLButtonElement>("[type=submit]"),warning=get("[role=alert]");
   const intro=get<HTMLTextAreaElement>("#intro");
   const note=get<HTMLTextAreaElement>("#note"),special=get<HTMLTextAreaElement>("#special"),description=get<HTMLTextAreaElement>("#description");
-  const picker=storyPicker(dialog);
+  const picker=storyPicker(dialog,post);
   const details=get<HTMLFieldSetElement>(".entry-fields"),options=get(".mission-options");
   const rules=get<HTMLFieldSetElement>(".mission-options .fields");
   const settings=configFields(dialog,rules,get<HTMLInputElement>(".mission-options input[type=search]"));
@@ -160,6 +162,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     e.preventDefault();
     if(submit.disabled||submit.hidden)return;
     try {
+      if(picker.loading())throw Error("Wait for the template preview to load.");
       if(mode.active)read(mode.raw.value);
       const action:NewEntry|UpdateEntry=current?update():{kind:"append",language,type:type.value as NewEntry["type"],...values()};
       if(source!==undefined) {
@@ -246,6 +249,7 @@ export function entryDialog(post:(message:unknown)=>void) {
     },
     receive(msg) {
       if (!dialog.open) return;
+      if (msg.type==="storyParent") return picker.receive(msg);
       if (msg.type==="picked") {
         if (msg.request!==request) return;
         warning.textContent=msg.error;

@@ -13,6 +13,7 @@ export type CampaignResponse={
   variableFiles?:VariableFile[];
   fleet?:Fleet;
   pageUris?:[string,string][];
+  library?:import("./story-parent").StoryLibrary;
   stationery?:[string,string][];
   events:{id:number;page?:string;tile?:string;folders:string[]}[];
   images:Record<string,[string,string][]>;

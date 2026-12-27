@@ -12,6 +12,7 @@ import type {UnitInfo} from "./scenario-details";
 import {selectUnit,unitEdits,rosterEdit,persistenceTargets,persistenceEdits,type Fleet,type UnitAction} from "./campaign-units";
 import {variableUses,variableLinks,variableReport,pageVariables,variableChanges,type VariableAction,type VariableScan,type VariableFile} from "./campaign-variables";
 import {newStoryPath} from "./story-path";
+import {parentPage,type ParentPage,type StoryLibrary} from "./story-parent";
 import {storyArt} from "./event-templates";
 import {storyPage} from "./story-page";
 import {campaignLanguage} from "./campaign-fields";
@@ -156,6 +157,8 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
         return {index,line,file:basename(vscode.Uri.parse(uri).path),label};
       }
       let imageRoots="",artRevision=0;
+      let library:StoryLibrary={pages:[],images:{}};
+      let parent:ParentPage & {request:number},parentRequest:number;
       let stationery=new Map<string,string>();
       let request:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
       function linked(doc:vscode.TextDocument) {
@@ -193,6 +196,8 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
             const pages=await eventPreviews(result,read,url,cancelled);
             if(cancelled())return;
             stationery=new Map(result.stationery?.map(([path,uri])=>[path,url(uri)]));
+            library=result.library??{pages:[],images:{}};
+            for(const entries of Object.values(library.images))if(entries.length)url(entries[0][1]);
             const key=[...roots.keys()].sort().join("\n");
             if(imageRoots!==key) {
               web.options={enableScripts:true,localResourceRoots:[dist,...roots.values()]};
@@ -252,6 +257,16 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       const messages=web.onDidReceiveMessage(async msg=>{
         if (msg.type==="ready") return update("",undefined,context.globalState.get<string[]>(preference));
         if (msg.type==="details" && Array.isArray(msg.keys)) return context.globalState.update(preference,msg.keys);
+        if(msg.type==="storyParent") {
+          const {request,choice}=msg;
+          parentRequest=request;
+          let page:ParentPage;
+          try {page=await parentPage(choice,library,readPage);} catch { /* Unavailable or unsupported source. */ }
+          if(disposed||parentRequest!==request)return;
+          parent=page&&{...page,request};
+          const images=page?.images.map(([key,uri])=>[key,web.asWebviewUri(vscode.Uri.parse(uri)).with({query:"v="+artRevision}).toString()]);
+          return web.postMessage({type:"storyParent",request,xml:page?.xml,dir:page?.dir,name:page?.name,description:page?.description,images});
+        }
         if(msg.type==="oobCatalog") {
           try {
             const {units}=await catalog();
@@ -374,13 +389,16 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           current();
           const edit=new vscode.WorkspaceEdit();
           const eol=document.eol===vscode.EndOfLine.CRLF ? "\r\n" : "\n";
-          const art=msg.template&&storyArt(msg.template);
+          const original=msg.template?.parent!=null?parent:undefined;
+          if(msg.template?.parent!=null&&(!original||original.request!==msg.template.parent||original.source!==msg.template.source))
+            throw Error("The template changed. Select the vanilla page again.");
+          const art=!original&&msg.template&&storyArt(msg.template);
           if(art&&art.paths.some(path=>!stationery.has(path)))throw Error("The selected stationery is no longer indexed. Review the preview and retry.");
-          const changes=graphEdit(doc,action,eol,base,art?.dir);
+          const changes=graphEdit(doc,action,eol,base,original?.dir??art?.dir);
           if (msg.template) {
             if (action.kind!=="append" || action.type!=="FreeEvent" || uri.scheme!=="file")
               throw Error("Templates are available for new local story pages.");
-            const xml=storyPage(msg.template,action.name,action.description).replaceAll("\n",eol);
+            const xml=(original?.xml??storyPage(msg.template,action.name,action.description)).replaceAll("\n",eol);
             const path=await newStoryPath(dir.fsPath,base,action.file);
             created=vscode.Uri.file(path);
             if (vscode.workspace.textDocuments.some(d=>d.uri.toString()===created.toString()))
