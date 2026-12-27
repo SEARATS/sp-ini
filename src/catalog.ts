@@ -118,6 +118,7 @@ class Catalog {
   paths = new Map();
   assets = new Map();
   filesByUri = new Map();
+  readonly mapFiles:{uri:string;rel:string;source:string;full:string}[]=[];
   references = new Map();
   cardDictionaries = new Map<string, Map<string, Map<string,string>>>();
   counts = new Map();
@@ -173,6 +174,10 @@ class Catalog {
     addPath(file.rel);
     this.filesByUri.set(uriKey(file.uri), file);
     const target = doc.modifiers.find(m => ["extend", "prepend"].includes(m.name));
+    if(/^(_info|config)\.ini$/i.test(file.rel)||/^config\.ini$/i.test(target?.args)||
+      (/^campaigns\/[^/]+\.ini$/i.test(file.rel)||/^[/\\]?campaigns[/\\]/i.test(target?.args))&&
+        (doc.entries.some(k=>/^Location$/i.test(k.name))||/(?:cities|ports|airports|installations|scenery)\.ini$/i.test(target?.args??file.rel)))
+      this.mapFiles.push(file);
     const targets = target ? target.args.split(",").map(s => normalize(s.trim())) : [normalize(file.rel)];
     this.loadouts.add(this.rank(file.source),normalize(file.rel),targets,doc);
     for (const rel of targets) {

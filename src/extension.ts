@@ -31,6 +31,7 @@ import { registerObjPreview } from "./obj-preview";
 import {registerUnitCard} from "./unit-card-editor";
 import {registerKitbashBrowser} from "./kitbash-editor";
 import {isLooseUnitIni} from "./unit-ini-language";
+import {isPoiFile} from "./scenario-poi";
 import {isScenarioPreview} from "./visual-preview";
 let client;
 let gameSettings:Awaited<ReturnType<typeof gameSettingsController>>;
@@ -46,7 +47,7 @@ function registerModIniLanguage() {
     if (Object.keys(associations).some(pattern => vscode.languages.match({ pattern: pattern.includes("/") ? pattern : "**/" + pattern }, doc))) return;
     // Generic INI treats apostrophes in trigger text as multiline string delimiters.
     const text=doc.getText();
-    if (isLooseUnitIni(doc.uri.path,text) || isScenarioPreview(doc.uri.path,text)) {
+    if (isLooseUnitIni(doc.uri.path,text) || isScenarioPreview(doc.uri.path,text) || isPoiFile(doc.uri.path,text)) {
       await vscode.languages.setTextDocumentLanguage(doc,"seapower-ini");
       return;
     }

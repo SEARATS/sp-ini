@@ -91,9 +91,9 @@ export function withSectionEdits(source:string,drafts:ReadonlyMap<string,string>
   return source.endsWith("\n")?next:next.replace(/\n$/,"");
 }
 
-export function replaceSection(text:string,name:string,source:string) {
+export function replaceSection(text:string,name:string,source:string,layer=false) {
   const doc=parse(text),matches=doc.sections.filter(s=>s.name.toLowerCase()===name.toLowerCase());
-  if(doc.modifiers.length||matches.length!==1||!doc.sections.some(s=>/^Mission$/i.test(s.name)))
+  if(matches.length!==1||!layer&&(doc.modifiers.length||!doc.sections.some(s=>/^Mission$/i.test(s.name))))
     throw Error("Cannot edit this section safely. Open the scenario in source.");
   const s=matches[0];
   readSection(s.name,source,sectionSource(doc,s));

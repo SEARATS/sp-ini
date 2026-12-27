@@ -271,3 +271,19 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 @keyframes unit-spin{to{transform:rotate(360deg)}}
 @media(prefers-reduced-motion:reduce){.unit-status.loading:before{animation:none}}
 @media(max-height:500px){.sp-detail .unit-visual{height:62px}}
+
+.map-layers{
+  position:absolute;right:8px;top:8px;max-height:calc(100% - 16px);overflow:auto;
+  width:min(340px,calc(100% - 16px));background:var(--vscode-editorWidget-background,var(--panel));
+  border:1px solid var(--line);box-shadow:0 3px 12px var(--vscode-widget-shadow,#0005);padding:10px;
+}
+.map-layers select,.poi-location input{margin-top:4px}
+.map-layers .row{min-height:28px;gap:2px}
+.map-layers .row label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
+.map-layers .row input{margin:0 7px 0 0}
+.map-layers .row small{padding:0 4px;font-variant-numeric:tabular-nums}
+.map-layers .row button{padding:4px}
+.poi-location label{min-width:0;flex:1}
+.poi-property{display:flex;align-items:center;justify-content:space-between;margin:9px 0 4px}
+.poi-property button{color:var(--vscode-textLink-foreground,#50afff)}
+.poi-new{display:grid;gap:10px}

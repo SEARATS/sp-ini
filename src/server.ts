@@ -1,4 +1,4 @@
-import {TerrainReader} from "./scenario-dem";
+import {ScenarioMaps} from "./scenario-maps";
 import {campaignProblems} from "./campaign-problems";
 import {campaignUnits} from "./campaign-units";
 import {variableUses,type VariableFile} from "./campaign-variables";
@@ -151,10 +151,15 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],page
     new Map(variableFiles.map(f=>[f.file,loaded.get(f.uri)])),variableFiles,unitInfo(index)):undefined;
   return {missions,variableFiles,problems,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
 });
-let terrain:TerrainReader;
+let maps:ScenarioMaps;
+connection.onRequest("seapower/scenarioMap",async ({uri,source,terrain,background,buffers})=>{
+  await building;
+  return maps?.map(uri,source,terrain,background,new Map(buffers));
+});
 connection.onRequest("seapower/scenarioTerrain",async grid=>{
   await building;
-  return terrain?.patch(grid).catch(()=>undefined);
+  const reader=await maps?.reader(grid.terrain);
+  return (grid.step?reader?.detail(grid):reader?.patch(grid))?.catch(()=>undefined);
 });
 // These small NTDS masks are optional. Their archive lookup must not block unit names.
 connection.onRequest("seapower/scenarioIcons",async()=>{
@@ -283,7 +288,7 @@ function refresh(paths?:string[]) {
       if (changes.pending) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
-      terrain=vanilla&&new TerrainReader(path.join(vanilla.dir,"terrain","data"));
+      maps=new ScenarioMaps(content,nextIndexes.full.mapFiles,file=>materials.readIni(file));
       catalogCache.scheduleSave();
       indexes=nextIndexes;
       void recheckScanned(scanRevision).catch(error=>connection.console.warn(String(error)));

@@ -3,6 +3,7 @@ import {previewQueries,registerPreviewMcp} from "./preview-mcp-host";
 import type {LivePreview} from "./preview-mcp";
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
+import {isPoiFile} from "./scenario-poi";
 import {showScenarioEditor} from "./scenario-editor";
 import {isScenarioPreview,isMaterialPreview} from "./visual-preview";
 import {screenshotViews,shotUnits,unitCameras,type ShotView} from "./screenshot-views";
@@ -494,7 +495,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
   // Both editors follow the same document, asset watches and streamed scene updates.
   const entityProvider=(fitPage:boolean)=>vscode.window.registerCustomEditorProvider(fitPage ? fitPageType : entityType, {
     resolveCustomTextEditor(document,panel) {
-      if (!fitPage && isScenarioPreview(document.uri.path,document.getText())) {
+      if (!fitPage && (isScenarioPreview(document.uri.path,document.getText())||isPoiFile(document.uri.path,document.getText()))) {
         return showScenarioEditor(document,panel,context,onIndexChanged,entityRequest,serverRequest);
       }
       if (!fitPage && isMaterialPreview(document.uri.path,document.getText())) {

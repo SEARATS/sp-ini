@@ -144,6 +144,7 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.openPois","title":"Open Points of Interest…","category":"Sea Power INI"},
       {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI"},
       {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI"},
       {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},

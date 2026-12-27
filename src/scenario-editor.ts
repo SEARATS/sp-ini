@@ -5,18 +5,20 @@ import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
 import {campaignReadOnly} from "./campaign-editor";
 import {parse} from "./ini";
+import {backgroundSettings,editPois,fileKind,isPoiFile,type ScenarioMap,type Poi} from "./scenario-poi";
 import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
 import {replaceSection} from "./scenario-text";
-import {conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
+import {geo,conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
 
 const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
-async function apply(doc:vscode.TextDocument,version:number,changes:Change[]|{section:string;source:string},remove?:string) {
-  if(await campaignReadOnly(doc)) throw Error("This scenario is read-only. Make a local copy to edit it.");
-  if(doc.version!==version || doc.isClosed) throw Error("Scenario changed. Review the latest version and retry.");
-  const text=doc.getText(),next=remove?removeUnit(text,remove):
+async function apply(doc:vscode.TextDocument,version:number,changes:Change[]|{section:string;source:string},
+    {remove,rename,layer=false}:{remove?:string;rename?:string;layer?:boolean}={}) {
+  if(await campaignReadOnly(doc)) throw Error("This file is read-only. Make a local copy to edit it.");
+  if(doc.version!==version || doc.isClosed) throw Error("Document changed. Review the latest version and retry.");
+  const text=doc.getText(),next=layer?editPois(text,changes,remove,rename):remove?removeUnit(text,remove):
     Array.isArray(changes)?editScenario(text,changes):replaceSection(text,changes.section,changes.source);
   if(next===text) return;
   const edit=new vscode.WorkspaceEdit();
@@ -96,10 +98,32 @@ function scenarioImages(doc:vscode.TextDocument,web:vscode.Webview,request:Scene
   }
   return {load,cancel,dispose(){for(const id of tasks.keys())cancel(id);}};
 }
+const openLayers=new Map<string,(name:string)=>void>(),initialPoints=new Map<string,string>();
+async function createLayer(target:string,point?:Poi) {
+  if(!/^campaigns\/[^/\\:\r\n,]+\.ini$/i.test(target))throw Error("Choose a campaigns INI to extend.");
+  const initial=point?editPois("",[{section:point.name,key:"Location",value:geo(point)}]):"";
+  const filename=target.slice(10,-4)+"_extend.ini";
+  const root=vscode.workspace.workspaceFolders?.[0]?.uri;
+  const uri=await vscode.window.showSaveDialog({title:"Extend "+target+" in a local mod",filters:{"Points of interest":["ini"]},
+    defaultUri:root&&vscode.Uri.joinPath(root,"campaigns",filename)});
+  if(!uri)return;
+  const edit=new vscode.WorkspaceEdit();
+  edit.createFile(uri,{contents:Buffer.from("#!extend "+target+"\n\n# Points of interest\n"+initial),overwrite:false,ignoreIfExists:false});
+  if(!await vscode.workspace.applyEdit(edit))throw Error("Choose a new filename in your local mod.");
+  await vscode.commands.executeCommand("vscode.openWith",uri,"seapower-ini.entity");
+}
+
 export function registerScenarioActions() {
   const open=(uri?:vscode.Uri)=>vscode.commands.executeCommand("vscode.openWith",uri??vscode.window.activeTextEditor?.document.uri,"seapower-ini.entity");
   return vscode.Disposable.from(
     vscode.commands.registerCommand("seapower-ini.openScenario",open),
+    vscode.commands.registerCommand("seapower-ini.openPois",async()=>{
+      const [uri]=await vscode.window.showOpenDialog({title:"Open a POI layer",filters:{"Points of interest":["ini"]},canSelectMany:false})??[];
+      if(!uri)return;
+      const doc=await vscode.workspace.openTextDocument(uri);
+      if(!isPoiFile(uri.path,doc.getText()))return vscode.window.showErrorMessage("Select a POI INI with Location entries.");
+      await open(uri);
+    }),
     vscode.commands.registerCommand("seapower-ini.newScenario",async()=>{
       const uri=await vscode.window.showSaveDialog({title:"New Sea Power scenario",filters:{"Scenario":["ini"]}});
       if(!uri) return;
@@ -141,19 +165,64 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   const web=panel.webview;
   const pictures=scenarioImages(doc,web,request);
   web.options={enableScripts:true,localResourceRoots:[dist]};
+
+  const layer=isPoiFile(doc.uri.path,doc.getText());
+  let background=backgroundSettings(doc.getText());
+  let preferred:string,active:ScenarioMap,mapGeneration=0,delay:ReturnType<typeof setTimeout>;
+  const uriKey=(uri:string)=>{
+    const key=vscode.Uri.parse(uri).toString();
+    return process.platform==="win32"?key.toLowerCase():key;
+  };
+  const linked=(uri:string)=>active?.layers.find(l=>uriKey(l.uri)===uriKey(uri));
+  const loadMap=async()=>{
+    clearTimeout(delay);
+    const id=++mapGeneration;
+    try {
+      // Custom editors can open an INI before the language client has synced it.
+      const buffers=vscode.workspace.textDocuments.filter(d=>d.isDirty&&d!==doc&&linked(d.uri.toString()))
+        .map(d=>[linked(d.uri.toString()).uri,d.getText()]);
+      const data=await server<ScenarioMap>("seapower/scenarioMap",{
+        uri:doc.uri.toString(),source:preferred,terrain:active?.terrain,background,buffers
+      });
+      if(!data||id!==mapGeneration)return;
+      active=data;
+      await web.postMessage({type:"map",data,current:linked(doc.uri.toString())?.uri});
+    } catch(e) {
+      if(id===mapGeneration)void web.postMessage({type:"mapError",error:e.message});
+    }
+  };
+  const scheduleMap=()=>{
+    clearTimeout(delay);
+    delay=setTimeout(loadMap,200);
+  };
+  const close=vscode.workspace.onDidCloseTextDocument(d=>{
+    if(d!==doc&&linked(d.uri.toString()))scheduleMap();
+  });
+  const focusLayer=(name:string)=>void web.postMessage({type:"poiFocus",name});
   const refresh=async(error="",focus?:string,applied=false)=>{
     const locked=await campaignReadOnly(doc);
-    await web.postMessage({text:doc.getText(),version:doc.version,locked,error,focus,applied,inCampaign:/\/campaigns\/[^/]+\//i.test(doc.uri.path)});
+    const filename=doc.uri.path.split("/").at(-1);
+    const text=doc.getText();
+    const target=layer&&parse(text).modifiers[0]?.args;
+    if(!layer) {
+      const next=backgroundSettings(text);
+      if(JSON.stringify(next)!==JSON.stringify(background)) {background=next;scheduleMap();}
+    }
+    await web.postMessage({layer:layer?{filename,kind:fileKind(target||filename)}:undefined,
+      text,version:doc.version,locked,error,focus,applied,inCampaign:/\/campaigns\/[^/]+\//i.test(doc.uri.path)});
   };
   let applying=false;
   const update=vscode.workspace.onDidChangeTextDocument(e=>{
-    if(!applying && e.document===doc && e.contentChanges.length) void refresh();
+    if(e.document!==doc&&linked(e.document.uri.toString())&&e.contentChanges.length)scheduleMap();
+    if(!applying && e.document===doc && !doc.isClosed && e.contentChanges.length) void refresh();
   });
   const config=vscode.workspace.onDidChangeConfiguration(e=>{
     if(e.affectsConfiguration("files") || e.affectsConfiguration("seapowerIni")) void refresh();
   });
   let generation=0;
   const names=()=>{
+    void loadMap();
+    if(layer)return;
     const id=++generation;
     void server("seapower/scenarioCatalog",{locale:vscode.env.language}).then(data=>id===generation&&web.postMessage({catalog:data}),()=>undefined);
     void server("seapower/scenarioIcons",{}).then(data=>id===generation&&web.postMessage({icons:data}),()=>undefined);
@@ -161,16 +230,47 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   const reload=indexed(names);
   const messages=web.onDidReceiveMessage(async msg=>{
     if(msg.type==="terrain"&&Number.isSafeInteger(msg.ticket)) {
-      const {ticket,x,y}=msg;
-      const patch=await server("seapower/scenarioTerrain",{x,y}).catch(()=>undefined);
-      return web.postMessage({type:"terrain",ticket,patch});
+      const {ticket,x,y,step}=msg;
+      if(step&&(!active?.custom||![1,2,4].includes(step)))return;
+      const terrain=active?.terrain;
+      const patch=await server("seapower/scenarioTerrain",{x,y,step,terrain}).catch(()=>undefined);
+      if(step&&terrain!==active?.terrain)return;
+      return web.postMessage({type:step?"relief":"terrain",ticket,patch});
     }
     if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
     if(msg.type==="cancelUnitImage")return pictures.cancel(msg.ticket);
     try {
       if(msg.type==="ready") {
+        active=undefined;
         await refresh();
         names();
+        const key=uriKey(doc.uri.toString());
+        if(layer)openLayers.set(key,focusLayer);
+        if(layer&&initialPoints.has(key)) {
+          focusLayer(initialPoints.get(key));
+          initialPoints.delete(key);
+        }
+      } else if(msg.type==="map") {
+        if(msg.source&&!active?.sources.some(s=>s.id===msg.source))return;
+        preferred=msg.source;
+        await loadMap();
+      } else if(msg.type==="openLayer"||msg.type==="extendLayer") {
+        const target=active?.layers.find(l=>l.uri===msg.uri);
+        if(!target)return;
+        const point=target.points.find(p=>p.name===msg.name);
+        if(msg.type==="extendLayer")return await createLayer(target.target,point);
+        const key=uriKey(target.uri);
+        if(point)initialPoints.set(key,point.name);
+        try {
+          await vscode.commands.executeCommand("vscode.openWith",vscode.Uri.parse(target.uri),"seapower-ini.entity",vscode.ViewColumn.Beside);
+          if(point&&initialPoints.has(key)&&openLayers.has(key))openLayers.get(key)(point.name);
+        } finally {if(openLayers.has(key))initialPoints.delete(key);}
+      } else if(msg.type==="renamePoi"&&layer) {
+        const next=await vscode.window.showInputBox({prompt:"Rename location ID. Check references in other files separately.",value:msg.section});
+        if(!next)return;
+        applying=true;
+        await apply(doc,msg.version,[],{remove:msg.section,rename:next,layer});
+        await refresh("",next,true);
       } else if(msg.type==="openOob") {
         const match=/^(.*\/campaigns\/[^/]+)\//i.exec(doc.uri.path);
         const dir=match?doc.uri.with({path:match[1]}):vscode.Uri.joinPath(doc.uri,"..");
@@ -198,12 +298,13 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       } else if(msg.type==="save") await doc.save();
       else if(msg.type==="play") await play(doc,context);
       else if(msg.type==="remove") {
+        if(layer&&await vscode.window.showWarningMessage("Remove ["+msg.section+"] from this layer?",{modal:true},"Remove")!=="Remove")return;
         applying=true;
-        await apply(doc,msg.version,[],msg.section);
+        await apply(doc,msg.version,[],{remove:msg.section,layer});
         await refresh("","Mission");
       } else if(msg.type==="edit") {
         applying=true;
-        await apply(doc,msg.version,msg.changes);
+        await apply(doc,msg.version,msg.changes,{layer});
         await refresh("",msg.focus,true);
       }
     } catch(e) {
@@ -212,7 +313,12 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     }
     finally {applying=false;}
   });
-  panel.onDidDispose(()=>{generation++;messages.dispose();update.dispose();config.dispose();reload.dispose();pictures.dispose();});
+  panel.onDidDispose(()=>{
+    clearTimeout(delay);mapGeneration++;
+    const key=uriKey(doc.uri.toString());
+    if(openLayers.get(key)===focusLayer)openLayers.delete(key);
+    generation++;messages.dispose();update.dispose();close.dispose();config.dispose();reload.dispose();pictures.dispose();
+  });
   const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
   web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
   <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src ${web.cspSource}; script-src 'nonce-${nonce}'; font-src ${web.cspSource};">

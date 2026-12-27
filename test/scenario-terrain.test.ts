@@ -75,6 +75,10 @@ test("adjacent terrain requests reuse tiles and stitch a date-line crossing in o
   const row=Buffer.from(a.heights,"base64");
   assert.equal(row.length,2*width*width);
   assert.equal(row[191],1);assert.equal(row[192],2);
+  const detail=Buffer.from(await reader.detail({...point,step:1}),"base64");
+  assert.equal(detail.length,600*600);
+  assert.ok(detail[299]<detail[300]);
+  assert.equal(await reader.detail({...point,step:0}),undefined);
   assert.equal(await reader.patch({x:1,y:0}),undefined);
   assert.equal(await reader.patch({x:-24,y:0}),undefined);
 });

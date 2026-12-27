@@ -76,6 +76,21 @@ export class TerrainReader {
     this.tiles.set(key,result);
     return result;
   }
+  async detail({x,y,step}:Grid & {step:number}) {
+    if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>columns||y<0||y>rows||![1,2,4].includes(step))return;
+    // A 600² window fits at most four DEM blocks, even across the dateline.
+    const out=Buffer.alloc(600*600);
+    for(let row=0;row<600;row++) {
+      for(let col=0;col<600;) {
+        const {tile,offset}=tileAt(x+(col-300)*step,y+(row-300)*step);
+        const count=Math.min(600-col,Math.ceil((size-(offset/2)%size)/step));
+        const data=await this.tile(tile);
+        for(let i=0;i<count;i++)out[row*600+col+i]=relief(data.readInt16LE(offset+2*i*step));
+        col+=count;
+      }
+    }
+    return out.toString("base64");
+  }
   async patch({x,y}:Grid):Promise<TerrainPatch|undefined> {
     if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>columns||y<0||y>rows||x%chunk||y%chunk)return;
     const out=Buffer.alloc(width*width*2);
@@ -92,4 +107,18 @@ export class TerrainReader {
     }
     return {x,y,heights:out.toString("base64")};
   }
+}
+
+// One byte per sample retains the shoreline and relief. Exact elevations for
+// picking and 3D editing still come from the original signed 16-bit patches.
+function relief(m:number) {
+  return m<0?127-Math.min(127,Math.floor(Math.sqrt(-m))):128+Math.min(127,Math.floor(Math.sqrt(m)));
+}
+export async function terrainOverview(directory:string) {
+  const file=join(directory,"lowres.raw");
+  if((await stat(file)).size!==7200*3600*2)throw Error("Invalid lowres.raw dimensions");
+  const data=await readFile(file),pixels=Buffer.alloc(1800*900);
+  for(let y=0;y<900;y++)for(let x=0;x<1800;x++)
+    pixels[y*1800+x]=relief(data.readInt16LE(2*((y*4+2)*7200+x*4+2)));
+  return pixels.toString("base64");
 }
