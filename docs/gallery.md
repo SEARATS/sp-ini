@@ -1,42 +1,12 @@
 # Sea Power INI gallery
 
-[Back to the README](../README.md) · [Local mods](#local-mods) · [Editing](#ini-editing) · [Aircraft](#aircraft) · [Models](#model-inspection) · [Cameras](#screenshot-cameras)
+[README](../README.md) · [Ships](#ship-editing) · [Models](#model-inspection) · [Unit cards](#unit-cards) · [Cameras](#screenshot-cameras) · [INI editing](#ini-editing) · [Aircraft](#aircraft) · [Local mods](#local-mods) · [Campaigns](#campaign-stills)
 
-## Local mods
+## Ship editing
 
-Press **Ctrl+Shift+P** and choose **Sea Power INI: Open Local Mod…** or **Sea Power INI: Create Local Mod…**.
+Select the ASROC mount in **Edit parts** to move all four launcher boxes together. Ctrl+click the mount in the preview to open its section in the ship INI.
 
-[![Finding local mods and setting up Coastal Patrol with Git initialization selected][new-project]][new-project]
-
-## INI editing
-
-Use the Outline to jump between sections, fold entries you are finished with and check units beside numeric values. Press **Ctrl+Space** for completions.
-
-[![Outline, folded sections, unit hints and the ArmorType completion in a destroyer INI][ini-editing]][ini-editing]
-
-| Check a firing arc | See a mount in context |
-| --- | --- |
-| [![Check a firing arc][angle-hover]][angle-hover] | [![See a mount in context][system-hover]][system-hover] |
-
-| Review mod dependencies in **Adjust Imports** | Check the entire workspace with **Analyze INI Files…** |
-| --- | --- |
-| [![Review mod dependencies in **Adjust Imports**][adjust-imports]][adjust-imports] | [![Check the entire workspace with **Analyze INI Files…**][workspace-analysis]][workspace-analysis] |
-
-## Unit cards
-
-Open **Preview Unit Card → Sensors & EW**. Choose **SPS-40B** and then **Open source INI** to jump to its radar definition.
-
-[![Following the SPS-40B radar from a Spruance unit card to sensors.ini][sensor-source]][sensor-source]
-
-## Aircraft
-
-Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.
-
-[![Ferry and AirToAirLongRange loadouts on the F-14A][loadouts]][loadouts]
-
-Select multiple clips under **Animations**, turn on **Finish together** and drag the slider. Here the F-14A’s wings, flaps, landing gear and gear doors move together.
-
-[![Scrubbing four F-14A animation clips together][gear-scrubbing]][gear-scrubbing]
+[![Compare the mount and its INI][ini-editor]][ini-editor]
 
 ## Model inspection
 
@@ -52,13 +22,19 @@ Fold an OBJ in the text editor and hover over an object name. The hull wireframe
 | --- | --- |
 | [![Jump from a repeated part to its INI template][hierarchy-definition]][hierarchy-definition] | [![Shift+click to open a collider definition][preview-definition]][preview-definition] |
 
-| Compare the mount and its INI | Check generated box and sphere colliders |
-| --- | --- |
-| [![Compare the mount and its INI][ini-editor]][ini-editor] | [![Check generated box and sphere colliders][wrapped-colliders]][wrapped-colliders] |
-
 | View a mesh collider | Compare sphere sizes |
 | --- | --- |
 | [![View a mesh collider][mesh-collider]][mesh-collider] | [![Compare sphere sizes][sphere-colliders]][sphere-colliders] |
+
+Add **Box collider** or **Sphere collider** tags in **Export INI Data…** to fit colliders to individual parts.
+
+[![Check generated box and sphere colliders][wrapped-colliders]][wrapped-colliders]
+
+## Unit cards
+
+Open **Preview Unit Card → Sensors & EW**. Choose **SPS-40B** and then **Open source INI** to jump to its radar definition.
+
+[![Following the SPS-40B radar from a Spruance unit card to sensors.ini][sensor-source]][sensor-source]
 
 ## Screenshot cameras
 
@@ -66,9 +42,39 @@ Set the angle, distance and frame in the INI. Choose **Display options → Show 
 
 [![Kidd camera settings and preview rig alongside the matching in-game screenshot][camera-comparison]][camera-comparison]
 
+## INI editing
+
+Use the Outline to jump between sections, fold entries you are finished with and check units beside numeric values. Press **Ctrl+Space** for completions.
+
+[![Outline, folded sections, unit hints and the ArmorType completion in a destroyer INI][ini-editing]][ini-editing]
+
+| Check a firing arc | See a mount in context |
+| --- | --- |
+| [![Check a firing arc][angle-hover]][angle-hover] | [![See a mount in context][system-hover]][system-hover] |
+
+| Review mod dependencies in **Adjust Imports** | Check the entire workspace with **Analyze INI Files…** |
+| --- | --- |
+| [![Review mod dependencies in **Adjust Imports**][adjust-imports]][adjust-imports] | [![Check the entire workspace with **Analyze INI Files…**][workspace-analysis]][workspace-analysis] |
+
+## Aircraft
+
+Compare the F-14A's Ferry and AirToAirLongRange loadouts from the same angle.
+
+[![Ferry and AirToAirLongRange loadouts on the F-14A][loadouts]][loadouts]
+
+Select multiple clips under **Animations**, turn on **Finish together** and drag the slider. Here the F-14A’s wings, flaps, landing gear and gear doors move together.
+
+[![Scrubbing four F-14A animation clips together][gear-scrubbing]][gear-scrubbing]
+
+## Local mods
+
+Press **Ctrl+Shift+P** and choose **Sea Power INI: Open Local Mod…** or **Sea Power INI: Create Local Mod…**.
+
+[![Finding local mods and setting up Coastal Patrol with Git initialization selected][new-project]][new-project]
+
 ## Campaign stills
 
-Open either image at full size to inspect the details from the walkthrough.
+Open either image at full size to inspect the details from the [campaign walkthrough](../README.md#linear-campaign-editor).
 
 | Plan on the chart | Position a unit in 3D |
 | --- | --- |
