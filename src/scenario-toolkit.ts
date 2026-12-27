@@ -5,16 +5,22 @@ import type {Fleet} from "./scenario-placement";
 import type {Equipment} from "./scenario-equipment";
 import type {Chart} from "./scenario-map";
 
-export type Edit=Change[]|{section:string;source:string};
+export type Edit=Change[]|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
 export interface Tool {
   graphPositions:Record<number,{x:number;y:number}>;
   body:HTMLElement;doc:Scenario;selected:string;catalog:Map<string,UnitInfo>;locked:boolean;
+  catalogLoaded?:()=>void;
+  hiddenUnits?:Set<string>;
+  shipping?:import("./scenario-shipping").Shipping;
+  ais?:(msg:{data?:import("./scenario-ais").ImportResult;progress?:string;error?:string})=>void;
+  cancelAis?:()=>void;
+  refreshShipping?:(data:import("./scenario-shipping").Shipping)=>void;
   elevation:(p:Point)=>Promise<number|undefined>;
   label:(s:IniSection)=>string;map:Chart;point:Point;ids:string[];
   commit:(edit:Edit,focus?:string)=>void;select:(id:string,pan?:boolean)=>void;
   status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
   pick?:(p:Point)=>void;finish?:()=>void;back?:()=>void;
-  lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string}[];
+  lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number}[];
   roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;equipment?:(data:Equipment)=>void;
   drag?:(p:Point,index:number)=>void;
 }

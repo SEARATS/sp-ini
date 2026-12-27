@@ -176,7 +176,8 @@ class Catalog {
     const target = doc.modifiers.find(m => ["extend", "prepend"].includes(m.name));
     if(/^(_info|config)\.ini$/i.test(file.rel)||/^config\.ini$/i.test(target?.args)||
       (/^campaigns\/[^/]+\.ini$/i.test(file.rel)||/^[/\\]?campaigns[/\\]/i.test(target?.args))&&
-        (doc.entries.some(k=>/^Location$/i.test(k.name))||/(?:cities|ports|airports|installations|scenery)\.ini$/i.test(target?.args??file.rel)))
+        (doc.entries.some(k=>/^Location$/i.test(k.name))||/(?:cities|ports|airports|installations|scenery|sea_links|patrol_areas)\.ini$/i.test(target?.args??file.rel)||
+          doc.entries.some(k=>/^StartPoint$/i.test(k.name)||/^Role$/i.test(k.name)&&/^Fishing$/i.test(k.value))))
       this.mapFiles.push(file);
     const targets = target ? target.args.split(",").map(s => normalize(s.trim())) : [normalize(file.rel)];
     this.loadouts.add(this.rank(file.source),normalize(file.rel),targets,doc);
@@ -214,11 +215,14 @@ class Catalog {
     if (Object.hasOwn(unitFolders, parent) && !/_(?:variants|squadrons)\.ini$/i.test(filename) && filename.toLowerCase() !== "_info.ini" &&
         !doc.modifiers.some(m => ["extend", "prepend"].includes(m.name))) {
       const id = filename.slice(0, -4);
-      const type = doc.sections.find(s => s.name.toLowerCase() === "general")?.keys.find(k => k.name.toLowerCase() === "unittype");
+      const general = doc.sections.find(s => s.name.toLowerCase() === "general");
+      const type = general?.keys.find(k => k.name.toLowerCase() === "unittype");
       const kind = type?.value.toLowerCase();
       const kinds = kind === "vtol" ? ["aircraft"] : kind ? [kind] : unitFolders[parent];
       const flightDeck=doc.sections.some(s=>/^flightdeck$/i.test(s.name)&&s.keys.some(k=>/^aircraftcapacity$/i.test(k.name)&&Number(k.value)>0));
-      getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds,flightDeck });
+      getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds,flightDeck,
+        length:Number(general?.keys.find(k=>/^length$/i.test(k.name))?.value)||undefined,
+        beam:Number(general?.keys.find(k=>/^beam$/i.test(k.name))?.value)||undefined });
     }
     for (const section of doc.sections) {
       const groups = getOrCreate(this.sections, sectionGroup(section.name), () => new Map());

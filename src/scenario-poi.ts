@@ -9,7 +9,7 @@ export type Poi=Point & {name:string;title:string;kinds:PoiKind[];nation?:string
 export type PoiLayer={uri:string;file:string;target:string;kind:PoiKind;points:Poi[];enabled:boolean;vanilla:boolean};
 export type ScenarioMap={
   sources:{id:string;name:string}[];source:string;terrain:string;layers:PoiLayer[];
-  custom:boolean;overview?:string;warning?:string;
+  custom:boolean;overview?:string;warning?:string;shipping?:import("./scenario-shipping").Shipping;
 };
 export const mapPath=(s:string)=>s.trim().replaceAll("\\","/").replace(/^\/+/,"").toLowerCase();
 export function fileKind(path:string):PoiKind {

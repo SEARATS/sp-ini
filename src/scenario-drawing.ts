@@ -4,7 +4,21 @@ import {createItem,find,format,geo,get,wrap,type Point,type Scenario,type Change
 import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenario-placement";
 
 export const trafficKinds=["Trade route","Air corridor","Fishing area","Port anchorage","Biological area","Aircraft area","Spawn circle"];
-export type Traffic={kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean};
+export type Traffic={kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
+  direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean};
+
+function lane(points:Point[],offset:number){
+  if(points.length<2||points.slice(1).some((p,i)=>measure(p,points[i]).range<.001))throw Error("Separate adjacent route points.");
+  if(!offset)return points;
+  // A vessel keeps the same signed cross-track offset through bends. Bisect
+  // incoming and outgoing bearings to avoid doubling the spread at a corner.
+  return points.map((p,i)=>{
+    const incoming=i?measure(p,points[i-1]).bearing+180:undefined;
+    const outgoing=i+1<points.length?measure(p,points[i+1]).bearing:undefined;
+    const bearing=incoming===undefined?outgoing:outgoing===undefined?incoming:incoming+wrap(outgoing-incoming)/2;
+    return destination(p,offset,bearing+90);
+  });
+}
 export function generateTraffic(o:Traffic):Spawn[] {
   const {kind,points,count,types,altitude,spread}=o;
   const line=kind===trafficKinds[0]||kind===trafficKinds[1],disk=kind==="Spawn circle";
@@ -17,6 +31,7 @@ export function generateTraffic(o:Traffic):Spawn[] {
   const polygon=points.map(p=>{const {range,bearing}=measure(start,p);return {x:range*Math.sin(bearing*rad),y:range*Math.cos(bearing*rad)};});
   const xs=polygon.map(p=>p.x),ys=polygon.map(p=>p.y);
   const low=Math.min(...xs),left=Math.min(...ys),w=Math.max(...xs)-low,h=Math.max(...ys)-left;
+  let clearance=0;
   function sample() {
     if(disk)return destination(start,Math.sqrt(random())*spread,random()*360);
     for(let attempt=0;attempt<1000;attempt++) {
@@ -26,33 +41,54 @@ export function generateTraffic(o:Traffic):Spawn[] {
         const a=polygon[i],b=polygon[(i+1)%polygon.length];
         if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)inside=!inside;
       }
-      if(inside)return destination(start,Math.hypot(x,y),Math.atan2(x,y)/rad);
+      if(!inside)continue;
+      if(kind==="Fishing area"){
+        // Short local fishing circuits, even in a large concave patrol zone.
+        clearance=3;
+        for(let i=0;i<polygon.length;i++){
+          const a=polygon[i],b=polygon[(i+1)%polygon.length],u=b.x-a.x,v=b.y-a.y;
+          const t=Math.max(0,Math.min(1,((x-a.x)*u+(y-a.y)*v)/(u*u+v*v||1)));
+          clearance=Math.min(clearance,Math.hypot(x-a.x-t*u,y-a.y-t*v)*.7);
+        }
+      }
+      return destination(start,Math.hypot(x,y),Math.atan2(x,y)/rad);
     }
     throw Error("Draw a larger, non-crossing area.");
   }
   const offset=random();
-  if(line&&points.slice(1).some((p,i)=>measure(p,points[i]).range<.001))throw Error("Separate adjacent route points.");
-  return Array.from({length:count},(_,i)=>{
+  const both=!o.direction||o.direction==="Both";
+  const units:Spawn[]=Array.from({length:count},(_,i)=>{
+    let loop=true;
     const type=types[Math.floor(random()*types.length)];
     let point:Point,path:Point[]=[];
     if(line) {
-      const shift=spread*Math.sqrt(random()),angle=random()*360;
-      const track=points.map(p=>destination(p,shift,angle));
-      const loop=[...track,...track.slice(1,-1).reverse()];
-      const legs=loop.map((p,j)=>measure(p,loop[(j+1)%loop.length]));
-      let distance=((offset+(i+.45*random())/count)%1)*legs.reduce((a,b)=>a+b.range,0),leg=0;
+      const back=o.direction==="Reverse"||both&&i%2===1;
+      const pathPoints=back?(o.reverse??[...points].reverse()):points;
+      const track=lane(pathPoints,(2*random()-1)*spread);
+      // Separate inbound and outbound lanes have different exits. Joining
+      // them would invent a U-turn across the traffic separation scheme.
+      loop=both&&!o.reverse;
+      const legs=track.slice(1).map((p,j)=>measure(track[j],p));
+      const size=both?(back?Math.floor(count/2):Math.ceil(count/2)):count;
+      const rank=both?Math.floor(i/2):i;
+      let distance=o.fromStart&&count===1?0:((offset+(rank+.45*random())/size)%1)*legs.reduce((a,b)=>a+b.range,0),leg=0;
       while(leg<legs.length-1&&distance>=legs[leg].range)distance-=legs[leg++].range;
-      point=destination(loop[leg],distance,legs[leg].bearing);
-      path=loop.slice(leg+1).concat(loop.slice(0,leg+1));
+      point=destination(track[leg],distance,legs[leg].bearing);
+      path=track.slice(leg+1);
+      if(loop)path.push(...track.slice(0,-1).reverse(),...track.slice(1,leg+1));
     } else {
       point=sample();
-      if(kind!=="Port anchorage"&&o.wander!==false)path=Array.from({length:4},sample);
+      if(kind==="Fishing area"&&o.wander!==false){
+        const bearing=random()*360;
+        path=Array.from({length:4},(_,k)=>destination(point,clearance*(.5+.5*random()),bearing+k*90));
+      }else if(kind!=="Port anchorage"&&o.wander!==false)path=Array.from({length:4},sample);
     }
     const fields:Record<string,string>={Heading:format(path.length?measure(point,path[0]).bearing:random()*360),
       Telegraph:kind==="Port anchorage"?"0":String(o.speed)};
-    if(path.length)fields.Waypoints=path.map(p=>"geo,"+geo(p)+","+altitude).concat("Loop").join("|");
+    if(path.length)fields.Waypoints=path.map(p=>"geo,"+geo(p)+","+altitude).concat(loop?["Loop"]:[]).join("|");
     return {type,kind:o.unitKind,point,height:String(altitude),fields};
   });
+  return units;
 }
 
 export function playable(center:Point,edge:number,rotation:number,margin:number) {

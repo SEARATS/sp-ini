@@ -55,3 +55,13 @@ main{position:relative}
 .logic-area.arrange .logic-node{touch-action:none;cursor:grab}
 .logic-area.arrange .logic-node:active{cursor:grabbing;z-index:1}
 .logic-side pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.traffic-footer{position:sticky;bottom:-14px;background:var(--panel);padding:10px 0 14px;display:grid;gap:8px;border-top:1px solid var(--line)}
+.traffic-footer p{font-size:12px;color:var(--subtle)}
+.traffic-options,.traffic-routes{overflow:auto;max-height:172px}
+.traffic-options{margin-top:6px}
+.traffic-options .tool-check,.traffic-routes .tool-row{min-height:29px;padding:2px 6px;font-size:12px}
+.traffic-options .tool-check:hover,.traffic-routes .tool-row:hover{background:var(--vscode-list-hoverBackground,#2a2d2e)}
+.traffic-routes .tool-row.editing{background:var(--vscode-list-activeSelectionBackground,#063d61);color:var(--vscode-list-activeSelectionForeground,white)}
+.traffic-routes button{display:block;flex:1;min-width:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:3px;font-size:13px}
+.traffic-routes .editing small{color:inherit}
+.tool-check small{margin-left:auto;text-align:right;white-space:nowrap}
