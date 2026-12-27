@@ -20,7 +20,7 @@ function drawPoi(c:CanvasRenderingContext2D,poi:Poi,active:boolean) {
   }
 }
 
-export type Mark=Point & {poi?:Poi;layer?:string;section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
+export type Mark=Point & {heading?:number;poi?:Poi;layer?:string;section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
 export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string) {
   const result:Mark[]=[];
   for(const section of doc.sections) {
@@ -207,7 +207,7 @@ export class Chart extends ChartProjection {
       const ink=/^Action_UnitWaypoints$/i.test(m.key)?"#ffc362":color(m.section),kind=symbolKind(m.section);
       c.setLineDash([]);c.strokeStyle="#091724";c.fillStyle=ink;
       if(m.unit||kind==="uniticon") {
-        const heading=Number(get(m.section,"Heading"));
+        const heading=m.heading??Number(get(m.section,"Heading"));
         if(m.unit&&Number.isFinite(heading)) {
           c.save();c.rotate(this.bearing(m,heading)*Math.PI/180);
           c.strokeStyle=ink;c.beginPath();c.moveTo(0,-9);c.lineTo(0,-19);c.stroke();c.restore();

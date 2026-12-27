@@ -130,6 +130,8 @@ const extras=button(header,"Tools",()=>{
     toolNames.map(name=>({title:name,run:()=>openTool(name)})));
 },"tools");
 const logic=button(header,"Logic",()=>openTool("Trigger graph"),"git-merge");
+const playback=button(header,"Playback",()=>openTool("Playback"),"history");
+playback.title="Preview orders on the chart without editing the mission";
 const convert=button(header,"Convert",()=>send(conversions(doc).changes),"replace-all");
 const badge=button(header,"Review",()=>{
   search.value="";group.value="Needs review";
@@ -168,7 +170,7 @@ const axes=spacePicker(tools,()=>{
 });
 const waterLabel=el("label",bar),water=el("input",waterLabel);water.type="checkbox";water.checked=true;waterLabel.append("Water");
 water.onchange=()=>visualFor("inspector",find(doc,selected));
-const fitUnits=button(bar,"Fit units",()=>{map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
+const fitUnits=button(bar,"Fit units",()=>{if(bench.playback)return bench.playback.fit();map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
 const fitAll=button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
 const fitBounds=button(bar,"Fit bounds",()=>{
   layers[4].checked=true;map.fit(bounds.outline,origin);draw();
@@ -224,7 +226,7 @@ const footer=el("footer",center),coords=el("span",footer);
 button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
-const bench=workbench(main,canvas,draw);
+const bench=workbench(main,canvas,draw,paintMap);
 let shipping:import("./scenario-shipping").Shipping;
 let graphPositions=saved?.graphPositions??{},layoutSource:string;
 const selection=new Set<string>();
@@ -423,7 +425,7 @@ function outline() {
       const label=p&&p.title!==s.name?s.name+" · "+p.title:/^Language_/i.test(s.name)?s.name:labelFor(s);
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
-      const b=button(folder,caption,()=>choose(s.name,true),"",!unit);
+      const b=button(folder,caption,()=>unit&&bench.playback?bench.playback.choose(s.name,true):choose(s.name,true),"",!unit);
       b.dataset.section=s.name;
       b.setAttribute("aria-label",caption===s.name?s.name:caption+" · "+s.name);
       hover.bind(b,()=>detailsFor(s));
@@ -451,6 +453,8 @@ function remember() {
 function draw() {
   if(!doc) return;
   cursor=undefined;hover.hide();
+  if(bench.playback)hint.firstChild.textContent="Order preview · Click a unit to track · Drag to pan · Esc to exit";
+  else if(hint.firstChild?.textContent.startsWith("Order preview"))mode();
   remember();
   visible=items.filter(m=>/^Action_UnitWaypoints$/i.test(m.key)?triggerRoutes.checked||m.section.name===selected:
     m.poi||m.unit||(m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
@@ -471,8 +475,10 @@ function paintMap() {
     map.bounds=layers[4].checked?bounds?.outline:undefined;
     const mission=find(doc,"Mission");
     const hidden=bench.hiddenUnits;
-    map.draw(hidden?visible.filter(m=>!hidden.has(m.section.name)):visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
-    if(selection.size) {
+    const simulation=bench.playback;
+    const scene=simulation?simulation.scene(visible,layers[0].checked):hidden?visible.filter(m=>!hidden.has(m.section.name)):visible;
+    map.draw(scene,simulation?.focus??selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
+    if(selection.size&&!simulation) {
       const c=canvas.getContext("2d");
       c.save();c.strokeStyle="#66e9cf";c.lineWidth=2;
       for(const m of items)if(m.unit&&selection.has(m.section.name)){
@@ -530,6 +536,14 @@ canvas.onpointerdown=e=>{
   const mark=hit(e.offsetX,e.offsetY);
   const label=!mark&&map.labelAt(e.offsetX,e.offsetY);
   const candidate=mark||label;
+  if(bench.playback){
+    if(candidate?.unit)bench.playback.choose(candidate.section.name);
+    else if(location){
+      drag={x:e.offsetX,y:e.offsetY,start:{...map.center},active:false,version};
+      canvas.setPointerCapture(e.pointerId);
+    }
+    return;
+  }
   if(e.shiftKey&&candidate?.unit&&!layer) {
     if(unitPattern.test(selected)&&selection.size===0)selection.add(selected);
     const name=candidate.section.name;
@@ -563,6 +577,7 @@ canvas.onpointermove=e=>{
     const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
     canvas.classList.toggle("over",!!marker);
     cursor=location;
+    if(bench.playback){hover.hide();return;}
     if(!marker)elevationTip(e,location);
     else if(e.buttons||e.pointerType==="touch")hover.hide();
     else hover.show(canvas,marker,()=>marker.poi?poiTip(marker.poi,overlays.layer(marker.layer)?.file??layer?.filename):marker.index===undefined?detailsFor(marker.section):
@@ -675,6 +690,7 @@ function unitMenu(e:MouseEvent,s:IniSection) {
   menu.show(e,labelFor(s),[
     {title:"Center on unit",shortcut:"F",run:centerUnit,disabled:!duplicate},
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
+    {title:"Preview orders…",run:()=>openTool("Playback")},
     {title:"Equipment and ranges…",run:()=>openTool("Equipment")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
     ...trafficMember(s)?[{title:"Edit generated traffic…",run:()=>openTool("Traffic")}]:[],
@@ -709,6 +725,7 @@ function groundMenu(e:MouseEvent,p:Point) {
 }
 canvas.oncontextmenu=e=>{
   e.preventDefault();
+  if(bench.playback)return;
   const {offsetX:x,offsetY:y}=e,mark=hit(x,y)??map.labelAt(x,y);
   if(mark?.layer) {
     const source=overlays.layer(mark.layer);
@@ -1606,7 +1623,7 @@ window.addEventListener("message",({data})=>{
   if (!doc&&data.layer) {
     showPoi.lastChild.textContent="Other POIs";
     layer=data.layer;
-    extras.hidden=logic.hidden=true;
+    extras.hidden=logic.hidden=playback.hidden=true;
     play.hidden=true;search.placeholder="Find a location";
     group.replaceChildren(...["All locations",...poiKinds,"Airport + Port"].map(name=>new Option(name,name)));
     canvas.ariaLabel="Points of interest. Drag a location to move it.";

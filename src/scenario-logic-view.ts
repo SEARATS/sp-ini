@@ -4,7 +4,7 @@ import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,me
 import {find,get,unitPattern,sides} from "./scenario";
 import {pretty} from "./scenario-fields";
 
-const clock=(seconds:number)=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,Math.floor(seconds)%60].map(n=>String(n).padStart(2,"0")).join(":");
+import {clock} from "./scenario-playback-view";
 function describe(t:Tool,id:string){
   const s=find(t.doc,id);
   const rule=get(s,"ConditionsCompleted");
@@ -98,9 +98,12 @@ export function logicTool(t:Tool){
       const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[0,0];
       el("small",graph,"Elapsed time   /   Mission clock     ·     Conditional times depend on other conditions or activation.");
       for(const {s,seconds,gated} of events) {
-        const line=action(graph,"",()=>/^Trigger/i.test(s.name)?follow(s.name):t.select(s.name,true),"time-event"+(s.name===id?" selected":""));
+        const entry=row(graph);
+        const line=action(entry,"",()=>/^Trigger/i.test(s.name)?follow(s.name):t.select(s.name,true),"time-event"+(s.name===id?" selected":""));
         el("code",line,"+"+clock(seconds));el("small",line,clock((h*3600+m*60+seconds)%86400));
         el("strong",line,get(s,"Name")||s.name);if(gated)el("small",line,"Conditional");
+        const preview=action(entry,"",()=>t.playFrom(seconds,s.name),"","debug-start");
+        preview.title=preview.ariaLabel="Preview at +"+clock(seconds);
       }
       return;
     }
