@@ -1,3 +1,4 @@
+import {formationTracks} from "./scenario-steering";
 import type {IniSection} from "./ini";
 import type {UnitInfo} from "./scenario-details";
 import {edges,timeline} from "./scenario-logic";
@@ -11,6 +12,9 @@ type State={point:Point;course:number;setting:number;enabled:boolean;path:Path;n
 export type Sample=State&{knots:number;eta?:number;leader?:string};
 export type Track={section:IniSection;estimated:boolean;at:(seconds:number)=>Sample};
 export type Cue={s:IniSection;seconds:number;gated:boolean;launch:boolean;targets:string[]};
+type Order={seconds:number;enabled?:boolean;setting?:number;path?:Path};
+export type Plan={section:IniSection;start:State;changes:Order[];speeds:number[];steering?:UnitInfo["steering"];air:boolean;estimated:boolean};
+
 const setting=(value:string)=>/^(?:-1|[0-5])$/.test(value?.trim())?+value:undefined;
 const yes=(value:string)=>/^true$/i.test(value);
 
@@ -80,6 +84,22 @@ function speedTable(kind:string,info?:UnitInfo){
   return [0,0,0,0,0,0,0];
 }
 
+function independent({section,start,changes,speeds,estimated}:Plan):Track{
+  const phases=[{seconds:0,start}];
+  const at=(seconds:number)=>{
+    const t=Number.isFinite(seconds)?Math.max(0,seconds):0;
+    const phase=phases.findLast(p=>p.seconds<=t);
+    return travel(phase.start,t-phase.seconds,speeds);
+  };
+  for(const order of changes){
+    const previous=at(order.seconds);
+    phases.push({seconds:order.seconds,start:{point:previous.point,course:previous.course,
+      setting:order.setting??previous.setting,enabled:order.enabled??previous.enabled,
+      path:order.path??previous.path,next:order.path?0:previous.next}});
+  }
+  return {section,at,estimated};
+}
+
 export function simulation(doc:Scenario,catalog:Map<string,UnitInfo>){
   const origin=mapCenter(doc),tracks=new Map<string,Track>(),orders=new Map<string,Cue[]>();
   const controlled=new Set(edges(doc).filter(e=>["Enable","Disable","Reactivate"].includes(e.kind)).map(e=>e.to.toLowerCase()));
@@ -99,59 +119,37 @@ export function simulation(doc:Scenario,catalog:Map<string,UnitInfo>){
     return cue;
   });
   let unplaced=0;
-  function compile(s:IniSection,leader?:Track):Track{
-    const kind=unitPattern.exec(s.name)[2];
+  const plans=new Map<string,Plan>();
+  for(const s of doc.sections)if(unitPattern.test(s.name)){
     const point=placement(s,origin)?.point;
-    if(!point)return;
-    const info=catalog.get(get(s,"Type")?.toLowerCase());
-    const speeds=speedTable(kind,info),raw=get(s,"Waypoints");
-    const initial=setting(get(s,"Telegraph"));
+    if(!point){unplaced++;continue;}
+    const kind=unitPattern.exec(s.name)[2],info=catalog.get(get(s,"Type")?.toLowerCase());
+    const raw=get(s,"Waypoints"),initial=setting(get(s,"Telegraph"));
     const start:State={point,course:heading(Number(get(s,"Heading"))||0),enabled:!yes(get(s,"Disabled")),
       setting:initial??(raw?3:0),path:path(raw,origin),next:0};
-    // Older missions give some escorts a single tiny initial heading marker.
-    // An explicit navigation order or a meaningful independent route wins.
-    const first=start.path.stops[0];
-    const stub=start.path.stops.length===1&&!first.commands.length&&!start.path.loop&&!start.path.unsupported&&measure(point,first.point).range<.2;
-    if(raw&&!stub)leader=undefined;
-    const lead=leader?.at(0),offset=lead&&measure(lead.point,point);
-    let independentAt=Infinity;
-    const phases=[{seconds:0,start}];
-    const at=(time:number):Sample=>{
-      const t=Number.isFinite(time)?Math.max(0,time):0;
-      const phase=phases.findLast(p=>p.seconds<=t);
-      if(leader&&t<independentAt&&phase.start.enabled){
-        const current=leader.at(t);
-        if(current.enabled)return {...phase.start,leader:leader.section.name,course:current.course,knots:current.knots,
-          path:{stops:[],loop:false,unsupported:false},point:destination(current.point,offset.range,offset.bearing+current.course-lead.course)};
-      }
-      return travel(phase.start,t-phase.seconds,speeds);
-    };
-    for(const {s:trigger,seconds} of orders.get(s.name.toLowerCase())??[]){
-      const previous=at(seconds);
-      const enabled=get(trigger,"Action_SetEnabledStatus");
-      const replacement=get(trigger,"Action_UnitWaypoints");
-      if(replacement!==undefined||get(trigger,"Action_UnitTelegraph")!==undefined)independentAt=Math.min(independentAt,seconds);
-      phases.push({seconds,start:{point:previous.point,course:previous.course,
-        setting:setting(get(trigger,"Action_UnitTelegraph"))??previous.setting,
-        enabled:enabled===undefined?previous.enabled:yes(enabled),
-        path:replacement===undefined?previous.path:path(replacement,origin),next:replacement===undefined?previous.next:0}});
+    const changes=(orders.get(s.name.toLowerCase())??[]).map(({s:trigger,seconds})=>{
+      const enabled=get(trigger,"Action_SetEnabledStatus"),replacement=get(trigger,"Action_UnitWaypoints");
+      return {seconds:Math.max(0,seconds),enabled:enabled===undefined?undefined:yes(enabled),
+        setting:setting(get(trigger,"Action_UnitTelegraph")),path:replacement===undefined?undefined:path(replacement,origin)};
+    });
+    plans.set(s.name,{section:s,start,changes,speeds:speedTable(kind,info),steering:info?.steering,
+      air:/^(?:aircraft|helicopter)$/i.test(kind),estimated:!info?.speeds||initial===undefined});
+  }
+  for(const {ids:[id,...others],shape} of formations(doc)){
+    const leader=plans.get(id);
+    if(!leader||tracks.has(id))continue;
+    const group=[leader];
+    for(const name of others){
+      const member=plans.get(name);
+      if(!member||tracks.has(name)||group.includes(member)||member.air!==leader.air)continue;
+      // Legacy missions use one tiny waypoint as a heading marker.
+      const {point,path:{stops,loop,unsupported}}=member.start;
+      const first=stops[0];
+      if(unsupported||loop||stops.length>1||first&&(first.commands.length||measure(point,first.point).range>=.2))continue;
+      group.push(member);
     }
-    return {section:s,at,estimated:leader?.estimated||!info?.speeds||initial===undefined};
+    if(group.length>1)for(const tr of formationTracks(group,shape))tracks.set(tr.section.name,tr);
   }
-  for(const s of doc.sections)if(unitPattern.test(s.name)){
-    const track=compile(s);
-    if(track)tracks.set(s.name,track);
-    else unplaced++;
-  }
-  // Resolve against independent tracks so cyclic formations cannot recurse.
-  const independent=new Map(tracks);
-  for(const {ids:[id,...members]} of formations(doc)){
-    const leader=independent.get(id);
-    if(!leader)continue;
-    for(const name of members){
-      const member=independent.get(name);
-      if(member)tracks.set(name,compile(member.section,leader));
-    }
-  }
+  for(const [id,plan] of plans)if(!tracks.has(id))tracks.set(id,independent(plan));
   return {tracks,cues,unplaced};
 }

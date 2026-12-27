@@ -1,5 +1,17 @@
 import {field,type IniSection} from "./ini";
 
+export type Steering={rate:number;force:number;acceleration:number};
+
+export function steering(doc:{sections:IniSection[]}):Steering|undefined{
+  const physics=doc.sections.find(s=>/^Physics$/i.test(s.name));
+  if(!physics||!field(physics,"maxforwardvelocity"))return;
+  const read=(key:string,fallback:number)=>{
+    const v=Number(field(physics,key)?.value);
+    return Number.isFinite(v)&&v>0?v:fallback;
+  };
+  return {rate:read("rudderturnrate",.5),force:read("rudderforce",1),acceleration:read("maxaccelerationfactor",.5)};
+}
+
 // Index once alongside hull dimensions. Index 0 means reverse, 1 means stop,
 // and indices 2–6 are the five forward telegraph settings. Values are knots.
 export function telegraphKnots(doc:{sections:IniSection[]},kind:string):number[]|undefined{

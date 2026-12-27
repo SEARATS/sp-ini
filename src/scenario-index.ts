@@ -22,7 +22,7 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
   }
   const code=locale.toLowerCase().split("-")[0],language=({zh:"cn",vi:"vn"})[code]||code;
   return Array.from(catalog.units.values(),refs=>{
-    const {name,kinds,file,flightDeck,length,beam,speeds}=catalog.preferred(refs)[0],id=name.toLowerCase();
+    const {name,kinds,file,flightDeck,length,beam,speeds,steering}=catalog.preferred(refs)[0],id=name.toLowerCase();
     const dictionary=kinds.some(k=>["aircraft","helicopter"].includes(k))?"aircraft_names":
       kinds.includes("landunit")?"land_units_names":kinds.includes("biologic")?"biologic_names":"vessel_names";
     const english=catalog.cardDictionaries.get("language_en/"+dictionary)?.get(id);
@@ -41,7 +41,7 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
     const source=file.source+" / "+file.rel;
     const alternatives=refs.slice().filter(r=>r.file!==file).map(r=>r.file.source+" / "+r.file.rel);
     const hull=kinds.includes("vessel")?{length,beam,category:english?.get("type")?.split(",").at(-1)?.trim()}:undefined;
-    return {name,kinds,title,classification,...hull,variants,blur,flightDeck,speeds,source,alternatives,
+    return {name,kinds,title,classification,...hull,variants,blur,flightDeck,speeds,steering,source,alternatives,
       english:language==="en"?undefined:Object.fromEntries([...english??[]].filter(([key])=>/^(variant|squadron)\d+$/.test(key))),...loadouts.length?{loadouts}:{}};
   });
 }
