@@ -1,0 +1,95 @@
+// Inspired by null's unit reference and range rings. Resolve using SP.ini's
+// active catalog and material cache so overlays respect local replacements.
+import type {Catalog} from "./catalog";
+import type {Materials} from "./materials";
+import {readEntityDefinition,selectEntity} from "./entity-selection";
+import {find,get,type Scenario} from "./scenario";
+import {readWing} from "./scenario-placement";
+import {carried,type Equipment,type Ring} from "./scenario-equipment";
+
+export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials:Materials):Promise<Equipment> {
+  const unit=find(doc,id),type=get(unit,"Type"),appearance=get(unit,"VariantReference")||get(unit,"SquadronReference");
+  const file=catalog.preferred(catalog.units.get(type?.toLowerCase())??[])[0]?.file;
+  if(!file)throw Error("No indexed definition for "+type);
+  const definition=await readEntityDefinition(file,catalog,materials);
+  if(!definition)throw Error("Could not read "+type);
+  const {paint}=await selectEntity({uri:file.uri,text:"",shotUnit:type,appearance},catalog,materials);
+  const wing=carried(unit,readWing(/^true$/i.test(get(paint.selected,"CustomAirGroup"))?paint.selected:find(definition,"AirGroup")));
+  const year=Number(get(find(doc,"Environment"),"Date")?.split(",")[0]);
+  const load=get(unit,"LoadoutVariant")||"Default",systems=find(definition,"WeaponSystems");
+  const rings=new Map<string,Ring>(),stores:Equipment["stores"]=[],magazines=new Set<string>();
+  const ammo=new Set<string>();
+  function resolve(value:string) {
+    const raw=value?.split("|")[0]?.trim();
+    if(!/^DateBased_/i.test(raw))return raw;
+    const dates=get(systems,raw)?.split("|").map(pair=>pair.split(",")).filter(([date])=>Number(date)<=year);
+    return dates?.sort(([a],[b])=>+b-+a)[0]?.[1];
+  }
+  const add=(category:string,name:string,nm:number,source:string)=>{
+    if(Number.isFinite(nm)&&nm>(rings.get(category)?.nm||0))rings.set(category,{name,category,nm,source});
+  };
+  const lookups=new Map<string,ReturnType<typeof readEntityDefinition>>();
+  async function lookup(domain:string,name:string) {
+    const ref=catalog.ordered(catalog.references.get(domain)?.get(name?.toLowerCase())??[])[0]?.file;
+    if(!ref)return;
+    if(!lookups.has(ref.uri))lookups.set(ref.uri,readEntityDefinition(ref,catalog,materials));
+    const data=await lookups.get(ref.uri);
+    if(data)return {data,source:ref.source+" / "+ref.rel};
+  }
+  const removed=get(systems,load+"_SensorsToRemove")?.split(",")??[];
+  for(const sensor of definition.sections){
+    const ix=/^SensorSystem(\d+)$/i.exec(sensor.name)?.[1];
+    if(!ix||removed.includes(ix))continue;
+    const name=get(sensor,"SystemName"),file=await lookup("sensors",name);
+    if(!file)continue;
+    const s=find(file.data,name);
+    if(/^Radar$/i.test(get(s,"Kind"))&&/^(Directed)?Search$/i.test(get(s,"Type"))){
+      for(const role of ["Air","Surface"])if(get(s,"Role")?.toLowerCase().includes(role.toLowerCase()))
+        add(role+" radar",name,+get(s,"MaxRange")/1.852,file.source);
+    }else if(/^Sonar$/i.test(get(s,"Kind")))for(const role of ["Active","Passive"])
+      add(role+" sonar",name,+get(s,role+"Range")/1.852,file.source);
+  }
+  const total=Math.min(512,+get(systems,"NumberOfWeaponSystems"));
+  for(let i=1;i<=total;i++){
+    const key="WeaponSystem"+i,base=find(definition,key),mount=find(definition,key+load)??base;
+    if(!mount)continue;
+    const section=id+"_"+mount.name,override=find(doc,section);
+    const name=get(mount,"SystemName")??get(base,"SystemName")??key;
+    const ammunition=resolve(get(mount,"Ammunition"));
+    const loaded=get(override,"LoadedAmmunitions")?.split(",");
+    const mag=(get(mount,"AssociatedMagazine")??get(base,"AssociatedMagazine"))?.split(",")??[];
+    for(const station of mount.keys)if(/^Station\d+$/i.test(station.name))ammo.add(resolve(station.value));
+    if(ammunition||loaded||mag.length){
+      const count=Number(get(mount,"NumberOfContainers")??get(base,"NumberOfContainers"))||1;
+      stores.push({section,key:"LoadedAmmunitions",ammo:ammunition||"",count,loaded:true,mount:name});
+      if(loaded?Number(loaded[1])>0:ammunition)ammo.add(loaded?.[0]||ammunition);
+    }
+    for(const ref of mag) {
+      if(magazines.has(ref))continue;
+      magazines.add(ref);
+      const magazine=find(definition,ref.trim());
+      for(const k of magazine?.keys??[]){
+        if(!/^Ammunition\d+$/i.test(k.name))continue;
+        const value=resolve(k.value),count=Number(get(magazine,k.name+"_Count")??1);
+        if(!value)continue;
+        stores.push({section,key:k.name,ammo:value,count,loaded:false,mount:name});
+        if(Number(get(override,k.name+"_Count")??count)>0)ammo.add(get(override,k.name)??value);
+      }
+    }
+  }
+  for(const name of ammo){
+    if(!name)continue;
+    const file=await lookup("ammunition",name);
+    if(!file)continue;
+    const g=find(file.data,"Guidance"),type=get(find(file.data,"General"),"Type");
+    const role=catalog.cardDictionaries.get("language_en/ammunition_names")?.get("ammunitionnames")?.get(name.toLowerCase())?.split(",")[1]||"";
+    const launch=Number(get(g,"MaxLaunchRange"))||0,gun=Number(get(find(file.data,"Physics"),"MaxRange"))/1852;
+    if(/^Projectile$/i.test(type))add("Guns",name,gun,file.source);
+    else if(/^(Torpedo|ASROC|RBU)$/i.test(type)||/ASW/i.test(role))add("ASW",name,
+      Math.max(launch||gun||0,...(get(g,"SpeedSettingRanges")?.split(",").map(Number).filter(Number.isFinite)??[])),file.source);
+    else if(/SAM|AAM/i.test(role)||/^missile$/i.test(type)&&Number(get(g,"MaxAttackAltitude"))>1000&&!/ASM|ASUW|ARM/i.test(role))
+      add("Anti-air",name,launch,file.source);
+    else if(/^missile$/i.test(type)||/ASM|ASUW|ARM/i.test(role))add("Anti-surface",name,launch,file.source);
+  }
+  return {stores,wing,rings:[...rings.values()]};
+}

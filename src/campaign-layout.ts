@@ -7,10 +7,11 @@ type Edge={from:number;to:number;cycle:boolean;conditional:boolean;path:string};
 
 // Break only back edges for layout, retaining them as visible return arrows.
 // Keep the source column for links spanning multiple rows when it is clear.
-export function layout(entries:MissionNode[],heightOf:(node:MissionNode)=>number=()=>cardHeight) {
+export function layout<T extends Pick<MissionNode,"id"|"required"|"parents">>(entries:T[],heightOf:(node:T)=>number=()=>cardHeight,
+    pinned?:Record<number,{x:number;y:number}>) {
   const nodes=new Map(entries.map(n=>[n.id,n]));
   const ranks=new Map<number,number>(),active=new Set<number>(),edges:Edge[]=[];
-  const rows:MissionNode[][]=[];
+  const rows:T[][]=[];
   for (const root of entries) {
     if (ranks.has(root.id)) continue;
     const stack=[{node:root,index:0,rank:0}];
@@ -37,9 +38,9 @@ export function layout(entries:MissionNode[],heightOf:(node:MissionNode)=>number
     }
   }
   const positions=new Map<number,Point>();
-  const width=rows.reduce((w,row)=>Math.max(w,row.length),1)*(cardWidth+gapX)+52;
+  let width=rows.reduce((w,row)=>Math.max(w,row.length),1)*(cardWidth+gapX)+52;
   let top=40;
-  const center=(n:MissionNode)=>{
+  const center=(n:T)=>{
     const xs=n.required.flatMap(p=>positions.has(p) ? [positions.get(p).x] : []);
     return xs.length ? xs.reduce((a,b)=>a+b,0)/xs.length : 0;
   };
@@ -57,13 +58,19 @@ export function layout(entries:MissionNode[],heightOf:(node:MissionNode)=>number
     }));
     top+=row.reduce((h,n)=>Math.max(h,positions.get(n.id).height),0)+gapY;
   });
-  const height=top-16;
+  let height=top-16;
+  if(pinned)for(const [id,p] of positions){
+    const saved=pinned[id];
+    if(!saved)continue;
+    p.x=saved.x;p.y=saved.y;
+    width=Math.max(width,p.x+cardWidth+40);height=Math.max(height,p.y+p.height+40);
+  }
   let lane=0;
   for (const e of edges) {
     const a=positions.get(e.from),b=positions.get(e.to);
     const x=a.x+cardWidth/2,y=a.y+a.height,u=b.x+cardWidth/2,v=b.y;
     const from=ranks.get(e.from),to=ranks.get(e.to);
-    const clear=to>from && rows.slice(from+1,to).every(row=>
+    const clear=v>y+32 && to>from && rows.slice(from+1,to).every(row=>
       row.every(n=>Math.abs(positions.get(n.id).x-a.x)>cardWidth/2+6));
     if (clear) {
       const mid=v-gapY/2;

@@ -10,7 +10,9 @@ import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
 import {replaceSection} from "./scenario-text";
-import {geo,conversions,editScenario,removeUnit,find,scenarioUnit,starter,type Change} from "./scenario";
+import {deletionPlan} from "./scenario-remove";
+import {importGroups,type Fleet} from "./scenario-placement";
+import {geo,conversions,editScenario,find,scenarioUnit,starter,type Change} from "./scenario";
 
 const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
@@ -18,7 +20,9 @@ async function apply(doc:vscode.TextDocument,version:number,changes:Change[]|{se
     {remove,rename,layer=false}:{remove?:string;rename?:string;layer?:boolean}={}) {
   if(await campaignReadOnly(doc)) throw Error("This file is read-only. Make a local copy to edit it.");
   if(doc.version!==version || doc.isClosed) throw Error("Document changed. Review the latest version and retry.");
-  const text=doc.getText(),next=layer?editPois(text,changes,remove,rename):remove?removeUnit(text,remove):
+  const text=doc.getText(),plan=!layer&&remove?deletionPlan(text,remove):undefined;
+  if(plan?.blocked.length)throw Error("Resolve references first · "+plan.blocked.join(", "));
+  const next=layer?editPois(text,changes,remove,rename):remove?plan.result:
     Array.isArray(changes)?editScenario(text,changes):replaceSection(text,changes.section,changes.source);
   if(next===text) return;
   const edit=new vscode.WorkspaceEdit();
@@ -237,6 +241,42 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       if(step&&terrain!==active?.terrain)return;
       return web.postMessage({type:step?"relief":"terrain",ticket,patch});
     }
+    if(!layer&&msg.type==="equipment") {
+      const {section,version,ticket}=msg;
+      if(doc.version!==version)return;
+      try {
+        const data=await server("seapower/scenarioEquipment",{text:doc.getText(),section});
+        await web.postMessage({type:"equipment",version,ticket,data});
+      } catch(e){await web.postMessage({type:"equipment",version,ticket,error:e.message});}
+      return;
+    }
+    if(!layer&&msg.type==="groups"){
+      const key="scenario.savedGroups";
+      try {
+        let groups=context.globalState.get<Fleet[]>(key,[]);
+        if(msg.save?.name&&Array.isArray(msg.save.units)&&msg.save.units.length<=500) {
+          if(groups.some(g=>g.name===msg.save.name)&&
+              await vscode.window.showWarningMessage("Replace saved group "+msg.save.name+"?",{modal:true},"Replace")!=="Replace")return;
+          groups=[msg.save,...groups.filter(g=>g.name!==msg.save.name)];
+          await context.globalState.update(key,groups);
+        }
+        if(msg.import) {
+          const [file]=await vscode.window.showOpenDialog({canSelectMany:false,title:"Import groups.ini",filters:{"Formation groups":["ini"]}})??[];
+          if(file){
+            const imported=importGroups((await vscode.workspace.openTextDocument(file)).getText());
+            if(!imported.length)throw Error("No formation groups found.");
+            if(new Set(imported.map(g=>g.name)).size!==imported.length)throw Error("Choose distinct formation names before importing.");
+            groups=context.globalState.get<Fleet[]>(key,[]);
+            const replaced=groups.filter(g=>imported.some(i=>i.name===g.name));
+            if(replaced.length&&await vscode.window.showWarningMessage("Replace "+replaced.length+" saved groups?",{modal:true},"Replace")!=="Replace")return;
+            groups=[...imported,...groups.filter(g=>!replaced.includes(g))];
+            await context.globalState.update(key,groups);
+          }
+        }
+        await web.postMessage({type:"groups",groups});
+      } catch(e){await web.postMessage({type:"groups",error:e.message});}
+      return;
+    }
     if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
     if(msg.type==="cancelUnitImage")return pictures.cancel(msg.ticket);
     try {
@@ -292,6 +332,10 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         const roster=await vscode.workspace.openTextDocument(file);
         const choices=orderOfBattle(parse(roster.getText())).rows.filter(r=>!role||r.side===(role==="player"?1:2)).flatMap(oobChoices);
         return web.postMessage({type:"oob",file:file.path.split("/").at(-1),choices});
+      } else if(msg.type==="unitSource"&&!layer) {
+        const uri=await server<string>("seapower/scenarioUnitSource",{name:msg.name,source:msg.source});
+        if(!uri)throw Error("That definition is no longer in the unit catalog.");
+        await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.parse(uri)),vscode.ViewColumn.Beside);
       } else if(msg.type==="source") {
         const line=find(parse(doc.getText()),msg.section)?.line??0;
         await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:doc.lineAt(line).range});

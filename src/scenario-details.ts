@@ -8,6 +8,9 @@ export interface UnitInfo {
   kinds:string[];
   title?:string;
   classification?:string;
+  english?:Record<string,string>;
+  source?:string;
+  alternatives?:string[];
   flightDeck?:boolean;
   loadouts?:string[];
   variants?:Record<string,string>;

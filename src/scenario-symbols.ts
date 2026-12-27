@@ -1,7 +1,7 @@
 import type {IniSection} from "./ini";
 import {get,position,unitPattern} from "./scenario";
 
-export const symbolKinds=["UnitIcon","ThreatArrow","Label","Circle","Rectangle","Oval","Line"];
+export const symbolKinds=["UnitIcon","ThreatArrow","Label","Circle","Rectangle","Oval","Line","Polygon"];
 export const domains=["Surface","Submarine","Air","Helicopter","Land","SAM","AAA","Installation","Airbase","MobileUnit","Radar"];
 export const iconSides=["Friendly","Hostile","Neutral","Unknown"];
 const colors={red:"#ff827b",blue:"#69c4ff",green:"#7cdeb0",white:"#f4f6fa",yellow:"#ffd15f",orange:"#ffab61"};

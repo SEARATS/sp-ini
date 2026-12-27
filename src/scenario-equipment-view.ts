@@ -1,0 +1,158 @@
+import {el,action,row,input,pick,numeric,number,applyButton,toggle,type Tool} from "./scenario-toolkit";
+import {find,get,placement,mapCenter,unitPattern,type Change,type Scenario} from "./scenario";
+import {circle} from "./scenario-placement";
+import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment} from "./scenario-equipment";
+import {pretty} from "./scenario-fields";
+import type {IniSection} from "./ini";
+
+export function equipmentTool(t:Tool){
+  const s=find(t.doc,t.selected);
+  if(!s||!unitPattern.test(s.name))throw Error("Select a unit first.");
+  const info=t.catalog.get(get(s,"Type")?.toLowerCase());
+  el("strong",t.body,t.label(s));
+  const source=el("details",t.body);el("summary",source,"Definition · "+(info?.source?.split(" / ")[0]||"Unresolved"));
+  if(info?.source)for(const ref of [info.source,...info.alternatives??[]]){
+    action(source,(ref===info.source?"Open source · ":"Overridden · ")+ref,
+      ()=>t.request({type:"unitSource",name:info.name,source:ref}),"tool-link","go-to-file");
+  }
+  else el("p",source,get(s,"Type"));
+  const loading=el("p",t.body,"Resolving equipment…","equipment-loading");
+  t.equipment=(data:Equipment)=>{
+    loading.remove();
+    const center=placement(s,mapCenter(t.doc))?.point;
+    const colors=["#6abaff","#ffce71","#68eac7","#ed8a85","#cfa2ff","#d7e885","#9aaaf8","#ff8acb"];
+    const rings=el("div",t.body,"","tool-stack");
+    el("h3",rings,"Nominal ranges");
+    el("small",rings,[get(find(t.doc,"Environment"),"Date")?.split(",")[0],get(s,"LoadoutVariant")||"Default","Detection depends on conditions"].filter(Boolean).join(" · "));
+    const enabled=data.rings.map(()=>true);
+    function refresh(){
+      t.lines=center?data.rings.flatMap((r,i)=>enabled[i]?[{points:circle(center,r.nm),color:colors[i]}]:[]):[];
+      t.draw();
+    }
+    data.rings.forEach((r,i)=>{
+      const box=el("div",rings,"","tool-item equipment-range"),line=row(box);
+      const field=toggle(line,r.category,true);
+      field.onchange=()=>{enabled[i]=field.checked;refresh();};
+      const label=el("strong",line,r.nm.toFixed(1)+" NM");label.style.color=colors[i];
+      el("small",box,r.name).title=r.source;
+    });
+    if(!data.rings.length)el("small",rings,"No supported ranges resolved.");
+    else if(center)action(rings,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points),center);t.draw();},"","screen-full");
+    refresh();
+    const tasks=readyTasks(s);
+    if(data.wing.length||tasks.length||info?.flightDeck) {
+      const box=el("details",t.body);box.open=tasks.length>0;
+      const summary=el("summary",box),form=el("div",box,"","tool-stack");
+      function render(){
+        form.replaceChildren();
+        summary.textContent="Ready aircraft · "+tasks.length;
+        const totals=data.wing.map(()=>el("small",form));
+        function refreshTotals(){
+          data.wing.forEach((w,i)=>{
+            const used=tasks.filter(a=>wingSlot(data.wing,a)===w).reduce((sum,a)=>sum+a.count,0);
+            const label=t.catalog.get(w.type.toLowerCase())?.variants?.[w.squadron.toLowerCase()]||w.type+" "+w.squadron;
+            totals[i].textContent=label+" · "+(Number.isFinite(used)?used:"—")+" / "+w.count;
+            totals[i].className=used>w.count?"tool-warning":"";
+          });
+        }
+        refreshTotals();
+        for(const [i,a] of tasks.entries()){
+          const box=el("div",form,"","tool-item");
+          const opts=data.wing.map(w=>[w.type+" · "+w.squadron,t.catalog.get(w.type.toLowerCase())?.variants?.[w.squadron.toLowerCase()]||w.type+" · "+w.squadron] as [string,string]);
+          const slot=wingSlot(data.wing,a);
+          const choice=pick(box,"Aircraft "+(i+1),opts,slot?opts[data.wing.indexOf(slot)][0]:a.type+" · "+a.squadron);
+          choice.onchange=()=>{const w=data.wing[choice.selectedIndex];if(w)Object.assign(a,{type:w.type,squadron:w.squadron,loadout:"Default"});render();};
+          const line=row(box);
+          const loads=t.catalog.get(a.type.toLowerCase())?.loadouts??["Default"];
+          const load=pick(line,"Loadout",loads,a.loadout);
+          if(!loads.some(l=>l.toLowerCase()===a.loadout?.toLowerCase()))
+            el("small",box,"Authored loadout missing from the index · "+a.loadout,"tool-warning");
+          load.onchange=()=>a.loadout=load.value;
+          const n=numeric(line,"Count",a.count,1,999);
+          n.oninput=()=>{a.count=n.valueAsNumber;refreshTotals();};
+          if(!t.locked)action(line,"×",()=>{tasks.splice(i,1);render();}).title="Remove task";
+        }
+        if(!t.locked&&data.wing.length)action(form,"Add task",()=>{
+          const w=data.wing[0];tasks.push({...w,count:1,loadout:"Default",tail:["0"]});render();
+        },"","add");
+        applyButton(t,"Apply tasks",()=>t.commit(readyChanges(s,tasks,data.wing,t.catalog)),form);
+      }
+      render();
+    }
+    if(data.stores.length) {
+      const box=el("details",t.body);el("summary",box,"Mission stores · "+data.stores.length);
+      const slots=data.stores.map(slot=>{
+        const section=find(t.doc,slot.section);
+        const value=get(section,slot.key),raw=slot.loaded?value?.split(","):[value,get(section,slot.key+"_Count")];
+        const root=el("div",box,"","tool-item");
+        el("small",root,slot.mount+" · "+slot.key).title=slot.section;
+        const line=row(root);
+        const ammo=input(line,"Ammunition",raw?.[0]??slot.ammo),n=numeric(line,"Count",Number(raw?.[1]??slot.count),0,999999);
+        const changed=()=>{dirty=true;};
+        let dirty=false;ammo.oninput=n.oninput=changed;
+        action(root,"Restore default",()=>{ammo.value=slot.ammo;n.value=String(slot.count);changed();},"tool-link","discard");
+        return ()=>{
+          if(!dirty)return [];
+          if(!ammo.value&&!slot.ammo)return [{section:slot.section,key:slot.key,value:null}];
+          return storeChanges(t.doc,slot,ammo.value.trim(),number(n));
+        };
+      });
+      applyButton(t,"Apply stores",()=>{
+        const changes:Change[]=slots.flatMap(f=>f());
+        if(changes.length)t.commit(changes);
+      },box);
+    }
+  };
+  t.request({type:"equipment",section:s.name});
+}
+
+// Keep unknown orders and extra fields byte-for-byte when a neighboring order changes.
+export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:string,index:number,set:(value:string)=>void) {
+  const points=raw.split("|"),[position,...orders]=points[index].split("/");
+  const box=el("details",parent,"","tool-orders");
+  el("summary",box,orders.length?orders.map(o=>pretty(o.split(",")[0])).join(" · "):"Orders");
+  const body=el("div",box,"","tool-stack");
+  const fresh={SetTelegraph:["3"],SetWeaponStatus:["Tight"],SetSensors:["AirSearch_On","SurfaceSearch_On"],
+    AttackAtWaypoint:["Auto","", "1"],ReturnToBase:[get(s,"RecoveryPoint")||get(s,"HomeBase")||""]};
+  const targets=doc.sections.filter(k=>unitPattern.test(k.name)).map(k=>k.name);
+  function render(){
+    body.replaceChildren();
+    orders.forEach((order,i)=>{
+      const parts=order.split(","),kind=parts[0];
+      const box=el("div",body,"","tool-item"),title=row(box);
+      el("strong",title,pretty(kind));
+      action(title,"×",()=>{orders.splice(i,1);render();}).title="Remove order";
+      const values=(j:number,label:string,opts?:string[])=>{
+        const field=opts?pick(box,label,opts,parts[j]??""):input(box,label,parts[j]??"");
+        field.oninput=()=>{parts[j]=field.value;orders[i]=parts.join(",");};
+      };
+      if(kind==="SetTelegraph")values(1,"Telegraph",["-1","0","1","2","3","4","5"]);
+      else if(kind==="SetWeaponStatus")values(1,"Weapons",["Free","Tight","Hold"]);
+      else if(kind==="SetSensors"){
+        for(const key of ["AirSearch","SurfaceSearch","Sonar","Towed"]){
+          const value=parts.find(v=>v.startsWith(key+"_"))?.split("_")[1]||"";
+          const f=pick(box,pretty(key),[["","Unchanged"],"On","Off"],value);
+          f.onchange=()=>{
+            const j=parts.findIndex(v=>v.startsWith(key+"_"));
+            if(j>=0)parts.splice(j,1);
+            if(f.value)parts.push(key+"_"+f.value);
+            orders[i]=parts.join(",");
+          };
+        }
+      } else if(kind==="AttackAtWaypoint"){
+        values(1,"Ammunition");values(2,"Target",["",...targets]);values(3,"Quantity");
+        if(parts.length>4)el("small",box,parts.slice(4).join(","));
+      } else if(kind==="ReturnToBase")values(1,"Recovery point");
+      else el("small",box,order);
+    });
+    const line=row(body),type=pick(line,"New order",Object.keys(fresh));
+    action(line,"Add",()=>{orders.push([type.value,...fresh[type.value]].join(","));render();},"","add");
+    action(body,"Apply orders",()=>{
+      if(orders.some(o=>/[|\r\n/]/.test(o)||/^AttackAtWaypoint,[^,]*,,/.test(o))) {
+        el("small",body,"Check targets and order separators.","tool-warning");return;
+      }
+      points[index]=[position,...orders].join("/");set(points.join("|"));
+    },"primary");
+  }
+  box.ontoggle=()=>{if(box.open&&!body.childElementCount)render();};
+}
