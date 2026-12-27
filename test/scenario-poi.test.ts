@@ -7,8 +7,9 @@ import {pathToFileURL} from "node:url";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {ScenarioMaps} from "../src/scenario-maps";
-import {backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest} from "../src/scenario-poi";
-import {editScenario} from "../src/scenario";
+import {autoLayers,backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest,syncAutoLayers,type PoiLayer} from "../src/scenario-poi";
+import {editScenario,starter} from "../src/scenario";
+import {playable} from "../src/scenario-drawing";
 import {groupedTree} from "../src/grouped-tree";
 
 test("map selection isolates replacements, extends vanilla and respects scenario background counts",async t=>{
@@ -60,6 +61,42 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   assert.equal((await maps.map(extension,uri(custom))).source,uri(custom));
   assert.equal((await maps.map(uri(join(base,"copy.ini")),undefined,undefined,backgroundSettings(
     "[BackgroundData]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini"))).source,uri(custom));
+});
+
+test("Auto uses the playable area and effective points, and turning it off keeps the generated list",()=>{
+  function layer(file:string,lat:number,lon:number,kind:PoiLayer["kind"],target=file):PoiLayer {
+    return {file,uri:file,vanilla:target===file,target,kind,enabled:false,points:[{name:"ID",title:"ID",lat,lon,kinds:[kind]}]};
+  }
+  const layers=[
+    layer("campaigns/airports.ini",5,2,"Airport"),
+    layer("new.ini",30,40,"Airport","campaigns/airports.ini"),
+    layer("campaigns/ports.ini",5,2,"Port"),
+    layer("campaigns/map_labels.ini",30,40,"Label")
+  ];
+  const waiting=syncAutoLayers(starter,layers,true);
+  assert.ok(autoLayers(parse(waiting)));
+  assert.equal(syncAutoLayers(waiting,layers,false),starter);
+  const area=(text:string,lat:number,lon:number)=>editScenario(text,playable({lat,lon},80,30,1));
+  const airport=syncAutoLayers(area(waiting,30,40),layers);
+  assert.match(airport,/LoadBackgroundData=True/);
+  assert.match(airport,/NumberOfBackgroundAirportFiles=1/);
+  assert.match(airport,/BackgroundAirportFile1_Path=\\campaigns\\airports.ini/);
+  assert.doesNotMatch(airport,/BackgroundPortFile|new\.ini/);
+  assert.equal(syncAutoLayers(airport,layers),airport);
+  const port=syncAutoLayers(area(airport,5,2),layers);
+  assert.match(port,/NumberOfBackgroundAirportFiles=0/);
+  assert.match(port,/BackgroundPortFile1_Path=\\campaigns\\ports.ini/);
+  const manual=syncAutoLayers(port,layers,false);
+  assert.ok(!autoLayers(parse(manual)));
+  assert.match(manual,/BackgroundPortFile1_Path/);
+  assert.equal(syncAutoLayers(area(manual,0,0),layers),area(manual,0,0));
+  assert.match(syncAutoLayers(area(port,0,0),layers),/LoadBackgroundData=False/);
+  assert.doesNotMatch(port,/BackgroundAirportFile1_Path|map_labels/);
+  assert.doesNotMatch(airport,/map_labels/);
+  const missing=airport+"\nNumberOfBackgroundPortFiles=1\nBackgroundPortFile1_Path=missing.ini\n";
+  const another=syncAutoLayers(area(missing,5,2),layers);
+  assert.match(another,/BackgroundPortFile1_Path=missing.ini/);
+  assert.match(another,/BackgroundPortFile2_Path=\\campaigns\\ports.ini/);
 });
 
 test("layer edits keep numbered settings together and disabling loading preserves the selection",()=>{

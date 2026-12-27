@@ -2,7 +2,7 @@ import type {IniSection} from "./ini";
 import {geo,get,position,type Change,type Point,type Scenario} from "./scenario";
 import type {Bounds} from "./scenario-bounds";
 import type {Mark} from "./scenario-map";
-import {backgroundChanges,backgroundEnabled,backgroundFiles,backgroundSettings,loadBackground,
+import {autoLayerPlan,autoLayers,backgroundChanges,backgroundEnabled,backgroundFiles,backgroundSettings,layersByPriority,loadBackground,
   poiKinds,pointOfInterest,type Poi,type PoiKind,type ScenarioMap} from "./scenario-poi";
 import {detailView} from "./editor-hover";
 import {groupedTree} from "./grouped-tree";
@@ -52,7 +52,8 @@ function layerTree(panel:HTMLElement,views:HTMLElement,rows:LayerRow[],folded:Se
   if(groups.size){views.prepend(collapse);updateButton();}
 }
 
-export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:()=>void,edit:(plan:()=>Change[])=>void) {
+export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:()=>void,
+    edit:(plan:()=>Change[]|{autoLayers:boolean})=>void,playArea:()=>void) {
   const panel=document.createElement("div");
   panel.className="map-layers";panel.hidden=true;parent.append(panel);
   const visibility=new Map<string,boolean>();
@@ -70,6 +71,7 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
     const files=standalone?undefined:backgroundFiles(new Map(backgroundSettings(doc)));
     const loading=backgroundEnabled(doc);
     const writable=!standalone&&!locked;
+    const automatic=writable&&autoLayers(doc);
     const label=document.createElement("label");
     label.textContent="Map source";
     const list=document.createElement("select");list.ariaLabel="Map source";
@@ -77,17 +79,32 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
     list.onchange=()=>post({type:"map",source:list.value});
     label.append(list);panel.append(label);
     function note(text:string) {
-      const p=document.createElement("p");p.textContent=text;panel.append(p);
+      const p=document.createElement("p");p.textContent=text;panel.append(p);return p;
     }
     const header=document.createElement("div");
     header.className="row layer-tools";panel.append(header);
     if(writable) {
       const master=document.createElement("label"),toggle=document.createElement("input");
       toggle.type="checkbox";toggle.dataset.layer="master";
-      toggle.checked=loading;toggle.disabled=!files.size&&!loading;
+      toggle.checked=loading;toggle.disabled=automatic||!files.size&&!loading;
       toggle.onchange=()=>{toggle.checked=loading;edit(()=>[loadBackground(!loading)]);};
       master.append(toggle,"Load background data");header.append(master);
-      if(!loading&&files.size)note("Loading is off. Adding a file also enables the selected files.");
+      const auto=document.createElement("label"),flag=document.createElement("input");
+      flag.type="checkbox";flag.dataset.layer="auto";flag.checked=automatic;
+      flag.onchange=()=>{flag.checked=automatic;edit(()=>({autoLayers:!automatic}));};
+      auto.title="Select files with points inside the scenario bounds. Turn off Auto to edit the resulting list.";
+      auto.append(flag,"Auto");header.append(auto);
+      if(automatic) {
+        const plan=bounds&&autoLayerPlan(doc,data.layers,bounds);
+        const info=note(plan?plan.count+" matching "+(plan.count===1?"file":"files")+" in play area.":"Auto is waiting for scenario bounds.");
+        const set=document.createElement("button");
+        set.className="layer-action";set.textContent=plan?.stale?"Update layers":bounds?"Edit play area":"Set play area";
+        set.onclick=()=>{
+          if(plan?.stale)edit(()=>({autoLayers:true}));
+          else {panel.hidden=true;playArea();}
+        };
+        info.append(" ",set);
+      } else if(!loading&&files.size)note("Loading is off. Adding a file also enables the selected files.");
       else if(!files.size)note("Select a file to load it in this mission.");
     } else header.append(standalone?"Preview layers":"Read only · Preview layers");
     if(data.warning)note(data.warning);
@@ -107,7 +124,7 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
     // A local extension shadows the same ID in its target, never unrelated layers.
     const key=(target:string,name:string)=>target+"\n"+name.toLowerCase();
     if(own&&local)for(const s of local)seen.add(key(own.target,s.name));
-    for(const l of [...data.layers].sort((a,b)=>Number(a.vanilla)-Number(b.vanilla)||a.file.localeCompare(b.file))) {
+    for(const l of layersByPriority(data.layers)) {
       const row=document.createElement("div");row.className="row";
       const label=document.createElement("label");
       const check=document.createElement("input");check.type="checkbox";
@@ -117,7 +134,7 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
       check.dataset.layer=l.uri;
       const preview=visibility.get(l.uri)??(standalone?l.enabled:loading&&selected);
       check.checked=missionFile?selected:active||preview;
-      check.disabled=active;
+      check.disabled=active||automatic&&missionFile;
       check.onchange=()=>{
         if(missionFile) {
           check.checked=selected;
@@ -126,7 +143,12 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
           visibility.set(l.uri,check.checked);update(bounds,doc,standalone,locked);draw();
         }
       };
-      const points=l.points.filter(p=>!bounds||bounds.contains(p));
+      const points=l.points.filter(p=>{
+        const id=key(l.target,p.name);
+        if(seen.has(id)&&!active)return false;
+        if(check.checked)seen.add(id);
+        return !bounds||bounds.contains(p);
+      });
       const filename=l.file.split("/").at(-1),caption=document.createTextNode(filename);
       check.ariaLabel=filename;
       label.append(check,caption);
@@ -146,12 +168,7 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
       if(!active)action("go-to-file","Open "+l.file,"openLayer");
       rows.push({name:filename.replace(/\.ini$/i,""),row,caption,checked:check.checked});
       if(active||!check.checked||missionFile&&!loading)continue;
-      for(const p of points) {
-        const id=key(l.target,p.name);
-        if(seen.has(id))continue;
-        seen.add(id);
-        marks.push(poiMark(p,undefined,l.uri));
-      }
+      for(const p of points)marks.push(poiMark(p,undefined,l.uri));
     }
     // Group only the display. Mod overrides must keep priority regardless of tree order.
     if(flat)panel.append(...rows.map(r=>r.row));

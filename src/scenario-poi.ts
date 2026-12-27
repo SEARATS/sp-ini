@@ -2,6 +2,7 @@ import {parse,type IniSection} from "./ini";
 import {editIniSections,find,get,position,type Change,type Point,type Scenario} from "./scenario";
 import {lastLine} from "./ini-section";
 import {replaceSection} from "./scenario-text";
+import {scenarioBounds,type Bounds} from "./scenario-bounds";
 
 const backgroundKinds=["Airport","Port","City","Installation","Scenery"] as const;
 export const poiKinds=[...backgroundKinds,"Label"] as const;
@@ -43,29 +44,51 @@ export const loadBackground=(enabled:boolean):Change=>({
 
 // The game addresses a whole file (including #!extend contributors) by its target.
 // Keep the numbered path and any companion fields together in one undoable edit.
-export function backgroundChanges(doc:Scenario,layer:Pick<PoiLayer,"target"|"kind"|"file">,add:boolean):Change[] {
-  const {target,kind,file}=layer;
-  if(kind==="Label")throw Error("Map labels are only available in the editor.");
-  const section="BackgroundData",s=find(doc,section);
+type LayerFile=Pick<PoiLayer,"target"|"kind"|"file">;
+export function backgroundChanges(doc:Scenario,layer:LayerFile,add:boolean):Change[] {
+  if(layer.kind==="Label")throw Error("Map labels are only available in the editor.");
   const files=backgroundFiles(new Map(backgroundSettings(doc)));
+  if(add===files.has(layer.target))return [];
+  const changes=add?appendLayers(doc,[layer]):removeLayers(doc,new Set([layer.target]));
+  if((add||files.size===1)&&backgroundEnabled(doc)!==add)changes.push(loadBackground(add));
+  return changes;
+}
+
+const section="BackgroundData";
+function fileCount(s:IniSection,key:string) {
+  const count=Number(get(s,key)??0);
+  if(!Number.isInteger(count)||count<0||count>1024)throw Error("Check "+key+" in source.");
+  return count;
+}
+function appendLayers(doc:Scenario,layers:LayerFile[]) {
+  const s=find(doc,section);
   const changes:Change[]=[];
-  if(add===files.has(target))return changes;
-  for(const type of add?[kind]:backgroundKinds) {
+  for(const type of backgroundKinds) {
+    const added=layers.filter(l=>l.kind===type);
+    if(!added.length)continue;
     const prefix="Background"+type+"File",key="NumberOf"+prefix+"s";
-    const count=Number(get(s,key)??0);
-    if(!Number.isInteger(count)||count<0||count>1024)throw Error("Check "+key+" in source.");
-    if(add) {
-      const path=prefix+(count+1)+"_Path",existing=get(s,path);
-      if(count===1024||existing&&mapPath(existing)!==target)
+    let count=fileCount(s,key);
+    changes.push({section,key,value:String(count+added.length)});
+    for(const {target,file} of added) {
+      const path=prefix+(++count)+"_Path",existing=get(s,path);
+      if(count>1024||existing&&mapPath(existing)!==target)
         throw Error("Check "+key+" before adding a file. The next slot is unavailable.");
       const value="\\"+(mapPath(file)===target?file:target).replaceAll("/","\\");
-      changes.push({section,key,value:String(count+1)},{section,key:path,value});
-      break;
+      changes.push({section,key:path,value});
     }
+  }
+  return changes;
+}
+function removeLayers(doc:Scenario,targets:Set<string>) {
+  const s=find(doc,section);
+  const changes:Change[]=[];
+  for(const type of backgroundKinds) {
+    const prefix="Background"+type+"File",key="NumberOf"+prefix+"s";
+    const count=fileCount(s,key);
     // A path can appear more than once. Zero marks the slots to remove.
     const slots:number[]=[];
     let kept=0;
-    for(let i=1;i<=count;i++)slots[i]=mapPath(get(s,prefix+i+"_Path")??"")===target?0:++kept;
+    for(let i=1;i<=count;i++)slots[i]=targets.has(mapPath(get(s,prefix+i+"_Path")??""))?0:++kept;
     if(kept===count)continue;
     changes.push({section,key,value:String(kept)});
     const pattern=new RegExp("^"+prefix+"(\\d+)(_.+)$","i");
@@ -77,8 +100,60 @@ export function backgroundChanges(doc:Scenario,layer:Pick<PoiLayer,"target"|"kin
       else if(slot<i)changes.push({section,key:entry.name,rename:prefix+slot+match[2],value:entry.value});
     }
   }
-  if((add||files.size===1)&&backgroundEnabled(doc)!==add)changes.push(loadBackground(add));
   return changes;
+}
+
+export const autoMarker="; @sp-ini:auto-layers";
+export const autoLayers=(doc:Scenario)=>doc.lines.some(line=>line.trim()===autoMarker);
+
+// An extension can add points to the same target, or move an existing ID out of bounds.
+// Resolve overrides before testing the playable square, independently of camera position.
+export function autoLayerPlan(doc:Scenario,layers:PoiLayer[],bounds:Bounds) {
+  const matches=new Map<string,PoiLayer>(),seen=new Set<string>();
+  for(const layer of layersByPriority(layers)) {
+    if(layer.kind==="Label"||matches.has(layer.target))continue;
+    for(const p of layer.points) {
+      const id=layer.target+"\n"+p.name.toLowerCase();
+      if(seen.has(id))continue;
+      seen.add(id);
+      if(bounds.contains(p)){matches.set(layer.target,layer);break;}
+    }
+  }
+  const selected=backgroundFiles(new Map(backgroundSettings(doc)));
+  // Leave unresolved references intact. An unloaded mod is not an empty layer.
+  const removed=new Set(layers.filter(l=>l.kind!=="Label"&&selected.has(l.target)&&!matches.has(l.target)).map(l=>l.target));
+  const added=[...matches.values()].filter(l=>!selected.has(l.target));
+  const loading=matches.size>0||selected.size>removed.size&&backgroundEnabled(doc);
+  return {removed,added,loading,count:matches.size,stale:!!(added.length||removed.size||loading!==backgroundEnabled(doc))};
+}
+export const layersByPriority=(layers:PoiLayer[])=>[...layers].sort((a,b)=>
+  Number(a.vanilla)-Number(b.vanilla)||a.file.localeCompare(b.file));
+
+// Generate ordinary game keys. Only the preference is editor metadata.
+export function syncAutoLayers(text:string,layers:PoiLayer[],enable?:boolean) {
+  if(enable===undefined&&!text.includes(autoMarker))return text;
+  let doc=parse(text);
+  const on=autoLayers(doc);
+  if(enable===false)return on?text.replace(/^[ \t]*; @sp-ini:auto-layers[ \t]*(?:\r\n|\n|\r|$)/m,""):text;
+  if(!on&&!enable)return text;
+  if(doc.modifiers.length||!find(doc,"Mission"))throw Error("Choose an editable mission.");
+  if(!on) {
+    const eol=text.match(/\r\n|\n|\r/)?.[0]??"\n";
+    const lines=text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
+    lines.splice(find(doc,"Mission").line,0,autoMarker+eol);
+    text=lines.join("");doc=parse(text);
+  }
+  const bounds=scenarioBounds(doc);
+  if(!bounds)return text;
+  const {removed,added,loading}=autoLayerPlan(doc,layers,bounds);
+  // Compact first so a new file can reuse a vacated slot of the same kind.
+  if(removed.size) {
+    text=editIniSections(text,doc,removeLayers(doc,removed));
+    doc=parse(text);
+  }
+  const changes=appendLayers(doc,added);
+  if(loading!==backgroundEnabled(doc))changes.push(loadBackground(loading));
+  return changes.length?editIniSections(text,doc,changes):text;
 }
 const namedLayer=/(?:^|[\\/])(?:[\w-]+_)?(?:cities|airports|ports|installations|scenery|map_labels)(?:_[^\\/]*)?\.ini$/i;
 export function isPoiFile(path:string,text:string) {

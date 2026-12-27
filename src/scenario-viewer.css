@@ -60,6 +60,8 @@ canvas.over{cursor:pointer}
 canvas.picking{cursor:crosshair}
 .viewport{position:relative;overflow:hidden;min-height:0;flex:1;display:flex}
 .viewport>canvas.covered{visibility:hidden}
+.map-ruler{position:absolute;left:10px;bottom:10px;padding:5px;color:#c1d2da;background:#081621dc;border-color:#c1d2da55}
+.map-ruler:hover:not(:disabled),.map-ruler[aria-pressed=true]{color:var(--vscode-button-foreground,#fff);background:var(--vscode-button-background,#0078d4)}
 .viewport>.unit-visual{position:absolute;inset:0;margin:0;height:100%;border:0;border-radius:0}
 .scene-status,.scene-tags button{position:absolute;background:#081621cc;color:#edf6ff;border-radius:2px;font-size:11px;padding:3px 6px}
 .scene-status{bottom:6px;left:6px;pointer-events:none}
@@ -286,7 +288,10 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .map-layers .row{min-height:28px;gap:2px}
 .map-layers .row label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
 .map-layers .row input{margin:0 7px 0 0}
-.map-layers .layer-tools{margin:6px 0 4px;padding-bottom:4px;font-weight:600;border-bottom:1px solid var(--line)}
+.map-layers .layer-tools{flex-wrap:wrap;margin:6px 0 4px;padding-bottom:4px;font-weight:600;border-bottom:1px solid var(--line)}
+.map-layers .layer-tools>label{flex:0 0 auto}
+.map-layers .layer-tools>label+label{margin-left:9px}
+.map-layers .layer-action{padding:0;color:var(--vscode-textLink-foreground,#50afff);vertical-align:baseline}
 .map-layers .layer-tools .row{margin-left:auto}
 .map-layers button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#0078d440);border-color:var(--vscode-inputOption-activeBorder,var(--focus))}
 .map-layers summary{font-size:inherit;text-transform:none;letter-spacing:normal;padding:6px 2px}
