@@ -1,3 +1,4 @@
+import type {Relief} from "./scenario-relief";
 import {geoGraticule,geoPath} from "d3-geo";
 import {feature} from "topojson-client";
 import {coastline} from "./scenario-geography";
@@ -31,23 +32,26 @@ function illumination() {
 }
 let shade:HTMLCanvasElement;
 
-function globe(c:CanvasRenderingContext2D,view:ChartProjection,moving:boolean) {
+function globe(c:CanvasRenderingContext2D,view:ChartProjection,moving:boolean,relief?:Relief) {
   const {width:w,height:h,radius:r}=view,x=w/2,y=h/2;
   const path=geoPath(view.projection,c);
-  const earth=moving ? overview??=land(require("world-atlas/land-110m.json")) :
-    detail??=land(require("world-atlas/land-50m.json"));
   c.fillStyle="#080f19";c.fillRect(0,0,w,h);
   c.fillStyle="#12344c";c.beginPath();c.arc(x,y,r,0,Math.PI*2);c.fill();
-  c.beginPath();path(earth);
-  c.fillStyle="#466660";c.fill();c.strokeStyle="#92b4a5";c.lineWidth=.7;c.stroke();
+  if(relief)relief.globe(c,view,moving);
+  else {
+    const earth=moving ? overview??=land(require("world-atlas/land-110m.json")) :
+      detail??=land(require("world-atlas/land-50m.json"));
+    c.beginPath();path(earth);
+    c.fillStyle="#466660";c.fill();c.strokeStyle="#92b4a5";c.lineWidth=.7;c.stroke();
+  }
   c.beginPath();path(grid);c.lineWidth=.75;c.strokeStyle="#b3deee35";c.stroke();
   const size=r*512/220;
   c.drawImage(shade??=illumination(),x-size/2,y-size/2,size,size);
 }
 
-function chart(c:CanvasRenderingContext2D,view:ChartProjection) {
-  flat??=coastline(require("world-atlas/land-10m.json"));
-  const {left,right,top,bottom,dx,dy}=flat(c,view);
+function chart(c:CanvasRenderingContext2D,view:ChartProjection,moving:boolean,relief?:Relief) {
+  const {left,right,top,bottom,dx,dy}=relief?relief.chart(c,view,moving):
+    (flat??=coastline(require("world-atlas/land-10m.json")))(c,view);
   const {width:w,height:h}=view;
   c.font="11px Segoe UI, sans-serif";c.fillStyle="#8ca7b8";c.strokeStyle="#a6c4cd20";c.beginPath();
   const step=(scale:number)=>[.001,.002,.005,.01,.02,.05,.1,.2,.5,1,2,5,10,15,30,60,90,180].find(n=>n*scale>105)??180;
@@ -65,17 +69,19 @@ function chart(c:CanvasRenderingContext2D,view:ChartProjection) {
 export class GeographyLayer {
   private surface=document.createElement("canvas");
   private key="";
+  relief?:Relief;
+  invalidate(){this.key="";}
   draw(target:CanvasRenderingContext2D,view:ChartProjection,ratio:number,moving:boolean) {
     const {width,height}=target.canvas;
-    const key=[width,height,ratio,view.center.lat,view.center.lon,view.zoom,view.globe&&moving].join("/");
+    const key=[width,height,ratio,view.center.lat,view.center.lon,view.zoom,(view.globe||!!this.relief)&&moving].join("/");
     if(!width||!height)return;
     if(key!==this.key) {
       if(this.surface.width!==width)this.surface.width=width;
       if(this.surface.height!==height)this.surface.height=height;
       const c=this.surface.getContext("2d",{alpha:false,willReadFrequently:true});
       c.save();c.setTransform(ratio,0,0,ratio,0,0);
-      if(view.globe)globe(c,view,moving);
-      else chart(c,view);
+      if(view.globe)globe(c,view,moving,this.relief);
+      else chart(c,view,moving,this.relief);
       c.restore();this.key=key;
     }
     target.drawImage(this.surface,0,0,view.width,view.height);

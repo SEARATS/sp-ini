@@ -3,8 +3,24 @@ import {ChartProjection} from "./scenario-projection";
 import {GeographyLayer} from "./scenario-earth";
 import {get,format,position,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
 import type {IniSection} from "./ini";
+import type {Poi} from "./scenario-poi";
 
-export type Mark=Point & {section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
+function drawPoi(c:CanvasRenderingContext2D,poi:Poi,active:boolean) {
+  const port=poi.kinds.includes("Port"),airport=poi.kinds.includes("Airport");
+  c.fillStyle="#0b1b28";c.strokeStyle=active?"white":"#c0d6df";
+  c.beginPath();c.arc(0,0,airport||port?8:5,0,Math.PI*2);c.fill();c.stroke();
+  if(airport||port) {
+    c.textAlign="center";c.textBaseline="middle";c.font="13px Segoe UI Symbol, sans-serif";
+    c.fillStyle=airport?"#ffdb88":"#99d9f5";c.fillText(airport?"✈":"⚓",0,0);
+    if(airport&&port) {
+      c.fillStyle="#99d9f5";c.beginPath();c.arc(6,5,3,0,Math.PI*2);c.fill();
+    }
+  } else {
+    c.fillStyle=poi.kinds.includes("Installation")?"#edb989":"#c0d6df";c.fillRect(-2,-2,4,4);
+  }
+}
+
+export type Mark=Point & {poi?:Poi;layer?:string;section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
 export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string) {
   const result:Mark[]=[];
   for(const section of doc.sections) {
@@ -25,7 +41,7 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
   return result;
 }
 export class Chart extends ChartProjection {
-  private background=new GeographyLayer();
+  readonly background=new GeographyLayer();
   moving=false;
   bounds?:Point[];
   drawn:Mark[]=[];
@@ -58,6 +74,7 @@ export class Chart extends ChartProjection {
     const color=(s:IniSection)=>symbolColor(s,side(s));
     const paths=new Map<IniSection,Mark[]>();
     for(const m of points) {
+      if(m.poi)continue;
       if(!paths.has(m.section)) paths.set(m.section,[]);
       paths.get(m.section).push(m);
     }
@@ -121,20 +138,20 @@ export class Chart extends ChartProjection {
     }
     c.restore();
     this.labels=[];
-    const priority=(m:Mark)=>Number(m.section.name===selected)*4+Number(!!m.unit)*2+Number(m.index===undefined);
+    const priority=(m:Mark)=>m.layer?-1:Number(m.section.name===selected)*4+Number(!!m.unit)*2+Number(m.index===undefined);
     const ordered:Mark[]=[],occupied:number[][]=[];
     // At world scale a whole formation may occupy one pixel. Keep the selected
     // unit on top and use the same visible set for picking and drawing.
     for(const m of points.slice().sort((a,b)=>priority(b)-priority(a))) {
       const {x,y,hidden}=this.project(m);
       if(hidden||x< -20||x>w+20||y< -20||y>h+20)continue;
-      if(globe&&occupied.some(([l,,t])=>Math.abs(x-l-9)<18&&Math.abs(y-t-9)<18))continue;
+      if((globe||m.layer)&&occupied.some(([l,,t])=>Math.abs(x-l-9)<18&&Math.abs(y-t-9)<18))continue;
       ordered.push(m);occupied.push([x-9,x+9,y-9,y+9]);
     }
     this.drawn=ordered;
     const named=new Set<IniSection>();
     for(const m of ordered) {
-      const {x,y}=this.project(m),active=m.section.name===selected;
+      const {x,y}=this.project(m),active=!m.layer&&m.section.name===selected;
       if(!m.label || named.has(m.section) || (!labels&&!active) || x<0 || x>w || y<0 || y>h) continue;
       const kind=symbolKind(m.section);
       // Uncaptioned arrows and icons are already identified by their shape.
@@ -155,7 +172,7 @@ export class Chart extends ChartProjection {
         named.add(m.section);
         occupied.push([l,l+size,t,t+height]);
         this.labels.push({mark:m,left:l,right:l+size,top:t,bottom:t+height});
-        const ink=active?"#ffffff":color(m.section);
+        const ink=active?"#ffffff":m.poi?"#c6d9df":color(m.section);
         if(offset) {
           c.beginPath();c.moveTo(x,y);c.lineTo(Math.max(l,Math.min(x,l+size)),t+height/2);
           c.strokeStyle=ink+"a0";c.lineWidth=1;c.stroke();
@@ -166,9 +183,10 @@ export class Chart extends ChartProjection {
       }
     }
     for(const m of ordered.slice().reverse()) {
-      const {x,y}=this.project(m),active=m.section.name===selected;
+      const {x,y}=this.project(m),active=!m.layer&&m.section.name===selected;
       c.save();c.translate(x,y);c.lineWidth=1.5;
       if(active&&m.index===undefined) {c.strokeStyle="#fff";c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.stroke();}
+      if(m.poi){drawPoi(c,m.poi,active);c.restore();continue;}
       const ink=color(m.section),kind=symbolKind(m.section);
       c.setLineDash([]);c.strokeStyle="#091724";c.fillStyle=ink;
       if(m.unit||kind==="uniticon") {

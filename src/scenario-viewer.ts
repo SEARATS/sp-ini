@@ -1,4 +1,7 @@
 import "./scenario-viewer.css";
+import {Relief} from "./scenario-relief";
+import {editableLayer,pointOfInterest,poiKinds,poiKindsFor,type PoiKind} from "./scenario-poi";
+import {mapLayers,poiMark,poiProperties,poiTip,movedPoi} from "./scenario-poi-view";
 import {textSwitch} from "./section-mode";
 import "./variable-condition-view.css";
 import {actionConditions,setVariableNames,variableControls} from "./variable-condition-view";
@@ -55,7 +58,7 @@ window.addEventListener("pagehide",()=>previews.dispose());
 const hover=editorHover(()=>previews.hide("hover"));
 let names:Map<string,UnitInfo>|undefined;
 const infoFor=(s:IniSection)=>names?.get(get(s,"Type")?.toLowerCase());
-const labelFor=(s:IniSection)=>!names&&unitPattern.test(s.name) ? get(s,"Type")||s.name : scenarioLabel(doc,s,infoFor(s));
+const labelFor=(s:IniSection)=>layer?s.name:!names&&unitPattern.test(s.name) ? get(s,"Type")||s.name : scenarioLabel(doc,s,infoFor(s));
 const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
   const pose=s&&placement(s,origin),lockedPosition=/^true$/i.test(get(s,"LockPosition"));
   const active=slot==="inspector"&&editing;
@@ -74,7 +77,10 @@ const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
   if(visual)visual.ariaLabel=labelFor(s)+" preview";
   return visual;
 };
-const detailsFor=(s:IniSection)=>detailView(sectionDetail(doc,s,infoFor(s)),visualFor("hover",s)??symbolPreview(s));
+function detailsFor(s:IniSection) {
+  const p=layer&&pointOfInterest(s,layer.kind,doc.lines);
+  return p?poiTip(p,layer.filename):detailView(sectionDetail(doc,s,infoFor(s)),visualFor("hover",s)??symbolPreview(s));
+}
 
 function symbolPreview(s:IniSection) {
   const kind=symbolKind(s);
@@ -118,7 +124,7 @@ let review=new Set<string>(), reasons=new Map<string,string>();
 let keepSpawn=true;
 button(header,"Source",()=>api.postMessage({type:"source",section:selected}),"go-to-file");
 const save=button(header,"Save",()=>{if(!unapplied())api.postMessage({type:"save"});},"save",false);
-button(header,"Test in Sea Power",()=>{if(!unapplied())api.postMessage({type:"play"});},"play",false);
+const play=button(header,"Test in Sea Power",()=>{if(!unapplied())api.postMessage({type:"play"});},"play",false);
 button(header,"Toggle inspector",()=>{main.classList.toggle("no-inspector");},"layout-sidebar-right",false);
 const notice=el("div",document.body,"","notice");notice.role="alert";
 const main=el("main",document.body),nav=el("nav",main),filter=el("div",nav,"","filter");
@@ -157,13 +163,50 @@ const layers=["Routes","Areas","Labels","Symbols","Bounds"].map(name=>{
 const viewport=el("div",center,"","viewport");
 const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
+let layer:{filename:string;kind:PoiKind},terrain:string;
+const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw);
+const mapButton=button(bar,"Map layers",()=>{
+  overlays.panel.hidden=!overlays.panel.hidden;
+  mapButton.setAttribute("aria-expanded",String(!overlays.panel.hidden));
+},"layers");
+canvas.addEventListener("pointerdown",()=>{overlays.panel.hidden=true;mapButton.setAttribute("aria-expanded","false");});
+const showPoi=el("label",bar),poiToggle=el("input",showPoi);
+poiToggle.type="checkbox";poiToggle.checked=saved?.layers[5]??true;
+showPoi.append("POIs");poiToggle.onchange=draw;
+function openPoint(m:Mark) {
+  api.postMessage({type:"openLayer",uri:m.layer,name:m.poi.name});
+}
+function layerItem(location?:Point) {
+  panel.replaceChildren();main.classList.remove("no-inspector");
+  el("h3",panel,"New location");
+  const box=el("div",panel,"","scroll form poi-new");
+  const name=input(box,"","Location ID");
+  const kind=select(box,[...poiKinds,"Port,Airport"],"Show as");kind.value=layer.kind;
+  const nation=input(box,"","Nation");
+  const row=el("div",box,"","row");
+  button(row,location?"Add here":"Place on map",()=>{
+    const section=name.value.trim();
+    if(!section||find(doc,section)||/^[=*-]|[\[\];#\r\n]|\/\//.test(section))throw Error("Enter a unique location ID.");
+    const changes:Change[]=[];
+    if(nation.value.trim())changes.push({section,key:"Nation",value:nation.value.trim()});
+    if(kind.value!==layer.kind||layer.kind==="City")changes.push({section,key:"ShowAs",value:kind.value});
+    const place=(p:Point)=>send([{section,key:"Location",value:geo(p)},...changes],section);
+    if(location)place(location);
+    else mode(place,"Click the location for "+section);
+  },"add").className="primary";
+  button(row,"Cancel",()=>{mode();inspect();});
+  name.focus();
+}
+
 const footer=el("footer",center),coords=el("span",footer);
 button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
-  enter.hidden=fitUnits.hidden=fitAll.hidden=editing;
+  enter.hidden=fitUnits.hidden=editing||!!layer;
+  fitAll.hidden=editing;mapButton.hidden=showPoi.hidden=editing;
+  if(editing)overlays.panel.hidden=true;
   enter.disabled=!items.some(m=>m.unit&&get(m.section,"Type"));
   back.hidden=reset.hidden=poseLabel.hidden=tools.hidden=waterLabel.hidden=!editing;
   toolButtons.forEach((b,i)=>{
@@ -172,7 +215,7 @@ function updateTools() {
   });
   axes.update(sceneTool==="view"||toolButtons[1].disabled);
   fitBounds.hidden=editing||!bounds;
-  layers.forEach((input,i)=>input.parentElement.hidden=i===4?!bounds:editing&&i!==2);
+  layers.forEach((input,i)=>input.parentElement.hidden=layer?i!==2:i===4?!bounds:editing&&i!==2);
   canvas.classList.toggle("covered",editing);
   if(editing)poseLabel.textContent=labelFor(find(doc,selected));
 }
@@ -180,12 +223,12 @@ const hint=el("div",document.body,"","hint");
 function mode(action?:(p:Point)=>void,message="") {
   if(action&&editing){editing=false;inspect(true);}
   addPoint=action;canvas.classList.toggle("picking",!!action);
-  hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":"Drag units and waypoints to move   ·   Scroll to zoom");
+  hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":layer?"Drag a location to move it   ·   Right-click to add": "Drag units and waypoints to move   ·   Scroll to zoom");
   if(editing&&!action) {
     const fixed=locked||/^true$/i.test(get(find(doc,selected),"LockPosition"));
     hint.firstChild.textContent=(fixed?"Position locked":"Move or rotate with handles · F to center")+" · Drag background to orbit · Right-drag to pan";
     el("span",hint,"Sea Power terrain");
-  } else el("span",hint,"Natural Earth coastline");
+  } else el("span",hint,overlays.name || "Natural Earth coastline");
 }
 const drafts=new Map<string,string>();
 let positionDraft:PositionDraft|undefined;
@@ -306,13 +349,14 @@ function outline() {
   const q=searchable(search.value.trim());
   const groups=new Map<string,IniSection[]>();
   for(const s of doc.sections) {
-    const unit=unitPattern.exec(s.name);
-    const category=unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
+    const unit=!layer&&unitPattern.exec(s.name);
+    const category=layer?poiKindsFor(s,layer.kind).join(" + "):unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
       /^(CivilianRoute|PatrolZone)|_WeaponSystem/i.test(s.name)?"Operations":
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
-    if(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category) continue;
-    if(q && ![s.name,labelFor(s),unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
-    const label=group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
+    if(layer&&group.selectedIndex>0&&!category.includes(group.value))continue;
+    if(!layer&&(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category)) continue;
+    if(q && ![s.name,labelFor(s),layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
+    const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
   }
@@ -326,8 +370,9 @@ function outline() {
     };
     const summary=el("summary",folder,name);el("small",summary,String(sections.length));
     for(const s of sections) {
-      const unit=unitPattern.exec(s.name);
-      const label=/^Language_/i.test(s.name)?s.name:labelFor(s);
+      const unit=!layer&&unitPattern.exec(s.name);
+      const p=layer&&pointOfInterest(s,layer.kind,doc.lines);
+      const label=p&&p.title!==s.name?s.name+" · "+p.title:/^Language_/i.test(s.name)?s.name:labelFor(s);
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
       const b=button(folder,caption,()=>choose(s.name,true),"",!unit);
@@ -352,14 +397,15 @@ let rememberTimer:number;
 function remember() {
   window.clearTimeout(rememberTimer);
   rememberTimer=window.setTimeout(()=>{
-    if(doc)api.setState?.({selected,textMode,center:map.center,zoom:map.zoom,layers:layers.map(l=>l.checked),filter:group.value,query:search.value,collapsed:[...collapsed]});
+    if(doc)api.setState?.({selected,textMode,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
   },120);
 }
 function draw() {
   if(!doc) return;
   cursor=undefined;hover.hide();
   remember();
-  visible=items.filter(m=>m.unit || (m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
+  visible=items.filter(m=>m.poi||m.unit || (m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
+  if(poiToggle.checked)visible.push(...overlays.marks);
   paintMap();
 }
 let frame=0,settle=0;
@@ -381,7 +427,7 @@ function paintMap() {
 function navigate() {
   map.moving=true;
   clearTimeout(settle);
-  settle=window.setTimeout(()=>{map.moving=false;if(map.globe)paintMap();},160);
+  settle=window.setTimeout(()=>{map.moving=false;if(map.globe||map.background.relief)paintMap();},160);
   draw();
 }
 function zoom(factor:number,x=map.width/2,y=map.height/2) {
@@ -422,6 +468,7 @@ canvas.onpointerdown=e=>{
   }
   const mark=hit(e.offsetX,e.offsetY);
   const label=!mark&&map.labelAt(e.offsetX,e.offsetY);
+  if(mark?.layer||label?.layer)return openPoint(mark||label);
   if(label) return choose(label.section.name);
   if(!location)return;
   if(mark) choose(mark.section.name);
@@ -440,7 +487,7 @@ canvas.onpointermove=e=>{
     cursor=location;
     if(!marker)elevationTip(e,location);
     else if(e.buttons||e.pointerType==="touch")hover.hide();
-    else hover.show(canvas,marker,()=>marker.index===undefined?detailsFor(marker.section):
+    else hover.show(canvas,marker,()=>marker.poi?poiTip(marker.poi,overlays.layer(marker.layer)?.file??layer?.filename):marker.index===undefined?detailsFor(marker.section):
       detailView(waypointDetail(doc,marker.section,marker.key,marker.index,infoFor(marker.section))),{x:e.clientX,y:e.clientY});
     return;
   }
@@ -532,6 +579,10 @@ function groundMenu(e:MouseEvent,p:Point) {
   e.preventDefault();hover.hide();
   if(!p||pending||unapplied())return;
   const s=find(doc,selected);
+  if(layer)return menu.show(e,geo(p),[
+    {title:"Add location here…",disabled:locked,run:()=>layerItem(p)},
+    {title:"Move selected location here",disabled:locked||!s,run:()=>send([{section:s.name,key:"Location",value:movedPoi(get(s,"Location"),p)}])}
+  ]);
   const movable=s&&unitPattern.test(s.name)&&placement(s,origin)&&!/^true$/i.test(get(s,"LockPosition"));
   menu.show(e,geo(p),[
     {title:"Add unit here…",disabled:locked,run:()=>newItem(p)},
@@ -543,7 +594,19 @@ function groundMenu(e:MouseEvent,p:Point) {
 canvas.oncontextmenu=e=>{
   e.preventDefault();
   const {offsetX:x,offsetY:y}=e,mark=hit(x,y)??map.labelAt(x,y);
-  if(mark?.unit)unitMenu(e,mark.section);
+  if(mark?.layer) {
+    const source=overlays.layer(mark.layer);
+    const override=layer&&source?.target===overlays.own?.target&&!locked&&!find(doc,mark.poi.name);
+    menu.show(e,mark.label,[
+      {title:"Open location in layer",run:()=>openPoint(mark)},
+      ...override?[{title:"Override position in "+layer.filename,run:()=>send([
+        {section:mark.poi.name,key:"Location",value:geo(mark)}
+      ],mark.poi.name)}]:source?.vanilla?[{title:"Extend in a local mod…",
+        run:()=>api.postMessage({type:"extendLayer",uri:mark.layer,name:mark.poi.name})}]:[],
+      {title:layer?"Add location here…":"Add unit here…",disabled:locked,run:()=>newItem(map.inverse(x,y))}
+    ]);
+  }
+  else if(mark?.unit)unitMenu(e,mark.section);
   else groundMenu(e,map.inverse(x,y));
 };
 function primary() {
@@ -562,7 +625,7 @@ function shortcut(key:string) {
   return true;
 }
 document.addEventListener("keydown",e=>{
-  if(e.defaultPrevented||e.altKey||e.shiftKey||e.repeat)return;
+  if(layer||e.defaultPrevented||e.altKey||e.shiftKey||e.repeat)return;
   const key=e.key.toLowerCase();
   if(((e.ctrlKey||e.metaKey)?key==="c"||key==="v":key==="f")&&shortcut(key))e.preventDefault();
 });
@@ -587,6 +650,7 @@ function elevationTip(e:PointerEvent,p:Point) {
 
 let inCampaign=false,roster:{file:string;choices:OobChoice[]},receiveRoster:(file:string,choices:OobChoice[])=>void;
 function newItem(location?:Point) {
+  if(layer)return layerItem(location);
   let useRoster=!!roster;
   editing=false;updateTools();mode();main.classList.remove("no-inspector");
   previews.hide("inspector");viewport.querySelector(".unit-visual")?.remove();panel.replaceChildren();
@@ -922,7 +986,7 @@ function inspect(keep=false) {
   const expanded=new Map(keep?[...panel.querySelectorAll<HTMLDetailsElement>(".trigger-definition")].map(d=>[d.dataset.prefix,d.open]):[]);
   if(editing&&(!s||!items.some(m=>m.unit&&m.section===original)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
-  const preview=visualFor("inspector",textMode&&!editing?undefined:s)??(!textMode&&s&&symbolPreview(s));
+  const preview=!layer&&(visualFor("inspector",textMode&&!editing?undefined:s)??(!textMode&&s&&symbolPreview(s)));
   panel.replaceChildren();if(!s)return;
   const heading=el("h3",panel),caption=el("span",heading,s.name);
   if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,caption);
@@ -940,16 +1004,32 @@ function inspect(keep=false) {
   if(textMode)return;
   if(trigger)box.classList.add("trigger");
   const unit=unitPattern.test(section);
-  if(/^Mission$/i.test(section))missionSummary(box);
+  if(!layer&&/^Mission$/i.test(section))missionSummary(box);
   if(preview&&!editing)box.append(preview);
-  if(unit)positionForm(box,s);
-  if(unit&&!locked)unitActions(box,s);
+  if(!layer&&unit)positionForm(box,s);
+  if(!layer&&unit&&!locked)unitActions(box,s);
   function current(key:string) {
     const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=source?.name??key;
     if(!drafts.has(name))return source?.value;
     const next=drafts.get(name);
     return variableKey.test(name)&&!next?undefined:next;
+  }
+  if(layer) {
+    if(!locked) {
+      const row=el("div",box,"","row");
+      button(row,"Rename",()=>{if(!unapplied())api.postMessage({type:"renamePoi",section,version});},"edit");
+      button(row,"Remove",()=>{if(!unapplied())api.postMessage({type:"remove",section,version});},"trash");
+    }
+    const own=overlays.own;
+    if(locked&&own?.vanilla)
+      button(box,"Extend in a local mod…",()=>api.postMessage({type:"extendLayer",uri:own.uri,name:s.name}),"new-file");
+    poiProperties(box,s,layer.kind,current,(k,v)=>{stage(k,v);showPending();},locked,key=>{
+      mode(p=>{
+        stage(key,movedPoi(current(key),p));inspect(true);
+      },"Pick "+pretty(key));
+    });
+    return;
   }
   if(unit) {
     const group=el("details",box,"","unit-checks");
@@ -1283,6 +1363,36 @@ function inspect(keep=false) {
   if(keep)box.scrollTop=scroll??0;
 }
 window.addEventListener("message",({data})=>{
+  if(data.type==="mapError"){notice.textContent=data.error;return;}
+  if(data.type==="map") {
+    const value=data.data;
+    if(value.terrain!==terrain||value.custom!==!!map.background.relief) {
+      terrain=value.terrain;
+      previews.reset();
+      map.background.relief=value.custom?new Relief(value.overview,msg=>api.postMessage(msg)):undefined;
+      map.background.invalidate();
+      if(editing||panel.querySelector(".unit-visual"))visualFor("inspector",find(doc,selected));
+    }
+    const previous=overlays.own?.uri;
+    overlays.receive(value,data.current);
+    overlays.update(bounds,layer&&doc.sections);
+    if(layer&&locked&&previous!==overlays.own?.uri&&!hasDraft())inspect(true);
+    if(!addPoint)mode();
+    draw();return;
+  }
+  if(data.type==="relief") {
+    if(map.background.relief?.receive(data.ticket,data.patch)) {
+      map.background.invalidate();paintMap();
+    }
+    return;
+  }
+  if(data.type==="poiFocus") {
+    if(layer&&doc&&find(doc,data.name)&&!unapplied()) {
+      map.zoom=Math.max(map.zoom,3);
+      choose(data.name,true);
+    }
+    return;
+  }
   if(data.type==="oob") {
     notice.textContent=data.error||"";
     if(!data.error)receiveRoster?.(data.file,data.choices);
@@ -1298,7 +1408,7 @@ window.addEventListener("message",({data})=>{
     });
     return;
   }
-  if(data.catalog) {
+  if(data.catalog&&!layer) {
     const active=editing||panel.querySelector(".unit-visual");
     if(catalog.units.length)previews.reset();
     catalog=data.catalog;
@@ -1317,6 +1427,13 @@ window.addEventListener("message",({data})=>{
     hover.refresh();
     if(!hasDraft()&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
     return;
+  }
+  if (!doc&&data.layer) {
+    showPoi.lastChild.textContent="Other POIs";
+    layer=data.layer;
+    play.hidden=true;search.placeholder="Find a location";
+    group.replaceChildren(...["All locations",...poiKinds,"Airport + Port"].map(name=>new Option(name,name)));
+    canvas.ariaLabel="Points of interest. Drag a location to move it.";
   }
   receiveDocument(data);
 });
@@ -1337,7 +1454,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
       }) ||
       (positionDraft && (JSON.stringify(placement(before,origin)?.point)!==JSON.stringify(placement(after,mapCenter(next))?.point) ||
         get(before,"RandomSpawnCenter")!==get(after,"RandomSpawnCenter")));
-    if(changed||conflict||data.locked||next.modifiers.length||!find(next,"Mission")) {
+    if(changed||conflict||data.locked||(layer?!editableLayer(next):next.modifiers.length||!find(next,"Mission"))) {
       conflict=data;
       const apply=panel.querySelector<HTMLButtonElement>(".pending .primary");
       if (apply) apply.disabled=true;
@@ -1356,9 +1473,10 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   setVariableNames(scenarioVariables(doc.sections));
   bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
-  locked=data.locked||!!doc.modifiers.length||!mission;
-  title.textContent=get(find(doc,"Language_en"),"Name")||"Scenario";
-  notice.textContent=data.error||(!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
+  locked=data.locked||(layer?!editableLayer(doc):!!doc.modifiers.length||!mission);
+  overlays.update(bounds,layer&&doc.sections);
+  title.textContent=layer?.filename||get(find(doc,"Language_en"),"Name")||"Scenario";
+  notice.textContent=data.error||(layer?editableLayer(doc)?"":"Edit this layer's directives in source.":!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
   const {changes,skipped,reasons:causes}=conversions(doc);
   reasons=causes;
   add.disabled=save.disabled=locked;
@@ -1370,9 +1488,13 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   badge.lastChild.textContent=locked?"Read only":skipped.length+" to review";
   badge.title=locked?"Edit a local copy to make changes":"Show units that need manual review";
   if(group.value==="Legacy positions"&&!changes.length&&!skipped.length || group.value==="Needs review"&&!skipped.length)group.value="Units";
-  selected=find(doc,data.focus||selected)?.name??mission?.name??doc.sections[0]?.name;
-  items=marks(doc,origin,labelFor);
+  selected=find(doc,data.focus||selected||"")?.name??mission?.name??doc.sections[0]?.name;
+  items=layer?doc.sections.flatMap(s=>{
+    const p=pointOfInterest(s,layer.kind,doc.lines);
+    return p?[poiMark(p,s)]:[];
+  }):marks(doc,origin,labelFor);
   if(initial&&saved) {map.center=saved.center;map.zoom=map.limitZoom(saved.zoom);}
+  else if(initial&&layer)map.fit(items);
   else if(initial)map.fit(deploymentFocus(items.filter(m=>m.unit),bounds),origin);
   if(editing) {
     const mark=items.find(m=>m.unit&&m.section.name===selected);

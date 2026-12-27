@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- View points of interest within scenario bounds. Open a layer to edit locations on the same chart, extend vanilla airports and ports, or switch to replacement terrain such as Strangereal.
+
 - Start a story page from a vanilla event’s actual layout and reference its installed artwork. Edit the new XML in your campaign without changing the original.
 - Get VSCodium, Sea Power INI and SP Theme together in a portable Windows x64 ZIP or a per-user installer.
 - Open the Campaign Editor from `campaign.ini` to trace branching missions and events, edit prerequisites and create mission, story page and newspaper entries.
