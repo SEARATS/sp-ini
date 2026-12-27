@@ -11,8 +11,9 @@ import {readyTasks,readyChanges} from "../src/scenario-equipment";
 
 const center={lat:12,lon:179.9};
 test("place a group, move its stations and preview renumbering with cross-section references",()=>{
-  const [fleet]=importGroups("[Group1]\nName=Escort\nShape=LineAstern\nNumberOfVessels=3\n"+
+  const [fleet]=importGroups("[Group1]\nName=Escort\nFictional=True\nShape=LineAstern\nNumberOfVessels=3\n"+
     "[Group1Vessel1]\nType=leader\n[Group1Vessel2]\nType=second\n[Group1Vessel3]\nType=third\n");
+  assert.equal(fleet.fictional,true);
   const units=deploy(fleet,center,40,2,new Map());
   units[1].fields.StationPosition="0,-12,0";
   units[2].fields.StationPosition="rangebearing,4,220";
