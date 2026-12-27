@@ -2,15 +2,84 @@
 
 [Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [VSCodium (Open VSX)](https://open-vsx.org/extension/searats/seapower-ini) | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
 
-Sea Power INI is an editor extension for Sea Power modders. It autocompletes INI entries, flags errors and lets you Ctrl+click references to open their definitions. You can also build a linear campaign, edit scenarios on a map and inspect ships and aircraft in 3D.
+Sea Power INI is an editor extension for Sea Power modders. Edit ships in 3D, inspect firing arcs and colliders, and fit parts from other units. In the INI editor, autocomplete entries, check for errors and Ctrl+click references to open their definitions.
 
 We recommend [VSCodium](https://vscodium.com/) or [Visual Studio Code](https://code.visualstudio.com/).
 
-[![Follow Settlement at San Carlos from the campaign graph to HMS Invincible on the chart and in 3D][campaign-walkthrough]][campaign-walkthrough]
+[Ship editor](#ship-editor) · [Kitbashing](#kitbashing) · [FBX export](#export-from-fbx) · [Error checking](#error-checking) · [Scenarios](#scenario-editor) · [Campaigns](#linear-campaign-editor) · [Events](#campaign-events) · [Gallery](docs/gallery.md)
 
-*From the Argentine campaign, open Settlement at San Carlos and inspect HMS Invincible in 3D.*
+## Ship editor
 
-[Scenarios](#scenario-editor) · [Campaigns](#linear-campaign-editor) · [Events](#campaign-events) · [3D previews](#visual-previews) · [Kitbashing](#kitbashing) · [FBX export](#export-from-fbx) · [Error checking](#error-checking) · [Gallery](docs/gallery.md)
+Open a ship INI and choose **Visual Preview → Edit parts**. Select a mount to move or rotate it with all its attached parts. Use **World** or **Local** axes, then choose **Apply to INI** to write the changes.
+
+[![Lowering the ASROC assembly onto the deck and rotating it into position][kitbash-editing]][kitbash-editing]
+
+*A five-part ASROC launcher from a Spruance-class destroyer replaces the forward gun model on a copy of the Kidd-class INI. [See the mount and its INI side by side](docs/gallery.md#ship-editing).*
+
+### Visual previews
+
+Expand **Meshes**, **Colliders** or **Objects** to show or hide parts. Select a weapon system to see its firing arcs.
+
+[![Spruance VLS with the hierarchy, system markers, firing arcs and the forward Mk 41 collider tooltip][ship-inspection]][ship-inspection]
+
+Ctrl+click a mesh or system to open its INI section. Shift+click a collider to open its definition. In the text editor, Ctrl+click an underlined value to follow the reference. Hover over a mesh to compare the wireframe and textured model, or over a material to inspect its texture maps.
+
+### Flight deck and unit card
+
+Choose **Flight** mode to inspect taxi paths and recovery points. On Tarawa, follow a helicopter from the recovery route to the side elevator and down to the hangar.
+
+[![Selecting a helicopter recovery route and watching Tarawa’s elevator lower the aircraft][flight-operations]][flight-operations]
+
+Use **Preview Unit Card** to see a unit’s specifications and equipment. [Follow a radar from its unit card to the source INI](docs/gallery.md#unit-cards).
+
+### Model files
+
+OBJ and FBX files open in a 3D preview with shaded and wireframe views.
+In text view, fold FBX branches and OBJ objects or groups.
+Mesh names containing `coll` or tagged `_col` are marked as likely colliders.
+
+## Kitbashing
+
+Open **My kit** in Visual Preview to browse parts from other units. The kitbash references models and materials in the installed game. Keep the donor mod as a dependency when you use its parts.
+
+In **Subassemblies**, search for `asroc_mount`. Open the launcher, select its mount and choose **Add to kit**. Use **Copy assembly INI** to include the four boxes as well.
+
+[![Finding an ASROC launcher in the mesh browser, inspecting its five parts and saving the mount to My kit][launcher-part]][launcher-part]
+
+### Mesh cutouts
+
+Visual Preview understands `CutOutMesh` from the Anchor Chain Expansion Pack. The same ship appears below with its full hull on the left and a box-shaped cutout below the waterline on the right. The source mesh stays intact.
+
+[![Two views of the Spruance hull before and after the waterline cutout][mesh-cutout]][mesh-cutout]
+
+## Export from FBX
+
+Right-click a `.blend` file and choose **Export Referenced Meshes…** to save the meshes used by your INIs in one OBJ or BLEND.
+
+Right-click an OBJ, FBX or Blend file and choose **Export INI Data…** to review object roles, the rig and the generated INI.
+
+[![Export INI window with mesh tags, rig preview and planned INI][export-ini]][export-ini]
+
+Add a **Box collider** or **Sphere collider** tag to fit a collider around a mesh. The mesh keeps its visual role.
+
+Right-click an FBX in the Explorer or its 3D preview and choose **Copy Hierarchy as INI** to copy submodels and colliders.
+To set custom object roles, right-click a parent in the **FBX hierarchy** and choose **Generate Submodels and Colliders…**.
+
+Choose **Copy Colliders as INI** to copy just the mesh collider definitions.
+Right-click a tree row to limit the picker to that branch.
+
+## Error checking
+
+The **Problems** panel lists INI issues. In this ship’s `[General]` section, `Medium` is an invalid value for `ArmorType`. Put the cursor on the underlined value, press **Ctrl+.** and choose **Set ArmorType to Moderate**.
+
+[![VS Code flags ArmorType=Medium and the Quick Fix changes it to ArmorType=Moderate][diagnostic-edit]][diagnostic-edit]
+
+Repeating a key in the same section gives a warning when the values match and an error when they differ. The extension also flags keys that Sea Power ignores in the current section.
+
+When you add, change or remove files in an indexed mod or Workshop folder, the extension refreshes references even if the folder is outside your workspace.
+
+To suppress an issue, right-click its line in the INI editor and choose **Suppress Diagnostic on This Line**. This adds a comment to that line.
+To comment out or restore a whole section, including its header, right-click anywhere in it and choose **Comment or Uncomment INI Section**.
 
 ## Scenario editor
 
@@ -31,6 +100,10 @@ Choose **Triggers** in the section list. Give each condition a name, then use **
 ## Linear campaign editor
 
 Open `campaign.ini` and choose **Open Campaign Editor**. Follow the arrows from a mission to the scenarios and story pages it can unlock. Select a node to preview its map or page. Use the gear on the node to edit prerequisites, the minimum result and unlock conditions. Switch to **Text mode** in the dialog to edit the underlying INI fields.
+
+[![Follow Settlement at San Carlos from the campaign graph to HMS Invincible on the chart and in 3D][campaign-walkthrough]][campaign-walkthrough]
+
+*From the Argentine campaign, open Settlement at San Carlos and inspect HMS Invincible in 3D.*
 
 Edit the mission introduction in the side panel. Set `seapowerIni.campaignLanguage` to choose which translation to edit. With English selected, the editor writes `MissionIntro_en`. If the editor shows a fallback translation, your edits still go to the selected language.
 
@@ -63,87 +136,16 @@ Choose **New entry → Story page** on the graph. Pick one of 14 template famili
 
 For an existing campaign XML or XAML file, choose **Open Event Editor**. Select an element on the page or in the tree to edit its properties. The preview shows the layout. Test bindings and triggers in Sea Power.
 
-## Visual previews
-
-Open a unit INI and choose **Visual Preview** to see the assembled model. Expand **Meshes**, **Colliders** or **Objects** to show or hide parts. Select a weapon system to see its firing arcs.
-
-[![Spruance VLS with the hierarchy, system markers, firing arcs and the forward Mk 41 collider tooltip][ship-inspection]][ship-inspection]
-
-Ctrl+click a mesh or system to open its INI section. Shift+click a collider to open its definition. In the text editor, Ctrl+click an underlined value to follow the reference. Hover over a mesh to compare the wireframe and textured model, or over a material to inspect its texture maps.
-
-### Flight deck and unit card
-
-Choose **Flight** mode to inspect taxi paths and recovery points. On Tarawa, follow a helicopter from the recovery route to the side elevator and down to the hangar.
-
-[![Selecting a helicopter recovery route and watching Tarawa’s elevator lower the aircraft][flight-operations]][flight-operations]
-
-Use **Preview Unit Card** to see a unit’s specifications and equipment. [Follow a radar from its unit card to the source INI](docs/gallery.md#unit-cards).
-
-### Model files
-
-OBJ and FBX files open in a 3D preview with shaded and wireframe views.
-In text view, fold FBX branches and OBJ objects or groups.
-Mesh names containing `coll` or tagged `_col` are marked as likely colliders.
-
-## Kitbashing
-
-Open **My kit** in Visual Preview to browse parts from other units. The kitbash references models and materials in the installed game. Keep the donor mod as a dependency when you use its parts.
-
-In **Subassemblies**, search for `asroc_mount`. Open the launcher, select its mount and choose **Add to kit**. Use **Copy assembly INI** to include the four boxes as well.
-
-[![Finding an ASROC launcher in the mesh browser, inspecting its five parts and saving the mount to My kit][launcher-part]][launcher-part]
-
-### Editing in 3D
-
-On this copy of the Kidd-class INI, a five-part ASROC launcher from a Spruance-class destroyer replaces the forward gun model. Select the mount in **Edit parts** to move all four boxes with it.
-
-Use **Move** and **Rotate** in **World** or **Local** space. Choose **Apply to INI** when the assembly is in place.
-
-[![Lowering the ASROC assembly onto the deck and rotating it into position][kitbash-editing]][kitbash-editing]
-
-### Mesh cutouts
-
-Visual Preview understands `CutOutMesh` from the Anchor Chain Expansion Pack. The same ship appears below with its full hull on the left and a box-shaped cutout below the waterline on the right. The source mesh stays intact.
-
-[![Two views of the Spruance hull before and after the waterline cutout][mesh-cutout]][mesh-cutout]
-
-## Export from FBX
-
-Right-click a `.blend` file and choose **Export Referenced Meshes…** to save the meshes used by your INIs in one OBJ or BLEND.
-
-Right-click an OBJ, FBX or Blend file and choose **Export INI Data…** to review object roles, the rig and the generated INI.
-
-[![Export INI window with mesh tags, rig preview and planned INI][export-ini]][export-ini]
-
-Add a **Box collider** or **Sphere collider** tag to fit a collider around a mesh. The mesh keeps its visual role.
-
-Right-click an FBX in the Explorer or its 3D preview and choose **Copy Hierarchy as INI** to copy submodels and colliders.
-To set custom object roles, right-click a parent in the **FBX hierarchy** and choose **Generate Submodels and Colliders…**.
-
-Choose **Copy Colliders as INI** to copy just the mesh collider definitions.
-Right-click a tree row to limit the picker to that branch.
-
-## Error checking
-
-The **Problems** panel lists INI issues. Repeating a key in the same section gives a warning when the values match and an error when they differ. The extension also flags keys that Sea Power ignores in the current section.
-
-When you add, change or remove files in an indexed mod or Workshop folder, the extension refreshes references even if the folder is outside your workspace.
-
-To suppress an issue, right-click its line in the INI editor and choose **Suppress Diagnostic on This Line**. This adds a comment to that line.
-To comment out or restore a whole section, including its header, right-click anywhere in it and choose **Comment or Uncomment INI Section**.
-
-[![Inspecting a conflicting ArmorType assignment, opening Quick Fix and suppressing the diagnostic on one line][diagnostic-edit]][diagnostic-edit]
-
 ## More examples
 
-[Open the screenshot gallery](docs/gallery.md) for local mods, INI editing, F-14A loadouts and animations, camera setup, model inspection and source navigation.
+[Open the screenshot gallery](docs/gallery.md) for ship models, camera setup, source navigation, aircraft loadouts, local mods and campaign stills.
 
 [campaign-diagnostics]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-diagnostics.png
 [campaign-persistence]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-persistence.png
 [campaign-roster]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-roster.png
 [campaign-variables]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-variables.png
 [campaign-walkthrough]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-walkthrough.gif
-[diagnostic-edit]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/diagnostic-edit.gif
+[diagnostic-edit]: https://raw.githubusercontent.com/SEARATS/sp-media/af921e5b8990f050b1a901eb4809bc2a9731811b/sp-ini/docs/screenshots/diagnostic-edit.gif
 [event-creation]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/event-creation.gif
 [export-ini]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/export-ini.png
 [flight-operations]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/flight-operations.gif
