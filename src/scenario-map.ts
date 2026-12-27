@@ -226,11 +226,12 @@ export class Chart extends ChartProjection {
       c.restore();
     }
     c.font="12px Segoe UI, sans-serif";
+    const left=48; // Leave room for the fixed ruler shortcut beside the scale.
     if(globe) {
-      c.fillStyle="#9bbaca";c.fillText("Globe",14,h-12);
+      c.fillStyle="#9bbaca";c.fillText("Globe",left,h-19);
       return;
     }
     const nm=10**Math.floor(Math.log10(120/zoom)),length=nm*zoom;
-    c.fillStyle="#c1d2da";c.fillRect(14,h-15,length,2);c.fillText(format(nm)+" nm",14,h-21);
+    c.fillStyle="#c1d2da";c.fillRect(left,h-15,length,2);c.fillText(format(nm)+" nm",left,h-21);
   }
 }

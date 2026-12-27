@@ -187,10 +187,16 @@ routeLabel.append("Trigger routes");triggerRoutes.onchange=draw;
 routeLabel.title="Show orders from all triggers in amber. The selected trigger always shows its route.";
 const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
+const ruler=button(viewport,"Ruler",()=>{
+  if(bench.current==="Ruler")bench.close();
+  else openTool("Ruler");
+},"symbol-ruler",false);
+ruler.className="map-ruler";
+ruler.title="Ruler · Measure distance and bearing";
 let layer:{filename:string;kind:PoiKind},terrain:string;
 const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw,plan=>{
   try {send(plan());} catch(e) {notice.textContent=e.message;}
-});
+},()=>{mapButton.setAttribute("aria-expanded","false");openTool("Play area");});
 const mapButton=button(bar,"Map layers",()=>{
   overlays.panel.hidden=!overlays.panel.hidden;
   mapButton.setAttribute("aria-expanded",String(!overlays.panel.hidden));
@@ -236,7 +242,7 @@ const selection=new Set<string>();
 let documentText="",reopenTraffic=false;
 const trafficByUnit=new Map<string,Batch>();
 function openTool(name:View,where?:Point,roster?:Fleet){
-  if(!doc||pending||unapplied()||layer)return;
+  if(!doc||pending||unapplied()||layer&&name!=="Ruler")return;
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
     notice.textContent="The unit catalog is still loading. Try again shortly.";return;
   }
@@ -257,7 +263,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
   enter.hidden=fitUnits.hidden=editing||!!layer;
-  fitAll.hidden=editing;mapButton.hidden=showPoi.hidden=editing;
+  fitAll.hidden=editing;mapButton.hidden=showPoi.hidden=ruler.hidden=editing;
   if(editing)overlays.panel.hidden=true;
   enter.disabled=!items.some(m=>m.unit&&get(m.section,"Type"));
   back.hidden=reset.hidden=poseLabel.hidden=tools.hidden=waterLabel.hidden=!editing;
@@ -359,11 +365,14 @@ function commit() {
   }
   send(formChanges(find(doc,selected),drafts,origin,positionDraft),selected,true);
 }
-function send(changes:Change[],focus=selected,applying=false) {
+function send(changes:Change[]|{autoLayers:boolean},focus=selected,applying=false) {
   if(!applying&&unapplied())return;
-  if(locked || conflict || !changes.length || pending) return;
-  const move=keepSpawn&&changes.find(c=>c.rename==="GeoPosition");
-  if(move)includeSpawnMove(changes,find(doc,move.section),origin);
+  if(locked||conflict||pending)return;
+  if(Array.isArray(changes)) {
+    if(!changes.length)return;
+    const move=keepSpawn&&changes.find(c=>c.rename==="GeoPosition");
+    if(move)includeSpawnMove(changes,find(doc,move.section),origin);
+  }
   pending=true;mode();api.postMessage({type:"edit",changes,focus,version});
 }
 function revealSelected(focus=false){
@@ -480,6 +489,7 @@ function remember() {
 }
 function draw() {
   if(!doc) return;
+  ruler.setAttribute("aria-pressed",String(bench.current==="Ruler"));
   cursor=undefined;hover.hide();
   if(bench.playback)hint.firstChild.textContent="Order preview · Click a unit to track · Drag to pan · Esc to exit";
   else if(hint.firstChild?.textContent.startsWith("Order preview"))mode();

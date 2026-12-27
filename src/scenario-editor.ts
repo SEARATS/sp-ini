@@ -5,7 +5,7 @@ import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
 import {campaignReadOnly} from "./campaign-editor";
 import {parse} from "./ini";
-import {backgroundSettings,editPois,fileKind,isPoiFile,type ScenarioMap,type Poi} from "./scenario-poi";
+import {autoMarker,backgroundSettings,editPois,fileKind,isPoiFile,syncAutoLayers,type ScenarioMap,type Poi} from "./scenario-poi";
 import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
@@ -22,24 +22,32 @@ import {geo,conversions,find,scenarioUnit,starter} from "./scenario";
 
 const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
-async function apply(doc:vscode.TextDocument,version:number,changes:Edit,
-    {remove,rename,layer=false}:{remove?:string;rename?:string;layer?:boolean}={}) {
+async function apply(doc:vscode.TextDocument,version:number,changes:Edit|{autoLayers:boolean},
+    {remove,rename,layer=false,map}:{remove?:string;rename?:string;layer?:boolean;map?:ScenarioMap}={}) {
   if(await campaignReadOnly(doc)) throw Error("This file is read-only. Make a local copy to edit it.");
   if(doc.version!==version || doc.isClosed) throw Error("Document changed. Review the latest version and retry.");
   const text=doc.getText(),plan=!layer&&remove?deletionPlan(text,remove):undefined;
   if(plan?.blocked.length)throw Error("Resolve references first · "+plan.blocked.join(", "));
   changes??=[];
-  if(layer&&("traffic" in changes||"trigger" in changes))throw Error("This operation requires a scenario.");
-  const next=remove&&!layer?plan.result:"trigger" in changes?triggerPlan(text,changes.trigger).result:
+  if(layer&&("traffic" in changes||"trigger" in changes||"autoLayers" in changes))throw Error("This operation requires a scenario.");
+  if("autoLayers" in changes&&!map)throw Error("Wait for map layers to load.");
+  let next=remove&&!layer?plan.result:"trigger" in changes?triggerPlan(text,changes.trigger).result:
+    "autoLayers" in changes?syncAutoLayers(text,map.layers,changes.autoLayers):
     "traffic" in changes?editTraffic(text,changes.traffic):
     layer?editPois(text,changes,remove,rename):Array.isArray(changes)?editWithCourse(text,changes):replaceSection(text,changes.section,changes.source);
-  if(next===text) return;
+  // A play-area edit and the layer list it implies should undo together.
+  if(!layer&&map&&(Array.isArray(changes)?changes.some(c=>/^environment$/i.test(c.section)):
+    "section" in changes&&/^environment$/i.test(changes.section)))next=syncAutoLayers(next,map.layers);
+  if(next===text)return;
   const edit=new vscode.WorkspaceEdit();
+  edit.set(doc.uri,[textDelta(doc,text,next)]);
+  if(!await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply these changes.");
+}
+function textDelta(doc:vscode.TextDocument,text:string,next:string) {
   let start=0,end=text.length,last=next.length;
   while(text[start]===next[start]) start++;
   while(end>start && last>start && text[end-1]===next[last-1]) {end--;last--;}
-  edit.replace(doc.uri,new vscode.Range(doc.positionAt(start),doc.positionAt(end)),next.slice(start,last));
-  if(!await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply these changes.");
+  return vscode.TextEdit.replace(new vscode.Range(doc.positionAt(start),doc.positionAt(end)),next.slice(start,last));
 }
 function coordinateActions(doc:vscode.TextDocument,range?:vscode.Range) {
   const text=doc.getText();
@@ -230,6 +238,18 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     if(e.document!==doc&&mapFile(e.document.uri.toString())&&e.contentChanges.length)scheduleMap();
     if(!applying && e.document===doc && !doc.isClosed && e.contentChanges.length) void refresh();
   });
+  // Also handle bounds edited in the source tab. Opening a mission or panning never edits it.
+  const beforeSave=vscode.workspace.onWillSaveTextDocument(e=>{
+    if(layer||e.document!==doc||!doc.isDirty||!active)return;
+    const text=doc.getText();
+    if(!text.includes(autoMarker))return;
+    const version=doc.version;
+    e.waitUntil(campaignReadOnly(doc).then(locked=>{
+      if(locked||doc.version!==version||!active)return [];
+      const next=syncAutoLayers(text,active.layers);
+      return next===text?[]:[textDelta(doc,text,next)];
+    }).catch(error=>{void vscode.window.showWarningMessage("Could not update map layers. "+error.message);return [];}));
+  });
   const config=vscode.workspace.onDidChangeConfiguration(e=>{
     if(e.affectsConfiguration("files") || e.affectsConfiguration("seapowerIni")) void refresh();
   });
@@ -385,7 +405,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         await refresh("","Mission");
       } else if(msg.type==="edit") {
         applying=true;
-        await apply(doc,msg.version,msg.changes,{layer});
+        await apply(doc,msg.version,msg.changes,{layer,map:active});
         await refresh("",msg.focus,true);
       }
     } catch(e) {
@@ -399,7 +419,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     clearTimeout(delay);mapGeneration++;
     const key=uriKey(doc.uri.toString());
     if(openLayers.get(key)===focusLayer)openLayers.delete(key);
-    generation++;messages.dispose();update.dispose();close.dispose();config.dispose();reload.dispose();pictures.dispose();
+    generation++;messages.dispose();update.dispose();beforeSave.dispose();close.dispose();config.dispose();reload.dispose();pictures.dispose();
   });
   const nonce=randomUUID(),asset=(file:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,file));
   web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">
