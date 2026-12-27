@@ -2,7 +2,7 @@ import "./scenario-tools.css";
 import {groupTool,stationsTool} from "./scenario-groups-view";
 import {playbackTool} from "./scenario-playback-view";
 import {missionChecks} from "./scenario-operations-view";
-import {trafficTool,rulerTool,boundsTool,symbolTool} from "./scenario-drawing-view";
+import {trafficTool,boundsTool,symbolTool} from "./scenario-drawing-view";
 import {logicTool,statusTool,messagesTool} from "./scenario-logic-view";
 import {equipmentTool,rangesTool} from "./scenario-equipment-view";
 import {deletionPlan} from "./scenario-remove";
@@ -10,10 +10,10 @@ import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Playback":playbackTool,"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
+const views={"Playback":playbackTool,"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Unit status":statusTool,"Messages":messagesTool,"Equipment":equipmentTool};
 export type View=keyof typeof views|"Remove unit";
-export const toolNames=Object.keys(views) as View[];
+export const toolNames=Object.keys(views).filter(name=>name!=="Play area") as View[];
 
 export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>void,paintFrame:()=>void){
   const pane=el("div",main,"","scenario-tools");
@@ -120,6 +120,10 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     }
     c.restore();
   }
+  function grab(e:PointerEvent,index:number) {
+    handle=index;
+    canvas.setPointerCapture(e.pointerId);
+  }
   function down(e:PointerEvent,p:Point){
     if(!active||!p)return false;
     if(active.drag){
@@ -130,7 +134,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       if(handle<0&&title.textContent==="Stations")handle=active.dots.findIndex(d=>{
         const pt=active.map.project(d.p);return !pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
-      if(handle>=0){canvas.setPointerCapture(e.pointerId);return true;}
+      if(handle>=0){grab(e,handle);return true;}
     }
     if(!active.pick)return false;
     canvas.focus();active.guard(()=>active.pick(p));return true;
@@ -149,6 +153,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,paint,down,moving,receive,get current(){return active?title.textContent:undefined;},
+  return {open,close,paint,down,grab,moving,receive,get current(){return active?title.textContent:undefined;},
+    get mapWidth(){return active?Math.min(canvas.clientWidth,pane.getBoundingClientRect().left-canvas.getBoundingClientRect().left):canvas.clientWidth;},
     get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
 }

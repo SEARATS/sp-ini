@@ -24,7 +24,7 @@ import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
 import {conditionTypes,conditionField,conditionValue,pretty,requiredScenarioField} from "./scenario-fields";
-import {types,picker,propertyControl,properties} from "./scenario-properties";
+import {types,picker,propertyControl,properties,directionKey} from "./scenario-properties";
 import {deploymentFocus} from "./scenario-focus";
 import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
 import {scenarioBounds,type Bounds} from "./scenario-bounds";
@@ -33,6 +33,7 @@ import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
+import {chartRuler} from "./scenario-ruler";
 import {copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
@@ -173,6 +174,7 @@ water.onchange=()=>visualFor("inspector",find(doc,selected));
 const fitUnits=button(bar,"Fit units",()=>{if(bench.playback)return bench.playback.fit();map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
 const fitAll=button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
 const fitBounds=button(bar,"Fit bounds",()=>{
+  if(!bounds)return openTool("Play area");
   layers[4].checked=true;map.fit(bounds.outline,origin);draw();
 },"screen-full");
 const layers=["Routes","Areas","Labels","Symbols","Bounds"].map(name=>{
@@ -187,12 +189,19 @@ routeLabel.append("Trigger routes");triggerRoutes.onchange=draw;
 routeLabel.title="Show orders from all triggers in amber. The selected trigger always shows its route.";
 const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
-const ruler=button(viewport,"Ruler",()=>{
-  if(bench.current==="Ruler")bench.close();
-  else openTool("Ruler");
-},"symbol-ruler",false);
-ruler.className="map-ruler";
-ruler.title="Ruler · Measure distance and bearing";
+const cornerButtons=Array.from({length:4},(_,i)=>{
+  const b=button(viewport,"Edit play area corner "+(i+1),()=>openTool("Play area"),undefined,false);
+  b.className="bounds-corner";b.hidden=true;
+  b.title="Play area · Click to edit or drag to resize and rotate. Shift keeps the rotation.";
+  b.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary)return;
+    e.preventDefault();
+    openTool("Play area");
+    if(bench.current==="Play area")bench.grab(e,i);
+  };
+  return b;
+});
+const measurement=chartRuler(map,canvas,paintMap);
 let layer:{filename:string;kind:PoiKind},terrain:string;
 const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw,plan=>{
   try {send(plan());} catch(e) {notice.textContent=e.message;}
@@ -242,7 +251,7 @@ const selection=new Set<string>();
 let documentText="",reopenTraffic=false;
 const trafficByUnit=new Map<string,Batch>();
 function openTool(name:View,where?:Point,roster?:Fleet){
-  if(!doc||pending||unapplied()||layer&&name!=="Ruler")return;
+  if(!doc||pending||unapplied()||layer)return;
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
     notice.textContent="The unit catalog is still loading. Try again shortly.";return;
   }
@@ -263,8 +272,11 @@ function openTool(name:View,where?:Point,roster?:Fleet){
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
   enter.hidden=fitUnits.hidden=editing||!!layer;
-  fitAll.hidden=editing;mapButton.hidden=showPoi.hidden=ruler.hidden=editing;
-  if(editing)overlays.panel.hidden=true;
+  fitAll.hidden=editing;mapButton.hidden=showPoi.hidden=measurement.bar.hidden=editing;
+  if(editing) {
+    overlays.panel.hidden=true;
+    measurement.clear();
+  }
   enter.disabled=!items.some(m=>m.unit&&get(m.section,"Type"));
   back.hidden=reset.hidden=poseLabel.hidden=tools.hidden=waterLabel.hidden=!editing;
   toolButtons.forEach((b,i)=>{
@@ -272,7 +284,8 @@ function updateTools() {
     b.disabled=i>0&&(locked||/^true$/i.test(get(find(doc,selected),"LockPosition")));
   });
   axes.update(sceneTool==="view"||toolButtons[1].disabled);
-  fitBounds.hidden=editing||!bounds;
+  fitBounds.hidden=editing||!!layer||(!bounds&&locked);
+  fitBounds.lastChild.textContent=fitBounds.title=fitBounds.ariaLabel=bounds?"Fit bounds":"Set bounds";
   routeLabel.hidden=editing||!!layer||!items.some(m=>/^Action_UnitWaypoints$/i.test(m.key));
   layers.forEach((input,i)=>input.parentElement.hidden=layer?i!==2:i===4?!bounds:editing&&i!==2);
   canvas.classList.toggle("covered",editing);
@@ -310,7 +323,7 @@ function sectionMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
         sectionDraft=source===original?undefined:source;
         drafts.clear();positionDraft=undefined;
       } else if(sectionDraft!==undefined)readSection(section.name,sectionDraft,original);
-      textMode=toggle.checked;remember();
+      textMode=toggle.checked;remember();paintMap();
       if(!conflict)notice.textContent="";
       inspect(true);
       panel.querySelector<HTMLElement>(textMode?".section-source":".section-mode input")?.focus({preventScroll:true});
@@ -489,7 +502,6 @@ function remember() {
 }
 function draw() {
   if(!doc) return;
-  ruler.setAttribute("aria-pressed",String(bench.current==="Ruler"));
   cursor=undefined;hover.hide();
   if(bench.playback)hint.firstChild.textContent="Order preview · Click a unit to track · Drag to pan · Esc to exit";
   else if(hint.firstChild?.textContent.startsWith("Order preview"))mode();
@@ -510,11 +522,25 @@ function paintMap() {
   frame=requestAnimationFrame(()=>{
     frame=0;
     if(editing)return;
-    map.bounds=layers[4].checked?bounds?.outline:undefined;
+    map.bounds=layers[4].checked&&bench.current!=="Play area"?bounds?.outline:undefined;
+    const showCorners=map.bounds&&!locked&&!layer&&!bench.active&&!addPoint;
+    cornerButtons.forEach((button,i)=>{
+      const p=showCorners&&map.project(bounds.corners[i]);
+      button.hidden=!p||p.hidden;
+      if(!button.hidden)button.style.transform="translate("+Math.round(p.x)+"px,"+Math.round(p.y)+"px)";
+    });
     const mission=find(doc,"Mission");
     const hidden=bench.hiddenUnits;
     const simulation=bench.playback;
-    const scene=simulation?simulation.scene(visible,layers[0].checked):hidden?visible.filter(m=>!hidden.has(m.section.name)):visible;
+    let scene=simulation?simulation.scene(visible,layers[0].checked):hidden?visible.filter(m=>!hidden.has(m.section.name)):visible;
+    // Preview a turn without modifying the section used by selection or undo.
+    if(!simulation&&drafts.size&&Array.from(drafts.keys()).some(key=>directionKey.test(key))) {
+      const s=find(doc,selected);
+      if(s) {
+        const section={...s,keys:s.keys.map(k=>directionKey.test(k.name)&&drafts.has(k.name)?{...k,value:drafts.get(k.name)}:k)};
+        scene=scene.map(m=>m.section===s?{...m,section}:m);
+      }
+    }
     map.draw(scene,simulation?.focus??selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
     if(selection.size&&!simulation) {
       const c=canvas.getContext("2d");
@@ -526,6 +552,7 @@ function paintMap() {
       c.restore();
     }
     bench.paint();
+    if(measurement.active)measurement.paint(bench.mapWidth);
   });
 }
 function navigate() {
@@ -585,8 +612,9 @@ function hit(x:number,y:number) {
   return best;
 }
 canvas.onpointerdown=e=>{
-  if(e.button!==0||pending||unapplied())return;
   const location=map.inverse(e.offsetX,e.offsetY);
+  if(measurement.down(e,location)){hover.hide();return;}
+  if(e.button!==0||pending||unapplied())return;
   if(bench.down(e,location))return;
   if(addPoint) {
     if(!location)return;
@@ -639,8 +667,9 @@ canvas.onpointerleave=()=>{cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
-  if(bench.moving(location,e.shiftKey))return;
   coords.textContent=location?geo(location):"";
+  if(!drag&&measurement.move(e,location)){hover.hide();return;}
+  if(bench.moving(location,e.shiftKey))return;
   if(!drag) {
     const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
     canvas.classList.toggle("over",!!marker);
@@ -669,6 +698,7 @@ canvas.onpointermove=e=>{
   }
 };
 canvas.onpointerup=e=>{
+  if(measurement.release(e))return;
   const d=drag;drag=undefined;
   if(d?.box){
     marquee.hidden=true;
@@ -710,7 +740,7 @@ function cancel() {
   restoreDrag(drag);
   drag=undefined;mode();draw();
 }
-canvas.onpointercancel=cancel;
+canvas.onpointercancel=e=>{if(!measurement.release(e))cancel();};
 window.onkeydown=e=>{if(e.key==="Escape"&&!unapplied()){cancel();inspect();}};
 // Keep the whole globe in frame when the editor is resized or split.
 let previousMinimum=map.minimumZoom;
@@ -783,7 +813,7 @@ function groundMenu(e:MouseEvent,p:Point) {
     {title:"Add unit here…",disabled:locked,run:()=>newItem(p)},
     {title:"Place group here…",disabled:locked,run:()=>openTool("Place group",p)},
     {title:"Draw traffic…",disabled:locked,run:()=>openTool("Traffic",p)},
-    {title:"Measure…",run:()=>openTool("Ruler",p)},
+    {title:"Measure…",run:()=>{if(editing)back.click();if(!editing)measurement.line(p);}},
     {title:"Paste unit here",shortcut:"Ctrl+V",disabled:locked||!copied,run:()=>paste(p)},
     {title:"Move selected unit here",disabled:locked||!movable,run:()=>send([moved(s,origin,p)])},
     {title:"Center chart here",run:()=>{if(editing)back.click();map.center=p;draw();}}
@@ -1223,7 +1253,7 @@ function inspect(keep=false) {
   apply.className="primary";apply.disabled=locked||!!conflict;
   button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;sectionDraft=undefined;notice.textContent="";
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
-    else inspect(true);},"discard");
+    else {inspect(true);paintMap();}},"discard");
   const box=el("div",panel,"","scroll form");
   sectionMode(heading,box,original);
   if(editing&&preview)viewport.append(preview);
@@ -1418,6 +1448,8 @@ function inspect(keep=false) {
       return;
     }
     const label=el("div",parent,"","property");
+    const direction=directionKey.test(k.name);
+    if(direction)label.addEventListener("lostpointercapture",showPending);
     if(unit&&/^(variantreference|squadronreference|loadoutvariant|homebase|recoverypoint)$/i.test(k.name)) {
       dependent.get(k.name)?.replaceWith(label);
       dependent.set(k.name,label);
@@ -1458,7 +1490,10 @@ function inspect(keep=false) {
         const threshold=parent.querySelector<HTMLElement>(".threshold");
         if(threshold)threshold.hidden=value!=="IntegrityBelow";
       }
-      showPending();
+      // The Apply row shifts the inspector down. Keep the dial under the
+      // pointer until the drag finishes, while previewing the turn live.
+      if(!direction||!label.querySelector(".direction-dial:active"))showPending();
+      if(direction)paintMap();
       preview?.dispatchEvent(new Event("paint-icon"));
       title.textContent=drafts.size?"Properties · "+drafts.size+" pending":"Properties";
     }
@@ -1570,10 +1605,10 @@ function inspect(keep=false) {
         const flag=el("input",el("label",container,pretty(field)));
         flag.type="checkbox";flag.ariaLabel=field;
         readValue=()=>flag.checked?"True":"False";
-      } else if(listField(section,field)) {
+      } else if(listField(section,field)||directionKey.test(field)) {
         let value="";
         const update=(next:string)=>{value=next;};
-        if(listField(section,field).mode==="formation")formationForm(container,field,"",update);
+        if(listField(section,field)?.mode==="formation")formationForm(container,field,"",update);
         else propertyControl(container,el("div",container,"","row"),data,s,field,"",false,update,()=>add.click());
         readValue=()=>value;
       } else if(options.length) {
