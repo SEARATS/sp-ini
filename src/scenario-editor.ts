@@ -180,7 +180,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   web.options={enableScripts:true,localResourceRoots:[dist]};
 
   const layer=isPoiFile(doc.uri.path,doc.getText());
-  let background=backgroundSettings(doc.getText());
+  let background=layer?undefined:backgroundSettings(doc.getText());
   let preferred:string,active:ScenarioMap,mapGeneration=0,delay:ReturnType<typeof setTimeout>;
   const uriKey=(uri:string)=>{
     const key=vscode.Uri.parse(uri).toString();

@@ -60,7 +60,7 @@ export class ScenarioMaps {
     }
     return this.readers.get(source.id);
   }
-  async map(uri:string,preferred?:string,previousTerrain?:string,background:[string,string][]=[],buffers=new Map<string,string>()):Promise<ScenarioMap> {
+  async map(uri:string,preferred?:string,previousTerrain?:string,background?:[string,string][],buffers=new Map<string,string>()):Promise<ScenarioMap> {
     const all=await this.list(),vanilla=all.find(s=>s.vanilla);
     const full=fileURLToPath(uri);
     const owner=all.filter(s=>within(s.dir,full)).sort((a,b)=>b.dir.length-a.dir.length)[0];
@@ -96,8 +96,8 @@ export class ScenarioMaps {
     const trafficFiles=candidates.filter(c=>c.file.source!=="Vanilla"||!replacements.has(c.target));
     result.shipping=shipping(trafficFiles.map(c=>({uri:c.file.uri,target:c.target,doc:c.doc})));
     const defaults=backgroundFiles(config);
-    for(const [key,value] of background)config.set(key,value);
-    const active=backgroundFiles(config);
+    // Only standalone POI editors use editor defaults. An empty mission list means no files.
+    const active=background?referenced:defaults;
     for(const {file,doc,target} of candidates) {
       const vanilla=file.source==="Vanilla";
       if(vanilla&&replacements.has(target))continue;
@@ -105,7 +105,7 @@ export class ScenarioMaps {
       const kind=active.get(target)??defaults.get(target)??fileKind(target);
       const points=doc.sections.map(s=>pointOfInterest(s,kind,doc.lines)).filter(Boolean);
       if(!points.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;
-      const enabled=active.has(target)||!background.length&&(
+      const enabled=active.has(target)||!background&&(
         !custom&&target==="campaigns/ports.ini"||!vanilla&&(!custom||!config.size));
       result.layers.push({uri:file.uri,file:file.rel,target,kind,points,enabled,vanilla});
     }

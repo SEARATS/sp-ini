@@ -1,5 +1,6 @@
 import type {VariableReport,VariableRow,VariableMission,VariableAction} from "./campaign-variables";
 import type {MissionNode} from "./campaign-graph";
+import {groupedTree,natural,prefixParts,type Branch as Group} from "./grouped-tree";
 
 function el<K extends keyof HTMLElementTagNameMap>(tag:K,cls="",text="") {
   const e=document.createElement(tag);
@@ -26,69 +27,20 @@ type Request=VariableAction|{kind:"group";index:number;value:string};
 type Key="name"|"type"|"values"|"writes"|"reads";
 const columns:[Key,string][]=[["name","Variable"],["type","Inferred type"],["values","Default"],["writes","Writes"],["reads","Reads"]];
 
-type Branch={label:string;path:string;depth:number;count:number;writes:number;reads:number;parent?:Branch};
-type TreeNode=Branch|{item:Item;display:string;depth:number;parent?:Branch};
-const natural=new Intl.Collator(undefined,{numeric:true,sensitivity:"base"});
-
-// Keep the original name for editing. Each part records exactly how much
-// text can be omitted if that shared prefix becomes an actual branch.
-function prefixParts(name:string) {
-  const parts:{label:string;end:number}[]=[];
-  let start=0;
-  for(const m of name.matchAll(/([^_.]+)[_.]+/g)) {
-    if(m.index!==start || m.index+m[0].length===name.length)break;
-    start=m.index+m[0].length;
-    parts.push({label:m[1],end:start});
-  }
-  const tail=name.slice(start);
-  // Mission codes like UK01Defeat and UK07AAirliftDenied have no separator.
-  // Keep the full leaf in a numbered series so Lift10Lost stays readable.
-  const code=/^([A-Z]{2,}\d{2,}[A-Z]?)(?=[A-Z][a-z])/.exec(tail)?.[1];
-  const series=/^([A-Za-z]{2,})(?=\d)/.exec(tail)?.[1];
-  if(code)parts.push({label:code,end:start+code.length});
-  else if(series)parts.push({label:series,end:start});
-  return parts;
-}
+type Branch=Group<Item>;
+const total=(branch:Branch,key:"writes"|"reads")=>branch.items.reduce((n,v)=>n+v[key].length,0);
 
 function variableTree(rows:Item[],mode:string,groups:Map<string,string>,sort:Key,asc:boolean) {
-  const result:TreeNode[]=[],direction=asc?1:-1;
-  const paths=new Map(rows.map(item=>{
+  const direction=asc?1:-1;
+  return groupedTree(rows,mode,item=>{
+    if(mode==="prefix")return prefixParts(item.name);
     const categories=mode==="type"?[item.type]:mode==="custom"?(groups.get(item.name)??"Ungrouped").split("/"):[];
-    return [item,mode==="prefix"?prefixParts(item.name):categories.map(label=>({label:label.trim(),end:0})).filter(p=>p.label)];
-  }));
-  const visit=(items:Item[],depth:number,parent?:Branch)=>{
-    const buckets=new Map<string,Item[]>();
-    for(const item of items) {
-      const label=paths.get(item)[depth]?.label;
-      if(!label)continue;
-      if(!buckets.has(label))buckets.set(label,[]);
-      buckets.get(label).push(item);
-    }
-    const branches:Branch[]=[];
-    for(const [label,children] of buckets) {
-      if(children.length<2)continue;
-      const path=(parent?.path??mode)+"/"+label;
-      const writes=children.reduce((n,v)=>n+v.writes.length,0);
-      const reads=children.reduce((n,v)=>n+v.reads.length,0);
-      branches.push({label,path,depth,count:children.length,reads,writes,parent});
-    }
-    branches.sort((a,b)=>{
-      const names=natural.compare(a.label,b.label);
-      if(sort==="writes"||sort==="reads")return direction*(a[sort]-b[sort])||names;
-      return sort==="name"||sort===mode?direction*names:names;
-    });
-    for(const branch of branches) {
-      result.push(branch);
-      visit(buckets.get(branch.label),depth+1,branch);
-    }
-    for(const item of items) {
-      const path=paths.get(item);
-      if(buckets.get(path[depth]?.label)?.length>1)continue;
-      result.push({item,depth,parent,display:item.name.slice(path[depth-1]?.end??0)});
-    }
-  };
-  visit(rows,0);
-  return result;
+    return categories.map(label=>({label:label.trim(),end:0})).filter(p=>p.label);
+  },(a,b)=>{
+    const names=natural.compare(a.label,b.label);
+    if(sort==="writes"||sort==="reads")return direction*(total(a,sort)-total(b,sort))||names;
+    return sort==="name"||sort===mode?direction*names:names;
+  });
 }
 
 function highlighted(text:string,terms:string[]) {
@@ -450,12 +402,12 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
         row.classList.toggle("var-ancestor",parents.has(node));
         if(!expanded&&parents.has(node))current=row;
         line.append(icon(expanded?"chevron-down":"chevron-right"),icon(expanded?"folder-opened":"folder"),
-          highlighted(node.label,terms),el("span","var-size",String(node.count)));
-        name.title=node.path.split("/").slice(1).join(" / ")+" · "+node.count+" variables";
+          highlighted(node.label,terms),el("span","var-size",String(node.items.length)));
+        name.title=node.path.split("/").slice(1).join(" / ")+" · "+node.items.length+" variables";
         row.insertCell();row.insertCell();
-        for(const total of [node.writes,node.reads]) {
-          const cell=row.insertCell();cell.textContent=String(total);
-          cell.title="Total for "+node.count+" variables";
+        for(const key of ["writes","reads"] as const) {
+          const cell=row.insertCell();cell.textContent=String(total(node,key));
+          cell.title="Total for "+node.items.length+" variables";
         }
         row.onclick=()=>{
           if(expanded)folded.add(node.path);else folded.delete(node.path);

@@ -286,6 +286,13 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .map-layers .row{min-height:28px;gap:2px}
 .map-layers .row label{min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;flex:1}
 .map-layers .row input{margin:0 7px 0 0}
+.map-layers .layer-tools{margin:6px 0 4px;padding-bottom:4px;font-weight:600;border-bottom:1px solid var(--line)}
+.map-layers .layer-tools .row{margin-left:auto}
+.map-layers button[aria-pressed=true]{background:var(--vscode-inputOption-activeBackground,#0078d440);border-color:var(--vscode-inputOption-activeBorder,var(--focus))}
+.map-layers summary{font-size:inherit;text-transform:none;letter-spacing:normal;padding:6px 2px}
+.map-layers summary:hover,.map-layers .row:has(>label):not(.layer-tools):hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
+.map-layers details>:is(details,.row){margin-left:6px;padding-left:11px;border-left:1px solid var(--vscode-tree-indentGuidesStroke,var(--line))}
+.map-layers p{margin:6px 0;color:var(--vscode-descriptionForeground)}
 .map-layers .row small{padding:0 4px;font-variant-numeric:tabular-nums}
 .map-layers .row button{padding:4px}
 .poi-location label{min-width:0;flex:1}

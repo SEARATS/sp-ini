@@ -148,6 +148,13 @@ export function editScenario(text:string,changes:Change[]) {
   return editIniSections(text,doc,changes);
 }
 
+function backgroundRenumber(section:string,key:string,rename:string) {
+  if(!/^BackgroundData$/i.test(section))return false;
+  const pattern=/^(Background\w+File)(\d+)(_.+)$/i;
+  const a=pattern.exec(key),b=pattern.exec(rename);
+  return a&&b&&a[1].toLowerCase()===b[1].toLowerCase()&&a[3]===b[3]&&+b[2]>0&&+b[2]<+a[2];
+}
+
 // Missions and theater rosters share the same line-preserving edits.
 export function editIniSections(text:string,doc:Scenario,changes:Change[],allowIdentical=false) {
   if(doc.modifiers.length)throw Error("Edit this file in the text editor.");
@@ -158,7 +165,7 @@ export function editIniSections(text:string,doc:Scenario,changes:Change[],allowI
     const normalized=section.toLowerCase();
     if (!section.trim() || !key.trim() || /[\[\]\r\n;#=]|\/\//.test(section+key) ||
         (value!==null && (typeof value!=="string" || /[\r\n]/.test(value))) ||
-        (rename && !((oldKey.test(key)||/^geoposition$/i.test(key))&&rename==="GeoPosition") &&
+        (rename && !backgroundRenumber(section,key,rename) && !((oldKey.test(key)||/^geoposition$/i.test(key))&&rename==="GeoPosition") &&
           !(unitPattern.test(section)&&oppositeKey(key)?.toLowerCase()===rename.toLowerCase()&&get(find(doc,section),rename)===undefined)))
       throw Error("Invalid section, key or value.");
     const id=normalized+"\n"+key.toLowerCase();

@@ -1,9 +1,11 @@
 import type {IniSection} from "./ini";
-import {geo,get,position,type Point} from "./scenario";
+import {geo,get,position,type Change,type Point,type Scenario} from "./scenario";
 import type {Bounds} from "./scenario-bounds";
 import type {Mark} from "./scenario-map";
-import {poiKinds,pointOfInterest,type Poi,type PoiKind,type ScenarioMap} from "./scenario-poi";
+import {backgroundChanges,backgroundEnabled,backgroundFiles,backgroundSettings,loadBackground,
+  poiKinds,pointOfInterest,type Poi,type PoiKind,type ScenarioMap} from "./scenario-poi";
 import {detailView} from "./editor-hover";
+import {groupedTree} from "./grouped-tree";
 
 export function poiMark(p:Poi,section?:IniSection,layer?:string):Mark {
   return {lat:p.lat,lon:p.lon,section:section??{name:p.name,line:0,start:0,keys:[]},key:"Location",
@@ -15,41 +17,123 @@ export function poiTip(p:Poi,file?:string) {
   ].filter((row):row is [string,string]=>!!row[1]),note:file});
 }
 
-export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:()=>void) {
+type LayerRow={name:string;row:HTMLElement;caption:Text;checked:boolean};
+function layerTree(panel:HTMLElement,views:HTMLElement,rows:LayerRow[],folded:Set<string>) {
+  const groups=new Map<string,HTMLDetailsElement>();
+  const collapse=document.createElement("button");
+  function updateButton() {
+    const expand=Array.from(groups.values()).some(group=>!group.open);
+    collapse.className="codicon codicon-"+(expand?"expand-all":"collapse-all");
+    collapse.ariaLabel=collapse.title=expand?"Expand all":"Collapse all";
+    collapse.onclick=()=>{for(const group of groups.values())group.open=expand;};
+  }
+  for(const node of groupedTree(rows)) {
+    const parent=node.parent?groups.get(node.parent.path):panel;
+    if("item" in node) {
+      const {row,caption,name}=node.item;
+      caption.data=caption.data.slice(name.length-node.display.length);
+      parent.append(row);
+      continue;
+    }
+    const branch=document.createElement("details"),heading=document.createElement("summary");
+    const count=document.createElement("small");
+    const selected=node.items.filter(r=>r.checked).length;
+    count.textContent=selected+" / "+node.items.length;
+    count.title=selected+" of "+node.items.length+" layers selected";
+    heading.append(node.label,count);branch.append(heading);parent.append(branch);
+    branch.open=!folded.has(node.path);
+    branch.ontoggle=()=>{
+      if(!branch.isConnected)return;
+      if(branch.open)folded.delete(node.path);else folded.add(node.path);
+      updateButton();
+    };
+    groups.set(node.path,branch);
+  }
+  if(groups.size){views.prepend(collapse);updateButton();}
+}
+
+export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:()=>void,edit:(plan:()=>Change[])=>void) {
   const panel=document.createElement("div");
   panel.className="map-layers";panel.hidden=true;parent.append(panel);
   const visibility=new Map<string,boolean>();
+  const folded=new Set<string>();
+  let flat=false;
   let data:ScenarioMap,current:string;
   let marks:Mark[]=[];
-  function update(bounds?:Bounds,local?:IniSection[]) {
+  function update(bounds:Bounds|undefined,doc:Scenario,standalone:boolean,locked:boolean) {
     const scroll=panel.scrollTop;
+    const focus=panel.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.layer:undefined;
     panel.replaceChildren();marks=[];
-    if(!data)return;
+    if(!data||!doc)return;
+    const local=standalone?doc.sections:undefined;
+    // Use the latest document even while the map catalog is refreshing after an edit or undo.
+    const files=standalone?undefined:backgroundFiles(new Map(backgroundSettings(doc)));
+    const loading=backgroundEnabled(doc);
+    const writable=!standalone&&!locked;
     const label=document.createElement("label");
     label.textContent="Map source";
     const list=document.createElement("select");list.ariaLabel="Map source";
     for(const s of data.sources)list.add(new Option(s.name,s.id,false,s.id===data.source));
     list.onchange=()=>post({type:"map",source:list.value});
     label.append(list);panel.append(label);
-    const note=document.createElement("p");
-    note.textContent=data.warning||(bounds?"Points inside scenario bounds":"Points of interest");
-    panel.append(note);
+    function note(text:string) {
+      const p=document.createElement("p");p.textContent=text;panel.append(p);
+    }
+    const header=document.createElement("div");
+    header.className="row layer-tools";panel.append(header);
+    if(writable) {
+      const master=document.createElement("label"),toggle=document.createElement("input");
+      toggle.type="checkbox";toggle.dataset.layer="master";
+      toggle.checked=loading;toggle.disabled=!files.size&&!loading;
+      toggle.onchange=()=>{toggle.checked=loading;edit(()=>[loadBackground(!loading)]);};
+      master.append(toggle,"Load background data");header.append(master);
+      if(!loading&&files.size)note("Loading is off. Adding a file also enables the selected files.");
+      else if(!files.size)note("Select a file to load it in this mission.");
+    } else header.append(standalone?"Preview layers":"Read only · Preview layers");
+    if(data.warning)note(data.warning);
+    const views=document.createElement("div");views.className="row";header.append(views);
+    views.setAttribute("role","group");views.ariaLabel="Layer view";
+    for(const list of [false,true]) {
+      const button=document.createElement("button");
+      button.className="codicon codicon-list-"+(list?"flat":"tree");
+      button.ariaLabel=button.title=list?"List":"Tree";
+      button.setAttribute("aria-pressed",String(flat===list));
+      button.onclick=()=>{flat=list;update(bounds,doc,standalone,locked);};
+      views.append(button);
+    }
     const own=data.layers.find(l=>l.uri===current);
     const seen=new Set<string>();
+    const rows:LayerRow[]=[];
     // A local extension shadows the same ID in its target, never unrelated layers.
     const key=(target:string,name:string)=>target+"\n"+name.toLowerCase();
     if(own&&local)for(const s of local)seen.add(key(own.target,s.name));
-    for(const l of [...data.layers].sort((a,b)=>Number(a.vanilla)-Number(b.vanilla)||Number(b.enabled)-Number(a.enabled)||a.file.localeCompare(b.file))) {
+    for(const l of [...data.layers].sort((a,b)=>Number(a.vanilla)-Number(b.vanilla)||a.file.localeCompare(b.file))) {
       const row=document.createElement("div");row.className="row";
       const label=document.createElement("label");
       const check=document.createElement("input");check.type="checkbox";
       const active=l.uri===current;
-      check.checked=active||(visibility.get(l.uri)??l.enabled);check.disabled=active;
-      check.onchange=()=>{visibility.set(l.uri,check.checked);update(bounds,local);draw();};
+      const missionFile=writable&&l.kind!=="Label";
+      const selected=files?.has(l.target);
+      check.dataset.layer=l.uri;
+      const preview=visibility.get(l.uri)??(standalone?l.enabled:loading&&selected);
+      check.checked=missionFile?selected:active||preview;
+      check.disabled=active;
+      check.onchange=()=>{
+        if(missionFile) {
+          check.checked=selected;
+          edit(()=>backgroundChanges(doc,l,!selected));
+        } else {
+          visibility.set(l.uri,check.checked);update(bounds,doc,standalone,locked);draw();
+        }
+      };
       const points=l.points.filter(p=>!bounds||bounds.contains(p));
-      label.append(check,document.createTextNode(l.file.split("/").at(-1)));
-      label.title=l.file+(l.vanilla?" · Vanilla":"")+(active?" · Editing":"");
+      const filename=l.file.split("/").at(-1),caption=document.createTextNode(filename);
+      check.ariaLabel=filename;
+      label.append(check,caption);
+      label.title=l.file+(l.vanilla?" · Vanilla":"")+(active?" · Editing":missionFile?" · Mission file "+l.target:" · Preview only");
+      if(writable&&!missionFile)label.append(" (preview)");
       const count=document.createElement("small");
+      count.title=bounds?"Points inside scenario bounds":"Points of interest";
       count.textContent=String(active?local?.filter(s=>position(get(s,"Location"))).length:points.length);
       row.append(label,count);
       function action(icon:string,title:string,type:string) {
@@ -60,8 +144,8 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
       }
       if(l.vanilla)action("new-file","Extend "+l.file+" in a local mod","extendLayer");
       if(!active)action("go-to-file","Open "+l.file,"openLayer");
-      panel.append(row);
-      if(active||!check.checked)continue;
+      rows.push({name:filename.replace(/\.ini$/i,""),row,caption,checked:check.checked});
+      if(active||!check.checked||missionFile&&!loading)continue;
       for(const p of points) {
         const id=key(l.target,p.name);
         if(seen.has(id))continue;
@@ -69,6 +153,10 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
         marks.push(poiMark(p,undefined,l.uri));
       }
     }
+    // Group only the display. Mod overrides must keep priority regardless of tree order.
+    if(flat)panel.append(...rows.map(r=>r.row));
+    else layerTree(panel,views,rows,folded);
+    if(focus)Array.from(panel.querySelectorAll<HTMLInputElement>("input")).find(c=>c.dataset.layer===focus)?.focus({preventScroll:true});
     panel.scrollTop=scroll;
   }
   return {panel,update,get marks(){return marks;},
