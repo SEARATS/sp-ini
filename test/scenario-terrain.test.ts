@@ -21,6 +21,12 @@ LambertMarginNm=1`;
   close(b.outline[24].lat,-41.8671920504474,.0002);
   close(b.outline[24].lon,-36.7118661869314,.0002);
   assert.deepEqual(b.outline[0],b.outline.at(-1));
+  assert.equal(b.corners.length,4);
+  for(const [i,p] of b.corners.entries()) {
+    const {x,z}=b.project(p);
+    close(x,[1,2].includes(i)?b.limit:-b.limit);
+    close(z,i>=2?b.limit:-b.limit);
+  }
   assert.ok(b.contains({lat:-53.96,lon:-36.98}));
   assert.ok(!b.contains({lat:-38,lon:-35}));
   for(const p of [...b.outline,{lat:-53.96,lon:-36.98}]) {

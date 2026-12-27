@@ -226,7 +226,7 @@ export class Chart extends ChartProjection {
       c.restore();
     }
     c.font="12px Segoe UI, sans-serif";
-    const left=48; // Leave room for the fixed ruler shortcut beside the scale.
+    const left=78; // Keep the measure tools fixed beside the scale.
     if(globe) {
       c.fillStyle="#9bbaca";c.fillText("Globe",left,h-19);
       return;

@@ -4,8 +4,8 @@ import {aisPicker} from "./scenario-ais-view";
 import {civilianRole} from "./scenario-hulls";
 import {missionArea,suggestions} from "./scenario-passages";
 import type {FishingZone,Shipping} from "./scenario-shipping";
-import {measure,circle,destination,heading} from "./scenario-placement";
-import {find,get,mapCenter,sides,geo,placement,type Point,route,editScenario,unitPattern} from "./scenario";
+import {measure,destination,heading} from "./scenario-placement";
+import {find,get,mapCenter,sides,geo,placement,type Point,route,unitPattern} from "./scenario";
 import {parse,type IniSection} from "./ini";
 import {trafficKinds,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
 import {scenarioBounds} from "./scenario-bounds";
@@ -508,25 +508,6 @@ export function trafficTool(t:Tool){
   };
   batches.onchange(new Event("change"));
 }
-export function rulerTool(t:Tool){
-  const points:Point[]=[];
-  const radius=toggle(t.body,"Show radius",true);
-  const readout=el("div",t.body,"","tool-stack");
-  function refresh(){
-    readout.replaceChildren();t.dots=points.map((p,i)=>({p,label:i?"B":"A"}));t.lines=[{points}];
-    if(points.length<2)el("p",readout,points.length?"Choose an endpoint.":"Choose two points on the chart.");
-    else {
-      const [a,b]=points,q=measure(a,b);
-      el("strong",readout,q.range.toFixed(2)+" NM · "+(q.range*1.852).toFixed(2)+" km");
-      el("p",readout,"True bearing "+q.bearing.toFixed(1)+"° · reverse "+measure(b,a).bearing.toFixed(1)+"°");
-      if(radius.checked)t.lines.push({points:circle(a,q.range)});
-    }
-    points.forEach(p=>el("small",readout,geo(p)));t.draw();
-  }
-  radius.onchange=refresh;
-  t.pick=p=>{if(points.length===2)points.length=0;points.push(p);refresh();};
-  t.drag=(p,i)=>{points[i]=p;refresh();};refresh();
-}
 export function symbolTool(t:Tool) {
   const points:Point[]=[];
   const kind=pick(t.body,"Graphic",["Line","Circle","Label","ThreatArrow","Polygon"]);
@@ -546,36 +527,47 @@ export function symbolTool(t:Tool) {
 export function boundsTool(t:Tool) {
   const env=find(t.doc,"Environment");let center=mapCenter(t.doc)??t.point;
   const pole={lat:Number(get(env,"LambertAxisLatitude")),lon:Number(get(env,"LambertAxisLongitude"))};
-  const fields=row(t.body),edge=numeric(fields,"Edge NM",Math.round((+get(env,"LambertParallel2")-45)*180)||100,1,5000);
-  const angle=numeric(fields,"Rotation °",Math.round(measure(center,pole).bearing)||0,0,360,.1);
-  const margin=numeric(t.body,"Margin NM",Number(get(env,"LambertMarginNm")??1),0,500,.1);
+  const original=scenarioBounds(t.doc);
+  const length=(+get(env,"LambertParallel2")-45)*180;
+  const fields=row(t.body),edge=numeric(fields,"Edge NM",length>=1&&length<=5000?+length.toFixed(3):original?Math.round(original.limit/926):100,1,5000,.001);
+  const angle=numeric(fields,"Rotation °",+measure(center,pole).bearing.toFixed(3)||0,0,360,.001);
+  const margin=numeric(t.body,"Margin NM",Number(get(env,"LambertMarginNm")??1),0,500,.001);
   const readout=el("p",t.body);
   const units=t.doc.sections.filter(s=>unitPattern.test(s.name)).map(s=>placement(s,mapCenter(t.doc))?.point).filter(Boolean);
   function changes(){
     const edits=playable(center,number(edge),number(angle),number(margin));
     previewArea(t.doc,edits);return edits;
   }
+  function show(b:ReturnType<typeof scenarioBounds>) {
+    if(!b)throw Error("Check the play area settings.");
+    t.lines=[{points:b.outline}];
+    t.dots=[...b.corners.map(p=>({p})),{p:center,label:"Center"}];
+    readout.textContent=geo(center)+" · "+units.filter(p=>!b.contains(p)).length+" units outside";
+    t.draw();
+  }
   function preview(){
-    t.guard(()=>{
-      const result=playable(center,number(edge),number(angle),number(margin));
-      const b=scenarioBounds(parse(editScenario(t.doc.lines.join("\n"),result)));
-      if(!b)throw Error("Check the play area settings.");
-      t.lines=[{points:b.outline}];t.dots=[{p:center,label:"Center"},{p:destination(center,+edge.value/2,+angle.value),label:"Size / rotate"}];
-      readout.textContent=geo(center)+" · "+units.filter(p=>!b.contains(p)).length+" units outside";
-      t.draw();
-    });
+    // Only the projection keys are needed while dragging, even for large missions.
+    const edits=playable(center,number(edge),number(angle),number(margin));
+    show(scenarioBounds(parse("[Environment]\n"+edits.map(c=>c.key+"="+c.value).join("\n"))));
   }
   t.pick=p=>{center=p;preview();};
-  t.drag=(p,i)=>{
-    if(i===0)center=p;
-    else {const q=measure(center,p);edge.value=String(Math.round(q.range*2));angle.value=heading(q.bearing).toFixed(1);}
+  t.drag=(p,i,lockRotation)=>{
+    if(i===4)center=p;
+    else {
+      // Use the actual projected corner, not a fixed 45° diagonal. The two
+      // diagonals can differ in length and bearing on a large Lambert map.
+      const from=measure(center,t.dots[i].p),to=measure(center,p);
+      edge.value=String(Math.min(5000,Math.max(1,Math.round(+edge.value*to.range/from.range*10)/10)));
+      if(!lockRotation&&to.range)angle.value=heading(+angle.value+to.bearing-from.bearing).toFixed(1);
+    }
     preview();
   };
-  edge.onchange=angle.onchange=margin.onchange=preview;
+  edge.onchange=angle.onchange=margin.onchange=()=>t.guard(preview);
   action(t.body,"Fit units",()=>t.guard(()=>{
     const result=fitPlayArea(units,+angle.value);center=result.center;edge.value=String(result.edge);
     preview();if(t.lines[0])t.map.fit(t.lines[0].points);t.draw();
   }),"","screen-full");
-  el("small",t.body,"Click to move the center. Drag the outer handle to rotate and resize.");
-  applyButton(t,"Update play area",()=>t.commit(changes(),"Environment"));preview();
+  el("small",t.body,"Drag any corner to resize and rotate. Hold Shift to keep the rotation. Click the map to move the center.");
+  applyButton(t,"Update play area",()=>t.commit(changes(),"Environment"));
+  if(original)show(original);else preview();
 }

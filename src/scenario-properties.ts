@@ -5,6 +5,7 @@ import {missionSuggestions,optionLabel,pretty,recoveryPoints} from "./scenario-f
 import {find,get,kinds,unitPattern,type Scenario} from "./scenario";
 import {symbolKind,symbolKinds,domains,iconSides,symbolColors} from "./scenario-symbols";
 import type {UnitInfo} from "./scenario-details";
+import {heading,rad} from "./scenario-placement";
 
 export type Option={value:string;label:string};
 type Data={doc:Scenario;catalog:UnitInfo[];label:(s:IniSection)=>string};
@@ -110,6 +111,56 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
   search.oninput=()=>{for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());};
 }
 
+export const directionKey=/^(Bearing|Heading)$/i;
+
+// The numeric field owns the draft. Never round a typed or loaded bearing
+// just to display the needle.
+function directionDial(parent:HTMLElement,edit:HTMLInputElement) {
+  const dial=add(parent,"div"),needle=add(dial,"span");
+  dial.className="direction-dial";
+  dial.role="slider";dial.ariaLabel=edit.ariaLabel+" dial";
+  dial.ariaValueMin="0";dial.ariaValueMax="360";
+  function sync() {
+    const valid=!!edit.value.trim()&&Number.isFinite(+edit.value);
+    const angle=valid?heading(+edit.value):0;
+    needle.hidden=!valid;
+    needle.style.transform="rotate("+angle+"deg)";
+    dial.ariaValueNow=String(+angle.toFixed(6));
+    dial.ariaValueText=valid?dial.ariaValueNow+"° clockwise from north":"Unset";
+  }
+  edit.addEventListener("input",sync);sync();
+  if(edit.readOnly){dial.ariaDisabled="true";return;}
+  dial.tabIndex=0;
+  dial.title="Click or drag to set degrees clockwise from north. Shift snaps to 15°. Arrow keys adjust by 1°.";
+  function set(angle:number) {
+    const next=String(+heading(angle).toFixed(6));
+    if(edit.value===next)return;
+    edit.value=next;
+    edit.dispatchEvent(new Event("input",{bubbles:true}));
+  }
+  function point(e:PointerEvent) {
+    const r=dial.getBoundingClientRect();
+    const x=e.clientX-r.left-r.width/2,y=r.top+r.height/2-e.clientY;
+    if(Math.hypot(x,y)<4)return;
+    const step=e.shiftKey?15:1;
+    set(Math.round(Math.atan2(x,y)/rad/step)*step);
+  }
+  dial.onpointerdown=e=>{
+    if(e.button!==0||!e.isPrimary)return;
+    dial.setPointerCapture(e.pointerId);point(e);
+  };
+  dial.onpointermove=e=>{if(dial.hasPointerCapture(e.pointerId))point(e);};
+  dial.onkeydown=e=>{
+    const step=e.shiftKey?15:1;
+    if(e.key==="Home")set(0);
+    else if(e.key==="End")set(359);
+    else if(e.key==="ArrowRight"||e.key==="ArrowUp")set(+dial.ariaValueNow+step);
+    else if(e.key==="ArrowLeft"||e.key==="ArrowDown")set(+dial.ariaValueNow-step);
+    else return;
+    e.preventDefault();
+  };
+}
+
 export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,section:IniSection,key:string,value:string,locked:boolean,change:(v:string)=>void,apply:()=>void) {
   const field=listField(section.name,key);
   if(field?.mode==="conditions") {
@@ -141,6 +192,7 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
     edit.type="number";edit.min="0";edit.step=/minimumunits$/i.test(key)?"1":"any";if(/percent$/i.test(key))edit.max="100";
   }
   edit.value=value;edit.ariaLabel=key;edit.readOnly=locked;
+  if(edit instanceof HTMLInputElement&&directionKey.test(key))directionDial(parent,edit);
   edit.oninput=()=>{if(!edit.validity.valid)edit.reportValidity();else change(edit.value);};
   edit.onkeydown=e=>{if(e.key==="Enter"&&(!long||e.ctrlKey)&&edit.validity.valid)apply();};
 }

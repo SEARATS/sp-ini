@@ -42,16 +42,18 @@ export function scenarioBounds(doc:Scenario) {
     const u=Math.cos(phi)*Math.cos(a),v=Math.cos(phi)*Math.sin(a),w=Math.sin(phi);
     return {lat:Math.asin(Math.max(-1,Math.min(1,sin*w-cos*u)))/rad,lon:wrap(pole.lon+Math.atan2(v,sin*u+cos*w)/rad)};
   }
-  const outline:Point[]=[];
+  const outline:Point[]=[],corners:Point[]=[];
   for(let side=0;side<4;side++)for(let i=0;i<48;i++) {
     const s=limit*(i/24-1);
     const x=[s,limit,-s,-limit][side],z=[-limit,s,limit,-s][side];
-    outline.push(inverse(x,z));
+    const point=inverse(x,z);
+    if(!i)corners.push(point);
+    outline.push(point);
   }
   outline.push(outline[0]);
   function contains(p:Point) {
     const {x,z}=project(p);
     return Math.max(Math.abs(x),Math.abs(z))<=limit+.001;
   }
-  return {project,inverse,contains,outline,limit};
+  return {project,inverse,contains,outline,corners,limit};
 }
