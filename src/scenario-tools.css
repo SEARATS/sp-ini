@@ -55,7 +55,24 @@ main{position:relative}
 .logic-area.arrange .logic-node{touch-action:none;cursor:grab}
 .logic-area.arrange .logic-node:active{cursor:grabbing;z-index:1}
 .logic-side pre{white-space:pre-wrap;overflow-wrap:anywhere}
+.tool-body .traffic-new{flex:none;width:28px;height:28px;padding:0}
+.traffic-section{border-top:1px solid var(--line);padding-top:8px;gap:5px}
+.traffic-section>.tool-row strong{flex:1;font-weight:600;font-size:12px}
+.traffic-section>.tool-row{gap:2px}
+.traffic-section>.tool-row button{padding:4px 5px;gap:3px}
+.traffic-section>.tool-row .tool-link{white-space:nowrap}
+.traffic-section>.tool-row button .codicon{font-size:14px}
+.traffic-section .tool-link[aria-expanded=true]{background:var(--vscode-toolbar-activeBackground,#80808026)}
+.traffic-sources{border-left:2px solid var(--focus);padding:2px 0 3px 10px;gap:5px}
+.traffic-sources>button{align-self:start;padding-left:0}
+.traffic-sources>details{border:0}
+.traffic-sources>details>summary{font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;padding:4px 0}
+.traffic-sources>details[open]>summary{padding-bottom:9px}
 .traffic-footer{position:sticky;bottom:-14px;background:var(--panel);padding:10px 0 14px;display:grid;gap:8px;border-top:1px solid var(--line)}
+.traffic-footer .tool-row{gap:4px;flex-wrap:wrap;justify-content:flex-start}
+.traffic-footer .tool-row button{padding:5px 6px}
+.traffic-footer{container-type:inline-size}
+@container (max-width:315px){.traffic-footer .tool-row button{padding-inline:4px;font-size:12px}.traffic-footer .tool-row button.primary .codicon{display:none}}
 .traffic-footer p{font-size:12px;color:var(--subtle)}
 .traffic-options,.traffic-routes{overflow:auto;max-height:172px}
 .traffic-options{margin-top:6px}
