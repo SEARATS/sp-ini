@@ -2,11 +2,24 @@
 
 [Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [VSCodium (Open VSX)](https://open-vsx.org/extension/searats/seapower-ini) | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
 
-Sea Power INI is an editor extension for Sea Power modders. Edit ships in 3D, inspect firing arcs and colliders, and fit parts from other units. In the INI editor, autocomplete entries, check for errors and Ctrl+click references to open their definitions.
+Sea Power INI is an editor extension for Sea Power modders. It flags errors, autocompletes INI entries and lets you Ctrl+click references to open their definitions. You can also edit ships in 3D, inspect firing arcs and colliders, and fit parts from other units.
 
 We recommend [VSCodium](https://vscodium.com/) or [Visual Studio Code](https://code.visualstudio.com/).
 
-[Ship editor](#ship-editor) · [Kitbashing](#kitbashing) · [FBX export](#export-from-fbx) · [Error checking](#error-checking) · [Scenarios](#scenario-editor) · [Campaigns](#linear-campaign-editor) · [Events](#campaign-events) · [Gallery](docs/gallery.md)
+[Error checking](#error-checking) · [Ship editor](#ship-editor) · [Kitbashing](#kitbashing) · [FBX export](#export-from-fbx) · [Scenarios](#scenario-editor) · [Campaigns](#linear-campaign-editor) · [Events](#campaign-events) · [Gallery](docs/gallery.md)
+
+## Error checking
+
+The **Problems** panel lists INI issues. In a ship’s `[General]` section, `Medium` is an invalid value for `ArmorType`. Put the cursor on the underlined value, press **Ctrl+.** and choose **Set ArmorType to Moderate**.
+
+[![VS Code flags ArmorType=Medium and the Quick Fix changes it to ArmorType=Moderate][diagnostic-edit]][diagnostic-edit]
+
+Repeating a key in the same section gives a warning when the values match and an error when they differ. The extension also flags keys that Sea Power ignores in the current section.
+
+When you add, change or remove files in an indexed mod or Workshop folder, the extension refreshes references even if the folder is outside your workspace.
+
+To suppress an issue, right-click its line in the INI editor and choose **Suppress Diagnostic on This Line**. This adds a comment to that line.
+To comment out or restore a whole section, including its header, right-click anywhere in it and choose **Comment or Uncomment INI Section**.
 
 ## Ship editor
 
@@ -67,19 +80,6 @@ To set custom object roles, right-click a parent in the **FBX hierarchy** and ch
 
 Choose **Copy Colliders as INI** to copy just the mesh collider definitions.
 Right-click a tree row to limit the picker to that branch.
-
-## Error checking
-
-The **Problems** panel lists INI issues. In this ship’s `[General]` section, `Medium` is an invalid value for `ArmorType`. Put the cursor on the underlined value, press **Ctrl+.** and choose **Set ArmorType to Moderate**.
-
-[![VS Code flags ArmorType=Medium and the Quick Fix changes it to ArmorType=Moderate][diagnostic-edit]][diagnostic-edit]
-
-Repeating a key in the same section gives a warning when the values match and an error when they differ. The extension also flags keys that Sea Power ignores in the current section.
-
-When you add, change or remove files in an indexed mod or Workshop folder, the extension refreshes references even if the folder is outside your workspace.
-
-To suppress an issue, right-click its line in the INI editor and choose **Suppress Diagnostic on This Line**. This adds a comment to that line.
-To comment out or restore a whole section, including its header, right-click anywhere in it and choose **Comment or Uncomment INI Section**.
 
 ## Scenario editor
 
