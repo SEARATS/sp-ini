@@ -15,6 +15,19 @@ export type LinkKind=keyof typeof connections;
 export type Edge={from:string;to:string;kind:LinkKind;condition?:string};
 export const triggers=(doc:Scenario)=>doc.sections.filter(s=>/^Trigger\d+$/i.test(s.name));
 const list=(value:string)=>value?.split(",").map(v=>v.trim()).filter(Boolean)??[];
+// Shared layout is opt-in. Ignore malformed coordinates and references to old triggers.
+export function savedLayout(doc:Scenario){
+  const positions:Record<number,{x:number;y:number}>={};
+  for(const k of find(doc,"EditorLogicLayout")?.keys??[]){
+    if(!/^Trigger\d+$/i.test(k.name)||!find(doc,k.name))continue;
+    const coords=k.value.split(",").map(v=>v.trim());
+    if(coords.length!==2||coords.some(v=>!v||!(+v>=0&&+v<=999999)))continue;
+    const [x,y]=coords.map(Number);
+    positions[Number(k.name.slice(7))]={x,y};
+  }
+  return positions;
+}
+
 export function edges(doc:Scenario) {
   const result:Edge[]=[];
   for(const s of triggers(doc))for(const k of s.keys) {

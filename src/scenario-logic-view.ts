@@ -27,14 +27,29 @@ export function logicTool(t:Tool){
   const view=pick(top,"Show",["Connections","All triggers","Timeline"]);
   const body=el("div",t.body,"","logic-view"),graph=el("div",body,"","logic-chart scroll"),side=el("div",body,"","logic-side scroll");
   const events=timeline(t.doc);
-  const reset=action(top,"Reset layout",()=>{
+  const link=pick(top,"Link type",Object.keys(connections),"Enable");
+  const reset=action(top,"Auto arrange",()=>{
     for(const id of Object.keys(t.graphPositions))delete t.graphPositions[id];
     refresh();t.draw();
-  },"","discard");
-  function refresh(keepScroll=false){
+  },"","organization");
+  link.onchange=()=>refresh(true);
+  let positions:Map<number,{x:number;y:number}>;
+  const save=action(top,"Save layout",()=>t.guard(()=>{
+    const changes=all.flatMap(s=>{
+      const p=positions.get(num(s.name)),value=Math.round(p.x)+","+Math.round(p.y);
+      return get(find(t.doc,"EditorLogicLayout"),s.name)===value?[]:[{section:"EditorLogicLayout",key:s.name,value}];
+    });
+    if(changes.length)t.commit(changes,focus.value);
+    else t.status("This layout is already saved.");
+  }),"","save");
+  save.title="Store node positions in [EditorLogicLayout] in this scenario";
+  top.classList.add("logic-toolbar");
+  function refresh(keepScroll=false,dropped?:Edge){
     const arrange=view.value==="All triggers";
     const left=graph.scrollLeft,top=graph.scrollTop;
     reset.hidden=!arrange;
+    save.hidden=link.parentElement.hidden=!arrange||t.locked;
+    t.status("");
     graph.replaceChildren();side.replaceChildren();
     const id=focus.value,s=find(t.doc,id),adjacent=links.filter(e=>e.to===id||e.from===id);
     const title=(id:string)=>names.find(n=>n[0]===id)?.[1]||id;
@@ -58,6 +73,7 @@ export function logicTool(t:Tool){
       t.guard(()=>{
         const change=linkEdit(t.doc,edge,remove);
         preview.replaceChildren();
+        el("strong",preview,(remove?"Disconnect · ":"Connect · ")+edge.kind);
         el("small",preview,title(edge.from)+" → "+title(edge.to));
         el("pre",preview,Array.isArray(change)?change.map(c=>c.key+" = "+(c.value??"Remove")).join("\n"):change.source);
         applyButton(t,remove?"Disconnect":"Connect",()=>t.commit(change,id),preview);
@@ -70,8 +86,11 @@ export function logicTool(t:Tool){
       if(!t.locked)action(line,"×",()=>review(e,true)).title="Review disconnection";
     }
     if(!t.locked&&names.length>1){
-      const kind=pick(side,"Outgoing link",Object.keys(connections));
-      const target=pick(side,"To trigger",names.filter(([n])=>n!==id));
+      const kind=arrange?link:pick(side,"Outgoing link",Object.keys(connections));
+      if(arrange)el("small",side,"Drag a link icon to another trigger or choose a target below.");
+      const target=pick(side,"To trigger",names.filter(([n])=>n!==id),dropped?.to);
+      target.onchange=()=>preview.replaceChildren();
+      if(!arrange)kind.onchange=target.onchange;
       action(side,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
     }
     const preview=el("div",side,"","tool-stack");
@@ -91,6 +110,7 @@ export function logicTool(t:Tool){
       return {id:num(s.name),required:parents,parents,s};
     });
     const plan=layout(nodes,()=>110,arrange?t.graphPositions:undefined);
+    positions=plan.positions;
     const area=el("div",graph,"",arrange?"logic-area arrange":"logic-area");
     area.style.width=plan.width+"px";area.style.height=plan.height+"px";
     const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
@@ -106,7 +126,44 @@ export function logicTool(t:Tool){
     for(const node of nodes){
       const {x,y}=plan.positions.get(node.id),section=node.s;
       const b=action(area,"",()=>section===s?t.select(section.name):follow(section.name),"logic-node"+(section===s?" selected":""));
-      b.style.left=x+"px";b.style.top=y+"px";b.ariaLabel=title(section.name);
+      b.style.left=x+"px";b.style.top=y+"px";b.ariaLabel=title(section.name);b.dataset.trigger=section.name;
+      if(arrange&&!t.locked){
+        const handle=el("span",b,"","logic-port codicon codicon-link");
+        handle.title="Drag to a trigger to review the link";
+        handle.onclick=e=>e.stopPropagation();
+        handle.onpointerdown=e=>{
+          if(e.button!==0)return;
+          e.stopPropagation();e.preventDefault();
+          handle.setPointerCapture(e.pointerId);
+          t.status("");preview.replaceChildren();
+          const path=document.createElementNS(svg.namespaceURI,"path");
+          path.setAttribute("class","logic-wire");svg.append(path);
+          const start=handle.getBoundingClientRect(),bounds=area.getBoundingClientRect();
+          let target:HTMLElement;
+          const update=(m:PointerEvent)=>{
+            const {clientX:cx,clientY:cy}=m,r=graph.getBoundingClientRect();
+            graph.scrollBy(cx<r.left+18?-15:cx>r.right-18?15:0,cy<r.top+18?-15:cy>r.bottom-18?15:0);
+            const rect=area.getBoundingClientRect();
+            path.setAttribute("d","M"+(start.left+start.width/2-bounds.left)+","+(start.top+start.height/2-bounds.top)+" L"+(cx-rect.left)+","+(cy-rect.top));
+            target?.classList.remove("link-target");
+            target=document.elementFromPoint(cx,cy)?.closest<HTMLElement>(".logic-node");
+            if(target===b)target=undefined;
+            target?.classList.add("link-target");
+          };
+          handle.onpointermove=update;
+          handle.onpointerup=m=>{
+            update(m);
+            if(target){
+              focus.value=section.name;
+              refresh(true,{from:section.name,to:target.dataset.trigger,kind:link.value as LinkKind});
+            }
+          };
+          handle.onlostpointercapture=()=>{
+            target?.classList.remove("link-target");path.remove();
+            handle.onpointermove=handle.onpointerup=null;
+          };
+        };
+      }
       if(arrange)b.onpointerdown=e=>{
         if(e.button!==0)return;
         const left=e.clientX,top=e.clientY;
@@ -115,7 +172,8 @@ export function logicTool(t:Tool){
         b.onpointermove=m=>{
           const dx=m.clientX-left,dy=m.clientY-top;
           if(!position&&Math.hypot(dx,dy)<4)return;
-          position={x:Math.max(30,x+dx),y:Math.max(24,y+dy)};
+          const snap=(v:number)=>m.shiftKey?Math.round(v/10)*10:v;
+          position={x:Math.max(30,snap(x+dx)),y:Math.max(24,snap(y+dy))};
           b.style.left=position.x+"px";b.style.top=position.y+"px";
         };
         b.onpointerup=()=>{
@@ -137,6 +195,7 @@ export function logicTool(t:Tool){
       b.title=title(section.name)+"\n"+(get(section,"ConditionsCompleted")||"")+(arrange?"\nDrag to arrange":"");
       if(section===s)active=b;
     }
+    if(dropped)review(dropped);
     if(keepScroll){graph.scrollLeft=left;graph.scrollTop=top;}
     else if(arrange)active?.scrollIntoView({block:"center",inline:"center"});
     else {graph.scrollLeft=(plan.width-graph.clientWidth)/2;graph.scrollTop=0;}

@@ -3,6 +3,7 @@ import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
 import {generated} from "./scenario-traffic";
+import {savedLayout} from "./scenario-logic";
 import {workbench,toolNames,type View} from "./scenario-workbench";
 import {waypointOrders} from "./scenario-equipment-view";
 import {moveUnits,type Fleet} from "./scenario-placement";
@@ -176,6 +177,12 @@ const layers=["Routes","Areas","Labels","Symbols","Bounds"].map(name=>{
   const label=el("label",bar),check=el("input",label);check.type="checkbox";check.checked=true;check.onchange=()=>{if(editing)visualFor("inspector",find(doc,selected));draw();};label.append(name);return check;
 });
 const viewport=el("div",center,"","viewport");
+const marquee=el("div",viewport,"","selection-box");
+marquee.hidden=true;
+const routeLabel=el("label",bar),triggerRoutes=el("input",routeLabel);
+triggerRoutes.type="checkbox";triggerRoutes.checked=saved?.layers[6]??false;
+routeLabel.append("Trigger routes");triggerRoutes.onchange=draw;
+routeLabel.title="Show orders from all triggers in amber. The selected trigger always shows its route.";
 const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
 let layer:{filename:string;kind:PoiKind},terrain:string;
@@ -219,7 +226,7 @@ button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
 const bench=workbench(main,canvas,draw);
 let shipping:import("./scenario-shipping").Shipping;
-const graphPositions=saved?.graphPositions??{};
+let graphPositions=saved?.graphPositions??{},layoutSource:string;
 const selection=new Set<string>();
 let documentText="";
 function openTool(name:View,where?:Point,roster?:Fleet){
@@ -253,6 +260,7 @@ function updateTools() {
   });
   axes.update(sceneTool==="view"||toolButtons[1].disabled);
   fitBounds.hidden=editing||!bounds;
+  routeLabel.hidden=editing||!!layer||!items.some(m=>/^Action_UnitWaypoints$/i.test(m.key));
   layers.forEach((input,i)=>input.parentElement.hidden=layer?i!==2:i===4?!bounds:editing&&i!==2);
   canvas.classList.toggle("covered",editing);
   if(editing)poseLabel.textContent=labelFor(find(doc,selected));
@@ -261,7 +269,7 @@ const hint=el("div",document.body,"","hint");
 function mode(action?:(p:Point)=>void,message="") {
   if(action&&editing){editing=false;inspect(true);}
   addPoint=action;canvas.classList.toggle("picking",!!action);
-  hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":layer?"Drag a location to move it   ·   Right-click to add": "Drag units and waypoints to move   ·   Scroll to zoom");
+  hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":layer?"Drag a location to move it   ·   Right-click to add": "Drag to move   ·   Shift-drag to select units   ·   Scroll to zoom");
   if(editing&&!action) {
     const fixed=locked||/^true$/i.test(get(find(doc,selected),"LockPosition"));
     hint.firstChild.textContent=(fixed?"Position locked":"Move or rotate with handles · F to center")+" · Drag background to orbit · Right-drag to pan";
@@ -437,14 +445,15 @@ let rememberTimer:number;
 function remember() {
   window.clearTimeout(rememberTimer);
   rememberTimer=window.setTimeout(()=>{
-    if(doc)api.setState?.({graphPositions,selected,textMode,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
+    if(doc)api.setState?.({graphPositions,selected,textMode,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked,triggerRoutes.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
   },120);
 }
 function draw() {
   if(!doc) return;
   cursor=undefined;hover.hide();
   remember();
-  visible=items.filter(m=>m.poi||m.unit || (m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
+  visible=items.filter(m=>/^Action_UnitWaypoints$/i.test(m.key)?triggerRoutes.checked||m.section.name===selected:
+    m.poi||m.unit||(m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
   if(poiToggle.checked)visible.push(...overlays.marks);
   paintMap();
 }
@@ -499,7 +508,7 @@ canvas.onwheel=e=>{
   const delta=e.deltaY*(e.deltaMode===1?36:e.deltaMode===2?map.height:1);
   zoom(Math.exp(-Math.max(-120,Math.min(120,delta))*.22/120),e.offsetX,e.offsetY);
 };
-let drag:{x:number;y:number;mark?:Mark;start:Point;active:boolean;version:number};
+let drag:{x:number;y:number;box?:boolean;mark?:Mark;start:Point;active:boolean;version:number};
 function hit(x:number,y:number) {
   let best:Mark,distance=11;
   for(const mark of map.drawn) {
@@ -530,6 +539,12 @@ canvas.onpointerdown=e=>{
     hint.firstChild.textContent=selection.size+" selected · drag to move · Alt moves routes too · Tools → Stations";
     draw();return;
   }
+  if(e.shiftKey&&!candidate&&!layer){
+    hover.hide();
+    drag={x:e.offsetX,y:e.offsetY,start:location,active:false,version,box:true};
+    canvas.setPointerCapture(e.pointerId);
+    return;
+  }
   if(mark?.layer||label?.layer)return openPoint(mark||label);
   if(label) return choose(label.section.name);
   if(!location)return;
@@ -542,7 +557,7 @@ canvas.onpointerleave=()=>{cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
-  if(bench.moving(location))return;
+  if(bench.moving(location,e.shiftKey))return;
   coords.textContent=location?geo(location):"";
   if(!drag) {
     const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
@@ -556,6 +571,12 @@ canvas.onpointermove=e=>{
   }
   if(!drag.active && Math.hypot(x-drag.x,y-drag.y)<4)return;
   drag.active=true;
+  if(drag.box){
+    marquee.hidden=false;
+    Object.assign(marquee.style,{left:Math.min(x,drag.x)+"px",top:Math.min(y,drag.y)+"px",
+      width:Math.abs(x-drag.x)+"px",height:Math.abs(y-drag.y)+"px"});
+    return;
+  }
   if(drag.mark) {
     if(location)Object.assign(drag.mark,location);
     draw();
@@ -566,6 +587,18 @@ canvas.onpointermove=e=>{
 };
 canvas.onpointerup=e=>{
   const d=drag;drag=undefined;
+  if(d?.box){
+    marquee.hidden=true;
+    if(!d.active||d.version!==version)return;
+    selection.clear();
+    for(const m of map.drawn)if(m.unit){
+      const {x,y}=map.project(m);
+      if((x-d.x)*(x-e.offsetX)<=0&&(y-d.y)*(y-e.offsetY)<=0)selection.add(m.section.name);
+    }
+    choose([...selection][0]||"");
+    hint.firstChild.textContent=selection.size+" selected · Shift-click to adjust · Tools → Stations or Ranges";
+    draw();return;
+  }
   if(!d?.active||!d.mark||d.version!==version)return;
   if(!map.inverse(e.offsetX,e.offsetY)){Object.assign(d.mark,d.start);draw();return;}
   const m=d.mark,s=m.section,key=m.key,raw=get(s,key);
@@ -592,6 +625,7 @@ canvas.onpointerup=e=>{
   } catch(e) {notice.textContent=e.message;Object.assign(m,d.start);draw();}
 };
 function cancel() {
+  marquee.hidden=true;
   if(drag?.mark)Object.assign(drag.mark,drag.start);
   drag=undefined;mode();draw();
 }
@@ -1609,7 +1643,10 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   menu.close();
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
-  pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;
+  pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;marquee.hidden=true;
+  const shared=savedLayout(doc),signature=JSON.stringify([shared,doc.sections.filter(s=>/^Trigger\d+$/i.test(s.name)).map(s=>s.name)]);
+  if(initial?Object.keys(shared).length:layoutSource!==signature)graphPositions=shared;
+  layoutSource=signature;
   if(initial&&saved) {
     selected=saved.selected;group.value=saved.filter;search.value=saved.query;
     layers.forEach((layer,i)=>layer.checked=saved.layers[i]??true);

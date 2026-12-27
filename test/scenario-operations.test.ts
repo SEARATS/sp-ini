@@ -2,7 +2,8 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {starter,find,get} from "../src/scenario";
-import {timeline} from "../src/scenario-logic";
+import {formations,transferMembers} from "../src/scenario-placement";
+import {timeline,savedLayout} from "../src/scenario-logic";
 import {countFixes,editWithCourse,missionIssues} from "../src/scenario-operations";
 import {triggerPlan} from "../src/scenario-triggers";
 import {editTraffic,trafficBatches,type Recipe} from "../src/scenario-traffic";
@@ -19,6 +20,7 @@ test("duplicate and delete a trigger without touching prose or binding a timer t
   const after=triggerPlan(text,{id:"Trigger2"}).result;
   assert.ok(after.includes("Name=Trigger3\r\nAction_EnableTriggers=Trigger2\r\nAction_MissionTimerSourceTrigger=Trigger2"));
   assert.ok(after.includes("[Trigger2]\r\nName=Survives"));
+  assert.deepEqual(savedLayout(parse(after)),{2:{x:20,y:5}});
   assert.ok(after.includes("[EditorLogicLayout]\r\nTrigger2=20,5\r\n[Language_en2]\r\nTrigger3=Trigger2"));
 });
 
@@ -50,4 +52,22 @@ test("spawn circle settings survive a save and can be changed without losing the
   const next=find(parse(editTraffic(text,{id:"t1",recipe})),"NeutralAircraft1");
   assert.equal(get(next,"UnlimitedFuel"),undefined);
   assert.equal(get(next,"SquadronReference"),"Squadron1");
+});
+
+test("transfer a leader, compact a dissolved group and retain the destination's station metadata",()=>{
+  const ids=[1,2,3,4,5].map(n=>"Taskforce1Vessel"+n);
+  const text="[Mission]\nTaskforce1_NumberOfFormations=2\nTaskforce1_Formation1="+ids.slice(0,2).join(",")+"|Local|Patrol|Vic\n"+
+    "Taskforce1_Formation2="+ids.slice(2).join(",")+"|Escort|Loose|1.5|Custom\n"+
+    ids.map((id,i)=>"["+id+"]\nGeoPosition=0,"+i+",0\nStationPosition=rangebearing,3,5\n").join("");
+  const doc=parse(text),dest="Taskforce1_Formation2";
+  const plan=transferMembers(doc,[ids[0]],dest);
+  const updated=parse(editWithCourse(text,plan.changes));
+  assert.equal(get(find(updated,"Mission"),"Taskforce1_NumberOfFormations"),"1");
+  assert.equal(formations(updated)[0].key.value,[...ids.slice(2),ids[0]].join(",")+"|Escort|Loose|1.5|Custom");
+  assert.equal(get(find(updated,ids[1]),"StationPosition"),undefined);
+  assert.match(get(find(updated,ids[0]),"StationPosition"),/^rangebearing,12\d\..*,270$/);
+  assert.throws(()=>transferMembers(doc,[ids[3],"Taskforce2Vessel1"],dest),/one side/);
+  const split=transferMembers(updated,[ids[3],ids[4]],"new","Screen");
+  assert.deepEqual(formations(parse(editWithCourse(updated.lines.join("\n"),split.changes))).map(g=>g.ids),
+    [[ids[2],ids[0]],[ids[3],ids[4]]]);
 });

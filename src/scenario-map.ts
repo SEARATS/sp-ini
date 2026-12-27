@@ -29,7 +29,8 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
     if(loc) result.push({...loc.point,section,key:loc.entry.name,unit:true,label:labelFor(section)});
     for(const {name:key,value} of section.keys) {
       if(/^(?:Action_Unit)?Waypoints$/i.test(key) && !/^PatrolZone/i.test(section.name)) {
-        for(const {index,point} of route(value,origin)) if(point) result.push({...point,index,section,key});
+        for(const {index,point} of route(value,origin)) if(point) result.push({...point,index,section,key,
+          label:/^Action_/i.test(key)&&index===0?(get(section,"Name")||section.name):undefined});
       } else if(/^GeoPoint\d*$|^Center$|_PositionNM$/i.test(key)) {
         if(alias&&/^geopoint$/i.test(key))continue;
         if(/_PositionNM$/i.test(key)&&get(section,key.replace(/PositionNM$/i,"PositionRelativeTo")))continue;
@@ -72,9 +73,11 @@ export class Chart extends ChartProjection {
     };
     const side=(s:IniSection)=>affiliation(s,player,enemy);
     const color=(s:IniSection)=>symbolColor(s,side(s));
+    const units=new Map<string,Mark>();
     const paths=new Map<IniSection,Mark[]>();
     for(const m of points) {
       if(m.poi)continue;
+      if(m.unit)units.set(m.section.name.toLowerCase(),m);
       if(!paths.has(m.section)) paths.set(m.section,[]);
       paths.get(m.section).push(m);
     }
@@ -90,8 +93,17 @@ export class Chart extends ChartProjection {
       };
       for(const key of new Set(group.filter(m=>m.index!==undefined).map(m=>m.key))) {
         c.save();
-        if(/^Action_UnitWaypoints$/i.test(key)){c.strokeStyle="#ffc362";c.setLineDash([7,3]);}
-        poly(group.filter(m=>m.unit||m.key===key));
+        const route=group.filter(m=>m.unit||m.key===key);
+        if(/^Action_UnitWaypoints$/i.test(key)){
+          c.strokeStyle=active?"#ffda88":"#ffc362";
+          c.setLineDash([2,5]);
+          for(const id of get(s,"Action_Units")?.split(",")??[]){
+            const unit=units.get(id.trim().toLowerCase());
+            if(unit)poly([unit,route[0]]);
+          }
+          c.setLineDash([7,3]);
+        }
+        poly(route);
         c.restore();
       }
       const corners=group.filter(m=>/^GeoPoint\d+$/i.test(m.key));
@@ -192,7 +204,7 @@ export class Chart extends ChartProjection {
       c.save();c.translate(x,y);c.lineWidth=1.5;
       if(active&&m.index===undefined) {c.strokeStyle="#fff";c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.stroke();}
       if(m.poi){drawPoi(c,m.poi,active);c.restore();continue;}
-      const ink=color(m.section),kind=symbolKind(m.section);
+      const ink=/^Action_UnitWaypoints$/i.test(m.key)?"#ffc362":color(m.section),kind=symbolKind(m.section);
       c.setLineDash([]);c.strokeStyle="#091724";c.fillStyle=ink;
       if(m.unit||kind==="uniticon") {
         const heading=Number(get(m.section,"Heading"));
