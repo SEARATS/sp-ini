@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {generated} from "./scenario-traffic";
 import {workbench,toolNames,type View} from "./scenario-workbench";
 import {waypointOrders} from "./scenario-equipment-view";
 import {moveUnits,type Fleet} from "./scenario-placement";
@@ -214,6 +215,7 @@ button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
 const bench=workbench(main,canvas,draw);
+let shipping:import("./scenario-shipping").Shipping;
 const graphPositions=saved?.graphPositions??{};
 const selection=new Set<string>();
 let documentText="";
@@ -225,7 +227,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
   if(editing)back.click();
   mode();hover.hide();main.classList.remove("no-inspector");
   const initial=version;
-  bench.open(name,{roster,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
+  bench.open(name,{shipping,roster,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
     map,point:where||map.center,catalog:names??new Map(),label:labelFor,
     request:msg=>api.postMessage({...msg,version:initial}),select:choose,
@@ -456,7 +458,8 @@ function paintMap() {
     if(editing)return;
     map.bounds=layers[4].checked?bounds?.outline:undefined;
     const mission=find(doc,"Mission");
-    map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
+    const hidden=bench.hiddenUnits;
+    map.draw(hidden?visible.filter(m=>!hidden.has(m.section.name)):visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
     if(selection.size) {
       const c=canvas.getContext("2d");
       c.save();c.strokeStyle="#66e9cf";c.lineWidth=2;
@@ -624,6 +627,7 @@ function paste(p?:Point,copy=copied) {
   if(p&&(Math.abs(p.lat-copy.point.lat)>1e-6||Math.abs(p.lon-copy.point.lon)>1e-6))add(p);
   else mode(add,"Choose a location for the copy");
 }
+const trafficMember=(s:IniSection)=>generated(doc,s.line);
 function unitMenu(e:MouseEvent,s:IniSection) {
   e.preventDefault();
   if(unapplied()||pending)return;
@@ -636,6 +640,7 @@ function unitMenu(e:MouseEvent,s:IniSection) {
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
     {title:"Equipment and ranges…",run:()=>openTool("Equipment")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
+    ...trafficMember(s)?[{title:"Edit generated traffic…",run:()=>openTool("Traffic")}]:[],
     {title:"Activation rules…",run:()=>openTool("Unit status")},
     {title:"Remove unit…",disabled:locked,run:()=>openTool("Remove unit")},
     {title:"Copy unit",shortcut:"Ctrl+C",run:()=>copy(s),disabled:!duplicate},
@@ -1126,6 +1131,7 @@ function inspect(keep=false) {
     const quick=el("div",box,"","row");
     button(quick,"Equipment",()=>openTool("Equipment"),"radio-tower");
     button(quick,"Stations",()=>openTool("Stations"),"organization");
+    if(trafficMember(s))button(box,"Edit generated traffic",()=>openTool("Traffic"),"edit");
     const assigned=doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&get(t,"Action_UnitWaypoints")&&get(t,"Action_Units")?.split(",").some(x=>x.trim()===s.name));
     for(const t of assigned)button(box,"Route · "+(get(t,"Name")||t.name),()=>choose(t.name,true),"map");
     const group=el("details",box,"","unit-checks");
@@ -1463,6 +1469,8 @@ window.addEventListener("message",({data})=>{
   if(data.type==="mapError"){notice.textContent=data.error;return;}
   if(data.type==="map") {
     const value=data.data;
+    shipping=value.shipping;
+    bench.receive({type:"shipping",shipping});
     if(value.terrain!==terrain||value.custom!==!!map.background.relief) {
       terrain=value.terrain;
       previews.reset();
@@ -1510,6 +1518,7 @@ window.addEventListener("message",({data})=>{
     if(catalog.units.length)previews.reset();
     catalog=data.catalog;
     names=new Map(catalog.units.map(u=>[u.name.toLowerCase(),u]));
+    bench.receive({type:"catalog",names});
     if(!doc)return;
     // The dictionary can arrive after the user has started dragging or editing.
     // Rename existing marks and buttons in place to preserve focus and position.

@@ -23,10 +23,23 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   let handle=-1;
   function close(){
     if(!active)return;
+    active.cancelAis?.();
     handle=-1;active=undefined;ticket++;pane.hidden=true;
     canvas.classList.remove("picking");body.replaceChildren();draw();
   }
   function receive(msg) {
+    if(msg.type==="catalog"){
+      if(active){active.catalog=msg.names;active.catalogLoaded?.();}
+      return true;
+    }
+    if(msg.type==="ais"){
+      if(active&&msg.ticket===ticket)active.ais?.(msg);
+      return true;
+    }
+    if(msg.type==="shipping"){
+      if(active){active.shipping=msg.shipping;active.refreshShipping?.(msg.shipping);}
+      return true;
+    }
     if(msg.type==="groups"){
       if(msg.error)active?.status(msg.error);
       else if(msg.groups){groups=msg.groups;active?.library?.(groups);}
@@ -80,11 +93,18 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       c.beginPath();map.trace(c,l.points,l.closed);c.strokeStyle=l.color||"#66e9cf";c.stroke();
     }
     c.setLineDash([]);c.font="bold 11px sans-serif";c.textBaseline="middle";
-    for(const {p,label} of dots){
+    for(const {p,label,color,course} of dots){
       const point=map.project(p);if(point.hidden)continue;
-      c.fillStyle="#102737";c.strokeStyle="#69efd4";
-      c.beginPath();c.arc(point.x,point.y,5,0,Math.PI*2);c.fill();c.stroke();
-      if(label){c.fillStyle="#abeedd";c.fillText(label,point.x+8,point.y-7);}
+      c.fillStyle="#102737";c.strokeStyle=color||"#69efd4";
+      c.beginPath();
+      if(course===undefined)c.arc(point.x,point.y,5,0,Math.PI*2);
+      else {
+        const angle=(map.bearing(p,course)-90)*Math.PI/180;
+        c.save();c.translate(point.x,point.y);c.rotate(angle);
+        c.moveTo(8,0);c.lineTo(-5,4);c.lineTo(-3,0);c.lineTo(-5,-4);c.closePath();c.restore();
+      }
+      c.fill();c.stroke();
+      if(label){c.fillStyle=color||"#abeedd";c.fillText(label,point.x+8,point.y-7);}
     }
     c.restore();
   }
@@ -93,7 +113,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(active.drag){
       handle=active.dots.findIndex(d=>{
         const pt=active.map.project(d.p);
-        return !d.label?.match(/^\d+$/)&&!pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
+        return !(title.textContent==="Traffic"&&d.label)&&!d.label?.match(/^F?\d+$/)&&!pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
       if(handle<0&&title.textContent==="Stations")handle=active.dots.findIndex(d=>{
         const pt=active.map.project(d.p);return !pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
@@ -117,5 +137,5 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,paint,down,moving,receive,get active(){return !!active;}};
+  return {open,close,paint,down,moving,receive,get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
 }

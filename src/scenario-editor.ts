@@ -10,20 +10,26 @@ import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
 import {replaceSection} from "./scenario-text";
+import {importAis} from "./scenario-ais";
+import {missionArea} from "./scenario-passages";
+import {editTraffic} from "./scenario-traffic";
+import type {Edit} from "./scenario-toolkit";
 import {deletionPlan} from "./scenario-remove";
 import {importGroups,type Fleet} from "./scenario-placement";
-import {geo,conversions,editScenario,find,scenarioUnit,starter,type Change} from "./scenario";
+import {geo,conversions,editScenario,find,scenarioUnit,starter} from "./scenario";
 
 const fix="seapower-ini.convertCoordinates";
 const selector={scheme:"file",pattern:"**/*.[iI][nN][iI]"};
-async function apply(doc:vscode.TextDocument,version:number,changes:Change[]|{section:string;source:string},
+async function apply(doc:vscode.TextDocument,version:number,changes:Edit,
     {remove,rename,layer=false}:{remove?:string;rename?:string;layer?:boolean}={}) {
   if(await campaignReadOnly(doc)) throw Error("This file is read-only. Make a local copy to edit it.");
   if(doc.version!==version || doc.isClosed) throw Error("Document changed. Review the latest version and retry.");
   const text=doc.getText(),plan=!layer&&remove?deletionPlan(text,remove):undefined;
   if(plan?.blocked.length)throw Error("Resolve references first · "+plan.blocked.join(", "));
-  const next=layer?editPois(text,changes,remove,rename):remove?plan.result:
-    Array.isArray(changes)?editScenario(text,changes):replaceSection(text,changes.section,changes.source);
+  changes??=[];
+  if(layer&&"traffic" in changes)throw Error("Traffic belongs to a scenario.");
+  const next=remove&&!layer?plan.result:"traffic" in changes?editTraffic(text,changes.traffic):
+    layer?editPois(text,changes,remove,rename):Array.isArray(changes)?editScenario(text,changes):replaceSection(text,changes.section,changes.source);
   if(next===text) return;
   const edit=new vscode.WorkspaceEdit();
   let start=0,end=text.length,last=next.length;
@@ -178,13 +184,14 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     return process.platform==="win32"?key.toLowerCase():key;
   };
   const linked=(uri:string)=>active?.layers.find(l=>uriKey(l.uri)===uriKey(uri));
+  const mapFile=(uri:string)=>linked(uri)?.uri??active?.shipping?.files.find(f=>uriKey(f)===uriKey(uri));
   const loadMap=async()=>{
     clearTimeout(delay);
     const id=++mapGeneration;
     try {
       // Custom editors can open an INI before the language client has synced it.
-      const buffers=vscode.workspace.textDocuments.filter(d=>d.isDirty&&d!==doc&&linked(d.uri.toString()))
-        .map(d=>[linked(d.uri.toString()).uri,d.getText()]);
+      const buffers=vscode.workspace.textDocuments.filter(d=>d.isDirty&&d!==doc&&mapFile(d.uri.toString()))
+        .map(d=>[mapFile(d.uri.toString()),d.getText()]);
       const data=await server<ScenarioMap>("seapower/scenarioMap",{
         uri:doc.uri.toString(),source:preferred,terrain:active?.terrain,background,buffers
       });
@@ -200,7 +207,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     delay=setTimeout(loadMap,200);
   };
   const close=vscode.workspace.onDidCloseTextDocument(d=>{
-    if(d!==doc&&linked(d.uri.toString()))scheduleMap();
+    if(d!==doc&&mapFile(d.uri.toString()))scheduleMap();
   });
   const focusLayer=(name:string)=>void web.postMessage({type:"poiFocus",name});
   const refresh=async(error="",focus?:string,applied=false)=>{
@@ -217,7 +224,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   };
   let applying=false;
   const update=vscode.workspace.onDidChangeTextDocument(e=>{
-    if(e.document!==doc&&linked(e.document.uri.toString())&&e.contentChanges.length)scheduleMap();
+    if(e.document!==doc&&mapFile(e.document.uri.toString())&&e.contentChanges.length)scheduleMap();
     if(!applying && e.document===doc && !doc.isClosed && e.contentChanges.length) void refresh();
   });
   const config=vscode.workspace.onDidChangeConfiguration(e=>{
@@ -232,7 +239,25 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     void server("seapower/scenarioIcons",{}).then(data=>id===generation&&web.postMessage({icons:data}),()=>undefined);
   };
   const reload=indexed(names);
+  let ais:AbortController;
   const messages=web.onDidReceiveMessage(async msg=>{
+    if(!layer&&msg.type==="ais"){
+      ais?.abort();
+      if(msg.cancel)return;
+      const controller=ais=new AbortController(),{ticket,version}=msg;
+      const send=(data:object)=>{if(ais===controller)void web.postMessage({type:"ais",ticket,...data});};
+      try{
+        if(version!==doc.version)throw Error("Scenario changed. Reopen Traffic.");
+        const area=missionArea(parse(doc.getText()),msg.point);
+        const files=msg.local?await vscode.window.showOpenDialog({canSelectMany:true,title:"Import AIS ship tracks",filters:{"AIS reports":["csv","gz","zst"]}}):[];
+        if(msg.local&&!files?.length){send({});return;}
+        const data=await importAis(area,files.map(f=>f.fsPath),msg.date,controller.signal,progress=>send({progress}));
+        if(version!==doc.version)throw Error("Scenario changed. Reload the traffic data.");
+        send({data});
+      }catch(e){send({error:controller.signal.aborted?"":e.message});}
+      finally{if(ais===controller)ais=undefined;}
+      return;
+    }
     if(msg.type==="terrain"&&Number.isSafeInteger(msg.ticket)) {
       const {ticket,x,y,step}=msg;
       if(step&&(!active?.custom||![1,2,4].includes(step)))return;
@@ -358,6 +383,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     finally {applying=false;}
   });
   panel.onDidDispose(()=>{
+    ais?.abort();
     clearTimeout(delay);mapGeneration++;
     const key=uriKey(doc.uri.toString());
     if(openLayers.get(key)===focusLayer)openLayers.delete(key);

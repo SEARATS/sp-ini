@@ -1,3 +1,4 @@
+import {shipping} from "./scenario-shipping";
 import {parse} from "./ini";
 import * as path from "node:path";
 import {fileURLToPath,pathToFileURL} from "node:url";
@@ -92,12 +93,15 @@ export class ScenarioMaps {
       return [{file,doc,target,replacement:!directive&&file.source!=="Vanilla"}];
     });
     const replacements=new Set(candidates.filter(c=>c.replacement).map(c=>c.target));
+    const trafficFiles=candidates.filter(c=>c.file.source!=="Vanilla"||!replacements.has(c.target));
+    result.shipping=shipping(trafficFiles.map(c=>({uri:c.file.uri,target:c.target,doc:c.doc})));
     const defaults=backgroundFiles(config);
     for(const [key,value] of background)config.set(key,value);
     const active=backgroundFiles(config);
     for(const {file,doc,target} of candidates) {
       const vanilla=file.source==="Vanilla";
       if(vanilla&&replacements.has(target))continue;
+      if(/(?:^|[/_])sea_(?:links|points)\.ini$|patrol_areas\.ini$/i.test(target))continue;
       const kind=active.get(target)??defaults.get(target)??fileKind(target);
       const points=doc.sections.map(s=>pointOfInterest(s,kind,doc.lines)).filter(Boolean);
       if(!points.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;
