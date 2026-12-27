@@ -110,6 +110,9 @@ canvas.picking{cursor:crosshair}
 .explain{cursor:help;text-decoration:underline dotted var(--subtle);text-underline-offset:3px}
 .property{margin-bottom:9px}
 .form div:has(>.direction-dial){display:grid;grid-template-columns:minmax(0,1fr) 52px;align-items:center;column-gap:10px}
+.direction-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
+.direction-pair>div{display:grid;align-items:center;min-height:52px}
+.direction-pair span{font-size:12px;color:var(--subtle)}
 .direction-dial{position:relative;grid-area:1/2/3/3;aspect-ratio:1;border-radius:50%;touch-action:none;user-select:none;border:1px solid var(--subtle)}
 .direction-dial:not([aria-disabled]){cursor:crosshair}
 .direction-dial:not([aria-disabled]):hover{border-color:var(--focus)}

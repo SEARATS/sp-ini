@@ -4,6 +4,7 @@ import type {Change,Point,Scenario} from "./scenario";
 import type {Fleet} from "./scenario-placement";
 import type {Equipment} from "./scenario-equipment";
 import type {Chart} from "./scenario-map";
+import {directionDial,type DialOptions} from "./scenario-direction";
 
 export type Edit=Change[]|{trigger:import("./scenario-triggers").TriggerEdit}|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
 export interface Tool {
@@ -42,6 +43,14 @@ export function input(parent:HTMLElement,label:string,value:string,kind="text") 
 }
 export function numeric(parent:HTMLElement,label:string,value:number,min=0,max=9999,step=1) {
   const f=input(parent,label,String(value),"number");f.min=String(min);f.max=String(max);f.step=String(step);return f;
+}
+export function angleInput(parent:HTMLElement,label:string,value:number,step=1,options?:DialOptions) {
+  const root=el("div",parent,"","tool-angle");
+  const field=numeric(root,label,value,0,360,step);
+  field.required=true;
+  const sync=directionDial(root,field,options);
+  // Plot drags and preset loads update the readout without firing another edit.
+  return {field,set(angle:number){field.value=String(angle);sync();}};
 }
 export function number(f:HTMLInputElement) {
   if(!f.value||!f.checkValidity())throw Error("Check "+f.ariaLabel+" ("+f.min+"–"+f.max+").");

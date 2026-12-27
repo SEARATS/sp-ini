@@ -15,6 +15,10 @@ main{position:relative}
 .tool-row{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
 .tool-row>.tool-field{flex:1}
 .tool-row>.tool-field:has(input[type=number]){flex:.55}
+.tool-angle{display:grid;grid-template-columns:minmax(0,1fr) 52px;align-items:center;gap:8px;min-width:0}
+.tool-row>.tool-angle{flex:.55 1 60px}
+.tool-angle>.direction-dial{grid-row:1}
+.tool-item .tool-angle .tool-field{margin-top:0}
 .tool-row:has(.tool-field){align-items:end}
 .tool-field{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--subtle)}
 .tool-field input,.tool-field select,.tool-body select,.tool-field textarea{font-size:13px}

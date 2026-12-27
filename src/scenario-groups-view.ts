@@ -1,4 +1,4 @@
-import {action,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
+import {action,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
 import {transferMembers,formationType,rad,historical,singleShip,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
@@ -41,7 +41,8 @@ export function groupTool(t:Tool) {
     const side=pick(params,"Side",sides(t.doc),get(find(t.doc,"Mission"),"PlayerTaskforce"));
     const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Loose"],g.shape||"Loose");
     const values=row(details);
-    const course=numeric(values,"Heading °",0,0,360,.1),spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
+    const {field:course}=angleInput(values,"Heading °",0,.1);
+    const spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
     if(g.location)el("small",details,g.area||"Approximate original position");
     if(g.unverified&&!g.fictional)el("small",details,"Historical details unverified.","tool-warning");
     if(g.missing?.length)el("small",details,"Omitted in the original group · "+g.missing.join(", "),"tool-warning");
@@ -219,7 +220,7 @@ export function stationsTool(t:Tool) {
     el("strong",pane,t.label(leader)+" · leader");
     const tools=row(pane);
     const plot=stationPlot(pane,fleet,()=>course,move);
-    const headingField=numeric(pane,"Leader heading °",heading(initial),0,360,.01);
+    const {field:headingField}=angleInput(pane,"Leader heading °",+heading(initial).toFixed(6),.000001);
     const relative=toggle(pane,"Bearings relative to leader");
     const routes=toggle(pane,"Move waypoints too");
     const stations=el("div",pane,"","tool-stack");
@@ -231,25 +232,25 @@ export function stationsTool(t:Tool) {
       t.lines=ps.slice(1).map(p=>({points:[center,p]}));t.draw();
     };
     const fields=new Map<number,()=>void>();
-    function rows(){
-      stations.replaceChildren();
-      for(const [i,m] of fleet.units.entries())if(i){
-        const box=el("div",stations,"","tool-item");
-        el("strong",box,(i+1)+"  "+t.label(find(t.doc,ids[i])));
-        const line=row(box);
-        const r=numeric(line,"Range NM",+m.range.toFixed(3),0,12000,.001);
-        const b=numeric(line,"Bearing °",+heading(m.bearing+(relative.checked?0:course)).toFixed(2),0,360,.01);
-        fields.set(i,()=>{
-          r.value=String(+m.range.toFixed(3));
-          b.value=String(+heading(m.bearing+(relative.checked?0:course)).toFixed(2));
-        });
-        r.onchange=b.onchange=()=>t.guard(()=>{m.range=number(r);m.bearing=heading(number(b)-(relative.checked?0:course));preview();});
-      }
-      preview();
+    const reference=()=>relative.checked?0:course;
+    for(const [i,m] of fleet.units.entries())if(i){
+      const box=el("div",stations,"","tool-item");
+      el("strong",box,(i+1)+"  "+t.label(find(t.doc,ids[i])));
+      const line=row(box);
+      const r=numeric(line,"Range NM",+m.range.toFixed(3),0,12000,.001);
+      r.required=true;
+      const bearing=()=>+heading(m.bearing+reference()).toFixed(2);
+      const b=angleInput(line,"Bearing °",bearing(),.01,{relative:()=>relative.checked});
+      fields.set(i,()=>{
+        r.value=String(+m.range.toFixed(3));
+        b.set(bearing());
+      });
+      r.onchange=()=>t.guard(()=>{m.range=number(r);preview();});
+      b.field.oninput=()=>t.guard(()=>{m.bearing=heading(number(b.field)-reference());preview();});
     }
     function move(i:number,r:number,b:number,snap:boolean){
       const step=plot.step();
-      const angle=heading(b-course),base=relative.checked?0:course;
+      const angle=heading(b-course),base=reference();
       fleet.units[i].range=Math.min(12000,snap?Math.round(r/step)*step:r);
       fleet.units[i].bearing=snap?heading(Math.round((angle+base)/5)*5-base):angle;
       fields.get(i)?.();preview();
@@ -258,15 +259,25 @@ export function stationsTool(t:Tool) {
       if(!i){center={...center,...p};preview();}
       else {const q=measure(center,p);move(i,q.range,q.bearing,snap);}
     };
-    headingField.onchange=()=>t.guard(()=>{course=number(headingField);rows();});
-    relative.onchange=rows;rows();
+    function refreshBearings() {
+      fields.forEach(sync=>sync());
+      preview();
+    }
+    headingField.oninput=()=>t.guard(()=>{course=number(headingField);refreshBearings();});
+    relative.onchange=refreshBearings;preview();
     action(tools,"Fit stations",()=>{t.map.fit(points());t.draw();},"","screen-full");
+    function valid() {
+      const invalid=pane.querySelector<HTMLInputElement>("input:invalid");
+      if(invalid)invalid.reportValidity();
+      return !invalid;
+    }
     action(tools,"Save preset",()=>{
-      if(!name.value.trim())return;
+      if(!name.value.trim()||!valid())return;
       t.request({type:"groups",save:{...fleet,name:name.value.trim(),fictional:fictional.checked}});
       t.library=()=>t.status("Saved in Place group · "+name.value);
     },"","save");
     applyButton(t,source?"Apply positions":"Create formation",()=>{
+      if(!valid())return;
       const targets=new Map(points().map((p,i)=>[ids[i],p]));
       const changes=moveUnits(t.doc,targets,routes.checked,true);
       if(course!==initial)changes.push({section:ids[0],key:"Heading",value:String(course)});

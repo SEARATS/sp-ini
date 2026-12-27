@@ -3,6 +3,7 @@ import type {IniSection} from "./ini";
 import {find,get,kinds,sides,unitPattern,type Scenario} from "./scenario";
 
 // Stored tokens from the mission editor. Numeric speeds stay numeric on disk.
+export const windDirections=["N","NE","E","SE","S","SW","W","NW"];
 export const telegraph:Record<string,string>={
   "-1":"Full reverse","0":"All stop","1":"Ahead ⅓","2":"Ahead ⅔","3":"Ahead standard","4":"Ahead full","5":"Ahead flank"
 };
@@ -56,7 +57,7 @@ export function missionSuggestions(doc:Scenario,s:IniSection,key:string):string[
   if(/^unitType$|^condition_.*_unittype$/i.test(key))return kinds;
   if(/^side$|taskforce$|_victory$/i.test(key))return sides(doc);
   if(/^relations$/i.test(s.name))return ["Friendly","Hostile","Neutral"];
-  if(/^WindDirection$/i.test(key))return ["N","NE","E","SE","S","SW","W","NW"];
+  if(/^(Action_Set)?WindDirection$/i.test(key))return windDirections;
   if(/^Clouds$/i.test(key))return ["Clear","Scattered","Scattered_1","Scattered_2","Broken","Broken_2","Broken_3","Overcast"];
   if(/_areadisplayside$/i.test(key))return ["None","Blue","Red","Both",...sides(doc)];
   if(/^Shape$/i.test(key))return ["Rectangle","Circle","Oval","Polygon"];
