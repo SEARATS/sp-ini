@@ -24,8 +24,9 @@ export function circle(center:Point,radius:number) {
 }
 export type Wing={type:string;squadron?:string;count:number};
 export type Member={type:string;hull?:string;reference?:string;kind?:string;airWing?:Wing[]|string;range?:number;bearing?:number;altitude?:string;loadout?:string};
-export type Fleet={name:string;shape?:string;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;location?:Point;area?:string};
+export type Fleet={name:string;shape?:string;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;fictional?:boolean;location?:Point;area?:string};
 export const historical:Fleet[]=groups;
+export const singleShip=(g:Fleet)=>g.units.length===1&&/^(Vessel|Submarine)$/i.test(g.units[0].kind??"Vessel");
 export function resolveLabel(info:UnitInfo,token:string) {
   if(!info||!token)return;
   if(/^(default|random)$/i.test(token))return token;
@@ -47,6 +48,7 @@ export function importGroups(text:string):Fleet[] {
     if(members.some(m=>!get(m,"Type")))throw Error("Missing vessel type in "+s.name+".");
     return {name:get(s,"Name")||s.name,shape:get(s,"Shape"),nation:get(s,"Nation"),date:get(s,"Date"),
       location:position(get(s,"GeoPosition")),area:get(s,"Area")||get(s,"LocationName"),unverified:/^true$/i.test(get(s,"Unverified")),
+      fictional:/^true$/i.test(get(s,"Fictional")),
       missing:get(s,"Missing")?.split("|"),units:members.map(m=>({type:get(m,"Type"),hull:get(m,"Hull"),airWing:get(m,"AirGroup")==="Default"?"default":readWing(m)}))};
   });
 }

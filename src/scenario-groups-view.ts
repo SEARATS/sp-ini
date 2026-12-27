@@ -1,31 +1,41 @@
 import {action,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
-import {transferMembers,formationType,rad,historical,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
+import {transferMembers,formationType,rad,historical,singleShip,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
 export function groupTool(t:Tool) {
   const filter=row(t.body);
   const search=input(filter,"Find group","","search"),nation=pick(filter,"Navy",["All","US","USSR","Saved"]);
+  const flags=row(t.body);flags.classList.add("fleet-filters");
+  // A group explicitly opened from a campaign roster must remain selectable.
+  const singles=toggle(flags,"Hide single ships",!t.roster||!singleShip(t.roster));
+  const fictional=toggle(flags,"Hide fictional groups");
+  fictional.parentElement.title="Hide presets marked fictional in Stations or with Fictional=True in groups.ini.";
   const list=el("select",t.body,"","fleet-list");list.size=5;list.ariaLabel="Formation presets";
   const details=el("div",t.body,"","tool-stack");
   const library=row(t.body);
   action(library,"Import groups.ini",()=>t.request({type:"groups",import:true}),"","folder-opened");
   const groups=()=>[...t.roster?[t.roster]:[],...t.groups,...historical];
+  let current:Fleet;
   function refresh(){
-    const choice=list.value;
     list.replaceChildren();
+    let choice=-1;
     groups().forEach((g,i)=>{
+      if((singles.checked&&singleShip(g))||(fictional.checked&&g.fictional))return;
       if(nation.value==="Saved"?!t.groups.includes(g):nation.value!=="All"&&nation.value!==g.nation)return;
       if(![g.name,g.area,g.date,...g.units.map(u=>u.hull||u.type)].join(" ").toLowerCase().includes(search.value.toLowerCase()))return;
-      list.add(new Option([g.date?.slice(0,4),g.name].filter(Boolean).join(" · "),String(i)));
+      if(g===current)choice=list.options.length;
+      list.add(new Option([g.date?.slice(0,4),g.name,g.fictional?"Fictional":""].filter(Boolean).join(" · "),String(i)));
     });
-    if(Array.from(list.options).some(o=>o.value===choice))list.value=choice;
-    else list.selectedIndex=0;
+    // Keep the edited name, spacing and member choices when the preset still matches.
+    if(choice>=0){list.selectedIndex=choice;return;}
+    list.selectedIndex=0;
     select();
   }
   function select() {
-    details.replaceChildren();t.dots=[];t.lines=[];t.pick=undefined;t.draw();
-    if(list.selectedIndex<0)return;
-    const g:Fleet=structuredClone(groups()[+list.value]);
+    details.replaceChildren();t.dots=[];t.lines=[];t.pick=undefined;t.status("");t.draw();
+    current=list.selectedIndex<0?undefined:groups()[+list.value];
+    if(!current){el("small",details,"No groups match these filters.");return;}
+    const g:Fleet=structuredClone(current);
     const name=input(details,"Formation name",g.name);
     const params=row(details);
     const side=pick(params,"Side",sides(t.doc),get(find(t.doc,"Mission"),"PlayerTaskforce"));
@@ -33,7 +43,7 @@ export function groupTool(t:Tool) {
     const values=row(details);
     const course=numeric(values,"Heading °",0,0,360,.1),spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
     if(g.location)el("small",details,g.area||"Approximate original position");
-    if(g.unverified)el("small",details,"Historical details unverified.","tool-warning");
+    if(g.unverified&&!g.fictional)el("small",details,"Historical details unverified.","tool-warning");
     if(g.missing?.length)el("small",details,"Omitted in the original group · "+g.missing.join(", "),"tool-warning");
     const hint=el("small",details),members=el("div",details,"","tool-stack");
     let batch:Spawn[]=[];
@@ -94,7 +104,7 @@ export function groupTool(t:Tool) {
     if(g.location)action(controls,"Original area",()=>{t.point=g.location;preview();t.map.fit(batch.map(u=>u.point));t.draw();});
     rows();
   }
-  search.oninput=nation.onchange=refresh;list.onchange=select;
+  search.oninput=nation.onchange=singles.onchange=fictional.onchange=refresh;list.onchange=select;
   t.library=groups=>{t.groups=groups;refresh();};
   refresh();
 }
@@ -204,6 +214,8 @@ export function stationsTool(t:Tool) {
     let course=initial;
     let center=placement(leader,mapCenter(t.doc)).point;
     const name=input(pane,"Preset name",fleet.name);
+    const fictional=toggle(pane,"Fictional group",!!t.groups.find(g=>g.name===fleet.name)?.fictional);
+    fictional.parentElement.title="Mark this saved preset as fictional in Place group.";
     el("strong",pane,t.label(leader)+" · leader");
     const tools=row(pane);
     const plot=stationPlot(pane,fleet,()=>course,move);
@@ -251,7 +263,7 @@ export function stationsTool(t:Tool) {
     action(tools,"Fit stations",()=>{t.map.fit(points());t.draw();},"","screen-full");
     action(tools,"Save preset",()=>{
       if(!name.value.trim())return;
-      t.request({type:"groups",save:{...fleet,name:name.value.trim()}});
+      t.request({type:"groups",save:{...fleet,name:name.value.trim(),fictional:fictional.checked}});
       t.library=()=>t.status("Saved in Place group · "+name.value);
     },"","save");
     applyButton(t,source?"Apply positions":"Create formation",()=>{

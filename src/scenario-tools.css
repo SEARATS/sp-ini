@@ -28,6 +28,7 @@ main{position:relative}
 .tool-feedback:not(:empty){padding:10px 14px}
 .tool-body .primary{justify-content:center;padding:6px 10px}
 .tool-body .tool-link{color:var(--vscode-textLink-foreground,#75beff);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.fleet-filters{flex-wrap:wrap;justify-content:flex-start;column-gap:14px;font-size:12px}
 .tool-body .fleet-list{min-height:86px;height:86px;padding:0}
 .fleet-list option{padding:5px 7px}
 .type-pool{max-height:230px;overflow:auto;padding:6px 0}
