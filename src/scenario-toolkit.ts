@@ -72,7 +72,7 @@ export function multiPoint(t:Tool,points:Point[],render:()=>void){
   let drawing=true;
   const draw=action(controls,"Finish",()=>t.finish());
   const undo=action(controls,"Undo point",()=>t.back(),"","discard");
-  t.finish=()=>{drawing=!drawing;draw.textContent=drawing?"Finish":"Resume drawing";t.pick=drawing?add:undefined;};
+  t.finish=()=>{drawing=!drawing;draw.ariaLabel=draw.title=draw.textContent=drawing?"Finish":"Resume drawing";t.pick=drawing?add:undefined;};
   function add(p:Point){
     points.push(p);render();
   }

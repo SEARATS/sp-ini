@@ -36,7 +36,7 @@ export function aisPicker(t:Tool,parent:HTMLElement,add:(lane:Lane)=>void,refres
     peek=tracks[+passage.value];
     t.map.fit(peek.points);refresh();
   },"","screen-full");
-  const choose=action(actions,"Add route",()=>t.guard(()=>{
+  const choose=action(actions,"Add to group",()=>t.guard(()=>{
     const {points,...ais}=tracks[+passage.value];
     peek=undefined;
     add({ais,source:ais.name+" · "+stamp(ais.start)+" UTC",points,enabled:true,fromStart:true,

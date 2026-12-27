@@ -6,7 +6,7 @@ import {missionArea,suggestions} from "./scenario-passages";
 import type {FishingZone,Shipping} from "./scenario-shipping";
 import {measure,circle,destination,heading} from "./scenario-placement";
 import {find,get,mapCenter,sides,geo,placement,type Point,route,editScenario,unitPattern} from "./scenario";
-import {parse} from "./ini";
+import {parse,type IniSection} from "./ini";
 import {trafficKinds,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
 import {scenarioBounds} from "./scenario-bounds";
 import {symbolColors} from "./scenario-symbols";
@@ -14,9 +14,21 @@ import {symbolColors} from "./scenario-symbols";
 export function trafficTool(t:Tool){
   const saved=trafficBatches(t.doc);
   const current=[...saved.values()].find(b=>[...b.members.values()].some(m=>m.section===t.selected));
-  const batches=pick(t.body,"Saved traffic",[["","New traffic…"],...[...saved.values()].map(b=>
+  const groupBar=row(t.body);
+  const batches=pick(groupBar,"Saved traffic",[["","New group"],...[...saved.values()].map(b=>
     [b.id,(b.recipe?.name||b.id)+" · "+b.members.size] as [string,string])],current?.id);
-  batches.parentElement.hidden=!saved.size;
+  batches.disabled=!saved.size;
+  const create=action(groupBar,"",()=>{
+    if(batches.value){
+      batches.value="";
+      batches.onchange(new Event("change"));
+    }
+    name.focus();name.select();
+  },"primary traffic-new","add");
+  create.ariaLabel=create.title="New traffic group";
+  create.disabled=t.locked;
+  const name=input(t.body,"Group name","");
+  name.placeholder="Name this traffic group";
   const points:Point[]=[];
   let reverse:Point[],source:string,editingBack=false,fish:FishingZone;
   const mode=row(t.body),kind=pick(mode,"Traffic",trafficKinds);
@@ -24,13 +36,38 @@ export function trafficTool(t:Tool){
   let routes:ReturnType<typeof suggestions>["routes"]=[],zones:FishingZone[]=[];
   const paths=el("div",t.body,"","tool-stack");
   let lanes:Lane[]=[],active=0;
-  const available=el("details",paths),availableTitle=el("summary",available);
+  const groupRoutes=el("div",paths,"","tool-stack traffic-section");
+  const routeBar=row(groupRoutes);
+  const routeTitle=el("strong",routeBar,"Routes in group");
+  const add=action(routeBar,"Add route",()=>{showSources(sources.hidden);preview();},"tool-link","add");
+  const chosen=el("div",groupRoutes,"","traffic-routes scroll");
+  const sources=el("div",groupRoutes,"","tool-stack traffic-sources");
+  sources.id="traffic-sources";
+  add.setAttribute("aria-controls",sources.id);
+  const arrow=el("span",add,"","codicon");
+  function showSources(show:boolean){
+    add.ariaExpanded=String(show);
+    arrow.className="codicon codicon-chevron-"+(show?"up":"down");
+    sources.hidden=!show;
+    if(!show)available.open=ais.box.open=false;
+  }
+  action(sources,"Draw on chart",()=>t.guard(()=>{
+    if(!points.length){showSources(false);drawMode(true);preview();}
+    else addRoute(customRoute([]));
+  }),"tool-link","edit");
+  const available=el("details",sources),availableTitle=el("summary",available);
   const filter=input(available,"Find a port","","search");
   const options=el("div",available,"","traffic-options scroll");
-  const ais=aisPicker(t,paths,addRoute,preview);
-  const chosen=el("div",paths,"","traffic-routes scroll");
+  const ais=aisPicker(t,sources,addRoute,preview);
   const sourceLine=row(paths),template=pick(sourceLine,"Path",[]);
-  const add=action(sourceLine,"New path",()=>addRoute({points:[],enabled:true,count:8,types:[...selected],spread:1,seed:17+lanes.length,direction:"Both"}),"","add");
+  const copy=pick(sources,"Copy a unit’s route",[]);
+  copy.onchange=()=>t.guard(()=>{
+    const section=find(t.doc,copy.value);
+    if(!section)return;
+    const route=unitRoute(section);
+    if(route.length<2)throw Error("Choose a unit with at least two route points.");
+    addRoute({...customRoute(route),source:t.label(section)});
+  });
   const fit=action(sourceLine,"Fit",()=>{
     const all=lanes.filter(l=>l.enabled).flatMap(l=>[...l.points,...l.reverse??[]]);
     t.map.fit([...all,...fish?.points??[]]);t.draw();
@@ -43,7 +80,8 @@ export function trafficTool(t:Tool){
     preview();
   },"","arrow-swap");
   const optionsBySide=sides(t.doc);
-  const side=pick(mode,"Side",optionsBySide,get(find(t.doc,"Mission"),"NeutralTaskforce")||(optionsBySide.includes("Neutral")?"Neutral":optionsBySide[0]));
+  const defaultSide=get(find(t.doc,"Mission"),"NeutralTaskforce")||(optionsBySide.includes("Neutral")?"Neutral":optionsBySide[0]);
+  const side=pick(mode,"Side",optionsBySide,defaultSide);
   const unit=pick(t.body,"Unit type",["Vessel","Aircraft","Biologic","Helicopter","Submarine"]);
   const sizes=row(t.body),count=numeric(sizes,"Count",8,1,500),seed=numeric(sizes,"Seed",17,0,999999);
   const width=numeric(sizes,"Spread NM",1,0,500,.1),limits=row(t.body),alt=numeric(limits,"Height ft",0,-35000,70000),speed=numeric(limits,"Telegraph",2,-1,5);
@@ -95,8 +133,6 @@ export function trafficTool(t:Tool){
   }
   action(buttons,"All shown",()=>all(true));action(buttons,"Clear",()=>{selected.clear();refresh();preview();});
   const settings=el("details",t.body);el("summary",settings,"Group settings");
-  const name=input(t.body,"Group name","");
-  mode.before(name.parentElement);
   const original=toggle(settings,"Show original units while editing");
   const replace=toggle(settings,"Replace manual edits to changed traffic fields");
   el("small",settings,"Settings are saved in INI comments. Updates reuse nearby units and keep referenced ships. Detach to keep the units without the group.");
@@ -123,14 +159,24 @@ export function trafficTool(t:Tool){
       zones.forEach((z,i)=>grounds.append(new Option(z.name,"z"+i)));
     }
     const authored=group("Copy existing route");
-    for(const s of t.doc.sections)if(get(s,"Waypoints"))authored.append(new Option(t.label(s),s.name));
+    copy.replaceChildren(new Option("Select a unit…",""));
+    for(const s of t.doc.sections)if(get(s,"Waypoints")){
+      const option=new Option(t.label(s),s.name);
+      if(!trade)authored.append(option);
+      else if(unitPattern.test(s.name))copy.add(option);
+    }
+    copy.parentElement.hidden=copy.options.length===1;
+    groupRoutes.hidden=!trade;
+    if(trade)routeBar.insertBefore(fit,add);
+    else sourceLine.append(fit);
+    sourceLine.hidden=trade;
     template.value=source?"saved":"";
     zone.replaceChildren(new Option("None",""));
     if(fish)zone.add(new Option(fish.name+" · saved","saved"));
     zones.forEach((z,i)=>zone.add(new Option(z.name,String(i))));
     zone.value=fish?"saved":"";
-    description.hidden=!trade&&!fishing;
-    description.textContent=(trade?(routes.length?"Shipping network":"No linked port routes"):zones.length+" fishing zones")+
+    description.hidden=!fishing&&!(trade&&lanes[active]?.ais);
+    description.textContent=zones.length+" fishing zones"+
       (area.estimated?" · estimated area "+Math.round(area.limit/926)+" NM across":" · within mission bounds");
   }
   function portName(r:typeof routes[number],i:number){
@@ -152,7 +198,7 @@ export function trafficTool(t:Tool){
         if(existing>=0){setEnabled(existing,box.checked);return;}
         const types=vesselTypes(r.types,false).filter(id=>!/^civ_(fv|raft|pod)_/.test(id));
         addRoute({source,types:types.length?types:[...selected],enabled:true,points:r.points,reverse:r.reverse,
-          direction:r.reverse&&!r.reverse.length?"Forward":"Both",count:8,spread:1,seed:17+lanes.length});
+          direction:r.reverse&&!r.reverse.length?"Forward":"Both",count:8,spread:1,seed:17+lanes.length},true);
       });
     });
     options.scrollTop=scroll;
@@ -160,7 +206,10 @@ export function trafficTool(t:Tool){
   }
   filter.oninput=renderPorts;
   function useLane(i:number){
+    // Abandoning an unstarted drawing must not leave an invisible empty route.
+    if(i!==active&&canCancelRoute())lanes.pop();
     const path=lanes[i];
+    drawMode(!path.points.length);
     active=i;editingBack=false;source=path.source;
     points.splice(0,points.length,...path.points);reverse=path.reverse?.slice();
     count.value=String(path.count);width.value=String(path.spread);seed.value=String(path.seed);
@@ -173,25 +222,51 @@ export function trafficTool(t:Tool){
     const next=lanes.findIndex(l=>l.enabled);
     useLane(on||next<0?i:next);
   }
-  function addRoute(path:Lane){
-    if(lanes.length>=500)throw Error("Choose at most 500 routes.");
-    const index=points.length||lanes[active]?.source?lanes.length:active;
+  function unitRoute(s:IniSection){
+    const origin=mapCenter(t.doc),start=placement(s,origin)?.point;
+    const line:Point[]=start?[start]:[];
+    for(const r of route(get(s,"Waypoints"),origin))if(r.point)line.push(r.point);
+    return line;
+  }
+  function customRoute(line:Point[]):Lane{
+    return {points:line,enabled:true,count:8,types:[...selected],spread:1,seed:17+lanes.length,direction:"Both"};
+  }
+  function drawMode(on:boolean){
+    if(!!t.pick!==on)t.finish();
+  }
+  function addRoute(path:Lane,fromPorts=false){
+    // Fill the initial blank route. Further additions must leave saved slots
+    // and their unit associations intact, even when a route is disabled.
+    const empty=!points.length&&!lanes[active]?.source;
+    const index=empty?active:lanes.length;
+    if(index>=500)throw Error("Choose at most 500 routes.");
+    if(!empty&&points.length<2)throw Error("Finish the current route before adding another.");
     lanes[index]=path;
     useLane(index);
+    if(!fromPorts)showSources(false);
+    if(path.points.length&&!fromPorts)fit.click();
+    if(chosen.lastElementChild)chosen.scrollTop=chosen.scrollHeight;
+  }
+  function canCancelRoute(){
+    return lanes.length>1&&active===lanes.length-1&&!source&&points.length<2&&
+      active>=(saved.get(batches.value)?.recipe?.routes.length??0);
   }
   function renderChosen(){
-    chosen.hidden=kind.value!=="Trade route"||lanes.length===1&&!lanes[0].source&&!points.length;
+    const empty=lanes.length===1&&!lanes[0].source&&!points.length;
+    chosen.hidden=kind.value!=="Trade route"||empty;
+    routeTitle.textContent="Routes in group · "+(empty?0:lanes.length);
+    fit.hidden=kind.value==="Trade route"&&empty;
     chosen.replaceChildren();
     if(chosen.hidden)return;
     lanes.forEach((l,i)=>{
       const entry=row(chosen);
       entry.classList.toggle("editing",i===active);
-      const label=l.source||"Custom path "+(i+1);
+      const label=l.source||"Custom route "+(i+1);
       const check=toggle(entry,"",l.enabled);check.ariaLabel="Enable "+label;
       check.onchange=()=>setEnabled(i,check.checked);
-      const edit=action(entry,label,()=>useLane(i));
+      const edit=action(entry,label,()=>{showSources(false);useLane(i);});
       edit.title="Edit "+label;edit.ariaPressed=String(i===active);
-      el("small",entry,String(l.count));
+      el("small",entry,l.enabled?l.count+(l.count===1?" ship":" ships"):"Off");
     });
   }
   t.refreshShipping=data=>{populate(data);preview();};
@@ -210,7 +285,7 @@ export function trafficTool(t:Tool){
   };
   template.onchange=()=>{
     if(template.value==="saved")return;
-    const s=find(t.doc,template.value),origin=mapCenter(t.doc);points.length=0;
+    const s=find(t.doc,template.value);points.length=0;
     editingBack=false;reverse=source=undefined;direction.value="Both";
     if(/^z\d+$/.test(template.value)){
       const z=zones[+template.value.slice(1)];
@@ -218,11 +293,7 @@ export function trafficTool(t:Tool){
       count.value=String(Math.min(500,Math.max(1,z.count)));
       poolTypes(vesselTypes(z.types,true));
     }else if(s)source=t.label(s);
-    if(s){
-      const start=placement(s,origin)?.point;
-      if(start)points.push(start);
-      for(const r of route(get(s,"Waypoints"),origin))if(r.point)points.push(r.point);
-    }
+    if(s)points.push(...unitRoute(s));
     if(lanes[active]){lanes[active].ais=undefined;lanes[active].fromStart=false;lanes[active].enabled=true;}
     if(template.querySelector('option[value="saved"]'))template.querySelector('option[value="saved"]').remove();
     preview();renderPorts();
@@ -264,7 +335,7 @@ export function trafficTool(t:Tool){
     check.disabled=false;
   },"","globe");
   t.body.append(footer);
-  const run=applyButton(t,"Generate",()=>{
+  const run=applyButton(t,"Generate group",()=>{
     const recipe=read(),id=batches.value,old=saved.get(id);
     const edit={id,recipe,replace:replace.checked};
     const next=trafficBatches(parse(editTraffic(t.doc.lines.join("\n"),edit)));
@@ -274,11 +345,17 @@ export function trafficTool(t:Tool){
       run.dataset.review="true";run.ariaLabel=run.title=run.lastChild.textContent="Confirm";
       t.status("Removes "+delta+" generated units and renumbers later units. Confirm to apply.");return;
     }
-    const focus=[...batch.members.values()][0]?.section;
+    const focus=(batch.members.get("r"+active+"m0")??[...batch.members.values()][0])?.section;
     t.commit({traffic:edit},focus);
   },tools);
-  action(tools,"Reroll",()=>{seed.value=String((+seed.value+1)%1000000);preview();},"","refresh");
-  action(tools,"Clear drawing",()=>{template.value="";template.onchange(new Event("change"));});
+  const reroll=action(tools,"Reroll",()=>{seed.value=String((+seed.value+1)%1000000);preview();},"","refresh");
+  const clear=action(tools,"Clear drawing",()=>{
+    if(canCancelRoute()){
+      useLane(active-1);
+      return;
+    }
+    template.value="";template.onchange(new Event("change"));drawMode(true);
+  });
   function read():Recipe{
     lanes[active]={source,direction:direction.value as Lane["direction"],enabled:lanes[active]?.enabled??true,
       ais:lanes[active]?.ais,fromStart:lanes[active]?.fromStart,points:(editingBack?reverse:points).slice(),reverse:(editingBack?points:reverse)?.slice(),
@@ -293,21 +370,25 @@ export function trafficTool(t:Tool){
   let savedSettings:string;
   function preview(){
     revision++;report.textContent="";check.disabled=true;
-    if(run.dataset.review){delete run.dataset.review;run.ariaLabel=run.title=run.lastChild.textContent="Update traffic";t.status("");}
+    if(run.dataset.review){delete run.dataset.review;run.ariaLabel=run.title=run.lastChild.textContent="Update group";t.status("");}
     const batch=saved.get(batches.value);
     t.hiddenUnits=undefined;
     check.hidden=/Aircraft|Helicopter/.test(unit.value);
     if(kind.value==="Spawn circle"&&points.length>1)points.splice(0,points.length-1);
     const trade=kind.value==="Trade route";
+    const cancelRoute=canCancelRoute();
+    clear.ariaLabel=clear.title=clear.textContent=cancelRoute?"Cancel route":"Clear drawing";
+    clear.hidden=!cancelRoute&&!points.length;
+    reroll.hidden=!points.length||cancelRoute;
     flow.hidden=kind.selectedIndex>1;
     direction.disabled=!!reverse&&!reverse.length;
     lane.hidden=!reverse?.length;
     lane.lastChild.textContent=editingBack?"Edit outbound":"Edit return";
-    fisheries.hidden=!trade;
+    fisheries.hidden=!trade||!zones.length&&!fish;
     fishCount.parentElement.hidden=!fish;
-    fishNote.hidden=!trade||!!zones.length&&!fish;
-    fishNote.textContent=fish?fish.types.length+" local types · short loops inside the zone":"No fishing zones in this area.";
-    add.hidden=!trade;add.disabled=points.length<2;fit.disabled=!points.length&&!fish&&lanes.length<2;
+    fishNote.hidden=!trade||!fish;
+    if(fish)fishNote.textContent=fish.types.length+" local types · short loops inside the zone";
+    fit.disabled=!points.length&&!fish&&lanes.length<2;
     summary.textContent="Unit pool · "+selected.size+" selected";
     t.lines=[{points:sketch(kind.value,points,+width.value)}];
     if(reverse?.length)t.lines.push({points:reverse,color:"#eabe74"});
@@ -319,6 +400,7 @@ export function trafficTool(t:Tool){
       const unchanged=batch&&savedSettings===JSON.stringify(recipe);
       if(batch&&!unchanged&&!original.checked)t.hiddenUnits=new Set([...batch.members.values()].map(m=>m.section));
       const record=lanes[active].ais;
+      if(trade)description.hidden=!record;
       if(record){
         const hull=t.catalog.get([...selected][0]);
         description.textContent="AIS · "+record.role+(record.length?" "+record.length+" m":"")+
@@ -343,12 +425,15 @@ export function trafficTool(t:Tool){
       const enabled=lanes.filter(l=>l.enabled).length;
       result.textContent=units.size+(units.size===1?" unit":" units")+(fish?" · "+fishCount.value+" fishing":"")+(enabled>1?" · "+enabled+" routes":" · "+points.length+" points")+(outside?" · "+outside+" outside bounds":"");
       check.disabled=false;run.disabled=t.locked;
-    }catch(e){result.textContent=e.message;}
+    }catch(e){
+      result.textContent=trade&&!batch?.error&&!points.length&&lanes.length===1&&selected.size?
+        (sources.hidden?"Click the chart to place the first route point.":"Draw a route on the chart or import one to get started."):e.message;
+    }
     const track=ais.preview();
     if(track){
       t.lines.push({points:track.points,color:"#71d894"});
       t.dots.push({p:track.points[0],label:"Start",color:"#71d894"},{p:track.points.at(-1),label:"End",color:"#71d894"});
-      if(!points.length)result.textContent="Preview only · Add route to include this passage";
+      if(!points.length)result.textContent="Preview only · Choose Add to group to include this passage";
     }
     t.draw();
   }
@@ -384,21 +469,24 @@ export function trafficTool(t:Tool){
   };
   civil.onchange=reset;search.oninput=refresh;
   kind.onchange=()=>{
-    points.length=0;source=reverse=fish=undefined;editingBack=false;direction.value="Both";name.value="";
+    points.length=0;source=reverse=fish=undefined;editingBack=false;direction.value="Both";
+    drawMode(!batches.value);
+    showSources(!batches.value);
+    available.open=ais.box.open=false;
     template.value="";lanes=[];active=0;filter.value="";preset();preview();
   };
   batches.onchange=()=>{
     const selectedBatch=saved.get(batches.value),r=selectedBatch?.recipe;
     savedSettings=undefined;
-    const drawing=!!t.pick;
-    const shouldDraw=!selectedBatch;
-    if(drawing!==shouldDraw)t.finish();
+    name.value="";
+    count.value="8";seed.value="17";wander.checked=true;
+    if(!selectedBatch)side.value=defaultSide;
     kind.value=r?.kind||trafficKinds[0];kind.disabled=side.disabled=!!selectedBatch;
     kind.onchange(new Event("change"));
     original.checked=replace.checked=false;
     original.parentElement.hidden=replace.parentElement.hidden=detach.hidden=!selectedBatch;
     detach.textContent="Detach units";detach.disabled=t.locked;
-    run.lastChild.textContent=r?"Update traffic":"Generate";
+    run.lastChild.textContent=r?"Update group":"Generate group";
     run.ariaLabel=run.title=run.lastChild.textContent;
     t.status("");
     if(selectedBatch?.error){t.status(selectedBatch.error);run.disabled=true;return;}
