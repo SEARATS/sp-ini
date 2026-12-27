@@ -1,4 +1,7 @@
 import "./scenario-viewer.css";
+import {courseTargets,faceCourse,routeId} from "./scenario-operations";
+import {triggerControls,launchPanel} from "./scenario-operations-view";
+import type {Equipment} from "./scenario-equipment";
 import {generated} from "./scenario-traffic";
 import {workbench,toolNames,type View} from "./scenario-workbench";
 import {waypointOrders} from "./scenario-equipment-view";
@@ -847,6 +850,18 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     label.title="When cleared, moves keep the original spawn center and copies have a fixed position.";
   }
 }
+const equipmentRequests=new Map<string,{data?:Equipment;handlers:((data:Equipment)=>void)[]}>();
+function orderEquipment(id:string,handler:(eq:Equipment)=>void){
+  if(!id||!unitPattern.test(id))return;
+  const key=version+":"+id;
+  const record=equipmentRequests.get(key);
+  if(record?.data)handler(record.data);
+  else if(record)record.handlers.push(handler);
+  else{
+    equipmentRequests.set(key,{handlers:[handler]});
+    api.postMessage({type:"orderEquipment",version,ticket:key,sections:[id]});
+  }
+}
 function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,value:string)=>void) {
   const section=s.name,list=el("details",parent);list.open=true;
   el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
@@ -878,7 +893,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
           if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
         },"move",false);
         button(row,"Remove waypoint",()=>set(editRoute(raw,origin,null,index)),"close",false);
-        waypointOrders(body,doc,s,raw,index,set);
+        waypointOrders(body,doc,s,raw,index,set,orderEquipment,labelFor);
       }
     }
     if(!locked) {
@@ -1126,12 +1141,23 @@ function inspect(keep=false) {
     });
     return;
   }
-  if(trigger)button(box,"Show connections",()=>openTool("Trigger graph"),"git-merge");
+  if(trigger){
+    button(box,"Show connections",()=>openTool("Trigger graph"),"git-merge");
+    if(!locked)triggerControls(box,s.name,documentText,(changes,focus)=>{
+      if(unapplied()||pending)return;
+      pending=true;api.postMessage({type:"edit",changes,focus,version});
+    },f=>{try{f();}catch(e){notice.textContent=e.message;}});
+  }
+  if(routeId.test(section))orderEquipment(get(s,"SpawnFrom"),launchPanel(box,s,doc));
+  if(/^Mission$/i.test(section))button(box,"Mission checks",()=>openTool("Mission checks"),"checklist");
   if(unit) {
     const quick=el("div",box,"","row");
     button(quick,"Equipment",()=>openTool("Equipment"),"radio-tower");
     button(quick,"Stations",()=>openTool("Stations"),"organization");
     if(trafficMember(s))button(box,"Edit generated traffic",()=>openTool("Traffic"),"edit");
+    const groupCourse=courseTargets(doc).get(section);
+    if(!locked&&groupCourse!==undefined&&faceCourse(doc,new Set([section])).length)
+      button(box,"Face initial course · "+groupCourse+"°",()=>send(faceCourse(doc,new Set([section]))),"compass");
     const assigned=doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&get(t,"Action_UnitWaypoints")&&get(t,"Action_Units")?.split(",").some(x=>x.trim()===s.name));
     for(const t of assigned)button(box,"Route · "+(get(t,"Name")||t.name),()=>choose(t.name,true),"map");
     const group=el("details",box,"","unit-checks");
@@ -1465,6 +1491,15 @@ function inspect(keep=false) {
   if(keep)box.scrollTop=scroll??0;
 }
 window.addEventListener("message",({data})=>{
+  if(data.type==="orderEquipment"){
+    const wait=equipmentRequests.get(data.ticket);
+    if(wait&&data.version===version){
+      wait.data=Object.values(data.data)[0] as Equipment;
+      for(const f of wait.handlers.splice(0))f(wait.data);
+      if(!wait.data)equipmentRequests.delete(data.ticket);
+    }
+    return;
+  }
   if(bench.receive(data))return;
   if(data.type==="mapError"){notice.textContent=data.error;return;}
   if(data.type==="map") {
@@ -1546,7 +1581,7 @@ window.addEventListener("message",({data})=>{
 });
 function receiveDocument(data:{version:number;text:string;locked:boolean;error?:string;focus?:string;applied?:boolean}) {
   if(data.version<(conflict?.version??version))return;
-  if(version!==data.version) {bench.close();selection.clear();}
+  if(version!==data.version) {equipmentRequests.clear();bench.close();selection.clear();}
   documentText=data.text;
   const keepDraft=hasDraft() && !data.applied;
   if(pending && !data.error && !data.applied && data.version===version)return;

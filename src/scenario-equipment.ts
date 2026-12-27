@@ -5,7 +5,7 @@ import type {UnitInfo} from "./scenario-details";
 
 export type Store={section:string;key:string;ammo:string;count:number;loaded:boolean;mount:string};
 export type Ring={name:string;category:string;nm:number;source:string};
-export type Equipment={wing:Wing[];stores:Store[];rings:Ring[]};
+export type Equipment={ammunition?:string[];wing:Wing[];stores:Store[];rings:Ring[]};
 export type Task=Wing&{loadout:string;tail:string[]};
 export function readyTasks(s:IniSection):Task[] {
   return s.keys.filter(k=>/^FlightDeck_ReadyUpTask\d+$/i.test(k.name)).map(k=>{

@@ -42,13 +42,31 @@ export function trafficTool(t:Tool){
     const tmp=points.splice(0,points.length,...reverse);reverse=tmp;editingBack=!editingBack;
     preview();
   },"","arrow-swap");
-  const side=pick(mode,"Side",sides(t.doc),get(find(t.doc,"Mission"),"NeutralTaskforce")||"Neutral");
+  const optionsBySide=sides(t.doc);
+  const side=pick(mode,"Side",optionsBySide,get(find(t.doc,"Mission"),"NeutralTaskforce")||(optionsBySide.includes("Neutral")?"Neutral":optionsBySide[0]));
   const unit=pick(t.body,"Unit type",["Vessel","Aircraft","Biologic","Helicopter","Submarine"]);
   const sizes=row(t.body),count=numeric(sizes,"Count",8,1,500),seed=numeric(sizes,"Seed",17,0,999999);
   const width=numeric(sizes,"Spread NM",1,0,500,.1),limits=row(t.body),alt=numeric(limits,"Height ft",0,-35000,70000),speed=numeric(limits,"Telegraph",2,-1,5);
   const fisheries=row(t.body),zone=pick(fisheries,"Fishing boats",[]),fishCount=numeric(fisheries,"Extra boats",2,1,500);
   const fishNote=el("small",t.body);
   const wander=toggle(t.body,"Loop between area points",true);
+  const spawnBox=el("div",t.body,"","tool-stack"),upper=row(spawnBox),bearings=row(spawnBox);
+  const topHeight=numeric(upper,"Max height ft",0,-35000,70000),topSpeed=numeric(upper,"Max telegraph",2,-1,5);
+  const course=numeric(bearings,"From °",0,0,360),endCourse=numeric(bearings,"To °",360,0,360),chance=numeric(bearings,"Chance %",100,0,100);
+  const movement=pick(spawnBox,"Movement",["Wander","Random turns","Hold course"]);
+  const repeats=toggle(spawnBox,"Allow repeated types",true),randomVariant=toggle(spawnBox,"Random variant or squadron");
+  const fuel=toggle(spawnBox,"Unlimited fuel");
+  function spawnSettings(){
+    const air=/Aircraft|Helicopter/.test(unit.value);
+    spawnBox.hidden=kind.value!=="Spawn circle";
+    fuel.parentElement.hidden=!air;
+    speed.min=topSpeed.min=air?"2":"-1";
+    alt.parentElement.firstChild.textContent=spawnBox.hidden?"Height ft":"Min height ft";
+    speed.parentElement.firstChild.textContent=spawnBox.hidden?"Telegraph":"Min telegraph";
+    topHeight.value=alt.value;topSpeed.value=speed.value;
+    movement.selectedIndex=0;course.value="0";endCourse.value="360";chance.value="100";repeats.checked=true;
+    fuel.checked=randomVariant.checked=false;
+  }
   const fleet=el("details",t.body),summary=el("summary",fleet);
   const civil=toggle(fleet,"Civilian types only",true);
   const category=pick(fleet,"Ship role",["All","Cargo","Tanker","Passenger","Fishing"]);
@@ -265,6 +283,9 @@ export function trafficTool(t:Tool){
       ais:lanes[active]?.ais,fromStart:lanes[active]?.fromStart,points:(editingBack?reverse:points).slice(),reverse:(editingBack?points:reverse)?.slice(),
       types:[...selected],count:number(count),spread:number(width),seed:number(seed)};
     return {name:name.value.trim()||(lanes.length===1&&source)||kind.value+" "+(batches.value||saved.size+1),side:side.value,
+      spawn:spawnBox.hidden?undefined:{course:number(course),endCourse:number(endCourse),topSpeed:number(topSpeed),
+        topHeight:number(topHeight),chance:number(chance),movement:movement.value as Recipe["spawn"]["movement"],
+        repeats:repeats.checked,randomVariant:randomVariant.checked,fuel:fuel.checked},
       routes:lanes,altitude:number(alt),speed:number(speed),unitKind:unit.value,kind:kind.value,wander:wander.checked,
       fishing:fish&&{...fish,count:number(fishCount)}};
   }
@@ -342,7 +363,7 @@ export function trafficTool(t:Tool){
     width.title=spawn?"Spawn radius":"Maximum distance to either side of the route centerline";
     populate(t.shipping);
     width.parentElement.hidden=!spawn&&kind.selectedIndex>1;
-    wander.parentElement.hidden=kind.selectedIndex<2||speed.disabled;
+    spawnSettings();wander.parentElement.hidden=spawn||kind.selectedIndex<2||speed.disabled;
     civil.checked=!spawn;reset();
     if(kind.value==="Trade route")poolTypes([...selected].filter(id=>!/^civ_(fv_|.*raft|.*pod)/.test(id)));
     if(kind.value==="Fishing area"||kind.value==="Port anchorage"){
@@ -350,11 +371,11 @@ export function trafficTool(t:Tool){
       if(subset.length){selected.clear();subset.forEach(id=>selected.add(id));refresh();preview();}
     }
   }
-  for(const f of [count,seed,width,alt,speed,wander,fishCount,direction,original,replace])f.oninput=preview;
+  for(const f of [count,seed,width,alt,speed,wander,fishCount,direction,original,replace,topHeight,topSpeed,course,endCourse,chance,repeats,randomVariant,fuel,movement])f.oninput=preview;
   unit.onchange=()=>{
     const air=/Aircraft|Helicopter/.test(unit.value);
     alt.value=unit.value==="Aircraft"?"20000":air?"500":unit.value==="Submarine"?"-100":"0";
-    speed.value=air?"3":"2";speed.min=air?"2":"-1";reset();
+    speed.value=air?"3":"2";spawnSettings();reset();
   };
   civil.onchange=reset;search.oninput=refresh;
   kind.onchange=()=>{
@@ -375,6 +396,13 @@ export function trafficTool(t:Tool){
     if(!r)return;
     name.value=r.name;unit.value=r.unitKind;unit.disabled=true;side.value=r.side;
     alt.value=String(r.altitude);speed.value=String(r.speed);wander.checked=r.wander!==false;
+    spawnSettings();
+    if(r.spawn){
+      const p=r.spawn;
+      course.value=String(p.course);endCourse.value=String(p.endCourse);chance.value=String(p.chance);
+      topSpeed.value=String(p.topSpeed);topHeight.value=String(p.topHeight);movement.value=p.movement;
+      repeats.checked=p.repeats;randomVariant.checked=p.randomVariant;fuel.checked=p.fuel;
+    }
     fish=r.fishing;fishCount.value=String(fish?.count??2);
     lanes=r.routes.map(l=>({...l}));
     const key=[...selectedBatch.members].find(([,m])=>m.section===t.selected)?.[0];

@@ -1,5 +1,6 @@
 // The five connection types and unit status workflow are inspired by null's
 // trigger graph. The INI expression stays authoritative, including nested NOTs.
+import {launchQueue,routeId} from "./scenario-operations";
 import {find,get,unitPattern,type Scenario,type Change} from "./scenario";
 import {triggerClauses,triggerExpression,type Clause} from "./trigger-logic";
 import type {IniSection} from "./ini";
@@ -29,13 +30,12 @@ export function timeline(doc:Scenario) {
   return doc.sections.flatMap(s=>{
     if(/^Trigger\d+$/i.test(s.name))return s.keys.flatMap(k=>{
       const condition=/^Condition_(.+)_Type$/i.exec(k.name)?.[1];
-      if(!condition||!/^(Time|OnMissionStart)$/i.test(k.value))return [];
-      const seconds=/^time$/i.test(k.value)?Number(get(s,"Condition_"+condition+"_Time")):0;
+      if(!condition&&!/^Condition_Type$/i.test(k.name)||!/^(Time|OnMissionStart)$/i.test(k.value))return [];
+      const seconds=/^time$/i.test(k.value)?Number(get(s,condition?"Condition_"+condition+"_Time":"Condition_Time")):0;
       const rule=get(s,"ConditionsCompleted")?.trim();
-      return Number.isFinite(seconds)?[{s,seconds,gated:/true/i.test(get(s,"Disabled"))||rule!=="<"+condition+">"}]:[];
+      return Number.isFinite(seconds)?[{s,seconds,gated:/true/i.test(get(s,"Disabled"))||!!condition&&rule!=="<"+condition+">"}]:[];
     });
-    if(/^(AirRoute|CivilianRoute)\d+$/i.test(s.name)&&Number.isFinite(Number(get(s,"StartTime"))))
-      return [{s,seconds:Number(get(s,"StartTime")),gated:/true/i.test(get(s,"Disabled"))}];
+    if(routeId.test(s.name))return launchQueue(s).map(seconds=>({s,seconds,gated:/true/i.test(get(s,"Disabled"))}));
     return [];
   }).sort((a,b)=>a.seconds-b.seconds);
 }

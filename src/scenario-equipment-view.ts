@@ -2,7 +2,8 @@ import {el,action,row,input,pick,numeric,number,applyButton,toggle,type Tool} fr
 import {find,get,placement,mapCenter,unitPattern,type Change,type Scenario} from "./scenario";
 import {circle} from "./scenario-placement";
 import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment} from "./scenario-equipment";
-import {pretty} from "./scenario-fields";
+import {members} from "./scenario-operations";
+import {pretty,telegraph} from "./scenario-fields";
 import type {IniSection} from "./ini";
 
 export function equipmentTool(t:Tool){
@@ -107,14 +108,27 @@ export function equipmentTool(t:Tool){
 }
 
 // Keep unknown orders and extra fields byte-for-byte when a neighboring order changes.
-export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:string,index:number,set:(value:string)=>void) {
+export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:string,index:number,set:(value:string)=>void,
+  resolve:(id:string,handler:(eq:Equipment)=>void)=>void,label:(s:IniSection)=>string) {
   const points=raw.split("|"),[position,...orders]=points[index].split("/");
   const box=el("details",parent,"","tool-orders");
   el("summary",box,orders.length?orders.map(o=>pretty(o.split(",")[0])).join(" · "):"Orders");
   const body=el("div",box,"","tool-stack");
   const fresh={SetTelegraph:["3"],SetWeaponStatus:["Tight"],SetSensors:["AirSearch_On","SurfaceSearch_On"],
     AttackAtWaypoint:["Auto","", "1"],ReturnToBase:[get(s,"RecoveryPoint")||get(s,"HomeBase")||""]};
-  const targets=doc.sections.filter(k=>unitPattern.test(k.name)).map(k=>k.name);
+  const owner=unitPattern.test(s.name)?s.name:members(s,"Action_Units")[0]||get(s,"SpawnFrom");
+  const side=unitPattern.exec(owner)?.[1]||get(s,"Taskforce");
+  const air=/Aircraft|Helicopter/i.test(unitPattern.exec(owner)?.[2]||get(s,"UnitType"));
+  const speeds=air?["Loiter","Cruise","Max",/Helicopter/i.test(owner)?"Emergency":"Afterburner"].map((v,i)=>[String(i+2),v] as [string,string]):
+    Object.keys(telegraph).sort((a,b)=>+a-+b).map(k=>[k,telegraph[k]] as [string,string]);
+  const targets=doc.sections.filter(k=>unitPattern.test(k.name)&&unitPattern.exec(k.name)[1]!==side)
+    .map(k=>[k.name,label(k)+" · "+k.name] as [string,string]);
+  const ammo=new Set<string>();
+  function populate(){
+    for(const ctl of body.querySelectorAll<HTMLSelectElement>("select[data-ammo]")){
+      for(const value of ammo)if(!Array.from(ctl.options).some(o=>o.value===value))ctl.add(new Option(value,value));
+    }
+  }
   function render(){
     body.replaceChildren();
     orders.forEach((order,i)=>{
@@ -122,11 +136,12 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
       const box=el("div",body,"","tool-item"),title=row(box);
       el("strong",title,pretty(kind));
       action(title,"×",()=>{orders.splice(i,1);render();}).title="Remove order";
-      const values=(j:number,label:string,opts?:string[])=>{
+      const values=(j:number,label:string,opts?:(string|[string,string])[])=>{
         const field=opts?pick(box,label,opts,parts[j]??""):input(box,label,parts[j]??"");
         field.oninput=()=>{parts[j]=field.value;orders[i]=parts.join(",");};
+        return field;
       };
-      if(kind==="SetTelegraph")values(1,"Telegraph",["-1","0","1","2","3","4","5"]);
+      if(kind==="SetTelegraph")values(1,"Telegraph",speeds);
       else if(kind==="SetWeaponStatus")values(1,"Weapons",["Free","Tight","Hold"]);
       else if(kind==="SetSensors"){
         for(const key of ["AirSearch","SurfaceSearch","Sonar","Towed"]){
@@ -140,7 +155,15 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
           };
         }
       } else if(kind==="AttackAtWaypoint"){
-        values(1,"Ammunition");values(2,"Target",["",...targets]);values(3,"Quantity");
+        const control=values(1,"Ammunition",["Auto",...ammo]);
+        control.dataset.ammo="true";
+        if(!owner||!ammo.size){
+          const custom=input(box,"Custom ammunition",parts[1]);
+          custom.onchange=()=>{parts[1]=custom.value;orders[i]=parts.join(",");render();};
+          control.addEventListener("change",()=>{custom.value=control.value;});
+        }
+        if(!parts[2]||unitPattern.test(parts[2])){values(2,"Target",["",...targets]);values(3,"Quantity");}
+        else el("small",box,"Position target · preserved as authored");
         if(parts.length>4)el("small",box,parts.slice(4).join(","));
       } else if(kind==="ReturnToBase")values(1,"Recovery point");
       else el("small",box,order);
@@ -148,11 +171,13 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
     const line=row(body),type=pick(line,"New order",Object.keys(fresh));
     action(line,"Add",()=>{orders.push([type.value,...fresh[type.value]].join(","));render();},"","add");
     action(body,"Apply orders",()=>{
-      if(orders.some(o=>/[|\r\n/]/.test(o)||/^AttackAtWaypoint,[^,]*,,/.test(o))) {
+      if(orders.some(o=>/[|\r\n/]/.test(o)||/^AttackAtWaypoint,[^,]*,,/.test(o)||/^AttackAtWaypoint,[^,]*,[^,]*(?:Vessel|Submarine|Aircraft|Helicopter|LandUnit)\d+,/i.test(o)&&!(/^[1-9]\d*$/.test(o.split(",")[3])))) {
         el("small",body,"Check targets and order separators.","tool-warning");return;
       }
       points[index]=[position,...orders].join("/");set(points.join("|"));
     },"primary");
   }
-  box.ontoggle=()=>{if(box.open&&!body.childElementCount)render();};
+  box.ontoggle=()=>{if(box.open&&!body.childElementCount){
+    render();resolve(owner,eq=>{for(const value of eq?.ammunition??[])ammo.add(value);populate();});
+  }};
 }

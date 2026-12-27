@@ -198,7 +198,8 @@ export function sides(doc:Scenario) {
   const mission=find(doc,"Mission");
   return [...new Set([...(find(doc,"Sides")?.keys.filter(k=>/^Side\d+$/i.test(k.name)).map(k=>k.value.split("|")[0])??[]),
     ...["Player","Enemy","Neutral"].map(k=>get(mission,k+"Taskforce")),
-    ...doc.sections.map(s=>unitPattern.exec(s.name)?.[1])].filter(Boolean))];
+    ...doc.sections.map(s=>unitPattern.exec(s.name)?.[1]),
+    ...mission?.keys.map(k=>/^NumberOf(Neutral|Taskforce\d+)(?:Vessels|Aircraft|Helicopters|LandUnits|Submarines|Biologics)$/i.exec(k.name)?.[1])??[]].filter(Boolean))];
 }
 export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[],reference?:string) {
   const changes:Change[]=[];

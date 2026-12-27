@@ -10,6 +10,7 @@ import {deckZoneTypes} from "./entity-model";
 import { field, directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
 import { materialProperties } from "./material-properties";
 import { detachedMounts, submodelOrder } from "./submodel-order";
+import {missionIssues} from "./scenario-operations";
 import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
@@ -194,6 +195,10 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     result.push({code:hint?"unused-affected-units":"trigger-affected-units",source:"Sea Power INI",
       severity:hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning,message,
       range:span(key.line,start,start+(length||key.name.length))});
+  }
+  if(group==="mission")for(const {key,message,hint} of missionIssues(doc)){
+    result.push({code:"scenario-operations",source:"Sea Power INI",message,severity:hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning,
+      range:span(key.line,key.valueStart,key.valueStart+key.value.length)});
   }
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));

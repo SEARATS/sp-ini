@@ -48,7 +48,7 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import {equipment} from "./scenario-systems";
+import {equipment,equipmentBatch} from "./scenario-systems";
 import { field, isSilhouetteArea, parse } from "./ini";
 import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
@@ -182,6 +182,10 @@ connection.onRequest("seapower/scenarioUnitSource",async({name,source}:{name:str
   await building;
   const refs=catalog.units.get(name.toLowerCase())??[];
   return refs.find(({file})=>file.source+" / "+file.rel===source)?.file.uri;
+});
+connection.onRequest("seapower/scenarioEquipmentBatch",async({text,sections}:{text:string;sections:string[]})=>{
+  await building;
+  return equipmentBatch(parse(text),sections,catalog,materials);
 });
 connection.onRequest("seapower/scenarioEquipment",async({text,section}:{text:string;section:string})=>{
   await building;

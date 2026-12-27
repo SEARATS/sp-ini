@@ -65,3 +65,4 @@ main{position:relative}
 .traffic-routes button{display:block;flex:1;min-width:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:3px;font-size:13px}
 .traffic-routes .editing small{color:inherit}
 .tool-check small{margin-left:auto;text-align:right;white-space:nowrap}
+.message-sample{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-editor-background,#202020);padding:10px;line-height:1.45}

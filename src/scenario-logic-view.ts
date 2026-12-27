@@ -8,7 +8,10 @@ const clock=(seconds:number)=>[Math.floor(seconds/3600),Math.floor(seconds/60)%6
 function describe(t:Tool,id:string){
   const s=find(t.doc,id);
   const rule=get(s,"ConditionsCompleted");
-  if(!rule)return "No conditions";
+  if(!rule){
+    const legacy=get(s,"Condition_Type");
+    return legacy==="Time"?clock(+get(s,"Condition_Time"))+" elapsed":legacy?pretty(legacy):"No conditions";
+  }
   const match=/^<([^<>]+)>$/.exec(rule);
   if(!match)return rule;
   const prefix="Condition_"+match[1]+"_",type=get(s,prefix+"Type");
@@ -38,7 +41,7 @@ export function logicTool(t:Tool){
     const follow=(id:string)=>{focus.value=id;refresh();};
     const rule=get(s,"ConditionsCompleted");
     el("strong",side,title(id));
-    el("small",side,rule?describe(t,id):"No When expression");
+    el("small",side,rule||get(s,"Condition_Type")?describe(t,id):"No When expression");
     action(side,"Edit trigger",()=>t.select(id),"","edit");
     const targets=get(s,"Action_Units")?.split(",").filter(Boolean)??[];
     if(targets.length){
@@ -160,6 +163,26 @@ export function statusTool(t:Tool){
     action(t.body,(enable?"Enable":"Disable")+" · "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link");
   }
 }
+// Format the preview only. Mission strings must never be inserted as HTML.
+function messagePreview(box:HTMLElement,value:string){
+  box.replaceChildren();
+  const stack=[{tag:"",node:box}];
+  for(const token of value.split(/(<\/?(?:b|i|u|color|size)(?:=[^<>]{1,24})?>)/gi)){
+    const match=/^<(\/?)(\w+)(?:=([^<>]+))?>$/.exec(token);
+    const parent=stack.at(-1).node;
+    if(!match){parent.append(token);continue;}
+    const [,end,key,param]=match,tag=key.toLowerCase();
+    if(end&&tag===stack.at(-1).tag){stack.pop();continue;}
+    if(end||stack.length>20){parent.append(token);continue;}
+    if(tag==="b"||tag==="i"||tag==="u")stack.push({tag,node:el(tag,parent)});
+    else if(tag==="color"&&/^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(param)&&CSS.supports("color",param)){
+      const node=el("span",parent);node.style.color=param;stack.push({tag,node});
+    }else if(tag==="size"&&/^\d+%?$/.test(param)){
+      const node=el("span",parent),px=parseInt(param)*(param.endsWith("%")?.14:1);
+      node.style.fontSize=Math.max(9,Math.min(36,px))+"px";stack.push({tag,node});
+    }else parent.append(token);
+  }
+}
 export function messagesTool(t:Tool){
   const langs=t.doc.sections.filter(s=>/^Language_\w+$/i.test(s.name));
   if(!langs.length)throw Error("Add a Language section first.");
@@ -185,6 +208,10 @@ export function messagesTool(t:Tool){
       if(to!==base)el("textarea",el("label",pair,base.name,"tool-field"),decoded(get(base,key.value))).readOnly=true;
       const field=el("textarea",el("label",pair,to.name,"tool-field"),decoded(get(to,key.value)));
       field.readOnly=t.locked;
+      const sample=el("details",editor);sample.open=true;el("summary",sample,"Formatted preview");
+      const preview=el("div",sample,"","message-sample");
+      field.oninput=()=>messagePreview(preview,field.value);
+      messagePreview(preview,field.value);
       applyButton(t,"Apply text",()=>t.commit([{section:to.name,key:key.value,value:encoded(field.value)}],to.name),editor);
     }
     key.onchange=edit;edit();

@@ -1,0 +1,53 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {parse} from "../src/ini";
+import {starter,find,get} from "../src/scenario";
+import {timeline} from "../src/scenario-logic";
+import {countFixes,editWithCourse,missionIssues} from "../src/scenario-operations";
+import {triggerPlan} from "../src/scenario-triggers";
+import {editTraffic,trafficBatches,type Recipe} from "../src/scenario-traffic";
+
+test("duplicate and delete a trigger without touching prose or binding a timer to its successor",()=>{
+  const src=starter.replace("NumberOfTriggers=0","NumberOfTriggers=3")+
+    "\n[Trigger1]\nName=Trigger3\nAction_EnableTriggers=Trigger2,Trigger3\nAction_MissionTimerSourceTrigger=Trigger3\n"+
+    "[Trigger2]\nName=Temporary\n[Trigger3]\nName=Survives\nAction_ReactivateTriggers=Trigger3\n"+
+    "[EditorLogicLayout]\nTrigger2=10,5\nTrigger3=20,5\n[Language_en2]\nTrigger3=Trigger2\n";
+  const text=src.replaceAll("\n","\r\n");
+  const copy=triggerPlan(text,{id:"Trigger3",duplicate:true});
+  assert.equal(get(find(parse(copy.result),"Trigger4"),"Action_ReactivateTriggers"),"Trigger4");
+  assert.throws(()=>triggerPlan(text,{id:"Trigger3"}),/last dependency/);
+  const after=triggerPlan(text,{id:"Trigger2"}).result;
+  assert.ok(after.includes("Name=Trigger3\r\nAction_EnableTriggers=Trigger2\r\nAction_MissionTimerSourceTrigger=Trigger2"));
+  assert.ok(after.includes("[Trigger2]\r\nName=Survives"));
+  assert.ok(after.includes("[EditorLogicLayout]\r\nTrigger2=20,5\r\n[Language_en2]\r\nTrigger3=Trigger2"));
+});
+
+test("synchronize only contiguous counts, check launch aircraft and update the whole formation's course",()=>{
+  const text=starter.replace("[Mission]","[Mission]\nTaskforce1_Formation1=Taskforce1Vessel1,Taskforce1Vessel2|Screen|Loose\nNumberOfTriggers=4")+
+    "\n[Taskforce1Vessel1]\nGeoPosition=0,0,0\nHeading=20\nCustomAirGroup=True\nplane=Squadron1,3\n"+
+    "[Taskforce1Vessel2]\nGeoPosition=0,1,0\nHeading=0\n[Trigger2]\nName=Gap\n"+
+    "[CivilianRoute1]\nUnitType=Aircraft\nStartTime=30\nSpawnInterval=20,40\nSpawnFrom=Taskforce1Vessel1\nAllowedUnits=plane,missing\n";
+  const doc=parse(text),{fixes,gaps}=countFixes(doc);
+  assert.ok(gaps.includes("Trigger"));
+  assert.ok(fixes.some(c=>c.key==="NumberOfTaskforce1Vessels"&&c.value==="2"));
+  assert.deepEqual(timeline(doc).map(e=>e.seconds),[30,50,90]);
+  assert.ok(missionIssues(doc).some(i=>i.message.includes("missing")));
+  const after=parse(editWithCourse(text,[{section:"Taskforce1Vessel1",key:"Waypoints",value:"geo,0,2,0"}]));
+  for(const n of [1,2])assert.equal(get(find(after,"Taskforce1Vessel"+n),"Heading"),"90");
+});
+
+test("spawn circle settings survive a save and can be changed without losing the generated unit",()=>{
+  const r:Recipe={kind:"Spawn circle",name:"Patrol",unitKind:"Aircraft",side:"Neutral",speed:2,altitude:3000,
+    routes:[{points:[{lat:0,lon:0}],count:1,enabled:true,types:["plane"],seed:7,spread:5}],
+    spawn:{topHeight:5000,topSpeed:3,course:20,endCourse:40,movement:"Hold course",randomVariant:true,repeats:false,chance:60,fuel:true}};
+  const text=editTraffic(starter,{recipe:r}),doc=parse(text),s=find(doc,"NeutralAircraft1");
+  assert.equal(get(s,"UnlimitedFuel"),"True");
+  assert.equal(get(s,"SquadronReference"),"Random");
+  assert.equal(get(s,"SpawnChance"),"0.6");
+  assert.ok(+get(s,"Heading")>=20&&+get(s,"Heading")<=40);
+  const recipe=trafficBatches(doc).get("t1").recipe;
+  recipe.spawn.fuel=false;recipe.spawn.randomVariant=false;
+  const next=find(parse(editTraffic(text,{id:"t1",recipe})),"NeutralAircraft1");
+  assert.equal(get(next,"UnlimitedFuel"),undefined);
+  assert.equal(get(next,"SquadronReference"),"Squadron1");
+});
