@@ -7,6 +7,8 @@ import type {Chart} from "./scenario-map";
 
 export type Edit=Change[]|{trigger:import("./scenario-triggers").TriggerEdit}|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
 export interface Tool {
+  playback?:import("./scenario-playback-view").Playback;
+  playFrom?:(time:number,id:string)=>void;
   graphPositions:Record<number,{x:number;y:number}>;
   body:HTMLElement;doc:Scenario;selected:string;catalog:Map<string,UnitInfo>;locked:boolean;
   equipmentBatch?:(data:Record<string,Equipment>)=>void;

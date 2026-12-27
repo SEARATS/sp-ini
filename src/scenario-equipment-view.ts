@@ -9,7 +9,7 @@ import type {IniSection} from "./ini";
 // Inspired by null's force overlays. Use the same resolved systems as the unit inspector.
 const rangeColors={"Air radar":"#6abaff","Surface radar":"#ffce71","Active sonar":"#68eac7","Passive sonar":"#ed8a85",
   "Anti-air":"#cfa2ff","Anti-surface":"#d7e885","ASW":"#9aaaf8","Guns":"#ff8acb"};
-const ringColor=(category:string)=>rangeColors[category]??"#eee";
+export const ringColor=(category:string)=>rangeColors[category]??"#eee";
 export function rangesTool(t:Tool){
   const origin=mapCenter(t.doc);
   const units=t.doc.sections.flatMap(s=>{

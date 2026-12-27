@@ -1,5 +1,6 @@
 import "./scenario-tools.css";
 import {groupTool,stationsTool} from "./scenario-groups-view";
+import {playbackTool} from "./scenario-playback-view";
 import {missionChecks} from "./scenario-operations-view";
 import {trafficTool,rulerTool,boundsTool,symbolTool} from "./scenario-drawing-view";
 import {logicTool,statusTool,messagesTool} from "./scenario-logic-view";
@@ -9,12 +10,12 @@ import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
+const views={"Playback":playbackTool,"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Ruler":rulerTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Unit status":statusTool,"Messages":messagesTool,"Equipment":equipmentTool};
 export type View=keyof typeof views|"Remove unit";
 export const toolNames=Object.keys(views) as View[];
 
-export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>void){
+export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>void,paintFrame:()=>void){
   const pane=el("div",main,"","scenario-tools");
   pane.hidden=true;
   const header=row(pane),title=el("strong",header),feedback=el("div",pane,"","tool-feedback");
@@ -25,6 +26,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   function close(){
     if(!active)return;
     active.cancelAis?.();
+    active.playback?.dispose();
     handle=-1;active=undefined;ticket++;pane.hidden=true;
     canvas.classList.remove("picking");body.replaceChildren();draw();
   }
@@ -62,14 +64,15 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     }
     return false;
   }
-  function open(name:View,opts:Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">,remove:()=>void,text:string) {
+  function open(name:View,opts:Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">,remove:()=>void,text:string,start?:number) {
     close();ticket++;pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph"||name==="Messages");
     title.textContent=name;body.replaceChildren();body.scrollTop=0;
     function status(message:string){feedback.textContent=message;}
     function guard(f:()=>void){
       status("");try{f();}catch(e){status(e.message);}
     }
-    const t:Tool={...opts,status,guard,groups,body,lines:[],dots:[],draw,
+    const t:Tool={...opts,status,guard,groups,body,lines:[],dots:[],draw:name==="Playback"?paintFrame:draw,
+      playFrom:(time,id)=>open("Playback",{...opts,selected:id},remove,text,time),
       request:msg=>opts.request({...msg,ticket}),
       select:(id,pan)=>{close();opts.select(id,pan);},
       commit:(edits,focus)=>{if(active===t&&!t.locked){opts.commit(edits,focus);close();}}};
@@ -85,7 +88,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         el("h3",body,"Changes · "+plan.updates.length);
         for(const line of plan.updates)el("small",body,line);
         if(!plan.blocked.length)applyButton(t,"Confirm removal",()=>{close();remove();});
-      }else views[name](t);
+      }else if(name==="Playback")playbackTool(t,start);
+      else views[name](t);
       canvas.classList.toggle("picking",!!t.pick);
     });
     draw();
@@ -145,5 +149,5 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,paint,down,moving,receive,get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
+  return {open,close,paint,down,moving,receive,get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
 }

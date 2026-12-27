@@ -9,6 +9,7 @@ export interface UnitInfo {
   title?:string;
   classification?:string;
   category?:string; // Stable English vessel class even when labels are localized.
+  speeds?:number[];
   length?:number;
   beam?:number;
   english?:Record<string,string>;
