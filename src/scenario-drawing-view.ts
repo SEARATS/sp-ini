@@ -94,11 +94,12 @@ export function trafficTool(t:Tool){
     preview();
   }
   action(buttons,"All shown",()=>all(true));action(buttons,"Clear",()=>{selected.clear();refresh();preview();});
-  const settings=el("details",t.body);el("summary",settings,"Path settings");
-  const name=input(settings,"Path name","");
+  const settings=el("details",t.body);el("summary",settings,"Group settings");
+  const name=input(t.body,"Group name","");
+  mode.before(name.parentElement);
   const original=toggle(settings,"Show original units while editing");
   const replace=toggle(settings,"Replace manual edits to changed traffic fields");
-  el("small",settings,"Settings are saved as INI comments. Detaching keeps the units and removes their link to this path.");
+  el("small",settings,"Settings are saved in INI comments. Updates reuse nearby units and keep referenced ships. Detach to keep the units without the group.");
   const detach=action(settings,"Detach units",()=>t.guard(()=>{
     if(detach.textContent!=="Confirm detach"){detach.textContent="Confirm detach";return;}
     t.commit({traffic:{id:batches.value}});
@@ -270,7 +271,7 @@ export function trafficTool(t:Tool){
     const batch=old?next.get(id):[...next.values()].find(b=>!saved.has(b.id));
     const delta=old?[...old.members.keys()].filter(k=>!batch.members.has(k)).length:0;
     if(delta&&!run.dataset.review){
-      run.dataset.review="true";run.lastChild.textContent="Confirm";
+      run.dataset.review="true";run.ariaLabel=run.title=run.lastChild.textContent="Confirm";
       t.status("Removes "+delta+" generated units and renumbers later units. Confirm to apply.");return;
     }
     const focus=[...batch.members.values()][0]?.section;
@@ -289,11 +290,12 @@ export function trafficTool(t:Tool){
       routes:lanes,altitude:number(alt),speed:number(speed),unitKind:unit.value,kind:kind.value,wander:wander.checked,
       fishing:fish&&{...fish,count:number(fishCount)}};
   }
+  let savedSettings:string;
   function preview(){
     revision++;report.textContent="";check.disabled=true;
-    if(run.dataset.review){delete run.dataset.review;run.lastChild.textContent="Update traffic";t.status("");}
+    if(run.dataset.review){delete run.dataset.review;run.ariaLabel=run.title=run.lastChild.textContent="Update traffic";t.status("");}
     const batch=saved.get(batches.value);
-    t.hiddenUnits=batch&&!original.checked?new Set([...batch.members.values()].map(m=>m.section)):undefined;
+    t.hiddenUnits=undefined;
     check.hidden=/Aircraft|Helicopter/.test(unit.value);
     if(kind.value==="Spawn circle"&&points.length>1)points.splice(0,points.length-1);
     const trade=kind.value==="Trade route";
@@ -314,6 +316,8 @@ export function trafficTool(t:Tool){
     try{
       if(batch?.error)throw Error(batch.error);
       const recipe=read();renderChosen();
+      const unchanged=batch&&savedSettings===JSON.stringify(recipe);
+      if(batch&&!unchanged&&!original.checked)t.hiddenUnits=new Set([...batch.members.values()].map(m=>m.section));
       const record=lanes[active].ais;
       if(record){
         const hull=t.catalog.get([...selected][0]);
@@ -328,6 +332,7 @@ export function trafficTool(t:Tool){
       let outside=0,drawn=0;
       for(const [key,u] of units){
         if(bounds&&!bounds.contains(u.point))outside++;
+        if(unchanged)continue;
         const boat=key.startsWith("f"),[index,i]=boat?[0,+key.slice(1)]:key.slice(1).split("m").map(Number);
         const dir=lanes[index].direction;
         const back=dir==="Reverse"||dir==="Both"&&i%2;
@@ -384,6 +389,10 @@ export function trafficTool(t:Tool){
   };
   batches.onchange=()=>{
     const selectedBatch=saved.get(batches.value),r=selectedBatch?.recipe;
+    savedSettings=undefined;
+    const drawing=!!t.pick;
+    const shouldDraw=!selectedBatch;
+    if(drawing!==shouldDraw)t.finish();
     kind.value=r?.kind||trafficKinds[0];kind.disabled=side.disabled=!!selectedBatch;
     kind.onchange(new Event("change"));
     original.checked=replace.checked=false;
@@ -407,6 +416,7 @@ export function trafficTool(t:Tool){
     lanes=r.routes.map(l=>({...l}));
     const key=[...selectedBatch.members].find(([,m])=>m.section===t.selected)?.[0];
     useLane(key?.startsWith("r")?+key.slice(1).split("m")[0]:Math.max(0,lanes.findIndex(l=>l.enabled)));
+    savedSettings=JSON.stringify(read());preview();
   };
   batches.onchange(new Event("change"));
 }

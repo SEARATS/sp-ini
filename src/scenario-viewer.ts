@@ -2,7 +2,7 @@ import "./scenario-viewer.css";
 import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
-import {generated} from "./scenario-traffic";
+import {generated,trafficBatches,type Batch} from "./scenario-traffic";
 import {savedLayout} from "./scenario-logic";
 import {workbench,toolNames,type View} from "./scenario-workbench";
 import {waypointOrders} from "./scenario-equipment-view";
@@ -230,7 +230,8 @@ const bench=workbench(main,canvas,draw,paintMap);
 let shipping:import("./scenario-shipping").Shipping;
 let graphPositions=saved?.graphPositions??{},layoutSource:string;
 const selection=new Set<string>();
-let documentText="";
+let documentText="",reopenTraffic=false;
+const trafficByUnit=new Map<string,Batch>();
 function openTool(name:View,where?:Point,roster?:Fleet){
   if(!doc||pending||unapplied()||layer)return;
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
@@ -246,6 +247,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
     commit:(changes,focus=selected)=>{
       if(initial!==version||pending||locked||unapplied())throw Error("Review the current document and retry.");
       if(Array.isArray(changes)&&!changes.length)return;
+      reopenTraffic="traffic" in changes&&!!changes.traffic.recipe;
       pending=true;api.postMessage({type:"edit",changes,focus,version:initial});
     }},()=>api.postMessage({type:"remove",section:selected,version:initial}),documentText);
 }
@@ -361,17 +363,19 @@ function send(changes:Change[],focus=selected,applying=false) {
   if(move)includeSpawnMove(changes,find(doc,move.section),origin);
   pending=true;mode();api.postMessage({type:"edit",changes,focus,version});
 }
+function revealSelected(focus=false){
+  const active=tree.querySelector<HTMLButtonElement>("button.active");
+  if(!active)return;
+  for(let folder=active.closest("details");folder;folder=folder.parentElement.closest("details"))folder.open=true;
+  active.scrollIntoView({block:"nearest"});
+  if(focus)active.focus({preventScroll:true});
+}
 function choose(name:string,pan=false) {
   if(unapplied())return;
   bench.close();
   if(!selection.has(name))selection.clear();
   selected=name;mode();main.classList.remove("no-inspector");outline();inspect();
-  const active=tree.querySelector<HTMLButtonElement>("button.active");
-  if(active) {
-    active.closest("details").open=true;
-    active.scrollIntoView({block:"nearest"});
-    if(pan)active.focus({preventScroll:true});
-  }
+  revealSelected(pan);
   const target=items.find(m=>m.section.name===name);
   if(target && pan) {
     map.center={lat:target.lat,lon:target.lon};
@@ -405,7 +409,7 @@ function outline() {
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(layer&&group.selectedIndex>0&&!category.includes(group.value))continue;
     if(!layer&&(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category)) continue;
-    if(q && ![s.name,labelFor(s),layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
+    if(q && ![s.name,labelFor(s),trafficByUnit.get(s.name)?.recipe?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
     const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
@@ -419,13 +423,34 @@ function outline() {
       }
     };
     const summary=el("summary",folder,name);el("small",summary,String(sections.length));
+    const folders=new Map<string,HTMLDetailsElement>();
     for(const s of sections) {
       const unit=!layer&&unitPattern.exec(s.name);
       const p=layer&&pointOfInterest(s,layer.kind,doc.lines);
       const label=p&&p.title!==s.name?s.name+" · "+p.title:/^Language_/i.test(s.name)?s.name:labelFor(s);
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
-      const b=button(folder,caption,()=>unit&&bench.playback?bench.playback.choose(s.name,true):choose(s.name,true),"",!unit);
+      const batch=trafficByUnit.get(s.name);
+      let parent=folder;
+      if(batch){
+        if(!folders.has(batch.id)){
+          const box=el("details",folder,"","traffic-group");
+          folders.set(batch.id,box);
+          box.open=!!q||!collapsed.has(batch.id);
+          box.ontoggle=()=>{
+            if(!box.isConnected||q)return;
+            box.open?collapsed.delete(batch.id):collapsed.add(batch.id);
+            remember();
+          };
+          const header=el("summary",box),label=batch.recipe?.name||batch.id;
+          const edit=button(header,"Edit "+label,()=>{choose(s.name);openTool("Traffic");},"edit",false);
+          edit.addEventListener("click",e=>e.preventDefault());
+          el("small",header,String(batch.members.size));
+          el("span",header,label).title=label;
+        }
+        parent=folders.get(batch.id);
+      }
+      const b=button(parent,caption,()=>unit&&bench.playback?bench.playback.choose(s.name,true):choose(s.name,true),"",!unit);
       b.dataset.section=s.name;
       b.setAttribute("aria-label",caption===s.name?s.name:caption+" · "+s.name);
       hover.bind(b,()=>detailsFor(s));
@@ -514,7 +539,30 @@ canvas.onwheel=e=>{
   const delta=e.deltaY*(e.deltaMode===1?36:e.deltaMode===2?map.height:1);
   zoom(Math.exp(-Math.max(-120,Math.min(120,delta))*.22/120),e.offsetX,e.offsetY);
 };
-let drag:{x:number;y:number;box?:boolean;mark?:Mark;start:Point;active:boolean;version:number};
+type Drag={x:number;y:number;box?:boolean;mark?:Mark;start:Point;active:boolean;version:number;originals?:Map<Mark,Point>};
+let drag:Drag,keepSelection:string[];
+function restoreDrag(d:Drag){
+  if(d?.originals)for(const [m,p] of d.originals)Object.assign(m,p);
+}
+function previewDrag(d:Drag,location:Point,e:PointerEvent){
+  const targets=new Map<string,Point>();
+  restoreDrag(d);
+  const primary=d.mark;
+  if(!primary.unit){Object.assign(primary,location);return targets;}
+  const starts=new Map<string,Point>();
+  for(const [m,from] of d.originals){
+    if(!m.unit||e.ctrlKey&&m!==primary)continue;
+    const target=m===primary?location:offsetPoints(d.start,location,from);
+    starts.set(m.section.name,from);
+    targets.set(m.section.name,target);
+    Object.assign(m,target);
+  }
+  if(e.altKey)for(const [m,from] of d.originals){
+    const id=m.section.name;
+    if(m.index!==undefined&&targets.has(id))Object.assign(m,offsetPoints(starts.get(id),targets.get(id),from));
+  }
+  return targets;
+}
 function hit(x:number,y:number) {
   let best:Mark,distance=11;
   for(const mark of map.drawn) {
@@ -565,6 +613,13 @@ canvas.onpointerdown=e=>{
   if(mark) choose(mark.section.name);
   const movable=mark&&!locked&&!/^true$/i.test(get(mark.section,"LockPosition"));
   drag={x:e.offsetX,y:e.offsetY,mark:movable?mark:undefined,start:{...(movable?mark:map.center)},active:false,version};
+  if(movable){
+    drag.originals=new Map([[mark,drag.start]]);
+    if(mark.unit)for(const m of items){
+      if((m.unit||m.index!==undefined)&&(m.section===mark.section||selection.has(m.section.name)))
+        drag.originals.set(m,{lat:m.lat,lon:m.lon});
+    }
+  }
   canvas.setPointerCapture(e.pointerId);
 };
 canvas.onpointerleave=()=>{cursor=undefined;hover.hide();};
@@ -593,7 +648,7 @@ canvas.onpointermove=e=>{
     return;
   }
   if(drag.mark) {
-    if(location)Object.assign(drag.mark,location);
+    if(location)previewDrag(drag,location,e);
     draw();
   } else {
     map.pan(drag.start,x-drag.x,y-drag.y);
@@ -615,18 +670,16 @@ canvas.onpointerup=e=>{
     draw();return;
   }
   if(!d?.active||!d.mark||d.version!==version)return;
-  if(!map.inverse(e.offsetX,e.offsetY)){Object.assign(d.mark,d.start);draw();return;}
+  const location=map.inverse(e.offsetX,e.offsetY);
+  if(!location){restoreDrag(d);draw();return;}
   const m=d.mark,s=m.section,key=m.key,raw=get(s,key);
   try {
+    const targets=previewDrag(d,location,e);
+    draw();
     if(m.unit) {
-      const targets=new Map<string,Point>([[s.name,m]]);
-      if(!e.ctrlKey&&selection.has(s.name))for(const id of selection) {
-        if(id===s.name)continue;
-        const point=placement(find(doc,id),origin)?.point;
-        if(!point)throw Error("Check "+id+" before moving the selection.");
-        targets.set(id,offsetPoints(d.start,m,point));
-      }
+      if(!e.ctrlKey&&targets.size<selection.size)throw Error("Check the positions of the selected units before moving.");
       const changes=moveUnits(doc,targets,e.altKey,keepSpawn);
+      if(selection.size)keepSelection=[...selection];
       pending=true;api.postMessage({type:"edit",changes,focus:selected,version});
     }
     else {
@@ -637,11 +690,11 @@ canvas.onpointerup=e=>{
       if(/^geopoint1$/i.test(key)&&duplicateAnchor(s))changes.push({section:s.name,key:"GeoPoint",value});
       send(changes);
     }
-  } catch(e) {notice.textContent=e.message;Object.assign(m,d.start);draw();}
+  } catch(e) {notice.textContent=e.message;restoreDrag(d);draw();}
 };
 function cancel() {
   marquee.hidden=true;
-  if(drag?.mark)Object.assign(drag.mark,drag.start);
+  restoreDrag(drag);
   drag=undefined;mode();draw();
 }
 canvas.onpointercancel=cancel;
@@ -1661,6 +1714,10 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
   pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;marquee.hidden=true;
+  trafficByUnit.clear();
+  if(!layer)for(const batch of trafficBatches(doc).values()){
+    for(const m of batch.members.values())trafficByUnit.set(m.section,batch);
+  }
   const shared=savedLayout(doc),signature=JSON.stringify([shared,doc.sections.filter(s=>/^Trigger\d+$/i.test(s.name)).map(s=>s.name)]);
   if(initial?Object.keys(shared).length:layoutSource!==signature)graphPositions=shared;
   layoutSource=signature;
@@ -1698,7 +1755,16 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     const mark=items.find(m=>m.unit&&m.section.name===selected);
     if(mark)map.center={lat:mark.lat,lon:mark.lon};
   }
+  if(data.applied&&keepSelection)for(const id of keepSelection)if(find(doc,id))selection.add(id);
+  if(data.applied||data.error)keepSelection=undefined;
   mode();outline();inspect(retain);draw();
+  if(reopenTraffic&&(data.applied||data.error)){
+    reopenTraffic=false;
+    if(data.applied&&trafficByUnit.has(selected)){
+      revealSelected();
+      openTool("Traffic");
+    }
+  }
 }
 api.postMessage({type:"ready"});
 api.postMessage({type:"groups"});
