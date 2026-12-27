@@ -88,12 +88,17 @@ export class Chart extends ChartProjection {
         if(closed)c.fill();
         c.stroke();
       };
-      for(const key of new Set(group.filter(m=>m.index!==undefined).map(m=>m.key)))
+      for(const key of new Set(group.filter(m=>m.index!==undefined).map(m=>m.key))) {
+        c.save();
+        if(/^Action_UnitWaypoints$/i.test(key)){c.strokeStyle="#ffc362";c.setLineDash([7,3]);}
         poly(group.filter(m=>m.unit||m.key===key));
+        c.restore();
+      }
       const corners=group.filter(m=>/^GeoPoint\d+$/i.test(m.key));
       const kind=symbolKind(s);
-      if(kind==="line") {
+      if(kind==="line"||kind==="polygon") {
         const path=corners.sort((a,b)=>Number(a.key.slice(8))-Number(b.key.slice(8)));
+        if(kind==="polygon"){poly(path,true);continue;}
         const curve=position(get(s,"CurvePoint1"));
         const line=path.map(p=>this.project(p));
         if(line.some(p=>p.hidden)||line.some((p,i)=>i&&Math.abs(p.x-line[i-1].x)>w)) {

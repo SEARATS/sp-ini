@@ -1,0 +1,213 @@
+import {layout} from "./campaign-layout";
+import {type Tool,action,applyButton,el,pick,row,input,toggle,optionLabel} from "./scenario-toolkit";
+import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,messageFields,messageReferences,type Edge,type LinkKind} from "./scenario-logic";
+import {find,get,unitPattern,sides} from "./scenario";
+import {pretty} from "./scenario-fields";
+
+const clock=(seconds:number)=>[Math.floor(seconds/3600),Math.floor(seconds/60)%60,Math.floor(seconds)%60].map(n=>String(n).padStart(2,"0")).join(":");
+function describe(t:Tool,id:string){
+  const s=find(t.doc,id);
+  const rule=get(s,"ConditionsCompleted");
+  if(!rule)return "No conditions";
+  const match=/^<([^<>]+)>$/.exec(rule);
+  if(!match)return rule;
+  const prefix="Condition_"+match[1]+"_",type=get(s,prefix+"Type");
+  return type==="Time"?clock(+get(s,prefix+"Time"))+" elapsed":type?pretty(type):rule;
+}
+const num=(id:string)=>+id.slice(7);
+const titles=(t:Tool)=>triggers(t.doc).map(s=>[s.name,"#"+num(s.name)+"  "+(get(s,"Name")||s.name)] as [string,string]);
+export function logicTool(t:Tool){
+  const all=triggers(t.doc),links=edges(t.doc),names=titles(t);
+  if(!all.length)throw Error("Add a trigger first.");
+  const top=row(t.body);
+  const focus=pick(top,"Trigger",names,all.find(s=>s.name===t.selected)?.name);
+  const view=pick(top,"Show",["Connections","All triggers","Timeline"]);
+  const body=el("div",t.body,"","logic-view"),graph=el("div",body,"","logic-chart scroll"),side=el("div",body,"","logic-side scroll");
+  const events=timeline(t.doc);
+  const reset=action(top,"Reset layout",()=>{
+    for(const id of Object.keys(t.graphPositions))delete t.graphPositions[id];
+    refresh();t.draw();
+  },"","discard");
+  function refresh(keepScroll=false){
+    const arrange=view.value==="All triggers";
+    const left=graph.scrollLeft,top=graph.scrollTop;
+    reset.hidden=!arrange;
+    graph.replaceChildren();side.replaceChildren();
+    const id=focus.value,s=find(t.doc,id),adjacent=links.filter(e=>e.to===id||e.from===id);
+    const title=(id:string)=>names.find(n=>n[0]===id)?.[1]||id;
+    const follow=(id:string)=>{focus.value=id;refresh();};
+    const rule=get(s,"ConditionsCompleted");
+    el("strong",side,title(id));
+    el("small",side,rule?describe(t,id):"No When expression");
+    action(side,"Edit trigger",()=>t.select(id),"","edit");
+    const targets=get(s,"Action_Units")?.split(",").filter(Boolean)??[];
+    if(targets.length){
+      el("h3",side,"Affected units");
+      for(const u of targets.map(x=>x.trim()))action(side,optionLabel(t,u)+" · "+u,()=>t.select(u,true),"tool-link","location");
+    }
+    const ops=s.keys.filter(k=>/^Action_/i.test(k.name)&&!/^Action_(Units|EnableTriggers|DisableTriggers|ReactivateTriggers)$/i.test(k.name));
+    for(const k of ops) {
+      if(/^Action_UnitWaypoints$/i.test(k.name))action(side,"Show assigned route",()=>t.select(id,true),"tool-link","map");
+      else el("small",side,pretty(k.name.slice(7))+" · "+k.value);
+    }
+    el("h3",side,"Connections · "+adjacent.length);
+    function review(edge:Edge,remove=false) {
+      t.guard(()=>{
+        const change=linkEdit(t.doc,edge,remove);
+        preview.replaceChildren();
+        el("small",preview,title(edge.from)+" → "+title(edge.to));
+        el("pre",preview,Array.isArray(change)?change.map(c=>c.key+" = "+(c.value??"Remove")).join("\n"):change.source);
+        applyButton(t,remove?"Disconnect":"Connect",()=>t.commit(change,id),preview);
+        preview.scrollIntoView({block:"nearest"});
+      });
+    }
+    for(const e of adjacent) {
+      const line=row(side),out=e.from===id,target=out?e.to:e.from;
+      const jump=action(line,(out?"→ ":"← ")+e.kind+" · "+title(target),()=>follow(target),"tool-link");jump.disabled=!find(t.doc,target);
+      if(!t.locked)action(line,"×",()=>review(e,true)).title="Review disconnection";
+    }
+    if(!t.locked&&names.length>1){
+      const kind=pick(side,"Outgoing link",Object.keys(connections));
+      const target=pick(side,"To trigger",names.filter(([n])=>n!==id));
+      action(side,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
+    }
+    const preview=el("div",side,"","tool-stack");
+    if(view.value==="Timeline") {
+      const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[0,0];
+      el("small",graph,"Elapsed time   /   Mission clock     ·     Conditional times depend on other conditions or activation.");
+      for(const {s,seconds,gated} of events) {
+        const line=action(graph,"",()=>/^Trigger/i.test(s.name)?follow(s.name):t.select(s.name,true),"time-event"+(s.name===id?" selected":""));
+        el("code",line,"+"+clock(seconds));el("small",line,clock((h*3600+m*60+seconds)%86400));
+        el("strong",line,get(s,"Name")||s.name);if(gated)el("small",line,"Conditional");
+      }
+      return;
+    }
+    const show=all.filter(s=>view.value==="All triggers"||s.name===id||adjacent.some(e=>e.to===s.name||e.from===s.name));
+    const nodes=show.map(s=>{
+      const parents=Array.from(new Set(links.filter(e=>e.to===s.name).map(e=>num(e.from))));
+      return {id:num(s.name),required:parents,parents,s};
+    });
+    const plan=layout(nodes,()=>110,arrange?t.graphPositions:undefined);
+    const area=el("div",graph,"",arrange?"logic-area arrange":"logic-area");
+    area.style.width=plan.width+"px";area.style.height=plan.height+"px";
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("width",String(plan.width));svg.setAttribute("height",String(plan.height));area.append(svg);
+    for(const e of plan.edges) {
+      const path=document.createElementNS(svg.namespaceURI,"path");
+      path.setAttribute("d",e.path);path.setAttribute("fill","none");path.setAttribute("stroke",e.cycle?"#eaae64":"#689ac3");
+      path.setAttribute("stroke-width","1.6");svg.append(path);
+      const p=plan.positions.get(e.to);
+      const arrow=el("span",area,"▾","logic-end");arrow.style.left=p.x+97+"px";arrow.style.top=p.y-15+"px";
+    }
+    let active:HTMLElement;
+    for(const node of nodes){
+      const {x,y}=plan.positions.get(node.id),section=node.s;
+      const b=action(area,"",()=>section===s?t.select(section.name):follow(section.name),"logic-node"+(section===s?" selected":""));
+      b.style.left=x+"px";b.style.top=y+"px";b.ariaLabel=title(section.name);
+      if(arrange)b.onpointerdown=e=>{
+        if(e.button!==0)return;
+        const left=e.clientX,top=e.clientY;
+        let position:{x:number;y:number};
+        b.setPointerCapture(e.pointerId);
+        b.onpointermove=m=>{
+          const dx=m.clientX-left,dy=m.clientY-top;
+          if(!position&&Math.hypot(dx,dy)<4)return;
+          position={x:Math.max(30,x+dx),y:Math.max(24,y+dy)};
+          b.style.left=position.x+"px";b.style.top=position.y+"px";
+        };
+        b.onpointerup=()=>{
+          b.onpointermove=null;
+          if(!position)return;
+          t.graphPositions[node.id]=position;
+          refresh(true);t.draw();
+        };
+        b.onpointercancel=()=>refresh(true);
+      };
+      const stamp=events.find(e=>e.s===section);
+      el("small",b,"#"+node.id+(stamp?"   +"+clock(stamp.seconds):"")+
+        (/true/i.test(get(section,"Disabled"))?"   ·   Disabled":"")+(/true/i.test(get(section,"Repeat"))?"   ·   Repeats":""));
+      el("strong",b,get(section,"Name")||section.name);
+      const condition=describe(t,section.name);
+      if(!stamp||!condition.endsWith(" elapsed"))el("span",b,condition);
+      const relates=adjacent.filter(e=>e.from===section.name||e.to===section.name);
+      el("small",b,section===s?ops.map(k=>pretty(k.name.slice(7))).join(", ")||"Selected":relates.map(e=>e.kind).join(", ")||section.name);
+      b.title=title(section.name)+"\n"+(get(section,"ConditionsCompleted")||"")+(arrange?"\nDrag to arrange":"");
+      if(section===s)active=b;
+    }
+    if(keepScroll){graph.scrollLeft=left;graph.scrollTop=top;}
+    else if(arrange)active?.scrollIntoView({block:"center",inline:"center"});
+    else {graph.scrollLeft=(plan.width-graph.clientWidth)/2;graph.scrollTop=0;}
+  }
+  focus.onchange=view.onchange=()=>refresh();refresh();
+}
+export function statusTool(t:Tool){
+  const members=t.ids.length?t.ids:[t.selected];
+  const list=el("div",t.body,"","tool-stack type-pool");
+  for(const s of t.doc.sections.filter(s=>unitPattern.test(s.name))){
+    const check=toggle(list,t.label(s),members.includes(s.name));check.value=s.name;
+  }
+  list.querySelector("input:checked")?.scrollIntoView({block:"nearest"});
+  const state=pick(t.body,"Unit status",["Enable","Disable"]);
+  const after=pick(t.body,"When",[["","Mission start"],...titles(t)]);
+  el("small",t.body,"Adds a separate trigger so existing actions keep their affected units.");
+  applyButton(t,"Create rule",()=>{
+    const changes=activation(t.doc,Array.from(list.querySelectorAll("input:checked"),(x:HTMLInputElement)=>x.value),state.value==="Enable",after.value);
+    t.commit(changes,changes[1].section);
+  });
+  el("h3",t.body,"Existing rules");
+  for(const s of triggers(t.doc))if(get(s,"Action_SetEnabledStatus")!==undefined) {
+    const enable=/^True$/i.test(get(s,"Action_SetEnabledStatus"));
+    action(t.body,(enable?"Enable":"Disable")+" · "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link");
+  }
+}
+export function messagesTool(t:Tool){
+  const langs=t.doc.sections.filter(s=>/^Language_\w+$/i.test(s.name));
+  if(!langs.length)throw Error("Add a Language section first.");
+  const base=find(t.doc,"Language_en")??langs[0],head=row(t.body);
+  const lang=pick(head,"Edit language",langs.map(s=>s.name),langs.find(s=>s!==base)?.name);
+  const search=input(head,"Search messages","","search");
+  const list=el("div",t.body,"","tool-stack");
+  const editor=el("div",t.body,"","tool-stack");
+  const decoded=(v:string)=>v?.replace(/\\n/g,"\n")??"";
+  const encoded=(v:string)=>v.replace(/\r?\n/g,"\\n");
+  function refresh(){
+    list.replaceChildren();editor.replaceChildren();
+    const to=find(t.doc,lang.value);
+    const keys=[...new Set([...messageFields(base),...messageFields(to)].map(k=>k.name))];
+    const choices=keys.filter(k=>(k+" "+get(base,k)+" "+get(to,k)).toLowerCase().includes(search.value.toLowerCase()));
+    if(!choices.length){el("small",list,"No matching entries.");return;}
+    const key=pick(list,"Entry · "+choices.length,choices);
+    function edit(){
+      editor.replaceChildren();
+      const linked=messageReferences(t.doc,key.value);
+      for(const s of linked)action(editor,"Used by "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link","references");
+      const pair=row(editor);
+      if(to!==base)el("textarea",el("label",pair,base.name,"tool-field"),decoded(get(base,key.value))).readOnly=true;
+      const field=el("textarea",el("label",pair,to.name,"tool-field"),decoded(get(to,key.value)));
+      field.readOnly=t.locked;
+      applyButton(t,"Apply text",()=>t.commit([{section:to.name,key:key.value,value:encoded(field.value)}],to.name),editor);
+    }
+    key.onchange=edit;edit();
+  }
+  lang.onchange=search.oninput=refresh;refresh();
+  if(t.locked||!triggers(t.doc).length)return;
+  const add=el("details",t.body);el("summary",add,"New trigger message");
+  const wrap=el("div",add,"","tool-stack"),settings=row(wrap);
+  const id=pick(settings,"Trigger",titles(t),/^Trigger\d+$/i.test(t.selected)?t.selected:undefined);
+  const side=pick(settings,"To side",sides(t.doc)),style=pick(settings,"Format",["Popup","Naval","Classic"]);
+  const key=input(wrap,"Message key",""),fields=el("div",wrap,"","tool-stack");
+  function propose(){key.value="Side"+side.selectedIndex+id.value+"Message";}
+  side.onchange=id.onchange=propose;propose();
+  function render(){
+    fields.replaceChildren();
+    const keys=style.value==="Naval"?["From","To","Info","Subj","Precedence","Classification","Template","Body"]:
+      style.value==="Classic"?["Caption","Text","Buttons"]:["Title","Body","ButtonText","PopupStyle"];
+    const values=keys.map(k=>/^(Body|Text)$/.test(k)?el("textarea",el("label",fields,k,"tool-field")):input(fields,k,k.startsWith("Button")?"Close":k==="PopupStyle"?"Notification":""));
+    applyButton(t,"Create and attach",()=>{
+      const classic=style.value==="Classic";
+      const value=values.map((v,i)=>(classic?"":keys[i]+"=")+encoded(v.value)).join(classic?"|":"\\n");
+      t.commit(attachMessage(t.doc,id.value,"Action_"+side.value+"_Message",key.value,lang.value,value),id.value);
+    },fields);
+  }
+  style.onchange=render;render();
+}

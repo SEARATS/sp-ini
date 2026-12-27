@@ -1,0 +1,57 @@
+main{position:relative}
+.scenario-tools{position:absolute;inset:0 0 0 auto;width:clamp(320px,26vw,420px);z-index:7;display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);box-shadow:-4px 0 15px #0002}
+.scenario-tools[hidden],.tool-body [hidden]{display:none}
+.scenario-tools.wide{width:100%;border:0}
+.scenario-tools>.tool-row{padding:8px 12px;border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.4px;font-size:11px}
+.scenario-tools>.tool-row button{font-size:13px}
+.tool-stack{display:flex;flex-direction:column;gap:10px;min-width:0}
+.tool-body{padding:14px;flex:1;min-height:0}
+.tool-body>*{flex-shrink:0}
+.tool-body p,.tool-body h3,.tool-body pre{margin:0;overflow-wrap:anywhere;white-space:pre-wrap}
+.tool-body h3{padding:10px 0 5px}
+.tool-body small,.tool-item,.tool-field{overflow-wrap:anywhere}
+.tool-body details{border-top:1px solid var(--line)}
+.tool-body summary,.tool-orders>summary{padding:9px 0}
+.tool-row{display:flex;gap:8px;align-items:center;justify-content:space-between;min-width:0}
+.tool-row>.tool-field{flex:1}
+.tool-row>.tool-field:has(input[type=number]){flex:.55}
+.tool-row:has(.tool-field){align-items:end}
+.tool-field{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--subtle)}
+.tool-field input,.tool-field select,.tool-body select,.tool-field textarea{font-size:13px}
+.tool-field textarea{min-height:220px;line-height:1.5;resize:vertical}
+.tool-check{display:flex;align-items:center;gap:6px}
+.tool-item{border-left:2px solid var(--vscode-focusBorder,#2588cd);background:var(--vscode-editor-background,#202020);padding:9px 11px;display:grid;gap:6px}
+.tool-item details{border:0;min-width:0}
+.tool-item summary{padding:3px 0;color:var(--subtle);font-size:12px;text-transform:none;letter-spacing:0}
+.tool-item .tool-field{margin-top:5px}
+.tool-feedback:not(:empty),.tool-warning{color:var(--vscode-editorWarning-foreground,#f5b96a)}
+.tool-feedback:not(:empty){padding:10px 14px}
+.tool-body .primary{justify-content:center;padding:6px 10px}
+.tool-body .tool-link{color:var(--vscode-textLink-foreground,#75beff);text-align:left;white-space:normal;overflow-wrap:anywhere}
+.tool-body .fleet-list{min-height:86px;height:86px;padding:0}
+.fleet-list option{padding:5px 7px}
+.type-pool{max-height:230px;overflow:auto;padding:6px 0}
+.tool-orders{margin:0 0 4px 12px}
+.tool-orders summary{font-size:11px;color:var(--vscode-textLink-foreground,#75beff);padding:2px 0 6px}
+.logic-view{display:grid;grid-template-columns:minmax(0,1fr) clamp(250px,28%,380px);flex:1;min-height:0;border:1px solid var(--line)}
+.logic-chart{background:var(--vscode-editor-background,#1c1c1c)}
+.logic-area{position:relative;margin:auto}
+.logic-side{display:flex;flex-direction:column;gap:9px;padding:16px;border-left:1px solid var(--line)}
+.logic-side>*{flex-shrink:0}
+.logic-node{flex-direction:column;position:absolute;width:204px;height:110px;text-align:left;align-items:stretch;padding:11px 12px;gap:5px;background:var(--panel);border:1px solid var(--vscode-widget-border,#484848);border-radius:4px;overflow:hidden}
+.logic-node>*,.time-event>*{text-overflow:ellipsis;overflow:hidden}
+.logic-node.selected,.time-event.selected{border-color:var(--focus);background:var(--vscode-list-activeSelectionBackground,#063d61);color:var(--vscode-list-activeSelectionForeground,white)}
+.logic-node.selected small{color:inherit}
+.logic-node strong{white-space:normal;line-height:16px;max-height:32px}
+.logic-node span{font-family:var(--vscode-editor-font-family,monospace);font-size:12px}
+.logic-end{position:absolute;color:#689ac3}
+.time-event{display:grid;grid-template-columns:82px 72px 1fr auto;text-align:left;width:100%;padding:10px;gap:10px;border-bottom:1px solid var(--line)}
+.logic-chart>small{display:block;padding:12px}
+.tool-body:has(.logic-view){overflow:hidden}
+@media(max-width:740px){.logic-view{grid-template-columns:100%;grid-template-rows:54% 46%}.scenario-tools{max-width:100%}.logic-side{border-left:0;border-top:1px solid var(--line)}}
+
+.tool-body .equipment-range{padding:6px 9px;gap:3px}
+.logic-side .tool-link,.unit-provenance .tool-link,.tool-body details>.tool-link{white-space:normal;text-align:left;overflow-wrap:anywhere;height:auto}
+.logic-area.arrange .logic-node{touch-action:none;cursor:grab}
+.logic-area.arrange .logic-node:active{cursor:grabbing;z-index:1}
+.logic-side pre{white-space:pre-wrap;overflow-wrap:anywhere}

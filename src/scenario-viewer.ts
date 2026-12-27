@@ -1,4 +1,8 @@
 import "./scenario-viewer.css";
+import {workbench,toolNames,type View} from "./scenario-workbench";
+import {waypointOrders} from "./scenario-equipment-view";
+import {moveUnits,type Fleet} from "./scenario-placement";
+import {offsetPoints} from "./scenario-drawing";
 import {Relief} from "./scenario-relief";
 import {editableLayer,pointOfInterest,poiKinds,poiKindsFor,type PoiKind} from "./scenario-poi";
 import {mapLayers,poiMark,poiProperties,poiTip,movedPoi} from "./scenario-poi-view";
@@ -25,7 +29,7 @@ import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from
 import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
-type ViewState={selected:string;textMode?:boolean;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
+type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
 const el=<T extends keyof HTMLElementTagNameMap>(tag:T,parent:HTMLElement,text="",className="")=>{
@@ -114,6 +118,13 @@ const header=el("header",document.body);
 button(header,"Toggle outline",()=>{main.classList.toggle("no-list");},"layout-sidebar-left",false);
 const title=el("strong",header);
 const add=button(header,"Add",()=>{if(!unapplied())newItem();},"add");add.className="primary";
+const extras=button(header,"Tools",()=>{
+  if(!doc||pending||unapplied())return;
+  const rect=extras.getBoundingClientRect();
+  menu.show(new MouseEvent("contextmenu",{clientX:rect.left,clientY:rect.bottom}),"Scenario tools",
+    toolNames.map(name=>({title:name,run:()=>openTool(name)})));
+},"tools");
+const logic=button(header,"Logic",()=>openTool("Trigger graph"),"git-merge");
 const convert=button(header,"Convert",()=>send(conversions(doc).changes),"replace-all");
 const badge=button(header,"Review",()=>{
   search.value="";group.value="Needs review";
@@ -202,6 +213,28 @@ const footer=el("footer",center),coords=el("span",footer);
 button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
+const bench=workbench(main,canvas,draw);
+const graphPositions=saved?.graphPositions??{};
+const selection=new Set<string>();
+let documentText="";
+function openTool(name:View,where?:Point,roster?:Fleet){
+  if(!doc||pending||unapplied()||layer)return;
+  if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
+    notice.textContent="The unit catalog is still loading. Try again shortly.";return;
+  }
+  if(editing)back.click();
+  mode();hover.hide();main.classList.remove("no-inspector");
+  const initial=version;
+  bench.open(name,{roster,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
+    elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
+    map,point:where||map.center,catalog:names??new Map(),label:labelFor,
+    request:msg=>api.postMessage({...msg,version:initial}),select:choose,
+    commit:(changes,focus=selected)=>{
+      if(initial!==version||pending||locked||unapplied())throw Error("Review the current document and retry.");
+      if(Array.isArray(changes)&&!changes.length)return;
+      pending=true;api.postMessage({type:"edit",changes,focus,version:initial});
+    }},()=>api.postMessage({type:"remove",section:selected,version:initial}),documentText);
+}
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
   enter.hidden=fitUnits.hidden=editing||!!layer;
@@ -315,6 +348,8 @@ function send(changes:Change[],focus=selected,applying=false) {
 }
 function choose(name:string,pan=false) {
   if(unapplied())return;
+  bench.close();
+  if(!selection.has(name))selection.clear();
   selected=name;mode();main.classList.remove("no-inspector");outline();inspect();
   const active=tree.querySelector<HTMLButtonElement>("button.active");
   if(active) {
@@ -397,7 +432,7 @@ let rememberTimer:number;
 function remember() {
   window.clearTimeout(rememberTimer);
   rememberTimer=window.setTimeout(()=>{
-    if(doc)api.setState?.({selected,textMode,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
+    if(doc)api.setState?.({graphPositions,selected,textMode,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
   },120);
 }
 function draw() {
@@ -422,6 +457,16 @@ function paintMap() {
     map.bounds=layers[4].checked?bounds?.outline:undefined;
     const mission=find(doc,"Mission");
     map.draw(visible,selected,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"),layers[2].checked,origin,layers[1].checked,s=>infoFor(s)?.classification);
+    if(selection.size) {
+      const c=canvas.getContext("2d");
+      c.save();c.strokeStyle="#66e9cf";c.lineWidth=2;
+      for(const m of items)if(m.unit&&selection.has(m.section.name)){
+        const p=map.project(m);
+        if(!p.hidden){c.beginPath();c.arc(p.x,p.y,12,0,Math.PI*2);c.stroke();}
+      }
+      c.restore();
+    }
+    bench.paint();
   });
 }
 function navigate() {
@@ -460,6 +505,7 @@ function hit(x:number,y:number) {
 canvas.onpointerdown=e=>{
   if(e.button!==0||pending||unapplied())return;
   const location=map.inverse(e.offsetX,e.offsetY);
+  if(bench.down(e,location))return;
   if(addPoint) {
     if(!location)return;
     const f=addPoint;mode();
@@ -468,6 +514,16 @@ canvas.onpointerdown=e=>{
   }
   const mark=hit(e.offsetX,e.offsetY);
   const label=!mark&&map.labelAt(e.offsetX,e.offsetY);
+  const candidate=mark||label;
+  if(e.shiftKey&&candidate?.unit&&!layer) {
+    if(unitPattern.test(selected)&&selection.size===0)selection.add(selected);
+    const name=candidate.section.name;
+    if(selection.has(name))selection.delete(name);else selection.add(name);
+    if(selection.size)choose([...selection][0]);
+    else choose("");
+    hint.firstChild.textContent=selection.size+" selected · drag to move · Alt moves routes too · Tools → Stations";
+    draw();return;
+  }
   if(mark?.layer||label?.layer)return openPoint(mark||label);
   if(label) return choose(label.section.name);
   if(!location)return;
@@ -480,6 +536,7 @@ canvas.onpointerleave=()=>{cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
+  if(bench.moving(location))return;
   coords.textContent=location?geo(location):"";
   if(!drag) {
     const marker=!addPoint&&(hit(x,y)??map.labelAt(x,y));
@@ -507,7 +564,17 @@ canvas.onpointerup=e=>{
   if(!map.inverse(e.offsetX,e.offsetY)){Object.assign(d.mark,d.start);draw();return;}
   const m=d.mark,s=m.section,key=m.key,raw=get(s,key);
   try {
-    if(m.unit) send([moved(s,origin,m)]);
+    if(m.unit) {
+      const targets=new Map<string,Point>([[s.name,m]]);
+      if(!e.ctrlKey&&selection.has(s.name))for(const id of selection) {
+        if(id===s.name)continue;
+        const point=placement(find(doc,id),origin)?.point;
+        if(!point)throw Error("Check "+id+" before moving the selection.");
+        targets.set(id,offsetPoints(d.start,m,point));
+      }
+      const changes=moveUnits(doc,targets,e.altKey,keepSpawn);
+      pending=true;api.postMessage({type:"edit",changes,focus:selected,version});
+    }
     else {
       const value=m.index!==undefined?editRoute(raw,origin,m,m.index):
         /_PositionNM$/i.test(key)?"geo,"+geo(m)+","+(raw.split(",")[/^geo,/i.test(raw)?3:1]||"0"):
@@ -567,6 +634,10 @@ function unitMenu(e:MouseEvent,s:IniSection) {
   menu.show(e,labelFor(s),[
     {title:"Center on unit",shortcut:"F",run:centerUnit,disabled:!duplicate},
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
+    {title:"Equipment and ranges…",run:()=>openTool("Equipment")},
+    {title:"Formation stations…",run:()=>openTool("Stations")},
+    {title:"Activation rules…",run:()=>openTool("Unit status")},
+    {title:"Remove unit…",disabled:locked,run:()=>openTool("Remove unit")},
     {title:"Copy unit",shortcut:"Ctrl+C",run:()=>copy(s),disabled:!duplicate},
     {title:"Duplicate…",run:()=>paste(undefined,duplicate),disabled:locked||!duplicate},
     {title:"Add waypoint…",disabled:locked||!duplicate,run:()=>mode(p=>set("Waypoints",editRoute(get(s,"Waypoints")??"",origin,p,undefined,duplicate.point.height)),"Choose waypoint location")},
@@ -586,6 +657,9 @@ function groundMenu(e:MouseEvent,p:Point) {
   const movable=s&&unitPattern.test(s.name)&&placement(s,origin)&&!/^true$/i.test(get(s,"LockPosition"));
   menu.show(e,geo(p),[
     {title:"Add unit here…",disabled:locked,run:()=>newItem(p)},
+    {title:"Place group here…",disabled:locked,run:()=>openTool("Place group",p)},
+    {title:"Draw traffic…",disabled:locked,run:()=>openTool("Traffic",p)},
+    {title:"Measure…",run:()=>openTool("Ruler",p)},
     {title:"Paste unit here",shortcut:"Ctrl+V",disabled:locked||!copied,run:()=>paste(p)},
     {title:"Move selected unit here",disabled:locked||!movable,run:()=>send([moved(s,origin,p)])},
     {title:"Center chart here",run:()=>{if(editing)back.click();map.center=p;draw();}}
@@ -610,6 +684,7 @@ canvas.oncontextmenu=e=>{
   else groundMenu(e,map.inverse(x,y));
 };
 function primary() {
+  if(bench.active)return;
   const focused=document.activeElement;
   if(focused?.matches("input,textarea,select,[contenteditable=true]")||focused?.closest(".form,.scenario-menu")||
     !window.getSelection()?.isCollapsed||pending||addPoint||hasDraft())return;
@@ -650,6 +725,7 @@ function elevationTip(e:PointerEvent,p:Point) {
 
 let inCampaign=false,roster:{file:string;choices:OobChoice[]},receiveRoster:(file:string,choices:OobChoice[])=>void;
 function newItem(location?:Point) {
+  bench.close();
   if(layer)return layerItem(location);
   let useRoster=!!roster;
   editing=false;updateTools();mode();main.classList.remove("no-inspector");
@@ -694,8 +770,25 @@ function newItem(location?:Point) {
       el("small",fields,roster.file+" · "+options.length+" choices. Place one unit on the selected side.");
       if(!options.length){el("p",fields,"Choose another unit type or load another roster.");button(fields,"Cancel",()=>inspect());return;}
     }
-    const name=unit&&choices.length?picker(fields,"Unit type",choices,"",()=>{}):
+    function sources(value:string) {
+      provenance.replaceChildren();
+      const info=names?.get((fromRoster?options[Number(value)]?.unit:value)?.toLowerCase());
+      if(!value||!info?.source)return;
+      for(const source of [info.source,...info.alternatives??[]]){
+        const link=button(provenance,(source===info.source?"Open source · ":"Overridden · ")+source,
+          ()=>api.postMessage({type:"unitSource",name:info.name,source}),"go-to-file");
+        link.classList.add("tool-link");link.title=source;
+      }
+    }
+    const name=unit&&choices.length?picker(fields,"Unit type",choices,"",sources):
       input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
+    const provenance=el("div",fields,"","unit-provenance");
+    if(fromRoster&&options.length>1&&["Vessel","Submarine"].includes(kind.value)){
+      button(fields,"Preview roster group",()=>{
+        const group=options.filter(o=>o.section===(options[Number(name.value)]??options[0]).section);
+        openTool("Place group",location,{name:group[0].section,units:group.map(o=>({type:o.unit,reference:o.reference,kind:o.kind}))});
+      },"organization");
+    }
     if(location)el("p",fields,"At "+geo(location));
     const members:string[]=[];
     if(formation)formationMembers(el("div",fields),side.value,members,()=>{});
@@ -780,6 +873,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
           if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
         },"move",false);
         button(row,"Remove waypoint",()=>set(editRoute(raw,origin,null,index)),"close",false);
+        waypointOrders(body,doc,s,raw,index,set);
       }
     }
     if(!locked) {
@@ -881,11 +975,7 @@ function unitActions(parent:HTMLElement,s:IniSection) {
   button(tools,disabled?"Enable":"Disable",()=>send([{section:s.name,key:"Disabled",value:disabled?"False":"True"}]));
   const loc=placement(s,origin);
   if(loc&&get(s,"Type"))button(tools,"Duplicate",()=>paste(undefined,copyUnit(s,origin)),"copy");
-  const remove=button(tools,"Remove unit",()=>{
-    if(remove.textContent!=="Confirm removal") {remove.textContent="Confirm removal";return;}
-    if(unapplied())return;
-    api.postMessage({type:"remove",version,section:s.name});
-  },"trash");
+  button(tools,"Remove unit…",()=>openTool("Remove unit"),"trash");
 }
 function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLElement) {
   function tool(parent:HTMLElement,title:string) {
@@ -1031,7 +1121,13 @@ function inspect(keep=false) {
     });
     return;
   }
+  if(trigger)button(box,"Show connections",()=>openTool("Trigger graph"),"git-merge");
   if(unit) {
+    const quick=el("div",box,"","row");
+    button(quick,"Equipment",()=>openTool("Equipment"),"radio-tower");
+    button(quick,"Stations",()=>openTool("Stations"),"organization");
+    const assigned=doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&get(t,"Action_UnitWaypoints")&&get(t,"Action_Units")?.split(",").some(x=>x.trim()===s.name));
+    for(const t of assigned)button(box,"Route · "+(get(t,"Name")||t.name),()=>choose(t.name,true),"map");
     const group=el("details",box,"","unit-checks");
     el("summary",group,"Variable conditions");
     group.open=s.keys.some(k=>variableKey.test(k.name))||[...drafts.keys()].some(k=>variableKey.test(k));
@@ -1363,6 +1459,7 @@ function inspect(keep=false) {
   if(keep)box.scrollTop=scroll??0;
 }
 window.addEventListener("message",({data})=>{
+  if(bench.receive(data))return;
   if(data.type==="mapError"){notice.textContent=data.error;return;}
   if(data.type==="map") {
     const value=data.data;
@@ -1431,6 +1528,7 @@ window.addEventListener("message",({data})=>{
   if (!doc&&data.layer) {
     showPoi.lastChild.textContent="Other POIs";
     layer=data.layer;
+    extras.hidden=logic.hidden=true;
     play.hidden=true;search.placeholder="Find a location";
     group.replaceChildren(...["All locations",...poiKinds,"Airport + Port"].map(name=>new Option(name,name)));
     canvas.ariaLabel="Points of interest. Drag a location to move it.";
@@ -1439,6 +1537,8 @@ window.addEventListener("message",({data})=>{
 });
 function receiveDocument(data:{version:number;text:string;locked:boolean;error?:string;focus?:string;applied?:boolean}) {
   if(data.version<(conflict?.version??version))return;
+  if(version!==data.version) {bench.close();selection.clear();}
+  documentText=data.text;
   const keepDraft=hasDraft() && !data.applied;
   if(pending && !data.error && !data.applied && data.version===version)return;
   if(keepDraft) {
@@ -1503,3 +1603,4 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   mode();outline();inspect(retain);draw();
 }
 api.postMessage({type:"ready"});
+api.postMessage({type:"groups"});

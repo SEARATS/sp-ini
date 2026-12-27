@@ -1,0 +1,160 @@
+// Formation library, station plot and chart measurements inspired by null's Sea Power editor.
+// scenario-groups.json contains the factual roster records from null's groups library.
+import groups from "./scenario-groups.json";
+import {parse,type IniSection} from "./ini";
+import {createItem,editRoute,find,format,get,kinds,mapCenter,moved,placement,position,route,shiftedSpawn,unitPattern,valid,wrap,type Change,type Point,type Scenario} from "./scenario";
+import type {UnitInfo} from "./scenario-details";
+
+export const rad=Math.PI/180,earth=6378/1.852;
+export const heading=(angle:number)=>((angle%360)+360)%360;
+export function measure(a:Point,b:Point) {
+  const d=wrap(b.lon-a.lon)*rad,x=a.lat*rad,y=b.lat*rad;
+  const h=Math.sin((x-y)/2)**2+Math.cos(x)*Math.cos(y)*Math.sin(d/2)**2;
+  return {range:2*earth*Math.asin(Math.min(1,Math.sqrt(h))),bearing:heading(Math.atan2(Math.sin(d)*Math.cos(y),
+    Math.cos(x)*Math.sin(y)-Math.sin(x)*Math.cos(y)*Math.cos(d))/rad)};
+}
+export function destination(a:Point,range:number,bearing:number):Point {
+  const phi=a.lat*rad,d=range/earth,t=bearing*rad;
+  const lat=Math.asin(Math.sin(phi)*Math.cos(d)+Math.cos(phi)*Math.sin(d)*Math.cos(t));
+  const lon=a.lon+Math.atan2(Math.sin(t)*Math.sin(d)*Math.cos(phi),Math.cos(d)-Math.sin(phi)*Math.sin(lat))/rad;
+  return {lat:lat/rad,lon:wrap(lon)};
+}
+export function circle(center:Point,radius:number) {
+  return Array.from({length:97},(_,i)=>destination(center,radius,i*360/96));
+}
+export type Wing={type:string;squadron?:string;count:number};
+export type Member={type:string;hull?:string;reference?:string;kind?:string;airWing?:Wing[]|string;range?:number;bearing?:number;altitude?:string;loadout?:string};
+export type Fleet={name:string;shape?:string;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;location?:Point;area?:string};
+export const historical:Fleet[]=groups;
+export function resolveLabel(info:UnitInfo,token:string) {
+  if(!info||!token)return;
+  if(/^(default|random)$/i.test(token))return token;
+  const match=new RegExp("(^|[^a-z0-9-])"+token.replace(/[.*+?^$(){}|[\]\\]/g,"\\$&")+"($|[^a-z0-9-])","i");
+  const hits=Object.entries({...info.english,...info.variants}).filter(([id,label])=>id===token.toLowerCase()||match.test(label)||info.english?.[id]&&match.test(info.english[id]));
+  if(hits.length===1)return hits[0][0].replace(/^./,c=>c.toUpperCase());
+}
+export function readWing(s:IniSection):Wing[] {
+  return s?.keys.flatMap(k=>k.value.split("|").flatMap(row=>{
+    const [squadron,n]=row.split(",");
+    return /^(squadron\d+|default|random)$/i.test(squadron)&&/^\d+$/.test(n)?[{type:k.name,squadron,count:+n}]:[];
+  }))??[];
+}
+export function importGroups(text:string):Fleet[] {
+  const doc=parse(text);
+  return doc.sections.filter(s=>/^Group\d+$/i.test(s.name)).map(s=>{
+    const members=doc.sections.filter(m=>new RegExp("^"+s.name+"Vessel\\d+$","i").test(m.name));
+    if(!members.length||members.length!==Number(get(s,"NumberOfVessels")))throw Error("Check "+s.name+" vessel count.");
+    if(members.some(m=>!get(m,"Type")))throw Error("Missing vessel type in "+s.name+".");
+    return {name:get(s,"Name")||s.name,shape:get(s,"Shape"),nation:get(s,"Nation"),date:get(s,"Date"),
+      location:position(get(s,"GeoPosition")),area:get(s,"Area")||get(s,"LocationName"),unverified:/^true$/i.test(get(s,"Unverified")),
+      missing:get(s,"Missing")?.split("|"),units:members.map(m=>({type:get(m,"Type"),hull:get(m,"Hull"),airWing:get(m,"AirGroup")==="Default"?"default":readWing(m)}))};
+  });
+}
+export type Spawn={type:string;kind:string;point:Point;reference?:string;height?:string;fields?:Record<string,string>};
+export function spawnBatch(doc:Scenario,side:string,units:Spawn[],formation?:{name:string;shape:string;spacing:number}) {
+  if(!units.length||units.length>500)throw Error("Place 1–500 units at a time.");
+  const counts=new Map<string,Change>(),ids:string[]=[],changes:Change[]=[];
+  const mission=find(doc,"Mission");
+  for(const u of units) {
+    if(!valid(u.point)||!kinds.includes(u.kind)||!u.type?.trim())throw Error("Check unit type and location.");
+    const initial=createItem(doc,u.kind,side,u.type,u.point,[],u.reference);
+    const counter=initial.changes[0];
+    if(!counts.has(counter.key)){
+      const prefix=side+u.kind;
+      const indexes=doc.sections.map(s=>unitPattern.exec(s.name)).filter(m=>m&&(m[1]+m[2]).toLowerCase()===prefix.toLowerCase()).map(m=>+m[3]);
+      if(+counter.value!==indexes.length+1||indexes.sort((a,b)=>a-b).some((n,i)=>n!==i+1))throw Error("Repair numbering for "+prefix+" before placing units.");
+    }
+    const n=counts.has(counter.key)?Number(counts.get(counter.key).value)+1:+counter.value;
+    counts.set(counter.key,{...counter,value:String(n)});
+    const section=side+u.kind+n;ids.push(section);
+    const values=Object.fromEntries(initial.changes.slice(1).map(c=>[c.key,c.value]));
+    if(u.height!==undefined)values.GeoPosition=values.GeoPosition.split(",").slice(0,2).join(",")+","+u.height;
+    Object.assign(values,u.fields);
+    for(const [key,value] of Object.entries(values))changes.push({section,key,value});
+  }
+  if(formation&&units.length>1) {
+    if(!formation.name.trim()||/[|#;\r\n]/.test(formation.name))throw Error("Choose a formation name without delimiters.");
+    const group=createItem(doc,"Formation",side,formation.name,units[0].point,ids);
+    const last=group.changes.at(-1);
+    if(get(mission,last.key)!==undefined)throw Error("Formation already exists.");
+    last.value=[ids.join(","),"Local",formation.name,formation.shape||"Loose",format(formation.spacing)].join("|");
+    changes.push(...group.changes);
+  }
+  return {ids,changes:[...counts.values(),...changes]};
+}
+export function formations(doc:Scenario) {
+  return find(doc,"Mission")?.keys.filter(k=>/_Formation\d+$/i.test(k.name)).map(key=>{
+    const [list,...tail]=key.value.split("|"),index=/^(Local|FollowLeader)$/i.test(tail[0])?1:0;
+    return {key,name:tail[index]||key.name,shape:tail[index+1],tail,ids:list.split(",").map(x=>x.trim())};
+  })??[];
+}
+export function fleetFromUnits(doc:Scenario,ids:string[],name:string,shape="Loose"):Fleet {
+  const origin=mapCenter(doc);
+  let leader:Point,course:number;
+  const units=ids.map(id=>{
+    const s=find(doc,id),p=s&&placement(s,origin)?.point;
+    if(!p)throw Error("Cannot resolve "+id);
+    if(!leader){leader=p;course=Number(get(s,"Heading"))||0;}
+    const {range,bearing}=measure(leader,p);
+    const kind=unitPattern.exec(id)[2],reference=get(s,"VariantReference")||get(s,"SquadronReference");
+    return {type:get(s,"Type"),kind,reference,range,bearing:heading(bearing-course),altitude:p.height,loadout:get(s,"LoadoutVariant"),
+      airWing:/^true$/i.test(get(s,"CustomAirGroup"))?readWing(s):undefined};
+  });
+  return {name,shape,units};
+}
+export function deploy(group:Fleet,center:Point,course:number,spacing:number,catalog:Map<string,UnitInfo>):Spawn[] {
+  return group.units.map((member,i)=>{
+    const {kind="Vessel",type,airWing}=member;
+    const fields:Record<string,string>={Heading:format(heading(course))};
+    const dist=member.range??(i===0?0:group.shape==="Circle"?spacing:spacing*i);
+    const angle=member.bearing??(group.shape==="Circle"?(i-1)*360/Math.max(1,group.units.length-1):group.shape==="LineAbreast"?90:180);
+    if(member.loadout)fields.LoadoutVariant=member.loadout;
+    if(Array.isArray(airWing)&&airWing.length) {
+      fields.CustomAirGroup="True";
+      for(const a of airWing) {
+        const info=catalog.get(a.type.toLowerCase()),sq=a.squadron?resolveLabel(info,a.squadron):"Default";
+        if(!info||!sq)throw Error("Resolve the air wing for "+a.type+" "+(a.squadron||""));
+        fields[a.type]=[fields[a.type],sq+","+a.count].filter(Boolean).join("|");
+      }
+    }
+    return {kind,type,reference:member.reference,point:destination(center,dist,course+angle),height:member.altitude,fields};
+  });
+}
+export function moveUnits(doc:Scenario,targets:Map<string,Point>,routes:boolean,spawn:boolean) {
+  const origin=mapCenter(doc),changes:Change[]=[];
+  const point=(name:string)=>{const s=find(doc,name);return targets.get(name)??(s&&placement(s,origin)?.point);};
+  for(const [id,p] of targets) {
+    const s=find(doc,id),from=s&&placement(s,origin)?.point;
+    if(!from||/^true$/i.test(get(s,"LockPosition")))throw Error(id+" is locked or has no fixed position.");
+    changes.push(moved(s,origin,p));
+    const center=get(s,"RandomSpawnCenter");
+    if(center&&spawn)changes.push({section:id,key:"RandomSpawnCenter",value:shiftedSpawn(center,from,p)});
+    let raw=get(s,"Waypoints");
+    if(routes&&raw) {
+      for(const wp of route(raw,origin))if(wp.point){
+        const delta=measure(from,wp.point);
+        raw=editRoute(raw,origin,destination(p,delta.range,delta.bearing),wp.index);
+      }
+      changes.push({section:id,key:"Waypoints",value:raw});
+    }
+  }
+  for(const {ids} of formations(doc))for(const id of ids.slice(1)) {
+    if(!targets.has(id)&&!targets.has(ids[0]))continue;
+    const s=find(doc,id),station=s&&get(s,"StationPosition");
+    if(!station)continue;
+    const leader=point(ids[0]),member=point(id),parts=station.split(",");
+    if(!leader||!member)throw Error("Cannot resolve the station for "+id);
+    if(/^rangebearing,/i.test(station)){
+      const {range,bearing}=measure(leader,member);
+      parts.splice(1,2,format(range),format(bearing));
+    } else if(parts.length===3&&parts.every(n=>n.trim()&&Number.isFinite(+n))){
+      // Legacy X/Z stations use the same flat world units as RelativePositionInNM.
+      // Preserve the vertical component, including submergence.
+      const scale=1653.5697936324739;
+      parts[0]=format(wrap(member.lon-leader.lon)*scale);
+      parts[2]=format((member.lat-leader.lat)*scale);
+    }else throw Error("Unsupported station format on "+id+". Review it in source.");
+    changes.push({section:id,key:"StationPosition",value:parts.join(",")});
+  }
+  return changes;
+}

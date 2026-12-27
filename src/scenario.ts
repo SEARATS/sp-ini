@@ -284,24 +284,6 @@ export function pasteUnit(doc:Scenario,copy:ReturnType<typeof copyUnit>,p:Point,
 }
 
 // Scenario unit IDs are positional. Never compact a list or orphan a reference silently.
-export function removeUnit(text:string,name:string) {
-  const doc=parse(text),s=find(doc,name),id=unitPattern.exec(name);
-  if(!s || !id || doc.modifiers.length || !find(doc,"Mission") ||
-      doc.sections.filter(t=>t.name.toLowerCase()===name.toLowerCase()).length!==1) throw Error("Cannot remove this unit.");
-  const [,side,kind,index]=id;
-  const key="NumberOf"+side+kind+(/^aircraft$/i.test(kind)?"":"s");
-  const prefix=(side+kind).toLowerCase();
-  if(Number(get(find(doc,"Mission"),key))!==Number(index) ||
-    doc.sections.some(t=>{const match=unitPattern.exec(t.name);return match && (match[1]+match[2]).toLowerCase()===prefix && Number(match[3])>Number(index);}))
-    throw Error("Only the last unit of its type can be removed without renumbering. Disable this unit instead.");
-  const token=name.toLowerCase();
-  const ref=doc.sections.find(t=>t!==s && (t.name.toLowerCase().includes(token) ||
-    t.keys.some(k=>k.name.toLowerCase().includes(token)||k.value.toLowerCase().includes(token))));
-  if(ref)throw Error("Remove the reference in ["+ref.name+"] first.");
-  const lines=text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g);
-  for(const {line} of [s,...s.keys]) lines[line]="";
-  return editScenario(lines.join(""),[{section:"Mission",key,value:String(Number(index)-1)}]);
-}
 export function conditionDefaults(type:string,center:Point):Record<string,string> {
   switch(type) {
     case "Time":return {Time:"60"};

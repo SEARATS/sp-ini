@@ -4,7 +4,8 @@ import {sectionSource} from "../src/ini-section";
 import {withSectionEdits,replaceSection,renameCondition,removeCondition} from "../src/scenario-text";
 import {actionGroup} from "../src/trigger-units";
 import {parse} from "../src/ini";
-import {addCondition,removeUnit,conversions,createItem,editRoute,editScenario,find,get,mapCenter,moved,placement,starter} from "../src/scenario";
+import {deletionPlan} from "../src/scenario-remove";
+import {addCondition,conversions,createItem,editRoute,editScenario,find,get,mapCenter,moved,placement,starter} from "../src/scenario";
 
 const base="[Mission]\r\n[Environment]\r\nMapCenterLatitude=-54\r\nMapCenterLongitude=179.5\r\n";
 const ship="[Taskforce1Vessel1]\r\n";
@@ -116,9 +117,10 @@ test("new units, triggers, formations, zones and objectives keep their counts an
   assert.equal(get(find(doc,"Zones"),"Zone1"),"Zone1");
   assert.equal(get(find(doc,"Language_en"),"Objective_example"),"example");
   assert.equal(placement(find(doc,"Taskforce1Vessel2"))?.point.lat,54);
-  assert.throws(()=>removeUnit(text,"Taskforce1Vessel1"),/renumbering/);
-  assert.throws(()=>removeUnit(text,"Taskforce1Vessel2"),/reference/);
-  const reduced=parse(removeUnit(text,"Taskforce1Aircraft1"));
+  for(const id of ["Taskforce1Vessel1","Taskforce1Vessel2"])assert.ok(deletionPlan(text,id).blocked.length);
+  const plan=deletionPlan(text,"Taskforce1Aircraft1");
+  assert.deepEqual(plan.blocked,[]);
+  const reduced=parse(plan.result);
   assert.equal(get(find(reduced,"Mission"),"NumberOfTaskforce1Aircraft"),"0");
   assert.equal(find(reduced,"Taskforce1Aircraft1"),undefined);
   const trigger=find(doc,"Trigger1");

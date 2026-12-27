@@ -1,0 +1,82 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {parse} from "../src/ini";
+import {editScenario,find,get,route,starter} from "../src/scenario";
+import {deploy,destination,formations,importGroups,moveUnits,spawnBatch} from "../src/scenario-placement";
+import {generateTraffic,playable,graphic} from "../src/scenario-drawing";
+import {scenarioBounds} from "../src/scenario-bounds";
+import {deletionPlan} from "../src/scenario-remove";
+import {activation,edges,linkEdit,timeline} from "../src/scenario-logic";
+import {readyTasks,readyChanges} from "../src/scenario-equipment";
+
+const center={lat:12,lon:179.9};
+test("place a group, move its stations and preview renumbering with cross-section references",()=>{
+  const [fleet]=importGroups("[Group1]\nName=Escort\nShape=LineAstern\nNumberOfVessels=3\n"+
+    "[Group1Vessel1]\nType=leader\n[Group1Vessel2]\nType=second\n[Group1Vessel3]\nType=third\n");
+  const units=deploy(fleet,center,40,2,new Map());
+  units[1].fields.StationPosition="0,-12,0";
+  units[2].fields.StationPosition="rangebearing,4,220";
+  const {ids,changes}=spawnBatch(parse(starter),"Taskforce1",units,{name:fleet.name,shape:fleet.shape,spacing:2});
+  const [a,b,c]=ids;
+  const text=editScenario(starter,changes),doc=parse(text);
+  assert.deepEqual(formations(doc)[0].ids,ids);
+  assert.equal(changes.filter(c=>c.key==="NumberOfTaskforce1Vessels").length,1);
+  const moved=parse(editScenario(text,moveUnits(doc,new Map([[b,{...center,lon:-179.9}],[c,destination(center,6,90)]]),false,false)));
+  const station=(id:string)=>get(find(moved,id),"StationPosition").split(",").map(Number);
+  assert.ok(Math.abs(station(b)[0]-330.714)<.02);
+  assert.equal(station(b)[1],-12);
+  assert.ok(Math.abs(station(c)[1]-6)<.01);
+  const linked=text+"\n[Trigger1]\nName="+b+"\nAction_Units="+b+","+c+"\n["+c+"_WeaponSystem1]\nLoadedAmmunitions=example,12\n";
+  const plan=deletionPlan(linked,b);
+  assert.deepEqual(plan.blocked,[]);
+  const after=parse(plan.result);
+  assert.equal(get(find(after,"Trigger1"),"Name"),b);
+  assert.equal(get(find(after,"Trigger1"),"Action_Units"),b);
+  assert.equal(get(find(after,b),"Type"),"third");
+  assert.ok(find(after,b+"_WeaponSystem1"));
+  assert.deepEqual(formations(after)[0].ids,[a,b]);
+  assert.ok(deletionPlan(linked+"HomeBase="+b+"\n",b).blocked.length);
+});
+
+test("a seeded route crosses the date line and loops through both return points",()=>{
+  const points=[center,{lat:13,lon:-179.9},{lat:14,lon:-179.5},{lat:15,lon:-179}];
+  const options={kind:"Trade route",points,count:9,types:["civ_a","civ_b"],seed:28,spread:0,altitude:0,speed:3,unitKind:"Vessel"};
+  const units=generateTraffic(options);
+  assert.deepEqual(units,generateTraffic(options));
+  for(const u of units){
+    const path=route(u.fields.Waypoints).filter(w=>w.point).map(w=>w.point.lat).join(",");
+    assert.ok("12,13,14,15,14,13,12,13,14,15,14,13".includes(path));
+    assert.equal(path.split(",").length,6);
+    assert.ok(Math.abs(u.point.lon)>178);
+    assert.ok(u.fields.Waypoints.endsWith("|Loop"));
+  }
+  const bounds=scenarioBounds(parse(editScenario(starter,playable(center,100,30,1))));
+  assert.ok(bounds.contains(center));
+  assert.ok(!bounds.contains(points.at(-1)));
+  const {section,changes}=graphic(parse(starter),"ThreatArrow",[center,destination(center,2,110)],"Arrow","Taskforce1","Blue");
+  assert.ok(Math.abs(+get(find(parse(editScenario(starter,changes)),section),"Bearing")-110)<.01);
+});
+
+test("adding a prerequisite keeps the original OR grouped and creates a separate activation rule",()=>{
+  const text=starter.replace("NumberOfTriggers=0","NumberOfTriggers=2")+
+    "[Taskforce1Vessel1]\nType=ship\n[Trigger1]\nName=Start\n[Trigger2]\nCondition_A_Type=Time\nCondition_A_Time=60\n"+
+    "Condition_B_Type=OnMissionStart\nConditionsCompleted=<A> OR <B>\nAction_Units=Taskforce1Vessel1\n";
+  const change=linkEdit(parse(text),{from:"Trigger1",to:"Trigger2",kind:"Completed"});
+  assert.ok(Array.isArray(change));
+  const linked=editScenario(text,change),doc=parse(linked);
+  assert.equal(get(find(doc,"Trigger2"),"ConditionsCompleted"),"(<A> OR <B>) AND <AfterTrigger1>");
+  assert.ok(timeline(doc).some(v=>v.seconds===60&&v.gated));
+  const next=parse(editScenario(linked,activation(doc,["Taskforce1Vessel1"],false,"Trigger2")));
+  assert.deepEqual(edges(next).map(e=>e.from),["Trigger1","Trigger2"]);
+  assert.equal(get(find(next,"Trigger3"),"Action_SetEnabledStatus"),"False");
+  assert.equal(get(find(next,"Trigger2"),"Action_SetEnabledStatus"),undefined);
+});
+
+test("ready tasks enforce the total but write individual counts and preserve extra fields",()=>{
+  const text=starter+"[Taskforce2Vessel1]\nFlightDeck_ReadyUpTasks=2\nFlightDeck_ReadyUpTask1=jet,Default,CAP,2,600\nFlightDeck_ReadyUpTask2=jet,Squadron1,CAP,1,0\n";
+  const unit=find(parse(text),"Taskforce2Vessel1"),tasks=readyTasks(unit),wing=[{type:"jet",squadron:"Squadron1",count:3}];
+  const patch=()=>readyChanges(unit,tasks,wing,new Map());
+  assert.deepEqual(readyTasks(find(parse(editScenario(text,patch())),unit.name)),tasks);
+  tasks[1].count++;
+  assert.throws(patch,/require 4/);
+});

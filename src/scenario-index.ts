@@ -38,7 +38,10 @@ export function unitInfo(catalog:Catalog,locale="en",gallery?:StarterLists):Unit
     }
     const blur=file.source==="Vanilla"&&file.rel?pictures.get(normalize(file.rel)):undefined;
     const loadouts=catalog.loadouts.choices(id);
-    return {name,kinds,title,classification,variants,blur,flightDeck,...loadouts.length?{loadouts}:{}};
+    const source=file.source+" / "+file.rel;
+    const alternatives=refs.slice().filter(r=>r.file!==file).map(r=>r.file.source+" / "+r.file.rel);
+    return {name,kinds,title,classification,variants,blur,flightDeck,source,alternatives,
+      english:language==="en"?undefined:Object.fromEntries([...english??[]].filter(([key])=>/^(variant|squadron)\d+$/.test(key))),...loadouts.length?{loadouts}:{}};
   });
 }
 

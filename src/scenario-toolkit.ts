@@ -1,0 +1,75 @@
+import type {UnitInfo} from "./scenario-details";
+import type {IniSection} from "./ini";
+import type {Change,Point,Scenario} from "./scenario";
+import type {Fleet} from "./scenario-placement";
+import type {Equipment} from "./scenario-equipment";
+import type {Chart} from "./scenario-map";
+
+export type Edit=Change[]|{section:string;source:string};
+export interface Tool {
+  graphPositions:Record<number,{x:number;y:number}>;
+  body:HTMLElement;doc:Scenario;selected:string;catalog:Map<string,UnitInfo>;locked:boolean;
+  elevation:(p:Point)=>Promise<number|undefined>;
+  label:(s:IniSection)=>string;map:Chart;point:Point;ids:string[];
+  commit:(edit:Edit,focus?:string)=>void;select:(id:string,pan?:boolean)=>void;
+  status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
+  pick?:(p:Point)=>void;finish?:()=>void;back?:()=>void;
+  lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string}[];
+  roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;equipment?:(data:Equipment)=>void;
+  drag?:(p:Point,index:number)=>void;
+}
+export const el=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,text="",cls="")=>{
+  const n=document.createElement(tag);n.className=cls;n.textContent=text;parent.append(n);return n;
+};
+export const row=(p:HTMLElement)=>el("div",p,"","tool-row");
+export function action(parent:HTMLElement,label:string,run:()=>void,style="",icon="") {
+  const b=el("button",parent,"",style);b.type="button";b.title=label;b.ariaLabel=label;
+  if(icon)el("span",b,"","codicon codicon-"+icon);
+  b.append(label);b.onclick=run;return b;
+}
+export function input(parent:HTMLElement,label:string,value:string,kind="text") {
+  const root=el("label",parent,label,"tool-field"),field=el("input",root);
+  field.type=kind;field.value=value;field.ariaLabel=label;return field;
+}
+export function numeric(parent:HTMLElement,label:string,value:number,min=0,max=9999,step=1) {
+  const f=input(parent,label,String(value),"number");f.min=String(min);f.max=String(max);f.step=String(step);return f;
+}
+export function number(f:HTMLInputElement) {
+  if(!f.value||!f.checkValidity())throw Error("Check "+f.ariaLabel+" ("+f.min+"–"+f.max+").");
+  return f.valueAsNumber;
+}
+export function pick(parent:HTMLElement,label:string,options:(string|[string,string])[],value?:string) {
+  const root=el("label",parent,label,"tool-field"),s=el("select",root);
+  s.ariaLabel=label;
+  for(const opt of options)s.add(typeof opt==="string"?new Option(opt,opt):new Option(opt[1],opt[0]));
+  if(value!==undefined){
+    if(!Array.from(s.options).some(o=>o.value===value))s.add(new Option(value,value));
+    s.value=value;
+  }
+  return s;
+}
+export function toggle(parent:HTMLElement,label:string,on=false) {
+  const root=el("label",parent,"","tool-check"),f=el("input",root);f.type="checkbox";f.checked=on;root.append(label);return f;
+}
+export function applyButton(t:Tool,label:string,apply:()=>void,parent=t.body) {
+  const b=action(parent,label,()=>t.guard(apply),"primary","check");b.disabled=t.locked;return b;
+}
+export function optionLabel(t:Tool,id:string) {
+  const s=t.doc.sections.find(s=>s.name===id);
+  return s?t.label(s):id;
+}
+export function multiPoint(t:Tool,points:Point[],render:()=>void){
+  const controls=row(t.body);
+  let drawing=true;
+  const draw=action(controls,"Finish",()=>t.finish());
+  const undo=action(controls,"Undo point",()=>t.back(),"","discard");
+  t.finish=()=>{drawing=!drawing;draw.textContent=drawing?"Finish":"Resume drawing";t.pick=drawing?add:undefined;};
+  function add(p:Point){
+    points.push(p);render();
+  }
+  t.pick=add;
+  t.back=()=>{points.pop();render();};
+  t.drag=(p,i)=>{if(i<points.length){points[i]=p;render();}};
+  undo.title="Backspace removes the last point";
+  el("small",t.body,"Click the chart to draw. Drag points to adjust. Enter finishes and Esc closes.");
+}
