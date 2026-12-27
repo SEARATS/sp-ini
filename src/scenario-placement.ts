@@ -79,7 +79,9 @@ export function spawnBatch(doc:Scenario,side:string,units:Spawn[],formation?:{na
     const group=createItem(doc,"Formation",side,formation.name,units[0].point,ids);
     const last=group.changes.at(-1);
     if(get(mission,last.key)!==undefined)throw Error("Formation already exists.");
-    last.value=[ids.join(","),"Local",formation.name,formation.shape||"Loose",format(formation.spacing)].join("|");
+    // Custom is an editor layout. Loose keeps the authored GeoPositions.
+    const shape=formation.shape==="Custom"?"Loose":formation.shape||"Loose";
+    last.value=[ids.join(","),"Local",formation.name,shape,format(formation.spacing)].join("|");
     changes.push(...group.changes);
   }
   return {ids,changes:[...counts.values(),...changes]};
@@ -104,12 +106,36 @@ export function fleetFromUnits(doc:Scenario,ids:string[],name:string,shape="Loos
   });
   return {name,shape,units};
 }
+function stationOffset(shape:string,i:number,count:number,spacing:number) {
+  const range=i===0?0:shape==="Circle"?spacing:spacing*i;
+  const bearing=shape==="Circle"?(i-1)*360/Math.max(1,count-1):shape==="LineAbreast"?90:180;
+  return {range,bearing};
+}
+// Work on the preset copy. Keep hand-edited offsets when ships are toggled
+// or the user temporarily switches to another pattern.
+export function customStations(units:Member[],skipped:Set<Member>,shape:string,spacing:number) {
+  for(const [i,m] of units.entries())if(m.range===undefined||m.bearing===undefined)
+    Object.assign(m,stationOffset(shape,i,units.length,spacing));
+  // Ships omitted before the first edit need their own spot if re-enabled.
+  let tail=Math.max(0,...units.map(m=>m.range));
+  for(const m of skipped)if(m.range===undefined||m.bearing===undefined){
+    tail+=spacing;m.range=tail;m.bearing=180;
+  }
+  // Translate all offsets to the new leader, including unchecked members.
+  const leader=units[0];
+  if(!leader?.range)return;
+  const x=leader.range*Math.sin(leader.bearing*rad),y=leader.range*Math.cos(leader.bearing*rad);
+  for(const m of [...units,...skipped]) {
+    const dx=m.range*Math.sin(m.bearing*rad)-x,dy=m.range*Math.cos(m.bearing*rad)-y;
+    m.range=Math.hypot(dx,dy);m.bearing=heading(Math.atan2(dx,dy)/rad);
+  }
+}
 export function deploy(group:Fleet,center:Point,course:number,spacing:number,catalog:Map<string,UnitInfo>):Spawn[] {
   return group.units.map((member,i)=>{
     const {kind="Vessel",type,airWing}=member;
     const fields:Record<string,string>={Heading:format(heading(course))};
-    const dist=member.range??(i===0?0:group.shape==="Circle"?spacing:spacing*i);
-    const angle=member.bearing??(group.shape==="Circle"?(i-1)*360/Math.max(1,group.units.length-1):group.shape==="LineAbreast"?90:180);
+    const preset=stationOffset(group.shape,i,group.units.length,spacing);
+    const dist=member.range??preset.range,angle=member.bearing??preset.bearing;
     if(member.loadout)fields.LoadoutVariant=member.loadout;
     if(Array.isArray(airWing)&&airWing.length) {
       fields.CustomAirGroup="True";

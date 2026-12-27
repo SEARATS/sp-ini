@@ -1,6 +1,6 @@
 import {action,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
-import {transferMembers,formationType,rad,historical,singleShip,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
+import {transferMembers,formationType,rad,historical,singleShip,customStations,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
 export function groupTool(t:Tool) {
   const filter=row(t.body);
@@ -32,46 +32,80 @@ export function groupTool(t:Tool) {
     select();
   }
   function select() {
-    details.replaceChildren();t.dots=[];t.lines=[];t.pick=undefined;t.status("");t.draw();
+    details.replaceChildren();t.dots=[];t.lines=[];t.pick=undefined;t.drag=undefined;t.status("");t.draw();
     current=list.selectedIndex<0?undefined:groups()[+list.value];
     if(!current){el("small",details,"No groups match these filters.");return;}
     const g:Fleet=structuredClone(current);
-    const name=input(details,"Formation name",g.name);
+    const group=row(details),name=input(group,"Formation name",g.name);
+    const grouped=toggle(group,"Start in group",true);
+    grouped.parentElement.title="Create a mission formation. Uncheck to place the same units independently.";
+    grouped.onchange=()=>{name.disabled=!grouped.checked;};
     const params=row(details);
     const side=pick(params,"Side",sides(t.doc),get(find(t.doc,"Mission"),"PlayerTaskforce"));
-    const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Loose"],g.shape||"Loose");
+    let pattern=g.shape||"Loose";
+    const saved=g.units.some(m=>m.range!==undefined&&m.bearing!==undefined);
+    const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Loose","Custom"],saved?"Custom":pattern);
     const values=row(details);
     const {field:course}=angleInput(values,"Heading °",0,.1);
     const spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
+    const inset=el("div",details,"","tool-stack");
+    const active:Fleet={name:g.name,units:[]};
+    const labels=new Map(g.units.map((m,i)=>[m,i+1]));
+    const label=(i:number)=>String(labels.get(active.units[i]));
+    let plot:ReturnType<typeof stationPlot>;
     if(g.location)el("small",details,g.area||"Approximate original position");
     if(g.unverified&&!g.fictional)el("small",details,"Historical details unverified.","tool-warning");
     if(g.missing?.length)el("small",details,"Omitted in the original group · "+g.missing.join(", "),"tool-warning");
     const hint=el("small",details),members=el("div",details,"","tool-stack");
     let batch:Spawn[]=[];
     const skip=new Set<Member>();
+    function move(i:number,range:number,bearing:number,snap:boolean) {
+      setStation(active.units[i],range,bearing,+course.value,0,snap?plot.step():0);
+      preview();
+    }
+    function configurePlot() {
+      const custom=shape.value==="Custom";
+      active.units=g.units.filter(m=>!skip.has(m));
+      inset.hidden=!custom;
+      if(custom&&(!spacing.value||!spacing.validity.valid))spacing.value="1.5";
+      spacing.parentElement.hidden=custom;
+      t.drag=undefined;
+      if(!custom){pattern=shape.value;return;}
+      customStations(active.units,skip,pattern,+spacing.value);
+      if(!plot)plot=stationPlot(inset,active,()=>+course.value,move,label);
+      else plot.fit();
+      t.drag=(p,i,snap)=>{
+        if(!i){t.point=p;preview();}
+        else {const q=measure(t.point,p);move(i,q.range,q.bearing,snap);}
+      };
+    }
     function preview(){
       t.guard(()=>{
         batch=[];t.dots=[];t.lines=[];t.draw();
-        const units=g.units.filter(m=>!skip.has(m));
+        const custom=shape.value==="Custom";
+        if(custom)plot.draw();
+        const units=custom?active.units:active.units.map(m=>({...m,range:undefined,bearing:undefined}));
+        hint.textContent="";
         if(!units.length||units.some(m=>!m.reference||!t.catalog.has(m.type.toLowerCase())))throw Error("Choose a replacement or skip unresolved entries.");
         batch=deploy({...g,shape:shape.value,units},t.point,number(course),number(spacing),t.catalog);
-        t.dots=batch.map((u,i)=>({p:u.point,label:String(i+1)}));
+        t.dots=batch.map((u,i)=>({p:u.point,label:label(i)}));
         t.lines=batch.slice(1).map(u=>({points:[batch[0].point,u.point]}));
         hint.textContent=batch.length+" units · "+geo(t.point)+" · click the chart to place the leader.";
         t.draw();
       });
     }
     t.pick=p=>{t.point=p;preview();};
-    course.oninput=spacing.oninput=shape.onchange=preview;
+    course.oninput=spacing.oninput=preview;
+    shape.onchange=()=>{configurePlot();preview();};
     function rows(){
       members.replaceChildren();
       g.units.forEach((m,i)=>{
-        const box=el("div",members,"","tool-item");
+        const box=el("div",members,"","tool-item fleet-member");
         const u=t.catalog.get(m.type?.toLowerCase());
         const top=row(box);
         const match=resolveLabel(u,m.reference||m.hull);
         const enabled=toggle(top,String(i+1)+"  "+(u?.variants?.[match?.toLowerCase()]||m.hull||u?.title||m.type),!skip.has(m));
-        enabled.onchange=()=>{if(enabled.checked)skip.delete(m);else skip.add(m);preview();};
+        enabled.onchange=()=>{if(enabled.checked)skip.delete(m);else skip.add(m);configurePlot();preview();};
         const edit=el("details",box);el("summary",edit,u?.title||"Missing unit · replace");
         const type=input(edit,"Unit ID",m.type);
         type.onchange=()=>{m.type=type.value.trim();m.reference=undefined;rows();};
@@ -80,7 +114,10 @@ export function groupTool(t:Tool) {
           const opts=Object.entries(u.variants??{}).map(([id,v])=>[id.replace(/^./,c=>c.toUpperCase()),v] as [string,string]);
           const variant=pick(edit,"Variant",[[ "","Select variant…" ],"Default",...opts],m.reference??"");
           variant.onchange=()=>{m.reference=variant.value;enabled.nextSibling.textContent=String(i+1)+"  "+(u.variants?.[variant.value.toLowerCase()]||u.title||m.type);preview();};
-          if(u.source)action(edit,u.source,()=>t.request({type:"unitSource",name:u.name,source:u.source}),"tool-link","go-to-file");
+          if(u.source){
+            const source=action(top,"",()=>t.request({type:"unitSource",name:u.name,source:u.source}),"","go-to-file");
+            source.ariaLabel="Open "+(u.title||m.type)+" INI";source.title=u.source;
+          }
           if(!m.reference)edit.open=true;
         } else edit.open=true;
         if(Array.isArray(m.airWing)){
@@ -98,12 +135,13 @@ export function groupTool(t:Tool) {
     const controls=row(details);controls.classList.add("tool-apply");
     applyButton(t,"Place group",()=>{
       if(!batch.length)throw Error("Check the group preview.");
-      const result=spawnBatch(t.doc,side.value,batch,{name:name.value,shape:shape.value,spacing:number(spacing)});
+      const formation=grouped.checked?{name:name.value,shape:shape.value,spacing:number(spacing)}:undefined;
+      const result=spawnBatch(t.doc,side.value,batch,formation);
       t.commit(result.changes,result.ids[0]);
     },controls);
     action(controls,"Fit",()=>{t.map.fit(batch.map(u=>u.point));t.draw();},"","screen-full");
     if(g.location)action(controls,"Original area",()=>{t.point=g.location;preview();t.map.fit(batch.map(u=>u.point));t.draw();});
-    rows();
+    configurePlot();rows();
   }
   search.oninput=nation.onchange=singles.onchange=fictional.onchange=refresh;list.onchange=select;
   t.library=groups=>{t.groups=groups;refresh();};
@@ -140,10 +178,10 @@ function membership(t:Tool,fleets:ReturnType<typeof formations>){
 
 // A leader-centred, rotatable inset like the station plot in null's editor.
 // The main chart keeps its north-up projection and both views edit the same offsets.
-function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:number,r:number,b:number,snap:boolean)=>void){
+function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:number,r:number,b:number,snap:boolean)=>void,label=(i:number)=>String(i+1)){
   const bar=row(parent),up=pick(bar,"Orientation",["Heading up","North up"]);
-  const fit=action(bar,"Fit",()=>{radius=extent();draw();},"","screen-full");
-  fit.title="Fit all members";
+  const fit=()=>{radius=extent();draw();};
+  action(bar,"Fit",fit,"","screen-full").title="Fit all members";
   const plot=el("canvas",parent,"","station-plot");
   plot.width=plot.height=600;
   const ctx=plot.getContext("2d"),legend=el("small",parent);
@@ -174,7 +212,7 @@ function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:nu
     markers().forEach(({x,y},i)=>{
       ctx.fillStyle=i===0?"#ffcb69":drag===i?"#fff":"#77dfef";
       ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.fill();
-      ctx.fillStyle="#0a1e2b";ctx.fillText(String(i+1),x,y+4);
+      ctx.fillStyle="#0a1e2b";ctx.fillText(label(i),x,y+4);
     });
     legend.textContent="Rings every "+Number(step.toFixed(4))+" NM · Scroll to zoom · Shift snaps to rings and 5°";
   }
@@ -196,7 +234,13 @@ function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:nu
     radius=Math.max(.01,Math.min(12000,radius*Math.exp(Math.sign(e.deltaY)*.2)));draw();
   };
   up.onchange=draw;
-  return {draw,step:()=>step};
+  return {draw,step:()=>step,fit};
+}
+
+function setStation(m:Member,range:number,bearing:number,course:number,reference:number,step:number) {
+  const angle=heading(bearing-course);
+  m.range=Math.min(12000,step?Math.round(range/step)*step:range);
+  m.bearing=step?heading(Math.round((angle+reference)/5)*5-reference):angle;
 }
 
 export function stationsTool(t:Tool) {
@@ -249,10 +293,7 @@ export function stationsTool(t:Tool) {
       b.field.oninput=()=>t.guard(()=>{m.bearing=heading(number(b.field)-reference());preview();});
     }
     function move(i:number,r:number,b:number,snap:boolean){
-      const step=plot.step();
-      const angle=heading(b-course),base=reference();
-      fleet.units[i].range=Math.min(12000,snap?Math.round(r/step)*step:r);
-      fleet.units[i].bearing=snap?heading(Math.round((angle+base)/5)*5-base):angle;
+      setStation(fleet.units[i],r,b,course,reference(),snap?plot.step():0);
       fields.get(i)?.();preview();
     }
     t.drag=(p,i,snap)=>{

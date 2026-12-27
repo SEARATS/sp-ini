@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,find,get,route,starter} from "../src/scenario";
-import {deploy,destination,formations,importGroups,moveUnits,spawnBatch} from "../src/scenario-placement";
+import {customStations,deploy,destination,formations,importGroups,moveUnits,spawnBatch,type Fleet} from "../src/scenario-placement";
 import {generateTraffic,playable,graphic} from "../src/scenario-drawing";
 import {scenarioBounds} from "../src/scenario-bounds";
 import {deletionPlan} from "../src/scenario-remove";
@@ -10,6 +10,25 @@ import {activation,edges,linkEdit,timeline} from "../src/scenario-logic";
 import {readyTasks,readyChanges} from "../src/scenario-equipment";
 
 const center={lat:12,lon:179.9};
+test("custom stations survive leader toggles and place the same ships with or without a formation",()=>{
+  const fleet:Fleet={name:"Escort",shape:"Custom",units:["leader","port","starboard"].map(type=>({type}))};
+  const [leader,port,starboard]=fleet.units;
+  customStations(fleet.units,new Set(),"LineAbreast",2);
+  port.bearing=270;
+  customStations([port,starboard],new Set([leader]),"LineAbreast",2);
+  assert.equal(port.range,0);
+  assert.equal(starboard.range,6);
+  customStations(fleet.units,new Set(),"LineAbreast",2);
+  const batch=deploy(fleet,center,0,2,new Map());
+  assert.deepEqual(batch[1].point,destination(center,2,270));
+  const place=(grouped:boolean)=>parse(editScenario(starter,spawnBatch(parse(starter),"Taskforce1",batch,
+    grouped?{name:fleet.name,shape:fleet.shape,spacing:2}:undefined).changes));
+  const grouped=place(true),independent=place(false),[formation]=formations(grouped);
+  assert.equal(formation.shape,"Loose");
+  assert.equal(formations(independent).length,0);
+  for(const id of formation.ids)assert.equal(get(find(grouped,id),"GeoPosition"),get(find(independent,id),"GeoPosition"));
+});
+
 test("place a group, move its stations and preview renumbering with cross-section references",()=>{
   const [fleet]=importGroups("[Group1]\nName=Escort\nFictional=True\nShape=LineAstern\nNumberOfVessels=3\n"+
     "[Group1Vessel1]\nType=leader\n[Group1Vessel2]\nType=second\n[Group1Vessel3]\nType=third\n");
