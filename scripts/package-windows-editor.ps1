@@ -12,6 +12,13 @@ $version = (Get-Content "$root/package.json" -Raw | ConvertFrom-Json).version
 $out = (New-Item -ItemType Directory -Path $OutputDirectory -Force).FullName
 $work = [IO.Directory]::CreateTempSubdirectory('sp-ini-')
 try {
+    $editor = Join-Path $work.FullName 'Editor'
+    $hash = & "$PSScriptRoot/build-portable-editor.ps1" -Vsix $Vsix -VSCodiumZip $VSCodiumZip -OutputDirectory $editor
+
+    # Workshop seeds a profile at launch. Standalone VSCodium discovers data/ beside its executable.
+    $profileDir = New-Item -ItemType Directory -Path "$editor/data/user-data/User" -Force
+    Move-Item -LiteralPath "$editor/settings.json" -Destination $profileDir.FullName
+
     if (!$Compiler) {
         # Standalone Inno Setup tools. Never install a compiler on the build host.
         $tools = Join-Path $work.FullName 'inno.zip'
@@ -22,20 +29,14 @@ try {
         [IO.Compression.ZipFile]::ExtractToDirectory($tools, $work.FullName)
         $Compiler = Join-Path $work.FullName 'tools/ISCC.exe'
     }
-    $editor = Join-Path $work.FullName 'Editor'
-    $hash = & "$PSScriptRoot/build-portable-editor.ps1" -Vsix $Vsix -VSCodiumZip $VSCodiumZip -OutputDirectory $editor
-
-    # Workshop seeds a profile at launch. Standalone VSCodium discovers data/ beside its executable.
-    $profileDir = New-Item -ItemType Directory -Path "$editor/data/user-data/User" -Force
-    Move-Item -LiteralPath "$editor/settings.json" -Destination $profileDir.FullName
+    & $Compiler /Q "/DVersion=$version" "/DEditor=$editor" "/O$($work.FullName)" (Join-Path $PSScriptRoot "standalone-editor.iss")
+    if ($LASTEXITCODE) { throw 'Failed to build the Windows installer' }
     $portable = Join-Path $work.FullName 'Sea-Power-INI-Portable-x64.zip'
     [IO.Compression.ZipFile]::CreateFromDirectory($editor, $portable, 'Fastest', $false)
-    & $Compiler /Qp "/DVersion=$version" "/DEditor=$editor" "/O$($work.FullName)" "$PSScriptRoot/standalone-editor.iss"
-    if ($LASTEXITCODE) { throw 'Failed to build the Windows installer' }
     Copy-Item -LiteralPath $portable, "$($work.FullName)/Sea-Power-INI-Setup-x64.exe" -Destination $out -Force
     Write-Host "Windows x64 downloads staged at $out. VSCodium.exe SHA-256 $hash"
 } finally {
     if ($work.Parent.FullName -eq [IO.DirectoryInfo]::new([IO.Path]::GetTempPath()).FullName.TrimEnd('\') -and $work.Name.StartsWith('sp-ini-')) {
-        $work.Delete($true)
+        try { $work.Delete($true) } catch { Write-Warning "Could not remove $($work.FullName): $_" }
     }
 }
