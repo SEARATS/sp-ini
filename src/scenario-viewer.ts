@@ -1077,12 +1077,26 @@ function inspect(keep=false) {
     if(check&&/^(Variable|CheckType|CompareTo)$/i.test(part.field))return;
     const parent=part?groupFor(part.prefix,part.name):action?actionPanel(k.name):
       expression?groupFor("expression","When"):details;
+    const field=part?.field??(action?k.name.slice(7):k.name);
+    const value=drafts.get(k.name)??k.value;
+    const isType=part&&/^type$/i.test(field);
+    const header=isType&&parent.classList.contains("trigger-definition")?parent.querySelector("summary"):undefined;
+    if(header) {
+      // Keep the picker focused while the fields below it are rebuilt.
+      let list=header.querySelector("select");
+      if(!list) {
+        list=picker(header,k.name,properties(data,s,k.name),value,update,locked);
+        header.querySelector(".condition-title").after(list.parentElement);
+      }
+      list.title=pretty(value);
+      if(check)renderVariableCheck(el("div",parent,"","property"));
+      return;
+    }
     const label=el("div",parent,"","property");
     if(unit&&/^(variantreference|squadronreference|loadoutvariant|homebase|recoverypoint)$/i.test(k.name)) {
       dependent.get(k.name)?.replaceWith(label);
       dependent.set(k.name,label);
     }
-    const field=part?.field??(action?k.name.slice(7):k.name);
     const row=expression?parent.querySelector("summary"):el("div",label,"","row");
     const caption=expression?row:el("span",row,action?actionTitle(k.name):pretty(field));
     caption.title=k.name;
@@ -1091,7 +1105,7 @@ function inspect(keep=false) {
       caption.className="explain";
       hover.bind(caption,()=>detailView({title:k.name,description:help,rows:[],note:s.name}));
     }
-    const update=(value:string)=>{
+    function update(value:string) {
       if(/^RecoveryPoint$/i.test(k.name)) {
         stage(k.name,value.startsWith("HomeBase:")?"":value);
         stage("HomeBase",value.startsWith("HomeBase:")?value.slice(9):"");
@@ -1103,7 +1117,7 @@ function inspect(keep=false) {
         const fields=/^type$/i.test(k.name)?/^(?:loadoutvariant|(?:variant|squadron)reference)$/i:/^(recoverypoint|homebase)$/i;
         for(const field of s.keys)if(fields.test(field.name)&&field.name!==k.name)renderField(field);
       }
-      if(part&&/^type$/i.test(field)) {
+      if(isType) {
         for(const key of Array.from(drafts.keys()))if(key.startsWith(part.prefix)&&get(s,key)===undefined&&key!==k.name)drafts.delete(key);
         if(value!==get(s,k.name))for(const [key,defaultValue] of Object.entries(conditionDefaults(value,map.center))) {
           if(get(s,part.prefix+key)===undefined)drafts.set(part.prefix+key,defaultValue);
@@ -1122,14 +1136,13 @@ function inspect(keep=false) {
       showPending();
       preview?.dispatchEvent(new Event("paint-icon"));
       title.textContent=drafts.size?"Properties · "+drafts.size+" pending":"Properties";
-    };
+    }
     if(part&&/^damagethresholdpercent$/i.test(field)) {
       label.classList.add("threshold");
       label.hidden=!/^IntegrityBelow$/i.test(drafts.get(part.prefix+"DamageConditionMode")||get(s,part.prefix+"DamageConditionMode")||"IntegrityBelow");
     }
     const context=dependent.has(k.name)&&drafts.size?
       {...s,keys:s.keys.map(entry=>({...entry,value:drafts.get(entry.name)??entry.value}))}:s;
-    const value=drafts.get(k.name)??k.value;
     const op=action&&variableAction.exec(k.name)?.[1].toLowerCase();
     if(expression||op) {
       label.classList.add("trigger-field");
@@ -1141,7 +1154,8 @@ function inspect(keep=false) {
         el("small",body,"Custom syntax. Edit in Text mode.","check-warning");
       }
     } else propertyControl(label,row,data,context,k.name,value,locked,update,commit);
-    if(check&&/^type$/i.test(field)) {
+    if(check&&isType)renderVariableCheck(label);
+    function renderVariableCheck(label:HTMLElement) {
       const prefix=part.prefix,wrap=el("div",label,"","variable-checks");
       const name=current(prefix+"Variable")??"",value=current(prefix+"CompareTo")??"";
       variableControls(el("div",wrap,"","condition-row"),{name,check,value},locked,next=>{
