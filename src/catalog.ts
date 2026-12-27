@@ -1,4 +1,4 @@
-import {telegraphKnots} from "./scenario-speeds";
+import {steering,telegraphKnots} from "./scenario-speeds";
 import {MissionLoadouts} from "./mission-loadouts";
 import {excluded,excludedDirectory,contentFile} from "./content-files";
 import type {CatalogCache} from "./catalog-cache";
@@ -222,7 +222,7 @@ class Catalog {
       const kinds = kind === "vtol" ? ["aircraft"] : kind ? [kind] : unitFolders[parent];
       const flightDeck=doc.sections.some(s=>/^flightdeck$/i.test(s.name)&&s.keys.some(k=>/^aircraftcapacity$/i.test(k.name)&&Number(k.value)>0));
       getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds,flightDeck,
-        speeds:telegraphKnots(doc,kinds[0]),
+        speeds:telegraphKnots(doc,kinds[0]),steering:steering(doc),
         length:Number(general?.keys.find(k=>/^length$/i.test(k.name))?.value)||undefined,
         beam:Number(general?.keys.find(k=>/^beam$/i.test(k.name))?.value)||undefined });
     }

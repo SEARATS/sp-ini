@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {measure} from "../src/scenario-placement";
 import {simulation} from "../src/scenario-playback";
-import {telegraphKnots} from "../src/scenario-speeds";
+import {steering,telegraphKnots} from "../src/scenario-speeds";
 import {starter} from "../src/scenario";
 
 const speeds=telegraphKnots(parse("[Physics]\nTelegraphVelocities=-5,0,3,6,12,23,28"),"vessel");
@@ -38,7 +38,9 @@ test("only unconditional timers activate and reroute a formation member from its
   assert.ok(measure(wing.at(599).point,wing.at(600).point).range<.01);
   assert.equal(wing.at(710).knots,23);
   assert.equal(cues.at(-1).gated,true);
-  assert.equal(wing.at(70).knots,12);
+  assert.equal(wing.at(60).knots,0);
+  assert.ok(wing.at(70).knots>0&&wing.at(70).knots<12);
+  assert.equal(wing.at(70).leader,"Taskforce1Vessel1");
   assert.equal(doc.lines.join("\n"),before);
 });
 
@@ -47,4 +49,30 @@ test("nominal speed tables use the physics section and accept both Mach and knot
   const jet=telegraphKnots(parse("[Performance]\nSpeedAndRange_Cruise=0.7,2000\nSpeedAndRange_Loiter=172,3000"),"aircraft");
   assert.equal(jet[3],172);
   assert.ok(jet[4]>460&&jet[4]<470);
+});
+
+test("line astern turns in sequence, respects the slowest ship and rewinds through the bend",()=>{
+  const physics=parse("[Physics]\nMaxForwardVelocity=11\nRudderTurnRate=0.5\nRudderForce=0.15\nMaxAccelerationFactor=0.23");
+  const tanker={name:"tanker",kinds:["vessel"],speeds:telegraphKnots(physics,"vessel"),steering:steering(physics)};
+  const units=new Map([...catalog,["tanker",tanker] as const]);
+  const text=starter.replace("[Mission]","[Mission]\nTaskforce1_Formation1=Taskforce1Vessel1,Taskforce1Vessel2|Convoy|LineAstern|1.5")+
+    vessel+"Waypoints=geo,0,179.92,0|geo,1,179.92,0\n"+
+    "[Taskforce1Vessel2]\nType=tanker\nGeoPosition=0,179.875,0\nHeading=90\nTelegraph=4\n";
+  const tracks=simulation(parse(text),units).tracks;
+  const lead=tracks.get("Taskforce1Vessel1"),tail=tracks.get("Taskforce1Vessel2");
+  const bend=lead.at(0).eta;
+  assert.equal(lead.at(0).knots,10);
+  assert.ok(lead.at(bend+120).course<20);
+  assert.ok(Math.abs(tail.at(bend+120).course-90)<1);
+  const before=tail.at(bend+550);
+  assert.ok(before.course>45&&before.course<90);
+  let last=tail.at(0);
+  for(let t=1;t<=1500;t++){
+    const next=tail.at(t);
+    assert.ok(measure(last.point,next.point).range*3600<=11.01);
+    assert.ok(Math.abs((next.course-last.course+540)%360-180)<1);
+    last=next;
+  }
+  assert.ok(last.course<10||last.course>350);
+  assert.deepEqual(tail.at(bend+550),before);
 });

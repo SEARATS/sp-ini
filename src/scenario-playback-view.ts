@@ -65,7 +65,7 @@ export function playbackTool(t:Tool,start?:number){
   const overlay=pick(t.body,"Range overlay",["Off"]);
   const notes=el("details",t.body);
   el("summary",notes,"Preview assumptions");
-  el("p",notes,"Straight legs at nominal speeds. Close formation markers follow the leader. Units hold at the final waypoint unless looping. Units without a route keep their initial course and speed.");
+  el("p",notes,"Independent routes use straight legs at nominal speeds. Formations estimate turns, acceleration and station keeping. The slowest active ship limits the group’s speed. Units hold at the final waypoint unless looping. Units without a route keep their initial course and speed.");
   el("p",notes,"Only direct, unconditional timed movement orders are applied. Launches and conditional events are timeline markers. Combat, AI, randomized spawns, terrain and pathfinding are not simulated.");
   const events=el("div",t.body,"","tool-stack playback-events");
   el("strong",events,"Mission timeline · "+cues.length);
