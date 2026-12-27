@@ -79,9 +79,7 @@ export function spawnBatch(doc:Scenario,side:string,units:Spawn[],formation?:{na
     const group=createItem(doc,"Formation",side,formation.name,units[0].point,ids);
     const last=group.changes.at(-1);
     if(get(mission,last.key)!==undefined)throw Error("Formation already exists.");
-    // Custom is an editor layout. Loose keeps the authored GeoPositions.
-    const shape=formation.shape==="Custom"?"Loose":formation.shape||"Loose";
-    last.value=[ids.join(","),"Local",formation.name,shape,format(formation.spacing)].join("|");
+    last.value=[ids.join(","),"Local",formation.name,formation.shape||"Loose",format(formation.spacing)].join("|");
     changes.push(...group.changes);
   }
   return {ids,changes:[...counts.values(),...changes]};
@@ -111,24 +109,18 @@ function stationOffset(shape:string,i:number,count:number,spacing:number) {
   const bearing=shape==="Circle"?(i-1)*360/Math.max(1,count-1):shape==="LineAbreast"?90:180;
   return {range,bearing};
 }
-// Work on the preset copy. Keep hand-edited offsets when ships are toggled
-// or the user temporarily switches to another pattern.
-export function customStations(units:Member[],skipped:Set<Member>,shape:string,spacing:number) {
-  for(const [i,m] of units.entries())if(m.range===undefined||m.bearing===undefined)
-    Object.assign(m,stationOffset(shape,i,units.length,spacing));
-  // Ships omitted before the first edit need their own spot if re-enabled.
-  let tail=Math.max(0,...units.map(m=>m.range));
-  for(const m of skipped)if(m.range===undefined||m.bearing===undefined){
-    tail+=spacing;m.range=tail;m.bearing=180;
-  }
-  // Translate all offsets to the new leader, including unchecked members.
-  const leader=units[0];
-  if(!leader?.range)return;
+// Loose preserves saved stations. Rebase on the first included ship without editing the preset.
+export function stationLayout(units:Member[],shape:string,spacing:number) {
+  const layout=units.map((m,i)=>shape==="Loose"&&m.range!==undefined&&m.bearing!==undefined
+    ?{...m}:{...m,...stationOffset(shape,i,units.length,spacing)});
+  const leader=layout[0];
+  if(!leader?.range)return layout;
   const x=leader.range*Math.sin(leader.bearing*rad),y=leader.range*Math.cos(leader.bearing*rad);
-  for(const m of [...units,...skipped]) {
+  for(const m of layout) {
     const dx=m.range*Math.sin(m.bearing*rad)-x,dy=m.range*Math.cos(m.bearing*rad)-y;
     m.range=Math.hypot(dx,dy);m.bearing=heading(Math.atan2(dx,dy)/rad);
   }
+  return layout;
 }
 export function deploy(group:Fleet,center:Point,course:number,spacing:number,catalog:Map<string,UnitInfo>):Spawn[] {
   return group.units.map((member,i)=>{

@@ -1,6 +1,6 @@
 import {action,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
-import {transferMembers,formationType,rad,historical,singleShip,customStations,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
+import {transferMembers,formationType,rad,historical,singleShip,stationLayout,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
 export function groupTool(t:Tool) {
   const filter=row(t.body);
@@ -42,50 +42,27 @@ export function groupTool(t:Tool) {
     grouped.onchange=()=>{name.disabled=!grouped.checked;};
     const params=row(details);
     const side=pick(params,"Side",sides(t.doc),get(find(t.doc,"Mission"),"PlayerTaskforce"));
-    let pattern=g.shape||"Loose";
     const saved=g.units.some(m=>m.range!==undefined&&m.bearing!==undefined);
-    const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Loose","Custom"],saved?"Custom":pattern);
+    const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Loose"],saved||!g.shape||g.shape==="Custom"?"Loose":g.shape);
     const values=row(details);
     const {field:course}=angleInput(values,"Heading °",0,.1);
     const spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
-    const inset=el("div",details,"","tool-stack");
     const active:Fleet={name:g.name,units:[]};
-    const labels=new Map(g.units.map((m,i)=>[m,i+1]));
-    const label=(i:number)=>String(labels.get(active.units[i]));
-    let plot:ReturnType<typeof stationPlot>;
+    let included:Member[]=[];
+    const label=(i:number)=>String(g.units.indexOf(included[i])+1);
+    const plot=stationPlot(details,active,()=>+course.value,undefined,label);
     if(g.location)el("small",details,g.area||"Approximate original position");
     if(g.unverified&&!g.fictional)el("small",details,"Historical details unverified.","tool-warning");
     if(g.missing?.length)el("small",details,"Omitted in the original group · "+g.missing.join(", "),"tool-warning");
     const hint=el("small",details),members=el("div",details,"","tool-stack");
     let batch:Spawn[]=[];
     const skip=new Set<Member>();
-    function move(i:number,range:number,bearing:number,snap:boolean) {
-      setStation(active.units[i],range,bearing,+course.value,0,snap?plot.step():0);
-      preview();
-    }
-    function configurePlot() {
-      const custom=shape.value==="Custom";
-      active.units=g.units.filter(m=>!skip.has(m));
-      inset.hidden=!custom;
-      if(custom&&(!spacing.value||!spacing.validity.valid))spacing.value="1.5";
-      spacing.parentElement.hidden=custom;
-      t.drag=undefined;
-      if(!custom){pattern=shape.value;return;}
-      customStations(active.units,skip,pattern,+spacing.value);
-      if(!plot)plot=stationPlot(inset,active,()=>+course.value,move,label);
-      else plot.fit();
-      t.drag=(p,i,snap)=>{
-        if(!i){t.point=p;preview();}
-        else {const q=measure(t.point,p);move(i,q.range,q.bearing,snap);}
-      };
-    }
     function preview(){
       t.guard(()=>{
         batch=[];t.dots=[];t.lines=[];t.draw();
-        const custom=shape.value==="Custom";
-        if(custom)plot.draw();
-        const units=custom?active.units:active.units.map(m=>({...m,range:undefined,bearing:undefined}));
         hint.textContent="";
+        const units=active.units;
+        plot.draw();
         if(!units.length||units.some(m=>!m.reference||!t.catalog.has(m.type.toLowerCase())))throw Error("Choose a replacement or skip unresolved entries.");
         batch=deploy({...g,shape:shape.value,units},t.point,number(course),number(spacing),t.catalog);
         t.dots=batch.map((u,i)=>({p:u.point,label:label(i)}));
@@ -95,25 +72,41 @@ export function groupTool(t:Tool) {
       });
     }
     t.pick=p=>{t.point=p;preview();};
-    course.oninput=spacing.oninput=preview;
-    shape.onchange=()=>{configurePlot();preview();};
+    function layout(){
+      const preserve=saved&&shape.value==="Loose";
+      spacing.parentElement.hidden=preserve;
+      if(preserve&&(!spacing.value||!spacing.validity.valid))spacing.value="1.5";
+      included=g.units.filter(m=>!skip.has(m));
+      active.units=stationLayout(included,shape.value,spacing.validity.valid?+spacing.value:1.5);
+      plot.fit();preview();
+    }
+    course.oninput=preview;
+    shape.onchange=spacing.oninput=layout;
     function rows(){
       members.replaceChildren();
       g.units.forEach((m,i)=>{
         const box=el("div",members,"","tool-item fleet-member");
         const u=t.catalog.get(m.type?.toLowerCase());
-        const top=row(box);
+        const edit=el("details",box),top=el("summary",edit,"","tool-row");
+        el("span",top,"","codicon codicon-chevron-right");
+        const enabled=el("input",top);enabled.type="checkbox";enabled.checked=!skip.has(m);
+        const title=el("span",top);
+        function updateTitle(label:string){
+          title.textContent=(i+1)+"  "+label;
+          title.title=u?.title||"Missing unit · replace";
+          enabled.ariaLabel="Include "+title.textContent;
+        }
         const match=resolveLabel(u,m.reference||m.hull);
-        const enabled=toggle(top,String(i+1)+"  "+(u?.variants?.[match?.toLowerCase()]||m.hull||u?.title||m.type),!skip.has(m));
-        enabled.onchange=()=>{if(enabled.checked)skip.delete(m);else skip.add(m);configurePlot();preview();};
-        const edit=el("details",box);el("summary",edit,u?.title||"Missing unit · replace");
+        updateTitle(u?.variants?.[match?.toLowerCase()]||m.hull||u?.title||m.type);
+        enabled.onchange=()=>{if(enabled.checked)skip.delete(m);else skip.add(m);layout();};
+        if(!u)el("small",edit,"Missing unit · replace","tool-warning");
         const type=input(edit,"Unit ID",m.type);
         type.onchange=()=>{m.type=type.value.trim();m.reference=undefined;rows();};
         if(u){
           m.reference=resolveLabel(u,m.reference||m.hull)||(!m.hull&&!m.reference?"Default":undefined);
           const opts=Object.entries(u.variants??{}).map(([id,v])=>[id.replace(/^./,c=>c.toUpperCase()),v] as [string,string]);
           const variant=pick(edit,"Variant",[[ "","Select variant…" ],"Default",...opts],m.reference??"");
-          variant.onchange=()=>{m.reference=variant.value;enabled.nextSibling.textContent=String(i+1)+"  "+(u.variants?.[variant.value.toLowerCase()]||u.title||m.type);preview();};
+          variant.onchange=()=>{m.reference=variant.value;updateTitle(u.variants?.[variant.value.toLowerCase()]||u.title||m.type);layout();};
           if(u.source){
             const source=action(top,"",()=>t.request({type:"unitSource",name:u.name,source:u.source}),"","go-to-file");
             source.ariaLabel="Open "+(u.title||m.type)+" INI";source.title=u.source;
@@ -130,7 +123,7 @@ export function groupTool(t:Tool) {
           el("small",box,m.airWing.map(a=>a.count+" × "+(a.squadron||a.type)).join(" · "));
         }else if(m.airWing==="default")el("small",box,"Inherit ship’s air wing");
       });
-      preview();
+      layout();
     }
     const controls=row(details);controls.classList.add("tool-apply");
     applyButton(t,"Place group",()=>{
@@ -141,7 +134,7 @@ export function groupTool(t:Tool) {
     },controls);
     action(controls,"Fit",()=>{t.map.fit(batch.map(u=>u.point));t.draw();},"","screen-full");
     if(g.location)action(controls,"Original area",()=>{t.point=g.location;preview();t.map.fit(batch.map(u=>u.point));t.draw();});
-    configurePlot();rows();
+    rows();
   }
   search.oninput=nation.onchange=singles.onchange=fictional.onchange=refresh;list.onchange=select;
   t.library=groups=>{t.groups=groups;refresh();};
@@ -177,12 +170,12 @@ function membership(t:Tool,fleets:ReturnType<typeof formations>){
 }
 
 // A leader-centred, rotatable inset like the station plot in null's editor.
-// The main chart keeps its north-up projection and both views edit the same offsets.
-function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:number,r:number,b:number,snap:boolean)=>void,label=(i:number)=>String(i+1)){
+// Place group previews the layout. Only Stations supplies a move handler.
+function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move?:(i:number,r:number,b:number,snap:boolean)=>void,label=(i:number)=>String(i+1)){
   const bar=row(parent),up=pick(bar,"Orientation",["Heading up","North up"]);
   const fit=()=>{radius=extent();draw();};
   action(bar,"Fit",fit,"","screen-full").title="Fit all members";
-  const plot=el("canvas",parent,"","station-plot");
+  const plot=el("canvas",parent,"",move?"station-plot editable":"station-plot");
   plot.width=plot.height=600;
   const ctx=plot.getContext("2d"),legend=el("small",parent);
   const extent=()=>Math.max(.25,...fleet.units.map(u=>u.range*1.18));
@@ -214,11 +207,11 @@ function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:nu
       ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.fill();
       ctx.fillStyle="#0a1e2b";ctx.fillText(label(i),x,y+4);
     });
-    legend.textContent="Rings every "+Number(step.toFixed(4))+" NM · Scroll to zoom · Shift snaps to rings and 5°";
+    legend.textContent="Rings every "+Number(step.toFixed(4))+" NM · Scroll to zoom"+(move?" · Shift snaps to rings and 5°":" · Edit in Stations after placement");
   }
   const xy=(e:PointerEvent)=>({x:e.offsetX*300/plot.clientWidth,y:e.offsetY*300/plot.clientHeight});
   plot.onpointerdown=e=>{
-    if(e.button!==0)return;
+    if(!move||e.button!==0)return;
     const p=xy(e);
     drag=markers().findLastIndex(({x,y},i)=>i>0&&Math.hypot(x-p.x,y-p.y)<13);
     if(drag>0)plot.setPointerCapture(e.pointerId);
