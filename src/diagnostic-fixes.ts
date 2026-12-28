@@ -35,7 +35,7 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
       edit:versioned ? {documentChanges:[{textDocument:id,edits}]} : {changes:{[id.uri]:edits}}});
   }
   const group=family(document.uri,doc);
-  if(group==="mission"&&["scenario-count","scenario-operations","count-too-small","count-too-large"].includes(String(issue.code))){
+  if(group==="mission"&&["scenario-count","scenario-operations","scenario-bounds","count-too-small","count-too-large"].includes(String(issue.code))){
     const eol=document.getText().match(/\r\n|\r|\n/)?.[0]??"\n";
     for(const {title,edits} of scenarioRepairs(doc,issue,eol,wings))offer(title,edits,issue.code!=="scenario-operations"&&actions.length===0);
     if(actions.length||!key)return actions;

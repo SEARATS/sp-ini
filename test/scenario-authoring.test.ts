@@ -3,13 +3,48 @@ import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,find,get,route,starter} from "../src/scenario";
 import {stationLayout,deploy,destination,formations,importGroups,moveUnits,spawnBatch,type Fleet} from "../src/scenario-placement";
-import {generateTraffic,playable,graphic} from "../src/scenario-drawing";
+import {generateTraffic,playable,graphic,preservePositions,suggestedArea} from "../src/scenario-drawing";
+import {missionPresets,uniquePresets} from "../src/scenario-presets";
+import {editWithCourse} from "../src/scenario-operations";
 import {scenarioBounds} from "../src/scenario-bounds";
 import {deletionPlan} from "../src/scenario-remove";
 import {activation,edges,linkEdit,timeline} from "../src/scenario-logic";
 import {readyTasks,readyChanges} from "../src/scenario-equipment";
 
 const center={lat:12,lon:179.9};
+test("recenter legacy missions without moving stations, trigger positions, routes or spawn areas",()=>{
+  const text=starter+"\n[Taskforce1Vessel1]\nRelativePositionInNM=0,0,0\nHeading=15\nRandomSpawnCenter=2,0,3\n"+
+    "Waypoints=6,current,0/SetTelegraph,2|geo,0,1,0|Loop\n[Taskforce1Vessel2]\nPositionRelativeTo=Taskforce1Vessel1\nRelativePositionInNM=1,0,0\n"+
+    "[Trigger1]\nCondition_Exit_PositionNM=0,0,0\n";
+  const doc=parse(text),area=suggestedArea(doc);
+  assert.ok(!scenarioBounds(doc));
+  assert.deepEqual(preservePositions(doc,area.center),[]);
+  const next={lat:-53,lon:-36.6};
+  const updated=parse(editWithCourse(text,[...playable(next,area.edge,0,1),...preservePositions(doc,next)]));
+  assert.ok(scenarioBounds(updated));
+  const ship=find(updated,"Taskforce1Vessel1");
+  assert.equal(get(ship,"GeoPosition"),"-54,-36.6,0");
+  assert.equal(get(ship,"Heading"),"15");
+  assert.match(get(ship,"Waypoints"),/^geo,-54,-36\.5\d*,current\/SetTelegraph,2\|geo,0,1,0\|Loop$/);
+  assert.ok(Math.abs(+get(ship,"RandomSpawnCenter").split(",")[2]+57)<.01);
+  assert.equal(get(find(updated,"Trigger1"),"Condition_Exit_PositionNM"),"geo,-54,-36.6,0");
+  assert.equal(get(find(updated,"Taskforce1Vessel2"),"RelativePositionInNM"),"1,0,0");
+});
+
+test("mission library deduplicates authored flights and keeps inferred sites on their own side",()=>{
+  const text=starter.replace("NumberOfTriggers=0","Taskforce1_Formation1=Taskforce1Aircraft1,Taskforce1Aircraft2|Flight|Vic|0.1|OverrideSpawnPositions")+
+    ["Taskforce1Aircraft1","Taskforce1Aircraft2","Taskforce1LandUnit1","Taskforce1LandUnit2","Taskforce2LandUnit1"].map((id,i)=>
+      "\n["+id+"]\nType="+["plane","plane","wp_sam_site_sa-3","radar","truck"][i]+"\nGeoPosition=-54,-36.6,0\nHeading="+i*10+"\n").join("");
+  const doc=parse(text),presets=uniquePresets(["missions/a.ini","campaigns/b.ini"].flatMap(path=>missionPresets(doc,path)));
+  assert.equal(presets.length,2);
+  const site=presets.find(p=>p.inferred),flight=presets.find(p=>!p.inferred);
+  assert.equal(flight.sources.length,2);
+  assert.equal(flight.shape,"Vic");
+  assert.equal(flight.spacing,.1);
+  assert.deepEqual(site.units.map(u=>u.type),["wp_sam_site_sa-3","radar"]);
+  assert.deepEqual(deploy(site,center,90,1,new Map()).map(u=>u.fields.Heading),["90","100"]);
+});
+
 test("preview saved stations with a different leader and place the same ships grouped or independently",()=>{
   const fleet:Fleet={name:"Escort",shape:"Loose",units:stationLayout(["leader","port","starboard"].map(type=>({type})),"LineAbreast",2)};
   const [,port,starboard]=fleet.units;

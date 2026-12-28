@@ -45,6 +45,7 @@ export class Chart extends ChartProjection {
   readonly background=new GeographyLayer();
   moving=false;
   bounds?:Point[];
+  suggestedBounds=false;
   drawn:Mark[]=[];
   readonly icons=new TacticalIcons();
   private labels:{mark:Mark;left:number;right:number;top:number;bottom:number}[]=[];
@@ -65,7 +66,7 @@ export class Chart extends ChartProjection {
     }
     if(this.bounds) {
       c.save();c.beginPath();this.trace(c,this.bounds);
-      c.setLineDash([8,5]);c.strokeStyle="#ffc362";c.lineWidth=1.7;c.stroke();c.restore();
+      c.setLineDash(this.suggestedBounds?[3,6]:[8,5]);c.strokeStyle=this.suggestedBounds?"#ffc36299":"#ffc362";c.lineWidth=1.7;c.stroke();c.restore();
     }
     const locate=(p:Point)=>{
       const {x,y}=this.project(p),[a,b,d,e]=this.tangent(p);

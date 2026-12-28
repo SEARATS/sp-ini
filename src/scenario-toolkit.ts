@@ -10,6 +10,8 @@ export type Edit=Change[]|{trigger:import("./scenario-triggers").TriggerEdit}|{t
 export interface Tool {
   dispose?:()=>void;
   messageKey?:string;
+  newItem?:{kind:string;side?:string};
+  presets?:Fleet[];
   canLeave?:()=>boolean;
   playback?:import("./scenario-playback-view").Playback;
   playFrom?:(time:number,id:string)=>void;
@@ -29,8 +31,9 @@ export interface Tool {
   commit:(edit:Edit,focus?:string)=>void;select:(id:string,pan?:boolean)=>void;
   status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
   pick?:(p:Point,heading?:number)=>void;finish?:()=>void;back?:()=>void;
+  aim?:(p?:Point,heading?:number)=>void;
   lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number}[];
-  roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;equipment?:(data:Equipment)=>void;
+  roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;
   drag?:(p:Point,index:number,snap?:boolean)=>void;
 }
 export const el=<K extends keyof HTMLElementTagNameMap>(tag:K,parent:HTMLElement,text="",cls="")=>{
