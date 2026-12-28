@@ -12,8 +12,13 @@ const tools=new Map([
 export function registerManual(context:vscode.ExtensionContext) {
   const dist=vscode.Uri.joinPath(context.extensionUri,"dist");
   let panel:vscode.WebviewPanel;
-  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.openManual",async()=>{
-    if(panel){panel.reveal();return;}
+  context.subscriptions.push(vscode.commands.registerCommand("seapower-ini.openManual",async(target?:unknown)=>{
+    const topic=typeof target==="string"&&/^manual\/[\w-]+\.md(#[\w-]+)?$/.test(target)?target:"";
+    if(panel){
+      panel.reveal(panel.viewColumn);
+      if(topic)await panel.webview.postMessage({topic});
+      return;
+    }
     const view=panel=vscode.window.createWebviewPanel("seapower-ini.manual","Sea Power INI Manual",
       vscode.window.tabGroups.activeTabGroup.activeTab?vscode.ViewColumn.Beside:vscode.ViewColumn.Active,
       {enableScripts:true,enableFindWidget:true,retainContextWhenHidden:true,localResourceRoots:[dist]});
@@ -37,7 +42,7 @@ export function registerManual(context:vscode.ExtensionContext) {
         <meta charset="utf-8">
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src https://raw.githubusercontent.com/SEARATS/sp-media/; style-src ${web.cspSource}; font-src ${web.cspSource}; script-src 'nonce-${nonce}'">
         <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("manual-viewer.css")}">
-        </head><body data-local="${local}" data-topic="${encodeURIComponent(context.workspaceState.get("manual.topic",""))}">
+        </head><body data-local="${local}" data-topic="${encodeURIComponent(topic||context.workspaceState.get("manual.topic",""))}">
         <header>
           <button id="back" title="Back" aria-label="Back" class="codicon codicon-arrow-left"></button>
           <button id="forward" title="Forward" aria-label="Forward" class="codicon codicon-arrow-right"></button>

@@ -36,11 +36,39 @@ Under **Settings → Campaign**, check Task Force Mode, fleet builder access, mu
 | Generated | The selected force deploys using anchors and placeholders. Check deployment zones, designated anchors, ignored units and default disposition. |
 | Replaced | The force fills numbered replacement slots. Unfilled slots are omitted. The replacement index can differ from the vessel section number. |
 
-Turning off Task Force Mode leaves the settings in place. A named template can then appear as the authored ship. With the mode on, confirm that the mission actually uses the force. Deployment options can cause generation. Fleet builder access also depends on points and reinforcement settings.
+Turning off Task Force Mode leaves the settings in place. A named template can then appear as the authored ship. With the mode on, confirm that the mission actually uses the force. Deployment options can cause generation.
+
+**How do players get ships?** Choose **Points** to let players buy from a roster or **Waves** to send groups at campaign milestones. Either economy can receive scripted reinforcements. Open **Units → Reinforcements** to [compare both economies in Pacific Strike](reinforcements.md#compare-pacific-strike-entry-14). The mission mode above controls how the fleet gets onto the map.
 
 Open a mission's gear to inspect fleet, air wing and submarine inclusion, whether the entire force is required, and ship, air, submarine and land threat profiles. Check each enabled profile's value. Edit deployment zones and air-tasking flights as rows. Check flight ID, label, role, count and loadout. **Text mode** exposes the numbered fields. A list such as allowed roster units can also constrain what a player can deploy. Review completion rewards before testing the next mission.
 
 **Settings → Commander** covers progression, ranks and ribbons. If `CommanderSettingsFile` is unset, settings can live in `campaign.ini`. Use the offered create or link action for `commander_settings.ini` when you want a separate file. Check the active filename and enable Commander under Campaign.
+
+## Mission preparation and completion
+
+Open a mission's gear in **Graph**. Use the settings groups below to separate what the player can do before departure from what they receive after finishing. An empty switch leaves the game default in effect. An explicit **False** can change that behavior.
+
+| When | Editor group | What to configure |
+| --- | --- | --- |
+| Before the mission | **Support and air operations** | Check `TaskForceModeRearm`, `TaskForceModeRepair`, preparation slots, airbase assignment and variable checks. The rearm hint shows what happens if you leave the switch unset. |
+| After the mission | **Completion services** | Choose automatic rearming, repair or air group restoration. Check the AND and OR lists for each service. |
+| When paying rewards | **Completion and rewards** | Set flat points and cap changes, conditional awards, rewarded units, loadout unlocks, rank increases and ribbons. Review each eligible unit and variant. |
+| Before a later entry | **Units → Reinforcements** | [Assign a group to the receiving entry](reinforcements.md#create-a-group-and-assign-it) and select the completed milestone. |
+
+**Service checks.** A false completion switch blocks that service. When the AND list has checks, all must pass and the game ignores the OR list. Otherwise one OR check can grant the service. With neither list set, turn on the switch for an unconditional grant. `TaskForceModeCompletionRestoreHistoricalAirgroupByVariableAND` controls restoration of the historical complement separately. Check the surviving host and the campaign's air wing settings.
+
+**A common rearming surprise.** Setting `AutoRearmOnMissionComplete=False` still defines a completion rule. With no preparation switch or preparation checks, this also changes the default before departure to off. Set `TaskForceModeRearm=True` explicitly if the player should always rearm before this mission.
+
+**Example reward.** A rescue earns 200 points and increases the cap by 10. Having more than five units of fuel earns another 40 points. In the conditional reward rows, choose the variable and comparison, then enter the reward separately.
+
+```ini
+RewardPointsByVariable=Saved,IsTrue,200|Fuel,NumberGreaterThan,5,40
+RewardCapByVariable=Saved,IsTrue,10
+CampaignCompletionRepair=True
+CampaignCompletionRepairByVariableAND=Saved,IsTrue
+```
+
+The last number in each term is the award. In the fuel term, `5` is the threshold and `40` is the award. Matching positive whole amounts add up. The cap controls how much the player can hold. Check that it leaves room for the award. Use **Variables** to follow the conditions back to their writers, including after a rename.
 
 ## Build a roster
 
@@ -80,4 +108,4 @@ The analyzer explores modeled paths. A retry can carry state from a failed missi
 
 ---
 
-[Next · Events and translations](events.md)
+[Next · Reinforcements and fleet economy](reinforcements.md)

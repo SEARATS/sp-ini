@@ -15,6 +15,10 @@ An INI section starts with `[Name]`. Each property belongs to that section until
 
 [See the text editor, hovers and index controls](../gallery.md#ini-editing)
 
+## Keep comments separate from values
+
+In the beta format, a semicolon inside a value can separate data. For example, `CampaignForcePresets=escort;patrol` references two groups. A line that begins with a semicolon after indentation is still a comment. Use `#` for a trailing author note, especially after a list. Check the highlighted value before copying older lines that used semicolons for trailing notes.
+
 ## Fix a problem and verify the result
 
 Open **Problems** with **Ctrl+Shift+M** and select a finding. Read the message, inspect the actual section and use **Ctrl+.** to see applicable fixes. For a vessel whose `[General]` contains `ArmorType=Medium`, choose **Set ArmorType to Moderate**. Do not replace the word throughout the project. Allowed values depend on the field and section.

@@ -2,6 +2,8 @@ import "./manual-viewer.css";
 import "./direction-dial.css";
 import {directionDial} from "./scenario-direction";
 import {conditionRow,setVariableNames} from "./variable-condition-view";
+import {parse} from "./ini";
+import {deliveryState,formations,projectWave,waveConfig} from "./campaign-waves";
 
 declare function acquireVsCodeApi():{postMessage(message:unknown):void};
 const api=acquireVsCodeApi();
@@ -44,6 +46,31 @@ function actions(after:Element,items:string[][]) {
   after.after(row);
 }
 
+function reinforcementExample() {
+  // Read the manual's own example so the live totals and copyable INI stay in sync.
+  const intro=main.querySelector("#try-a-small-delivery")?.nextElementSibling;
+  const blocks=main.querySelectorAll("#try-a-small-delivery ~ pre code");
+  if(!intro||blocks.length<2)return;
+  const mission=waveConfig(parse(blocks[0].textContent)).missions[0];
+  const presets=formations(parse(blocks[1].textContent));
+  if(!mission||!presets.length)return;
+  const demo=document.createElement("aside");demo.className="rule wave-example";
+  demo.innerHTML='<strong>Try the delivery without changing your files</strong>'+
+    '<div><select aria-label="Economy"><option value="waves">Waves</option><option value="points">Points</option></select>'+
+    '<select aria-label="Difficulty"><option>Easy</option><option selected>Moderate</option><option>Difficult</option></select></div>'+
+    '<div><label><input type="checkbox" checked> #12 complete</label><label><input type="checkbox"> #14 opened</label></div>'+
+    '<output></output><code></code><small>Assumes #14 is unlocked and has never received this delivery.</small>';
+  const [economy,difficulty]=demo.querySelectorAll("select"),[milestone,opened]=demo.querySelectorAll("input");
+  function refresh(){
+    const points=economy.value==="points",ids=points?mission.points:mission.waves;
+    const {ships,aircraft}=projectWave(presets,ids,difficulty.value);
+    const state=deliveryState(mission,{milestone:milestone.checked,opened:opened.checked,complete:false,unlocked:true,granted:false});
+    demo.querySelector("output").textContent=state+" · "+ships+(ships===1?" ship":" ships")+" · "+aircraft+" aircraft";
+    demo.querySelector("code").textContent=(points?"CampaignForcePresetsPoints":"CampaignForcePresets")+"="+ids.join("|");
+  }
+  demo.onchange=refresh;refresh();intro.after(demo);
+}
+
 function examples(file:string){
   const title=main.querySelector("h1");
   if(file===home){
@@ -63,6 +90,7 @@ function examples(file:string){
   }
   if(file==="manual/units.md")actions(main.querySelector("#fit-an-assembly"),[["openMeshBrowser","library","Open Kitbash Mesh Browser"]]);
   if(file==="manual/reference.md")actions(title,[["settings","settings-gear","Sea Power INI settings"]]);
+  if(file==="manual/reinforcements.md")reinforcementExample();
   if(file==="manual/campaigns.md"||file==="manual/logic.md"){
     const campaign=file==="manual/campaigns.md",key=campaign?"UnlockByVariableAND":"SpawnByVariableAND";
     const demo=document.createElement("aside");
@@ -177,5 +205,8 @@ main.onclick=e=>{
   if(pages.has(file))visit(file+url.hash);
   else if(file==="README.md")visit(url.hash?"manual/campaigns.md":home);
 };
+window.addEventListener("message",({data})=>{
+  if(typeof data?.topic==="string"&&pages.has(data.topic.split("#")[0]))visit(data.topic);
+});
 const saved=decodeURIComponent(document.body.dataset.topic);
 visit(pages.has(saved.split("#")[0])?saved:home);

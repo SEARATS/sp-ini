@@ -33,6 +33,15 @@ For a large airbase, establish one path from a landing point to parking and one 
 
 **Zones → Draw zone** starts a polygon. Click at least three corners in perimeter order, undo a corner if necessary, finish the zone and set its purpose. Review deck, runway, parking and no-parking areas for overlaps. Select the polygon to move or reorder corners. Check the height as well as the outline.
 
+## Helicopter in-flight refuelling
+
+Use **HIFR** to position a refuelling hose and the hovering helicopter. An existing HIFR installation can be edited even on a ship without a flight deck.
+
+1. Open the ship's **Visual Preview**. Choose **Edit flight deck → HIFR** or **Edit refuelling** on a refuelling-only unit. Choose **Enable HIFR** if the section is absent.
+2. In **Handle**, select **Connection**, **Pickup** and **Station** in turn. Drag each point in the plan and set its height in the inspector. All three positions use the ship's local XYZ coordinates. Check the hose path and hover position in 3D.
+3. Enter the supported helicopter IDs in `Helicopters`, separated by commas. Set `Rate` from 0.1 to 10 and `MaxSeaState` from 0 to 6. Apply and save.
+4. Open the helicopter and choose **Edit refuelling**. Set its own **Connection** in helicopter coordinates. Check `[HIFR] Enabled=True` on both units. The lower sea state limit applies. Test the pair at that limit and one state above it if possible.
+
 ## Work on a large network
 
 Use **Fit all** for context, **F** for the current selection, the mouse wheel to zoom and empty space to pan. Select a station and follow its connected taxiways to limit the list. Use **Ctrl+Z** and **Ctrl+Y** in the plan to undo and redo. Finish or cancel the active drawing tool before applying. If you close with unapplied changes, choose **Keep editing** to return or **Discard** to leave. Applying updates the current document. Save the INI separately.

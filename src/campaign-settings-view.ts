@@ -20,7 +20,7 @@ export function settingsView(edit:(action:SettingsAction|ConfigAction)=>void,gui
   heading.append(element("h2","Campaign settings"),help);
   panel.append(heading,fields);root.append(panel);root.hidden=true;
   let pending="";
-  function change(action:SettingsAction) {
+  function change(action:SettingsAction|ConfigAction) {
     pending=(document.activeElement as HTMLElement)?.id;
     fields.disabled=true;
     edit(action);
@@ -61,13 +61,25 @@ export function settingsView(edit:(action:SettingsAction|ConfigAction)=>void,gui
       purchase,
       option("EnableStoresEditor","Stores editor","Let the player adjust stores.")
     );
+    const allowed=element("label","Available economies","settings-select"),economies=element("select");
+    economies.id="UnitAcquisitionRules";economies.title=economies.id;economies.disabled=locked;
+    const both=rules.length===2?rules.join("|"):"points|waves";
+    for(const [value,title] of [["points","Points only"],["waves","Waves only"],[both,"Points and Waves"]])
+      economies.add(new Option(title,value));
+    economies.value=rules.join("|");
+    economies.onchange=()=>{
+      // Change the allowed rules and keep the starting rule valid in one undoable edit.
+      const values={UnitAcquisitionRules:economies.value,DefaultUnitAcquisitionRule:economies.value===both?rule:economies.value};
+      change({kind:"configure",section:"TaskForceMode",values});
+    };
+    allowed.append(economies);options.append(allowed);
     const start=element("label","Starting rule","settings-select"),acquisition=element("select");
     acquisition.id="DefaultUnitAcquisitionRule";acquisition.title=acquisition.id;
-    for(const r of rules)acquisition.add(new Option(r==="points"?"Points":"Historical reinforcements",r));
+    for(const r of rules)acquisition.add(new Option(r==="points"?"Points":"Waves",r));
     acquisition.value=rule;acquisition.disabled=locked||rules.length===1;
     acquisition.onchange=()=>change({kind:"setting",key:"DefaultUnitAcquisitionRule",value:acquisition.value});
     start.append(acquisition);options.append(start);
-    fields.append(options,element("small","Difficulty presets can override air wing and loadout costs. UnitAcquisitionRules controls which starting rules are available."));
+    fields.append(options,element("small","Points lets players buy units. Waves delivers preset groups. Both can grant reinforcements. Difficulty presets can override air wing and loadout costs."));
     const controls=element("div","","settings-bulk"),open=element("button","Edit settings"),list=element("select"),oob=element("button","Open roster");
     list.ariaLabel="Settings group";
     const global=groups.filter(g=>!/^Mission\d+$/i.test(g.section));

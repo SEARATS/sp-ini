@@ -31,6 +31,20 @@ Use **+** beside a task force or **Add → Unit**. On a wide window the four Add
 3. Select a placed unit. Adjust **Heading** with the dial or number, then check latitude, longitude and height. Expand **Status** to inspect activation. Set the telegraph and add waypoints. Right-click a unit for **Add waypoint…**, lock, enable, duplicate, source and removal actions.
 4. Use **Text mode** to inspect the entire section, including raw lists and conditional expressions. Apply changes and save. For repositioning, unlock the position first.
 
+## Choose between units at spawn time
+
+Select a placed unit and open **Properties → Type**. Use **+ Add alternative** to create a choice. A simple comma list gives equal chances and shares the placement's variant and loadout. **Set weights** turns an existing simple list into editable rows. Choose each row's variants or squadrons, loadout and weight. Use `/` to separate specific variants. Use `Default` or `Random` by itself.
+
+Weights of 3 and 2 give 60% and 40%. Zero excludes a row and at least one weight must be positive. The preview shows the highest-weight alternative, with ties going to the first row. Sea Power makes the actual choice. For aircraft, **Flight count** can set `Count=1` through `Count=12` per row.
+
+Use **Remove** until one row remains and **Use fixed type** to return to a single identity. Check the shared variant and loadout before linking that unit across [campaign missions](campaigns.md#track-a-unit-across-missions).
+
+## Set scenario and weather properties
+
+Use **Add property** on the relevant section to expose an unset field. Set `ScenarioAuthor` and `ScenarioType` (Historical or Fictional) in **General**. In **Environment**, include `Fog` in `Weather` before choosing `FogAmount` from 0 to 4. On aircraft and helicopters, `OnboardFuelState` and `CargoFuelState` take whole percentages from 0 to 100. Check both when planning refuelling flights.
+
+For each side, set the day and night colors with `Side1MapColor` and `Side1MapColorNight`, replacing 1 with the side number. The preview prefers the night color and falls back to the day color. Set `MissionBriefingMapTheme` to Auto, Light or Dark in the relevant language section. Check marker contrast in both themes.
+
 ## Add sides, zones and operations
 
 The **Item** selector in **Add → Unit** also creates non-unit sections. Choose the item before trying to place it. Items with a location use **Place on map**. Others add a named section.
@@ -70,6 +84,8 @@ On a placed unit or formation, open **Equipment & ranges**. For a formation, pic
 Expand **Nominal ranges**, choose a scope and systems, then **Fit rings**. Wait for equipment resolution. An unresolved definition or missing fixed position can prevent a ring appearing. A nominal ring shows distance only. Terrain, target type, sensors, firing arcs and game behavior affect actual engagements.
 
 ## Draw mission graphics
+
+New scenarios use `FormatVersion=2.0.0`. In this format, the chart writes drawings and zones together into `[MapContent] Data`. Edit them on the chart and check the result after reopening the mission. The encoded data can change in a single long line. Keep `[MapSave]` separate. Older missions can retain their existing section-based drawings. If the editor reports unreadable map data, recover the original value from a backup before editing.
 
 Use **Drawing** for a line, circle, label, threat arrow or polygon. Choose the side, label and color, then place the requested points on the chart. Check the result with the intended side selected. Use the ruler tools for temporary measurements.
 
