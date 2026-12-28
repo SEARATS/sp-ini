@@ -8,6 +8,8 @@ export const trafficKinds=["Trade route",aisTraffic,"Air corridor","Fishing area
 export const spawnShapes=["Circle","Custom shape","Square","Oval","Mission bounds"] as const;
 export const spawnMovements=["Wander","Random turns","Hold course","Search pattern","Spiral"] as const;
 export const defaultSearchLegs=12,maxSearchLegs=128;
+export const fishingPatterns=["Loop","Trawl passes","Expanding square","Spiral","Stationary"] as const;
+export type FishingWeights=Partial<Record<typeof fishingPatterns[number],number>>;
 export const searchMovement=(mode:string)=>mode==="Search pattern"||mode==="Spiral";
 export type SpawnShape=typeof spawnShapes[number];
 export const centeredShape=(shape:string)=>shape==="Circle"||shape==="Square"||shape==="Oval";
@@ -18,7 +20,7 @@ export function trafficShape(kind:string){
 export type SpawnOptions={shape?:SpawnShape;placement?:"Random"|"Grid";heightNm?:number;course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
   searchLegs?:number;searchSpacingNm?:number;
   repeats:boolean;randomVariant:boolean;fuel:boolean;movement:typeof spawnMovements[number]};
-export type Traffic={spawn?:SpawnOptions;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
+export type Traffic={spawn?:SpawnOptions;fishingWeights?:FishingWeights;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
   direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean;maxAltitude?:number;loop?:boolean};
 
 function lane(points:Point[],offset:number){
@@ -44,6 +46,24 @@ export function spawnOutline(shape:SpawnShape,points:Point[],width:number,height
   return points.length>2?[...points,points[0]]:points;
 }
 const advance=(state:number)=>(Math.imul(state,1664525)+1013904223)>>>0;
+// Largest remainders give predictable whole-boat counts even in small groups.
+// Shuffle separately so changing the mix leaves hulls and spawn positions alone.
+export function fishingMix(weights:FishingWeights,count:number,seed:number){
+  const values=fishingPatterns.map(key=>weights[key]??0);
+  const total=values.reduce((a,b)=>a+b,0);
+  if(!Number.isInteger(count)||count<1||count>500)throw Error("Choose 1–500 fishing boats.");
+  if(!total||values.some(v=>!Number.isFinite(v)||v<0||v>10000))throw Error("Set at least one positive fishing weight (0–10000).");
+  const shares=values.map(v=>v*count/total),sizes=shares.map(Math.floor);
+  const remaining=count-sizes.reduce((a,b)=>a+b,0);
+  shares.map((v,i)=>({i,part:v-sizes[i]})).sort((a,b)=>b.part-a.part).slice(0,remaining).forEach(({i})=>sizes[i]++);
+  const mix=fishingPatterns.flatMap((name,i)=>Array.from({length:sizes[i]},()=>name));
+  for(let i=count-1;i>0;i--){
+    seed=advance(seed);
+    const j=Math.floor(seed/4294967296*(i+1));
+    [mix[i],mix[j]]=[mix[j],mix[i]];
+  }
+  return {mix,sizes};
+}
 const turnLimits=(spread:number)=>({legs:4,angle:45,min:Math.max(.5,spread/3),max:Math.max(1,spread)});
 // These paths are examples only. Sea Power rolls RandomTurns at mission load.
 // Keep the preview RNG separate so showing a track never moves another unit.
@@ -61,7 +81,7 @@ export function coursePreview(u:Spawn,mode:SpawnOptions["movement"],spread:numbe
   });
 }
 
-function searchPath(start:Point,bearing:number,spec:SpawnOptions,radius:number,grid?:{dx:number;dy:number}){
+function searchPath(start:Point,bearing:number,spec:Pick<SpawnOptions,"movement"|"searchLegs"|"searchSpacingNm">,radius:number,grid?:{dx:number;dy:number}){
   if(spec.movement==="Spiral")return Array.from({length:24},(_,i)=>destination(start,radius*(i+1)/24,bearing+i*30));
   // Fit the actual rotated legs to the cell, including partial last turns.
   // A circular constraint also protects curved and concave area boundaries.
@@ -129,6 +149,7 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
   const random=()=>(state=advance(state))/4294967296;
   const start=points[0];
   const circuit=kind==="Fishing area"||(!legacyLoops&&kind==="Biological area");
+  const patterns=kind==="Fishing area"&&o.wander!==false&&o.fishingWeights?fishingMix(o.fishingWeights,count,o.seed).mix:undefined;
   const search=searchMovement(spec?.movement),gridded=spec?.placement==="Grid";
   const squareSearch=spec?.movement==="Search pattern"&&spec.searchLegs!==undefined;
   if(squareSearch&&(!Number.isInteger(spec.searchLegs)||spec.searchLegs<1||spec.searchLegs>maxSearchLegs))
@@ -243,10 +264,20 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
         const bearing=random()*360;
         const n=legacyLoops?4:8;
         path=Array.from({length:n},(_,k)=>destination(point,clearance*(legacyLoops ? .5+.5*random() : .8+.2*random()),bearing+k*360/n));
+        // Keep the same random draws for all patterns, including moored boats.
+        switch(patterns?.[i]){
+          case "Trawl passes":
+            path=[[-.6,-.75],[-.6,.75],[-.2,.75],[-.2,-.75],[.2,-.75],[.2,.75],[.6,.75],[.6,-.75]]
+              .map(([x,y])=>destination(point,clearance*Math.hypot(x,y),bearing+Math.atan2(x,y)/rad));
+            break;
+          case "Expanding square":path=searchPath(point,bearing,{movement:"Search pattern",searchLegs:defaultSearchLegs},clearance);break;
+          case "Spiral":path=searchPath(point,bearing,{movement:"Spiral"},clearance);break;
+        }
       }else if(spec?spec.movement==="Wander":kind!=="Port anchorage"&&o.wander!==false)path=Array.from({length:4},sample);
     }
     const fields:Record<string,string>={Heading:format(path.length?measure(point,path[0]).bearing:random()*360),
       Telegraph:kind==="Port anchorage"?"0":String(o.speed)};
+    if(patterns?.[i]==="Stationary"){path=[];fields.Telegraph="0";}
     if(spec){
       const span=spec.endCourse-spec.course;
       const bearing=heading(spec.course+random()*(span<0?span+360:span));

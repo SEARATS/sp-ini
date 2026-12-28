@@ -9,6 +9,7 @@ import {find,get,mapCenter,sides,geo,placement,type Point,route,unitPattern} fro
 import {parse,type IniSection} from "./ini";
 import {aisTraffic,trafficKinds,trafficShape,spawnShapes,spawnMovements,defaultSearchLegs,maxSearchLegs,coursePreview,centeredShape,spawnOutline,type SpawnShape,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
 import {scenarioBounds} from "./scenario-bounds";
+import {fishingPatterns,fishingMix,type FishingWeights} from "./scenario-drawing";
 import {symbolColors} from "./scenario-symbols";
 
 export function trafficTool(t:Tool){
@@ -121,6 +122,26 @@ export function trafficTool(t:Tool){
   const fisheries=row(t.body),zone=pick(fisheries,"Fishing boats",[]),fishCount=numeric(fisheries,"Extra boats",2,1,500);
   const fishNote=el("small",t.body);
   const wander=toggle(t.body,"Loop between area points",true);
+  const mixBox=el("details",t.body,"","fishing-mix");
+  const mixTitle=el("summary",mixBox,"Fishing movement mix");
+  const mixGrid=el("div",mixBox);
+  for(const label of ["Pattern","Weight","Boats"])el("small",mixGrid,label);
+  const weights=fishingPatterns.map(pattern=>{
+    const label=el("label",mixGrid,pattern);
+    const field=el("input",label);field.ariaLabel=pattern+" weight";
+    field.type="number";field.min="0";field.max="10000";field.step="any";field.oninput=preview;
+    return {pattern,field,total:el("span",mixGrid)};
+  });
+  el("small",mixBox,"Weights are relative. Set a weight to zero to exclude that pattern.");
+  function readWeights(){
+    if(mixBox.hidden)return;
+    const values:FishingWeights={};
+    for(const {pattern,field,total} of weights){values[pattern]=number(field);total.textContent="–";}
+    const {sizes}=fishingMix(values,number(fish?fishCount:count),0);
+    mixTitle.textContent="Fishing movement mix · "+sizes.filter(Boolean).length+" active";
+    weights.forEach(({total},i)=>total.textContent=String(sizes[i]));
+    return values;
+  }
   const spawnBox=el("div",t.body,"","tool-stack"),upper=row(spawnBox),bearings=row(spawnBox);
   const topHeight=numeric(upper,"Max height ft",0,-35000,70000),topSpeed=numeric(upper,"Max telegraph",2,-1,5);
   const chance=numeric(upper,"Chance %",100,0,100);
@@ -458,7 +479,7 @@ export function trafficTool(t:Tool){
         repeats:repeats.checked,randomVariant:randomVariant.checked,fuel:fuel.checked},
       routes:lanes,altitude:number(alt),maxAltitude:spawnBox.hidden&&unit.value==="Aircraft"?number(topHeight):undefined,
       speed:number(speed),unitKind:unit.value,kind:kind.value,wander:wander.checked,
-      fishing:fish&&{...fish,count:number(fishCount)}};
+      fishingWeights:readWeights(),fishing:fish&&{...fish,count:number(fishCount)}};
   }
   let savedSettings:string,retries:Recipe["retries"],timer:number;
   function preview(){
@@ -494,7 +515,8 @@ export function trafficTool(t:Tool){
     fisheries.hidden=!trade||!zones.length&&!fish;
     fishCount.parentElement.hidden=!fish;
     fishNote.hidden=!trade||!fish;
-    if(fish)fishNote.textContent=fish.types.length+" local types · looping routes inside the zone";
+    if(fish)fishNote.textContent=fish.types.length+" local types";
+    mixBox.hidden=!(kind.value==="Fishing area"&&wander.checked||trade&&fish);
     fit.disabled=!points.length&&!fish&&lanes.length<2;
     summary.textContent="Unit pool · "+selected.size+" selected";
     t.lines=[{points:outline()}];
@@ -648,6 +670,7 @@ export function trafficTool(t:Tool){
     layout.value=r?.spawn?.placement??"Random";
     movement.value=r?.spawn?.movement??"Wander";
     legs.value=String(r?.spawn?.searchLegs??defaultSearchLegs);
+    for(const {pattern,field} of weights)field.value=String(r?.fishingWeights?.[pattern]??(pattern==="Loop"&&!r?.fishingWeights?1:0));
     spacing.value=String(r?.spawn?.searchSpacingNm??"");
     ovalHeight.value=String(r?.spawn?.heightNm??6);
     savedSettings=undefined;

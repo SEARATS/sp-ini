@@ -9,7 +9,7 @@ import {deletionPlan} from "./scenario-remove";
 // slots to the sections so renumbering, file moves and sharing preserve identity.
 export type Lane=Pick<Traffic,"points"|"reverse"|"direction"|"count"|"types"|"spread"|"seed"|"fromStart"|"loop"> &
   {source?:string;enabled:boolean;ais?:Omit<import("./scenario-hulls").Track,"points">};
-export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"maxAltitude"|"speed"|"wander"|"spawn"> &
+export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"maxAltitude"|"speed"|"wander"|"spawn"|"fishingWeights"> &
   {side:string;name:string;routes:Lane[];fishing?:FishingZone;hulls?:Record<string,string>;
     retries?:Record<string,number>;loopVersion?:1|2};
 export type TrafficEdit={id?:string;recipe?:Recipe;replace?:boolean};
@@ -51,13 +51,13 @@ export function trafficUnits(r:Recipe){
   const {kind,unitKind,altitude,maxAltitude,speed,wander,spawn}=r;
   r.routes.forEach((lane,i)=>{
     if(!lane.enabled)return;
-    const ships=generateTraffic({...lane,kind,unitKind,altitude,maxAltitude,speed,wander,spawn},j=>r.retries?.["r"+i+"m"+j],r.loopVersion===1);
+    const ships=generateTraffic({...lane,kind,unitKind,altitude,maxAltitude,speed,wander,spawn,fishingWeights:r.fishingWeights},j=>r.retries?.["r"+i+"m"+j],r.loopVersion===1);
     ships.forEach((u,j)=>units.set("r"+i+"m"+j,u));
   });
   if(r.fishing){
     const {points,types,count}=r.fishing;
     if(!types.length)throw Error("No local fishing boats matched this zone.");
-    generateTraffic({kind:"Fishing area",unitKind:"Vessel",points,types,count,altitude:0,spread:0,speed:1,seed:0x4f31},
+    generateTraffic({kind:"Fishing area",unitKind:"Vessel",points,types,count,altitude:0,spread:0,speed:1,seed:0x4f31,fishingWeights:r.fishingWeights},
       j=>r.retries?.["f"+j],r.loopVersion===1)
       .forEach((u,j)=>units.set("f"+j,u));
   }
