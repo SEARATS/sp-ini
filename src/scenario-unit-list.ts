@@ -2,13 +2,89 @@ import type {OobChoice} from "./campaign-oob";
 import type {UnitInfo} from "./scenario-details";
 import {kinds} from "./scenario";
 import {el} from "./scenario-toolkit";
+import {drawCardPreview} from "./preview-blur";
+import type {Chart} from "./scenario-map";
+import type {UnitPreviews} from "./scenario-unit-viewer";
 
 export type UnitEntry={kind:string;id:string;title:string;info?:UnitInfo;roster?:OobChoice;reference?:string};
 const normalize=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+export const defaultAppearance=(kind:string)=>kind==="Aircraft"||kind==="Helicopter"?"Squadron1":"Variant1";
+
+// Only fetch profiles for rows near the viewport. Keep small rasterized copies,
+// never a scene or a full-size PNG per catalog entry.
+function thumbnails(list:HTMLElement,previews:UnitPreviews,map:Chart){
+  const cache=new Map<string,Promise<HTMLCanvasElement|undefined>>();
+  const rows=new WeakMap<Element,UnitEntry>(),waiting=new Set<HTMLCanvasElement>();
+  let active=0;
+  function fallback(target:HTMLCanvasElement,entry:UnitEntry){
+    target.width=192;target.height=100;
+    const ctx=target.getContext("2d");
+    const icon={Aircraft:"friendly_air",Helicopter:"helo",Submarine:"friendly_sub",LandUnit:"structure"}[entry.kind]||"friendly_surface";
+    ctx.save();ctx.translate(96,50);map.icons.draw(ctx,icon,"#c2d5e3",60);ctx.restore();
+    if(entry.info?.blur){
+      try{
+        const hint=document.createElement("canvas");
+        drawCardPreview(hint,entry.info.blur);
+        ctx.clearRect(0,0,192,100);ctx.drawImage(hint,0,0,192,100);
+      }catch{ /* Keep the symbol for incompatible cached previews. */ }
+    }
+  }
+  function paint(target:HTMLCanvasElement,entry:UnitEntry,appearance=entry.roster?.reference||entry.reference||defaultAppearance(entry.kind)){
+    const id=entry.info?.name||entry.id,key=id+"|"+appearance;
+    if(!cache.has(key)){
+      if(cache.size>=64)cache.delete(cache.keys().next().value);
+      cache.set(key,previews.thumbnail(id,appearance).then(async payload=>{
+        if(!payload)return;
+        const image=new Image();
+        image.src="data:image/png;base64,"+payload;
+        try{await image.decode();}catch{return;}
+        const tile=document.createElement("canvas");
+        tile.width=192;tile.height=100;
+        const scale=Math.min(tile.width/image.width,tile.height/image.height);
+        const w=image.width*scale,h=image.height*scale;
+        tile.getContext("2d").drawImage(image,(tile.width-w)/2,(tile.height-h)/2,w,h);
+        return tile;
+      }));
+    }
+    target.dataset.profile=key;
+    return cache.get(key).then(tile=>{
+      if(tile&&target.dataset.profile===key){
+        const ctx=target.getContext("2d");
+        ctx.clearRect(0,0,192,100);ctx.drawImage(tile,0,0);
+      }
+    });
+  }
+  function drain(){
+    while(active<3&&waiting.size){
+      const target=waiting.values().next().value;
+      waiting.delete(target);
+      if(!target.isConnected)continue;
+      observer.unobserve(target);active++;
+      void paint(target,rows.get(target)).finally(()=>{active--;drain();});
+    }
+  }
+  const observer=new IntersectionObserver(changes=>{
+    for(const change of changes){
+      const target=change.target as HTMLCanvasElement;
+      if(change.isIntersecting){
+        fallback(target,rows.get(target));
+        waiting.add(target);
+      }else waiting.delete(target);
+    }
+    drain();
+  },{root:list,rootMargin:"80px"});
+  return {cursor(target:HTMLCanvasElement,entry:UnitEntry,appearance:string){
+    fallback(target,entry);
+    return paint(target,entry,appearance);
+  },watch(target:HTMLCanvasElement,entry:UnitEntry){
+    target.ariaHidden="true";rows.set(target,entry);observer.observe(target);
+  },clear(){observer.disconnect();waiting.clear();},invalidate(){cache.clear();}};
+}
 
 export function unitList(parent:HTMLElement,search:HTMLInputElement,kind:HTMLSelectElement,
-    select:(entry?:UnitEntry)=>void) {
+    select:(entry?:UnitEntry)=>void,previews:UnitPreviews,map:Chart) {
   const list=el("div",parent,"","unit-catalog scroll");
+  const pictures=thumbnails(list,previews,map);
   list.role="group";list.ariaLabel="Unit type";
   let entries:UnitEntry[]=[],selected:HTMLButtonElement;
   const count=el("small",parent,"","unit-count");
@@ -27,6 +103,7 @@ export function unitList(parent:HTMLElement,search:HTMLInputElement,kind:HTMLSel
     }
   }
   function filter(keep?:UnitEntry){
+    pictures.clear();
     const q=normalize(search.value.trim());
     const exact:UnitEntry[]=[],partial:UnitEntry[]=[];
     for(const e of entries){
@@ -56,6 +133,7 @@ export function unitList(parent:HTMLElement,search:HTMLInputElement,kind:HTMLSel
       b.type="button";b.value=id;b.ariaPressed="false";b.tabIndex=b.previousElementSibling?-1:0;
       const detail=roster?[id,roster.reference,roster.section].join(" · "):id;
       b.title=title+"\n"+detail;
+      pictures.watch(el("canvas",b),entry);
       el("span",b,title);
       el("small",b,info?.classification||entry.kind);
       if(detail!==title)el("small",b,detail,"unit-id");
@@ -92,5 +170,5 @@ export function unitList(parent:HTMLElement,search:HTMLInputElement,kind:HTMLSel
       e.key==="Home"?list.firstElementChild:e.key==="End"?list.lastElementChild:undefined;
     if(next instanceof HTMLElement){e.preventDefault();next.focus();}
   };
-  return {populate,filter,count};
+  return {populate,filter,count,pictures};
 }
