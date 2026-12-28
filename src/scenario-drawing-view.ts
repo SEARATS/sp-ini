@@ -309,7 +309,7 @@ export function trafficTool(t:Tool){
   function renderChosen(){
     fit.hidden=false;
     if(groupRoutes.hidden)return;
-    const empty=lanes.length===1&&!lanes[0].source&&!points.length&&!t.pick;
+    const empty=lanes.length===1&&!lanes[0].source&&!points.length;
     const scroll=chosen.scrollTop;
     chosen.replaceChildren();
     // Display order is independent of saved lane indices and their unit slots.
@@ -642,7 +642,8 @@ export function trafficTool(t:Tool){
     // multiPoint holds this array for the lifetime of the tool.
     points.splice(0,points.length,...shape?.points??[]);
     source=shape?.source;reverse=shape?.reverse;editingBack=shape?.editingBack??false;
-    drawMode(!fixed()&&kind.value!==aisTraffic&&(shape?.drawing??trafficShape(kind.value)!=="route"));
+    const drawByDefault=kind.value==="Trade route"||trafficShape(kind.value)!=="route";
+    drawMode(!fixed()&&kind.value!==aisTraffic&&(shape?.drawing??drawByDefault));
   }
   shapeField.onchange=()=>{
     drawings.set(drawingKey(kind.value),drawing());
