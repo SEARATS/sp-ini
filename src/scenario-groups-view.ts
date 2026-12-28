@@ -47,10 +47,8 @@ export function groupTool(t:Tool) {
     const values=row(details);
     const {field:course}=angleInput(values,"Heading °",0,.1);
     const spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
-    const active:Fleet={name:g.name,units:[]};
-    let included:Member[]=[];
+    let included:Member[]=[],units:Member[]=[];
     const label=(i:number)=>String(g.units.indexOf(included[i])+1);
-    const plot=stationPlot(details,active,()=>+course.value,undefined,label);
     if(g.location)el("small",details,g.area||"Approximate original position");
     if(g.unverified&&!g.fictional)el("small",details,"Historical details unverified.","tool-warning");
     if(g.missing?.length)el("small",details,"Omitted in the original group · "+g.missing.join(", "),"tool-warning");
@@ -61,8 +59,6 @@ export function groupTool(t:Tool) {
       t.guard(()=>{
         batch=[];t.dots=[];t.lines=[];t.draw();
         hint.textContent="";
-        const units=active.units;
-        plot.draw();
         if(!units.length||units.some(m=>!m.reference||!t.catalog.has(m.type.toLowerCase())))throw Error("Choose a replacement or skip unresolved entries.");
         batch=deploy({...g,shape:shape.value,units},t.point,number(course),number(spacing),t.catalog);
         t.dots=batch.map((u,i)=>({p:u.point,label:label(i)}));
@@ -77,8 +73,8 @@ export function groupTool(t:Tool) {
       spacing.parentElement.hidden=preserve;
       if(preserve&&(!spacing.value||!spacing.validity.valid))spacing.value="1.5";
       included=g.units.filter(m=>!skip.has(m));
-      active.units=stationLayout(included,shape.value,spacing.validity.valid?+spacing.value:1.5);
-      plot.fit();preview();
+      units=stationLayout(included,shape.value,spacing.validity.valid?+spacing.value:1.5);
+      preview();
     }
     course.oninput=preview;
     shape.onchange=spacing.oninput=layout;
@@ -170,12 +166,11 @@ function membership(t:Tool,fleets:ReturnType<typeof formationChoices>){
 }
 
 // A leader-centred, rotatable inset like the station plot in null's editor.
-// Place group previews the layout. Only Stations supplies a move handler.
-function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move?:(i:number,r:number,b:number,snap:boolean)=>void,label=(i:number)=>String(i+1)){
+function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:number,r:number,b:number,snap:boolean)=>void){
   const bar=row(parent),up=pick(bar,"Orientation",["Heading up","North up"]);
   const fit=()=>{radius=extent();draw();};
   action(bar,"Fit",fit,"","screen-full").title="Fit all members";
-  const plot=el("canvas",parent,"",move?"station-plot editable":"station-plot");
+  const plot=el("canvas",parent,"","station-plot editable");
   plot.width=plot.height=600;
   const ctx=plot.getContext("2d"),legend=el("small",parent);
   const extent=()=>Math.max(.25,...fleet.units.map(u=>u.range*1.18));
@@ -205,13 +200,13 @@ function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move?:(i:n
     markers().forEach(({x,y},i)=>{
       ctx.fillStyle=i===0?"#ffcb69":drag===i?"#fff":"#77dfef";
       ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.fill();
-      ctx.fillStyle="#0a1e2b";ctx.fillText(label(i),x,y+4);
+      ctx.fillStyle="#0a1e2b";ctx.fillText(String(i+1),x,y+4);
     });
-    legend.textContent="Rings every "+Number(step.toFixed(4))+" NM · Scroll to zoom"+(move?" · Shift snaps to rings and 5°":" · Edit in Stations after placement");
+    legend.textContent="Rings every "+Number(step.toFixed(4))+" NM · Scroll to zoom · Shift snaps to rings and 5°";
   }
   const xy=(e:PointerEvent)=>({x:e.offsetX*300/plot.clientWidth,y:e.offsetY*300/plot.clientHeight});
   plot.onpointerdown=e=>{
-    if(!move||e.button!==0)return;
+    if(e.button!==0)return;
     const p=xy(e);
     drag=markers().findLastIndex(({x,y},i)=>i>0&&Math.hypot(x-p.x,y-p.y)<13);
     if(drag>0)plot.setPointerCapture(e.pointerId);
@@ -227,7 +222,7 @@ function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move?:(i:n
     radius=Math.max(.01,Math.min(12000,radius*Math.exp(Math.sign(e.deltaY)*.2)));draw();
   };
   up.onchange=draw;
-  return {draw,step:()=>step,fit};
+  return {draw,step:()=>step};
 }
 
 function setStation(m:Member,range:number,bearing:number,course:number,reference:number,step:number) {
