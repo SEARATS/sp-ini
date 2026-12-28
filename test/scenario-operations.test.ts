@@ -23,6 +23,11 @@ test("message hierarchy combines languages and resolves custom trigger keys with
   const classic=parseMessage("<size=40>Heading</size>|<color={*}ffc68c>Orders</color>|Ready");
   assert.equal(classic.get("body"),"<color={*}ffc68c>Orders</color>");
   assert.equal(classic.get("buttontext"),"Ready");
+  const styled=parseMessage("Results|Port secured|OK,Aye|Notification|Outro");
+  assert.equal(styled.get("buttontext"),"OK");
+  assert.equal(styled.get("popupstyle"),"Notification");
+  assert.equal(styled.get("messagerole"),"Outro");
+  assert.equal(parseMessage("PopupStyle=Intro\nHeader=Orders\nBody=Depart").get("header"),"Orders");
   const naval=parseMessage("From=HQ\nTo=Escort\nInfo=Team A\nTeam B\nBody=Ready = yes\nContinue\nButtonText=OK\nPopupStyle=NavalMessage");
   assert.equal(naval.get("info"),"Team A\nTeam B");
   assert.equal(naval.get("body"),"Ready = yes\nContinue");
