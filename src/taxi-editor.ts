@@ -1,14 +1,16 @@
+import type {Object3D} from "three";
 import {recoveryExit,type EntityElevator,type Vector} from "./entity-model";
-import {taxiChart,primary,curvePoints,type Bend,type Handle} from "./taxi-chart";
+import {taxiChart,primary,curvePoints,modelPlan,type Bend,type Handle} from "./taxi-chart";
+import {deckTools} from "./deck-workspace";
 import type {TaxiKey,TaxiLayout,TaxiPath} from "./taxiways";
 import "./taxi-editor.css";
 
 export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focus:string,
-  redraw:()=>void,apply:(layout:TaxiLayout)=>void,closed:()=>void) {
+  redraw:()=>void,apply:(layout:TaxiLayout)=>void,closed:()=>void,root?:Object3D) {
   const panel=document.createElement("div");
   panel.id="taxi";
   panel.innerHTML=`
-    <canvas aria-label="Taxiway plan" tabindex="0"></canvas>
+    <canvas aria-label="Flight deck plan" tabindex="0"></canvas>
     <div class="taxi-bar">
       <button id="fit-deck">Fit all</button><button id="fit-path">Fit path</button>
       <button id="new-path">+ Path</button><button id="new-point">+ Junction</button>
@@ -18,7 +20,8 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     </div>
     <div class="taxi-tip"></div>
     <div class="taxi-panel">
-      <header><strong>Taxiways</strong><button id="close-taxi">Close</button></header>
+      <header><strong>Flight deck</strong><button id="close-taxi">Close</button></header>
+      <nav aria-label="Flight deck tools"></nav>
       <div class="taxi-body"></div>
       <div role="alert"></div>
       <footer><span></span><button id="apply-taxi">Apply to INI</button></footer>
@@ -30,7 +33,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
   const button=(id:string)=>panel.querySelector<HTMLButtonElement>("#"+id);
   const signal=new AbortController();
   const raised=new Map(elevators?.filter(e=>e.raisedRide).map(e=>[e.name.toLowerCase(),e.raisedRide]));
-  let layout=structuredClone(original),path=layout.paths.find(p=>p.name.toLowerCase()===focus)??layout.paths[0];
+  let layout=structuredClone(original),path=layout.paths.find(p=>p.name.toLowerCase()===focus);
   let selected:Handle,tool:"path"|"junction"|"curve",start:string,via:Vector[]=[],saving=false;
   let bend:Bend,count=6;
   const undo:string[]=[],redo:string[]=[];
@@ -42,11 +45,18 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     return /^recoverypoint/i.test(name) && recoveryExit(p,n.positions.ExitPosition) || p;
   };
   const route=(p:TaxiPath)=>[origin(p.from),...p.waypoints,node(p.to).positions[primary(node(p.to),true)]];
+  const plan=modelPlan(root);
+  chart.orient(plan);
+  const deck=deckTools(panel,()=>layout,plan,focus,change,()=>mode(),()=>fit(true),
+    name=>{choosePath(layout.paths.find(p=>p.name===name));fit();});
   function paint() {
-    chart.paint(layout,path,selected,route,start?[origin(start),...via]:[],bend);
+    if (deck.active) chart.paint(layout,undefined,deck.handle,route,[],undefined,deck.overlay());
+    else chart.paint(layout,path,selected,route,start?[origin(start),...via]:[],bend);
   }
   function fit(all=false) {
-    chart.fit(all || !path ? [...layout.nodes.flatMap(n=>Object.values(n.positions)),...layout.paths.flatMap(route)] : route(path));
+    const points=deck.active?deck.fitPoints(all):all || !path ?
+      [...layout.nodes.flatMap(n=>Object.values(n.positions)),...layout.paths.flatMap(route)]:route(path);
+    chart.fit(points.length?points:plan);
     paint();
   }
   function record(previous:string) {
@@ -65,6 +75,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     to.push(snapshot());
     const state=JSON.parse(from.pop());
     layout=state.layout;selected=state.selected;path=layout.paths.find(p=>p.name===state.path);
+    deck.cancel();
     mode();
   }
   function mode(value?:typeof tool) {
@@ -74,6 +85,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     signal.abort();panel.remove();document.body.classList.remove("taxi-mode");closed();
   }
   function cancel() {
+    if (deck.placing) {deck.cancel();refresh();return;}
     if (tool) {mode();return;}
     if (JSON.stringify(layout)===JSON.stringify(original)) {close();return;}
     notice.textContent="Discard unapplied changes? ";
@@ -150,21 +162,23 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     const scroll=body.scrollTop;
     body.replaceChildren();notice.replaceChildren();
     const dirty=JSON.stringify(layout)!==JSON.stringify(original);
-    button("fit-path").disabled=!path;
+    button("fit-path").disabled=!path && !deck.active;
     button("curve").disabled=!path;
     button("curve").setAttribute("aria-pressed",String(tool==="curve"));
     button("undo-taxi").disabled=!undo.length;
     button("redo-taxi").disabled=!redo.length;
-    button("apply-taxi").disabled=!dirty || !!tool;
-    button("close-taxi").textContent=tool?"Cancel":"Close";
+    button("apply-taxi").disabled=!dirty || !!tool || deck.placing;
+    button("close-taxi").textContent=tool || deck.placing?"Cancel":"Close";
     button("new-point").setAttribute("aria-pressed",String(tool==="junction"));
     button("new-path").setAttribute("aria-pressed",String(tool==="path"));
     panel.querySelector("footer span").textContent=dirty?"Unapplied edits":"No changes";
     panel.querySelector(".taxi-tip").textContent=tool==="junction"?"Click to place a shared taxi point · Esc cancels":
       tool ? start ? "Click to add bends · Finish on another endpoint · Esc cancels" : "Select the departure endpoint · Esc cancels" :
       "Drag points to move · Double-click a line to insert · Scroll to zoom · Drag empty space to pan";
-    canvas.style.cursor=tool?"crosshair":"grab";
+    canvas.style.cursor=tool||deck.placing?"crosshair":"grab";
     body.inert=!!tool && tool!=="curve";
+    deck.render();
+    if (deck.active) {body.scrollTop=scroll;paint();return;}
     if (tool==="curve") {
       panel.querySelector(".taxi-tip").textContent=bend?"Drag the gold handle to shape the bend · Esc cancels":"Click a straight leg or a waypoint to round a corner";
       element(body,"h3","Curve · "+path.name);
@@ -184,8 +198,13 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     }
     element(body,"h3",layout.paths.length+" paths · "+layout.paths.reduce((a,b)=>a+b.waypoints.length,0)+" waypoints");
     const names=layout.nodes.map(n=>n.name);
-    if (layout.paths.length) select("Path",layout.paths.map(p=>p.name),path.name,
-      s=>choosePath(layout.paths.find(p=>p.name===s)),layout.paths.map(p=>p.name+" · "+p.from+" → "+p.to));
+    if (layout.paths.length) select("Path",["",...layout.paths.map(p=>p.name)],path?.name??"",
+      s=>{choosePath(layout.paths.find(p=>p.name===s));if (!s) fit(true);},
+      ["All paths",...layout.paths.map(p=>p.name+" · "+p.from+" → "+p.to)]);
+    if (!path && layout.paths.length) {
+      const list=element(body,"div");list.className="taxi-list";
+      for (const p of layout.paths) action(list,p.name.replace(/^TaxiPath/i,"")+"   "+p.from+" → "+p.to,()=>choosePath(p));
+    }
     if (path) {
       for (const id of ["from","to"] as const) {
         const other=id==="from"?path.to:path.from;
@@ -235,7 +254,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
   function place(h:Handle,x:number,y:number) {
     const end=h && "node" in h ? h.node : undefined;
     if (tool==="junction") {
-      const name="TaxiPoint"+(layout.nodes.filter(n=>/^taxipoint/i.test(n.name)).length+1);
+      const name="TaxiPoint"+(layout.nodes.filter(n=>/^taxipoint/i.test(n.name)).length+(layout.counts.TaxiPoint??0)+1);
       const position=rounded(chart.world(x,y,path?origin(path.from)[1]:0));
       change(()=>{
         layout.nodes.push({name,positions:{Position:position}});
@@ -252,10 +271,18 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
       });
     }
   }
-  let drag:{x:number;y:number;handle?:Handle;before:string;id:number;bend?:Bend};
+  let drag:{x:number;y:number;handle?:Handle;before:string;id:number;bend?:Bend;turn?:boolean};
   canvas.onpointerdown=e=>{
     if (drag || e.button>1) return;
     const x=e.clientX,y=e.clientY,h=chart.hit(x,y);
+    if (deck.active) {
+      if (e.button===0 && deck.placing) {deck.place(chart.world(x,y));return;}
+      const turn=e.button===0 && chart.onHeading(x,y);
+      if (e.button===0 && h && !turn) deck.pick(h);
+      canvas.setPointerCapture(e.pointerId);
+      drag={x,y,handle:e.button===0?h:undefined,turn,before:snapshot(),id:e.pointerId};
+      return;
+    }
     if (tool==="curve" && e.button===0) {
       if (!bend) {
         if (h && "index" in h) beginCurve(h.index,1);
@@ -283,12 +310,14 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
   canvas.onpointermove=e=>{
     const x=e.clientX,y=e.clientY;
     if (!drag) {
-      canvas.style.cursor=chart.hit(x,y)?"move":tool?"crosshair":chart.segment(x,y)?"pointer":"grab";
+      canvas.style.cursor=deck.placing?"crosshair":chart.onHeading(x,y)?"alias":chart.hit(x,y)?"move":tool?"crosshair":chart.segment(x,y)?"pointer":"grab";
       return;
     }
     if (drag.id!==e.pointerId || !e.buttons) return;
     const dx=x-drag.x,dy=y-drag.y;
-    if (drag.handle || drag.bend) {
+    if (deck.active && (drag.handle || drag.turn)) {
+      deck.move(chart.world(drag.x,drag.y),chart.world(x,y),drag.turn);
+    } else if (drag.handle || drag.bend) {
       const p=drag.bend?.control??point(drag.handle),a=chart.world(drag.x,drag.y),b=chart.world(x,y);
       p[0]=Number((p[0]+b[0]-a[0]).toFixed(6));
       p[2]=Number((p[2]+b[2]-a[2]).toFixed(6));
@@ -303,6 +332,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
   canvas.ondblclick=e=>{
     if (tool || chart.hit(e.clientX,e.clientY)) return;
     const edge=chart.segment(e.clientX,e.clientY);
+    if (deck.active) {if (edge && !deck.placing) deck.place(edge.p,edge.index+1);return;}
     if (edge && edge.path===path?.name) insert(edge.index,edge.p);
   };
   canvas.onwheel=e=>{
@@ -317,7 +347,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
       e.preventDefault();
       if (e.shiftKey || e.key.toLowerCase()==="y") restore(redo,undo);
       else restore(undo,redo);
-    } else if (e.key==="Delete" && !tool) remove();
+    } else if (e.key==="Delete" && !tool && !deck.active) remove();
     else if (e.key.toLowerCase()==="f" && !e.ctrlKey && !e.metaKey) fit();
   },{capture:true,signal:signal.signal});
   window.addEventListener("resize",paint,{signal:signal.signal});
