@@ -208,12 +208,8 @@ export class Chart extends ChartProjection {
       c.setLineDash([]);c.strokeStyle="#091724";c.fillStyle=ink;
       if(m.unit||kind==="uniticon") {
         const heading=m.heading??Number(get(m.section,"Heading"));
-        if(m.unit&&Number.isFinite(heading)) {
-          c.save();c.rotate(this.bearing(m,heading)*Math.PI/180);
-          c.strokeStyle=ink;c.beginPath();c.moveTo(0,-9);c.lineTo(0,-19);c.stroke();c.restore();
-        }
-        c.fillStyle="#091724dc";c.beginPath();c.arc(0,0,10,0,Math.PI*2);c.fill();
-        this.icons.draw(c,iconKey(m.section,side(m.section),classification?.(m.section)),ink,m.unit?21:25);
+        const bearing=m.unit&&Number.isFinite(heading)?this.bearing(m,heading):undefined;
+        this.icons.marker(c,iconKey(m.section,side(m.section),classification?.(m.section)),ink,m.unit?21:25,bearing);
       } else if(kind==="threatarrow")drawArrow(c,String(this.bearing(m,Number(get(m.section,"Bearing"))||0)),ink);
       else {
         c.beginPath();
