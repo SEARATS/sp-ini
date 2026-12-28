@@ -1,7 +1,7 @@
 import type {Object3D} from "three";
 import {recoveryExit,type EntityElevator,type Vector} from "./entity-model";
 import {taxiChart,primary,curvePoints,modelPlan,type Bend,type Handle} from "./taxi-chart";
-import {deckTools} from "./deck-workspace";
+import {deckTools,pointRow} from "./deck-workspace";
 import type {TaxiKey,TaxiLayout,TaxiPath} from "./taxiways";
 import "./taxi-editor.css";
 
@@ -21,8 +21,8 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     <div class="taxi-tip"></div>
     <div class="taxi-panel">
       <header><strong>Flight deck</strong><button id="close-taxi">Close</button></header>
-      <nav aria-label="Flight deck tools"></nav>
-      <div class="taxi-body"></div>
+      <nav role="tablist" aria-label="Flight deck tools"></nav>
+      <div id="deck-content" class="taxi-body" role="tabpanel" tabindex="0"></div>
       <div role="alert"></div>
       <footer><span></span><button id="apply-taxi">Apply to INI</button></footer>
     </div>`;
@@ -221,9 +221,10 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
       function row(text:string,h:Handle) {
         const b=action(list,text,()=>choose(h));
         b.setAttribute("aria-pressed",String(JSON.stringify(selected)===JSON.stringify(h)));
+        return b;
       }
       row(path.from,{node:path.from,key:primary(node(path.from))});
-      path.waypoints.forEach((p,index)=>row((index+1)+"     "+p.join("   "),{path:path.name,index}));
+      path.waypoints.forEach((p,index)=>pointRow(row("",{path:path.name,index}),index,p));
       row(path.to,{node:path.to,key:primary(node(path.to),true)});
       list.scrollTop=listScroll;
       const current=list.querySelector<HTMLElement>('[aria-pressed="true"]');
@@ -340,6 +341,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     chart.zoom(e.clientX,e.clientY,Math.exp(Math.max(-1,Math.min(1,-e.deltaY*.0015))));paint();
   };
   window.addEventListener("keydown",e=>{
+    if (e.target instanceof Element && e.target.closest("#taxi nav") && ["Home","End","ArrowLeft","ArrowRight"].includes(e.key)) return;
     e.stopImmediatePropagation();
     if (saving || drag || e.target instanceof HTMLInputElement || e.target instanceof HTMLSelectElement) return;
     if (e.key==="Escape") cancel();

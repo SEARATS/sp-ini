@@ -5,12 +5,24 @@ import type {DeckOverlay,Handle} from "./taxi-chart";
 import type {TaxiKey,TaxiLayout,TaxiNode} from "./taxiways";
 
 const tabs=["Stations","Taxiways","Air paths","Zones","Deck"] as const;
+const tabIcons=["location","git-branch","send","layers","settings-gear"];
 type Tab=typeof tabs[number];
 const extraPoints={LaunchPoint:["HoldPosition"],RecoveryPoint:["ExitPosition"],
   Elevator:["RidePosition","RecoveryPosition","HelicopterRidePosition","HelicopterRecoveryPosition"],TaxiPoint:[]};
 const round=(n:number)=>Number(n.toFixed(6));
 const coords=(points:Vector[])=>points.map(p=>p.join(",")).join("|");
 const mile=27.559496;
+
+// Keep coordinates aligned even when an axis has a sign or more decimals.
+export function pointRow(button:HTMLButtonElement,index:number,p:Vector) {
+  button.className="deck-point";
+  button.title=(index+1)+" · "+p.join(", ");
+  button.setAttribute("aria-label","Point "+(index+1)+", X "+p[0]+", Y "+p[1]+", Z "+p[2]);
+  for (const v of [index+1,...p]) {
+    const cell=document.createElement("span");
+    cell.textContent=String(v);button.append(cell);
+  }
+}
 
 export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],focus:string,
   change:(fn:()=>void)=>void,refresh:()=>void,fit:()=>void,goPath:(name:string)=>void) {
@@ -83,7 +95,24 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
   function button(parent:Element,label:string,action:()=>void) {
     const b=document.createElement("button");b.textContent=label;b.onclick=action;parent.append(b);return b;
   }
-  for (const t of tabs) button(nav,t,()=>switchTab(t));
+  const tabButtons=tabs.map((t,i)=>{
+    const b=button(nav,"",()=>{if (tab!==t) switchTab(t);});
+    b.id="deck-tab-"+i;
+    b.title=t;
+    b.setAttribute("role","tab");
+    b.setAttribute("aria-controls",body.id);
+    b.setAttribute("aria-label",t);
+    const glyph=document.createElement("i"),label=document.createElement("span");
+    glyph.className="codicon codicon-"+tabIcons[i];
+    glyph.setAttribute("aria-hidden","true");label.textContent=t;b.append(glyph,label);
+    return b;
+  });
+  nav.onkeydown=e=>{
+    const current=tabs.indexOf(tab);
+    const next={Home:0,End:tabs.length-1,ArrowLeft:(current+tabs.length-1)%tabs.length,ArrowRight:(current+1)%tabs.length}[e.key];
+    if (next===undefined) return;
+    e.preventDefault();tabButtons[next].focus();tabButtons[next].click();
+  };
   function select(title:string,items:string[],value:string,set:(item:string)=>void,labels=items) {
     const label=document.createElement("label");label.textContent=title;
     const el=document.createElement("select");el.setAttribute("aria-label",title);
@@ -168,12 +197,15 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
     }
     const pts=points();
     index=Math.max(0,Math.min(pts.length-1,index));
-    if (!initial() || !pts.length || tab==="Zones") button(body,"+ Place point",()=>start("point"));
+    if (!initial() || !pts.length || tab==="Zones") button(body,"+ Place point",()=>start("point")).className="deck-primary";
     if (!pts.length) return;
     text("Points · "+pts.length,"h3");
     const list=text("","div");list.className="taxi-list";
-    pts.forEach((p,i)=>button(list,(i+1)+"     "+p.join("   "),()=>{index=i;refresh();}).setAttribute("aria-pressed",String(i===index)));
-    list.scrollTop=Math.max(0,index*26-list.clientHeight/2);
+    pts.forEach((p,i)=>{
+      const b=button(list,"",()=>{index=i;refresh();});
+      pointRow(b,i,p);b.setAttribute("aria-pressed",String(i===index));
+      if (i===index) list.scrollTop=Math.max(0,b.offsetTop-list.clientHeight/2);
+    });
     position(pts[index],p=>{pts[index]=p;setPoints(pts);});
     button(body,"Remove point",()=>change(()=>{pts.splice(index,1);setPoints(pts);})).disabled=tab==="Zones" && pts.length<=3;
     if (tab==="Air paths") for (const delta of [-1,1]) {
@@ -183,7 +215,11 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
   }
   function render() {
     sync();
-    for (const b of nav.querySelectorAll("button")) b.setAttribute("aria-pressed",String(b.textContent===tab));
+    tabButtons.forEach((b,i)=>{
+      const active=tabs[i]===tab;
+      b.tabIndex=active?0:-1;b.setAttribute("aria-selected",String(active));
+      if (active) body.setAttribute("aria-labelledby",b.id);
+    });
     for (const id of ["new-path","new-point","curve"]) panel.querySelector<HTMLButtonElement>("#"+id).hidden=tab!=="Taxiways";
     panel.querySelector("#fit-path").textContent=tab==="Taxiways"?"Fit path":"Fit selection";
     if (tab==="Taxiways") return;
