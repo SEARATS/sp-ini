@@ -5,7 +5,8 @@ import { LoadingManager, Vector3 } from "three";
 import { assembledEntity, poseDoors, poseElevator } from "../src/entity-viewer";
 import { elevatorTravel } from "../src/elevator-travel";
 import { parse } from "../src/ini";
-import { taxiEdits,taxiLayout } from "../src/taxiways";
+import { emptyDeck,taxiEdits,taxiLayout,type TaxiLayout } from "../src/taxiways";
+import { newStation } from "../src/deck-fields";
 import { curvePoints } from "../src/taxi-chart";
 import { Catalog } from "../src/catalog";
 import { Materials } from "../src/materials";
@@ -55,6 +56,36 @@ function network(text:string) {
   const scene:EntityScene={parts,objects:entityObjects(doc,parts),warnings:[],geometry:[],textures:[]};
   return new FlightNetwork(flightDeckLayout(doc,scene),scene.objects);
 }
+function applyDeck(text:string,draft:TaxiLayout) {
+  const lines=text.split("\r\n");
+  for (const {line,start,length,value} of taxiEdits(text,draft).sort((a,b)=>b.line-a.line||b.start-a.start))
+    lines[line]=lines[line].slice(0,start)+value+lines[line].slice(start+length);
+  return lines.join("\r\n");
+}
+test("a new flight deck round-trips stations, dependencies, holding routes and a resized runway",()=>{
+  const deck=emptyDeck();
+  deck.settings={AircraftCapacity:"8",HoldWaypoints:"1,2000,1|2,2000,2"};
+  const lift=newStation("Elevator",1,[0,1,0]),launch=newStation("LaunchPoint",1,[2,1,0]),landing=newStation("RecoveryPoint",1,[-2,1,0]);
+  lift.settings.AssociatedLaunchPoints="1";
+  landing.settings.AssociatedElevators="1";
+  landing.settings.CircuitWaypoints="-1,500,0|-2,300,0";
+  deck.nodes.push(lift,launch,landing);
+  deck.zones.push({name:"DeckZone1",settings:{Type:"Runway"},points:[[0,1,0],[1,1,0],[1,1,1],[0,1,1]]});
+  const first=applyDeck("[Models]\r\nResourcesMesh=Hull",deck),draft=taxiLayout(parse(first));
+  assert.equal(draft.nodes.length,3);
+  draft.nodes[1].positions.Position=[2.5,1,.2];
+  draft.nodes[1].rotation=35;
+  draft.zones[0].points.pop();
+  const saved=applyDeck(first,draft);
+  assert.deepEqual(taxiLayout(parse(saved)),draft);
+  assert.ok(!saved.includes("Point4="));
+  const doc=expandEntityIni(saved),objects=entityObjects(doc,entityParts(doc,new Set()).map(p=>p.part));
+  assert.deepEqual(objects.find(o=>o.name==="LaunchPoint1").position,[2.5,1,.2]);
+  assert.equal(objects.find(o=>o.name==="DeckZone1").zone.points.length,3);
+  assert.ok(objects.some(o=>o.route?.kind==="airPaths" && o.route.points[0][0]===27.559496));
+  draft.settings.AircraftCapacity="2\n[Models]";
+  assert.throws(()=>taxiEdits(saved,draft),/Invalid AircraftCapacity/);
+});
 test("taxiway edits round-trip a shared junction and preserve the rest of a flight deck",()=>{
   const text=ini.replace("NumberOfTaxiPaths=2","NumberOfTaxiPaths=2  // routes")
     .replace("To=LaunchPoint1","  To = LaunchPoint1 # runway").replaceAll("\n","\r\n");
@@ -64,10 +95,7 @@ test("taxiway edits round-trip a shared junction and preserve the rest of a flig
   const waypoints=curvePoints([[2,0,3],[2,0,1],[1,0,1]],{index:0,replace:1,control:[2,0,1],count:3});
   draft.paths.push({...draft.paths[0],name:"TaxiPath3",from:"TaxiPoint1",waypoints,slow:true});
   draft.paths[0].to="TaxiPoint1";
-  const lines=text.split("\r\n");
-  for (const {line,start,length,value} of taxiEdits(text,draft).sort((a,b)=>b.line-a.line||b.start-a.start))
-    lines[line]=lines[line].slice(0,start)+value+lines[line].slice(start+length);
-  const saved=lines.join("\r\n");
+  const saved=applyDeck(text,draft);
   assert.match(saved,/NumberOfTaxiPaths=3  \/\/ routes/);
   assert.ok(saved.includes("  To = TaxiPoint1 # runway\r\n"));
   assert.deepEqual(taxiLayout(parse(saved)),draft);

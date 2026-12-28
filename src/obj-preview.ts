@@ -27,7 +27,7 @@ import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
 import { parse,previewSourceRange,type IniSource } from "./ini";
-import {taxiEdits,taxiLayout} from "./taxiways";
+import {emptyDeck,taxiEdits,taxiLayout} from "./taxiways";
 import {localColliderParts,type EntityScene} from "./entity-model";
 import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
@@ -510,7 +510,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       let historyBusy=false;
       let resolvedParts:EntityScene["parts"]=[];
       let target:ReturnType<typeof kitTarget>;
-      let editVersion=-1, editable=new Map<string,IniSource>();
+      let editVersion=-1, editable=new Map<string,IniSource>(),canStartDeck=false;
       let serial=0, sources = new Map<string,IniSource>();
       const lodSetting="seapowerIni.entityPreview.checkLods";
       let knownAssets:string[] = [];
@@ -610,6 +610,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           resolvedParts=scene.parts;
           editVersion=documentVersion;
           let taxi:ReturnType<typeof taxiLayout>,taxiError:string;
+          canStartDeck=!!parsed && !scene.flightDeck && !parsed.modifiers.length &&
+            /\/(land_units|vessels)\//i.test(document.uri.path) && !parsed.sections.some(s=>/^flightdeck$/i.test(s.name));
+          if (canStartDeck) taxi=emptyDeck();
           if (parsed && parsed.sections.some(s=>/^flightdeck$/i.test(s.name))) {
             try {taxi=taxiLayout(parsed);}
             catch (error) {taxiError=error.message;}
@@ -673,8 +676,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         if (message.type==="applyTaxi") {
           try {
             if (!panel.active || !ready() || message.version!==serial || document.isClosed ||
-                shotPlan.standalone || referenceLocked(document.uri))
-              throw Error("Preview changed. Close the taxiway editor and reopen it on the current INI.");
+                shotPlan.standalone || referenceLocked(document.uri) || message.layout?.newDeck && !canStartDeck)
+              throw Error("Preview changed. Close the flight deck editor and reopen it on the current INI.");
             const changes=taxiEdits(document.getText(),message.layout);
             const edit=new vscode.WorkspaceEdit();
             for (const c of changes)

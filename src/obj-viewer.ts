@@ -1363,7 +1363,7 @@ const palette=kitDrop(canvas,camera,()=>active?.view.nodes.get("models"),()=>str
   ()=>!active || !!stream || (editor?.editing && document.querySelector<HTMLSelectElement>("#edit-target").disabled),
   message=>vscode.postMessage(message),draw);
 const taxiButton=document.createElement("button");
-taxiButton.textContent="Edit taxiways";
+taxiButton.textContent="Edit flight deck";
 taxiButton.hidden=true;
 document.getElementById("open-unit-card")?.after(taxiButton);
 taxiButton.onclick=()=>{
@@ -1372,7 +1372,7 @@ taxiButton.onclick=()=>{
   editor?.suspend(true);
   taxi=editTaxiways(taxiData,active.scene.elevators,pickedObject?.replace(/^object:/,""),draw,
     layout=>vscode.postMessage({type:"applyTaxi",version,layout}),
-    ()=>{taxi=undefined;editor?.suspend(false);draw();});
+    ()=>{taxi=undefined;editor?.suspend(false);draw();},active.view.nodes.get("models"));
   draw();
 };
 let fbxUri: string;
@@ -1566,9 +1566,10 @@ window.addEventListener("message", ({ data }) => {
       report(!!applied);
       if (applied && data.version===streamVersion) {
         taxiData=data.taxi;
+        taxiButton.textContent=taxiData?.newDeck?"Add flight deck":"Edit flight deck";
         taxiButton.hidden=!data.taxi && !data.taxiError;
         taxiButton.disabled=!data.taxi;
-        taxiButton.title=data.taxiError || "Edit paths and endpoints on the flight deck";
+        taxiButton.title=data.taxiError || "Edit taxiways, takeoff and landing points, elevators, zones and flight deck settings";
         editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
         shots.update(data.shots,model.position);
       }

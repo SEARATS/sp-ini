@@ -1,6 +1,6 @@
 body.taxi-mode > :not(canvas,#taxi) { visibility:hidden }
 #taxi {
-  --width:min(318px,46vw);
+  --width:min(360px,46vw);
   --surface:var(--vscode-sideBar-background,var(--vscode-editor-background));
   --border:var(--vscode-panel-border);
   position:fixed; inset:0; z-index:30; color:var(--vscode-foreground);
@@ -33,3 +33,17 @@ body.taxi-mode > :not(canvas,#taxi) { visibility:hidden }
 #taxi .taxi-body > button { color:var(--vscode-textLink-foreground) }
 #taxi input[type=range] { width:100%; accent-color:var(--vscode-focusBorder) }
 #taxi .taxi-body p { line-height:1.5; margin:8px 0 }
+#taxi nav { display:flex; flex-wrap:wrap; flex-shrink:0; padding:0 4px; border-bottom:1px solid var(--border) }
+#taxi nav button { flex:auto; padding:9px 5px 7px; font-size:12px; text-align:center; white-space:nowrap; color:var(--vscode-descriptionForeground); border-bottom:2px solid transparent }
+#taxi nav button[aria-pressed=true] { border-bottom-color:var(--vscode-focusBorder); color:var(--vscode-foreground) }
+#taxi .taxi-body { padding-top:6px }
+#taxi .taxi-body .deck-primary,#taxi .deck-choices button[aria-pressed=true] { background:var(--vscode-button-background); color:var(--vscode-button-foreground) }
+#taxi details { padding:7px 0; border-top:1px solid var(--border); margin-top:6px }
+#taxi details summary { cursor:pointer; font-weight:600; padding:3px 0 }
+#taxi .deck-row { display:flex; gap:4px; align-items:center; margin:7px 0 }
+#taxi .deck-row label { flex:1; min-width:0; overflow-wrap:anywhere }
+#taxi .deck-row label > :is(input:not([type=checkbox]),select) { display:block; width:100%; margin-top:4px; box-sizing:border-box; background:var(--vscode-input-background); color:var(--vscode-input-foreground); padding:4px; font:inherit; border:1px solid var(--vscode-input-border,transparent) }
+#taxi .taxi-body .deck-check { display:flex; gap:6px; align-items:center }
+#taxi .deck-choices { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px }
+#taxi .deck-choices button { background:var(--vscode-input-background) }
+#taxi .deck-row .codicon { font:14px codicon; align-self:flex-end; color:var(--vscode-descriptionForeground) }

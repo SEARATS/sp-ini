@@ -1,12 +1,14 @@
 import {field,parse,type IniSection} from "./ini";
 import {point,type Vector} from "./entity-model";
+import {airKeys,departureKeys,propertyNames,routePoints,stationType,stationTypes,type DeckValues,type DeckZone,type deckFields} from "./deck-fields";
 
-const positions=["Position","RidePosition","SpawnPosition","RecoveryPosition","HoldPosition","ExitPosition"] as const;
+const positions=["Position","RidePosition","SpawnPosition","RecoveryPosition","HoldPosition","ExitPosition","HelicopterRidePosition","HelicopterRecoveryPosition"] as const;
 export type TaxiKey=typeof positions[number];
 export interface TaxiNode {
   name:string;
   positions:Partial<Record<TaxiKey,Vector>>;
   rotation?:number;
+  settings?:DeckValues;
 }
 export interface TaxiPath {
   name:string;
@@ -18,7 +20,13 @@ export interface TaxiPath {
   queue:boolean;
   clearance:number;
 }
-export interface TaxiLayout {nodes:TaxiNode[]; paths:TaxiPath[]}
+export interface TaxiLayout {
+  nodes:TaxiNode[]; paths:TaxiPath[]; zones:DeckZone[]; settings:DeckValues;
+  counts:Record<string,number>; newDeck?:boolean;
+}
+export function emptyDeck():TaxiLayout {
+  return {nodes:[],paths:[],zones:[],settings:{},counts:{},newDeck:true};
+}
 
 function requireValue(ok:unknown,message:string):asserts ok {
   if (!ok) throw Error(message);
@@ -30,7 +38,7 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
   const sections=new Map<string,IniSection>();
   for (const section of doc.sections) {
     const name=section.name.toLowerCase();
-    if (!/^(flightdeck|(?:taxipoint|taxipath|elevator|launchpoint|recoverypoint)[1-9]\d*)$/.test(name)) continue;
+    if (!/^(flightdeck|(?:deckzone|taxipoint|taxipath|elevator|launchpoint|recoverypoint)[1-9]\d*)$/.test(name)) continue;
     requireValue(!sections.has(name),"Duplicate section ["+section.name+"].");
     sections.set(name,section);
   }
@@ -38,9 +46,10 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
   if (!deck) return;
   function get(section:IniSection,key:string) {
     const entries=section.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());
-    requireValue(entries.length<2 && !entries[0]?.repeated,"Expand repeated "+key+" in ["+section.name+"] before editing.");
+    requireValue(entries.every(k=>!k.repeated && k.value===entries[0].value),"Resolve repeated "+key+" in ["+section.name+"] before editing.");
     return entries[0]?.value;
   }
+  const counts:Record<string,number>={};
   function numbered(kind:string) {
     const count=Number(get(deck,"NumberOf"+kind+"s")??0);
     requireValue(Number.isSafeInteger(count) && count>=0 && count<=sections.size,"Check NumberOf"+kind+"s in [FlightDeck].");
@@ -49,6 +58,15 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
       requireValue(section,"Missing local section ["+name+"].");
       return section;
     });
+  }
+  function settings(s:IniSection,kind:keyof typeof deckFields) {
+    const options=propertyNames(kind),values:DeckValues={};
+    for (const k of s.keys) {
+      if (!/^[a-z]\w*$/i.test(k.name) || /^(?:NumberOf(?:Points|Elevators|LaunchPoints|RecoveryPoints|TaxiPoints|TaxiPaths|DeckZones)|Point\d+|Position|(?:Spawn)?Rotation|(?:Hold|Exit|Spawn|Ride|Recovery|HelicopterRide|HelicopterRecovery)Position)$/i.test(k.name)) continue;
+      const name=options.find(key=>key.toLowerCase()===k.name.toLowerCase())??k.name;
+      if (!Object.hasOwn(values,name)) values[name]=k.value;
+    }
+    return values;
   }
   const nodes:TaxiNode[]=[],paths:TaxiPath[]=[];
   for (const kind of ["Elevator","LaunchPoint","RecoveryPoint","TaxiPoint"]) {
@@ -66,10 +84,17 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
       if (!(elevator ? node.positions.RidePosition || node.positions.SpawnPosition : node.positions.Position)) continue;
       const rotation=get(s,elevator ? "SpawnRotation" : "Rotation");
       if (rotation && Number.isFinite(Number(rotation))) node.rotation=Number(rotation);
+      const values=settings(s,stationType(s.name));
+      if (Object.keys(values).length) node.settings=values;
       nodes.push(node);
     }
   }
   const names=new Map(nodes.map(n=>[n.name.toLowerCase(),n.name]));
+  // Preserve occupied ordinals for inactive elevators without renumbering the rest.
+  for (const kind of stationTypes) {
+    const skipped=Number(get(deck,"NumberOf"+kind+"s")??0)-nodes.filter(n=>stationType(n.name)===kind).length;
+    if (skipped) counts[kind]=skipped;
+  }
   for (const s of numbered("TaxiPath")) {
     const from=names.get(get(s,"From")?.toLowerCase()),to=names.get(get(s,"To")?.toLowerCase());
     requireValue(from && to,"Check From and To in ["+s.name+"].");
@@ -80,11 +105,21 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
     const flag=(key:string)=>/^true$/i.test(get(s,key));
     paths.push({name:s.name,from,to,waypoints,slow:flag("IsSlow"),backwards:flag("IsBackwards"),queue:flag("AllowQueue"),clearance});
   }
-  return {nodes,paths};
+  // Some units declare a zone count with no zone definitions. Keep that
+  // count unchanged until the author explicitly draws the first zone.
+  const zoneSections=[...sections.keys()].some(k=>k.startsWith("deckzone"))?numbered("DeckZone"):[];
+  const zones=zoneSections.map(s=>{
+    const count=Number(get(s,"NumberOfPoints"));
+    requireValue(Number.isInteger(count) && count>=3 && count<=s.keys.length,"Check NumberOfPoints in "+s.name+".");
+    const points=Array.from({length:count},(_,i)=>point(get(s,"Point"+(i+1))));
+    requireValue(points.every(Boolean),"Check points in "+s.name+".");
+    return {name:s.name,points,settings:settings(s,"DeckZone")};
+  });
+  return {nodes,paths,zones,counts,settings:settings(deck,"FlightDeck")};
 }
 
 export function taxiEdits(text:string,next:TaxiLayout) {
-  const doc=parse(text),base=taxiLayout(doc);
+  const doc=parse(text),base=taxiLayout(doc)??(next.newDeck && !doc.modifiers.length ? emptyDeck():undefined);
   requireValue(base,"No local flight deck.");
   const sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
   const edits:{line:number;start:number;length:number;value:string}[]=[];
@@ -100,27 +135,55 @@ export function taxiEdits(text:string,next:TaxiLayout) {
     const insert:string[]=[];
     for (const [key,value] of Object.entries(fields)) {
       const k=field(s,key.toLowerCase());
-      if (k) edits.push({line:k.line,start:k.valueStart,length:k.value.length,value});
+      if (k) {
+        for (const entry of s.keys.filter(e=>e.name.toLowerCase()===key.toLowerCase())) {
+          requireValue(!entry.repeated && entry.value===k.value,"Ambiguous "+key+" in "+name+".");
+          if (value===undefined) edits.push({line:entry.line,start:entry.start,length:entry.valueStart+entry.value.length-entry.start,value:""});
+          else edits.push({line:entry.line,start:entry.valueStart,length:entry.value.length,value});
+        }
+      }
       else insert.push(key+"="+value);
     }
     if (create) append.push(...insert);
     else if (insert.length) edits.push({line:s.line,start:doc.lines[s.line].length,length:0,value:eol+insert.join(eol)});
   }
-  const counts:Record<string,string>={};
-  let points=base.nodes.filter(n=>/^taxipoint/i.test(n.name)).length;
+  function changed(kind:keyof typeof deckFields,before:DeckValues={},after:DeckValues={}) {
+    const result:DeckValues={},allowed=propertyNames(kind);
+    for (const [key,value] of Object.entries(after)) {
+      if (before[key]===value) continue;
+      const numbered=kind==="FlightDeck" && /^FlightDeck_AccountableAmmunitionCategory_[1-9]\d*$/.test(key) ||
+        kind==="LaunchPoint" && /^LaunchProfileCurveKey[1-9]\d*(?:InTangent|OutTangent)?$/.test(key);
+      requireValue((Object.hasOwn(before,key)||allowed.includes(key)||numbered) && typeof value==="string" &&
+        !/[\r\n#;]|\x2f\x2f/.test(value),"Invalid "+key+" in "+kind+".");
+      if (airKeys.includes(key)) {
+        const coords=routePoints(value);
+        requireValue(!departureKeys.includes(key) || coords.length<=1,"Only one initial waypoint is allowed.");
+      }
+      result[key]=value;
+    }
+    for (const key of Object.keys(before)) if (!Object.hasOwn(after,key)) result[key]=undefined;
+    return result;
+  }
+  const counts=changed("FlightDeck",base.settings,next.settings);
+  const numbers=Object.fromEntries(stationTypes.map(kind=>[kind,(base.counts[kind]??0)+base.nodes.filter(n=>stationType(n.name)===kind).length]));
   requireValue(next.nodes.length>=base.nodes.length && next.paths.length>=base.paths.length,"Missing original sections.");
   next.nodes.forEach((node,i)=>{
-    const old=base.nodes[i], name=old?.name??("TaxiPoint"+(++points));
-    requireValue(node.name===name,"Invalid taxi point number.");
-    const changes:Record<string,string>={};
+    const old=base.nodes[i],kind=stationType(node.name);
+    requireValue(kind,"Invalid station type.");
+    if (!old) counts["NumberOf"+kind+"s"]=String(++numbers[kind]);
+    const name=old?.name??(kind+numbers[kind]);
+    requireValue(node.name===name,"Invalid station number.");
+    const changes=changed(kind,old?.settings,node.settings);
+    requireValue(kind==="Elevator" ? node.positions.SpawnPosition || node.positions.RidePosition : node.positions.Position,"Missing position for "+name+".");
     for (const key of positions) {
       const before=old?.positions[key];
-      if (!before && (old || key!=="Position")) continue;
       const xyz=node.positions[key];
+      if (!before && !xyz) continue;
+      if (before && !xyz) {changes[key]=undefined;continue;}
       requireValue(valid(xyz),"Invalid "+key+" in "+name+".");
       if (xyz.join()!==before?.join()) changes[key]=xyz.join();
     }
-    if (old?.rotation!==undefined && node.rotation!==old.rotation) {
+    if (node.rotation!==old?.rotation) {
       requireValue(Number.isFinite(node.rotation),"Invalid rotation.");
       changes[/^elevator/i.test(name)?"SpawnRotation":"Rotation"]=String(node.rotation);
     }
@@ -144,9 +207,20 @@ export function taxiEdits(text:string,next:TaxiLayout) {
     if ((old?.clearance??0)!==path.clearance) changes.QueueClearance=String(path.clearance);
     write(name,changes,!old);
   });
-  if (next.nodes.length>base.nodes.length) counts.NumberOfTaxiPoints=String(points);
+  requireValue(next.zones.length>=base.zones.length,"Missing original deck zone.");
+  next.zones.forEach((z,i)=>{
+    const old=base.zones[i],name=old?.name??"DeckZone"+(i+1);
+    requireValue(z.name===name && z.points.length>=3 && z.points.every(valid),"A deck zone needs at least three points.");
+    const changes=changed("DeckZone",old?.settings,z.settings);
+    if (old?.points.length!==z.points.length) changes.NumberOfPoints=String(z.points.length);
+    for (let j=0;j<Math.max(old?.points.length??0,z.points.length);j++) {
+      if (z.points[j]?.join()!==old?.points[j]?.join()) changes["Point"+(j+1)]=z.points[j]?.join();
+    }
+    write(name,changes,!old);
+  });
+  if (next.zones.length!==base.zones.length) counts.NumberOfDeckZones=String(next.zones.length);
   if (next.paths.length>base.paths.length) counts.NumberOfTaxiPaths=String(next.paths.length);
-  write("FlightDeck",counts);
+  write("FlightDeck",counts,base.newDeck);
   if (append.length) {
     const line=doc.lines.length-1;
     edits.push({line,start:doc.lines[line].length,length:0,value:eol+append.join(eol)+eol});
