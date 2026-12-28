@@ -20,6 +20,10 @@ test("flat and globe coordinates agree with the coast projection across the date
       assert.equal(pixel.hidden,false);
       close(pixel.x,xy[0]);close(pixel.y,xy[1]);
       same(chart.inverse(pixel.x,pixel.y),p);
+      for(const heading of [0,45,90,180,270,359]){
+        const angle=chart.bearing(p,heading)*Math.PI/180;
+        assert.equal(chart.headingFromDrag(p,80*Math.sin(angle),-80*Math.cos(angle)),heading);
+      }
     }
   }
 });
