@@ -30,7 +30,7 @@ function sideName(s:CampaignUnit) {
   return s.role==="Other"||s.role.toLowerCase()===name.toLowerCase()?name:s.role+" · "+name;
 }
 const sideKey=(s:CampaignUnit)=>[["Player","OPFOR","Friendly","Neutral","Other"].indexOf(s.role),s.side.toLowerCase(),s.nation].join("/");
-const labelFor=(s:CampaignUnit)=>s.managed??(s.formation?"Dynamic formation":s.dynamic?"Dynamic slot":
+const labelFor=(s:CampaignUnit)=>s.alternatives?"Unit choices":s.managed??(s.formation?"Dynamic formation":s.dynamic?"Dynamic slot":
   s.theater?s.theater.persistent?"Persistent enemy ship":"Reusable enemy ship":
   s.flight?s.kind:s.kind==="LandUnit"?"Ground unit":"Fixed ship");
 type Appearance={m:UnitMission;unit:CampaignUnit};
@@ -79,9 +79,9 @@ export function unitView(actions:Actions,tab:UnitTab,byMission=false) {
   const importSides=(m:UnitMission,s:CampaignUnit)=>m.importSides[s.sectionKind];
   const destinations=(m:UnitMission,s:CampaignUnit)=>fleet.missions.filter(n=>
     n.id>m.id&&!n.partial&&n.file!==m.file&&importSides(n,s).length);
-  const writable=(m:UnitMission,s:CampaignUnit)=>!locked&&!m.partial&&!s.managed;
+  const writable=(m:UnitMission,s:CampaignUnit)=>!locked&&!m.partial&&!s.managed&&!s.alternatives;
   const tracked=(s:CampaignUnit)=>s.theater?.persistent||s.links.some(l=>l.loss||(/^spawn /i.test(l.condition)&&lossNames.has(l.name)));
-  const keyFor=(s:CampaignUnit)=>JSON.stringify([sideKey(s),s.name,s.hull.id,s.kind,s.formation||s.dynamic]);
+  const keyFor=(s:CampaignUnit)=>JSON.stringify([sideKey(s),s.name,s.hull.id,s.alternatives,s.kind,s.formation||s.dynamic]);
   const canTrack=(m:UnitMission,s:CampaignUnit)=>writable(m,s)&&(!enemyShip(s)||enemyPoolOptions(fleet,s).length>0);
   const trackLabel=(s:CampaignUnit)=>enemyShip(s)?"Add to persistent roster":s.links.some(l=>l.loss)?"Manage persistence":"Make persistent";
   function trackingInfo(s:CampaignUnit) {
@@ -166,7 +166,7 @@ export function unitView(actions:Actions,tab:UnitTab,byMission=false) {
     const track=canTrack(m,s);
     const link={title:track?trackLabel(s)+"…":"View persistence…",
       run:()=>track?persist(m,s):openHistory(s),icon:"link",cls:"secondary ship-track",disabled:false};
-    if(s.managed)return [link];
+    if(s.managed||s.alternatives)return [link];
     return [
       {title:"Edit assignment…",run:()=>edit(false),icon:"edit",cls:"secondary",disabled:!writable(m,s)},link,
       {title:"Import into…",run:()=>edit(true),icon:"arrow-right",cls:"primary",disabled:!writable(m,s)||!destinations(m,s).length}
@@ -203,7 +203,11 @@ export function unitView(actions:Actions,tab:UnitTab,byMission=false) {
       for(const [label,value] of details.rows)if(label!=="Definition")fact(label,value);
       assignment.append(facts);
     }
-    if(unit.managed) {
+    if(unit.alternatives){
+      assignment.append(el("strong","","Unit choices"));
+      for(const row of unit.alternatives)assignment.append(el("div","ship-candidate",row));
+      assignment.append(el("p","ship-muted","Edit these choices in the scenario. The preview alone does not establish a persistent identity."));
+    }else if(unit.managed) {
       assignment.append(el("strong","",unit.managed),el("span","ship-muted","Managed by the campaign"),
         el("p","",managedInfo(unit)));
       if(unit.links.length)assignment.append(el("p","ship-muted","The variables below refer to the deployment slot, regardless of which hull occupies it."));

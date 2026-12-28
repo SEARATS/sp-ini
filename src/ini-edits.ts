@@ -1,5 +1,5 @@
-const ignorePrefix = "; sp-ini-ignore ";
-const ignoreSuffix = /;\s*sp-ini-ignore\s+([\w-]+(?:,[\w-]+)*)\s*$/i;
+const ignorePrefix = "# sp-ini-ignore ";
+const ignoreSuffix = /[;#]\s*sp-ini-ignore\s+([\w-]+(?:,[\w-]+)*)\s*$/i;
 const disabledHeader = "; sp-ini-off ";
 function ignoredRules(line) {
   return ignoreSuffix.exec(line)?.[1].split(",") || [];

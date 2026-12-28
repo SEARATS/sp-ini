@@ -347,3 +347,9 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .poi-property{display:flex;align-items:center;justify-content:space-between;margin:9px 0 4px}
 .poi-property button{color:var(--vscode-textLink-foreground,#50afff)}
 .poi-new{display:grid;gap:10px}
+.unit-choices { display:grid; gap:6px; min-width:0 }
+.unit-choices>div { min-width:0 }
+.unit-choices>div:has(.choice-fields) { padding:8px; background:var(--vscode-editorWidget-background); border:1px solid var(--vscode-widget-border) }
+.unit-choices .choice-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; align-items:center; margin-top:6px }
+.unit-choices .choice-fields label { min-width:0; color:var(--vscode-descriptionForeground) }
+.unit-choices output { font-variant-numeric:tabular-nums; color:var(--vscode-textLink-foreground) }

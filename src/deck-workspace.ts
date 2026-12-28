@@ -1,11 +1,11 @@
-import type {Vector} from "./entity-model";
-import {circuitKeys,departureKeys,holdKeys,newStation,routePoints,stationLabels,stationType,stationTypes,type StationType} from "./deck-fields";
+import {point,type Vector} from "./entity-model";
+import {refuelPoints,circuitKeys,departureKeys,holdKeys,newStation,routePoints,stationLabels,stationType,stationTypes,type StationType} from "./deck-fields";
 import {deckProperties,fieldLabel} from "./deck-properties";
 import type {DeckOverlay,Handle} from "./taxi-chart";
 import type {TaxiKey,TaxiLayout,TaxiNode} from "./taxiways";
 
-const tabs=["Stations","Taxiways","Air paths","Zones","Deck"] as const;
-const tabIcons=["location","git-branch","send","layers","settings-gear"];
+const tabs=["Stations","Taxiways","Air paths","Zones","HIFR","Deck"] as const;
+const tabIcons=["location","git-branch","send","layers","plug","settings-gear"];
 type Tab=typeof tabs[number];
 const extraPoints={LaunchPoint:["HoldPosition"],RecoveryPoint:["ExitPosition"],
   Elevator:["RidePosition","RecoveryPosition","HelicopterRidePosition","HelicopterRecoveryPosition"],TaxiPoint:[]};
@@ -27,8 +27,9 @@ export function pointRow(button:HTMLButtonElement,index:number,p:Vector) {
 export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],focus:string,
   change:(fn:()=>void)=>void,refresh:()=>void,fit:()=>void,goPath:(name:string)=>void) {
   const body=panel.querySelector<HTMLElement>(".taxi-body"),nav=panel.querySelector("nav");
-  const open=new Set<string>(["LaunchPoint.Aircraft","RecoveryPoint.Aircraft","Elevator.Operations","TaxiPoint.Parking","FlightDeck.Operations","DeckZone.Zone"]);
-  let tab:Tab=get().newDeck?"Deck":focus?.startsWith("deckzone")?"Zones":focus?.startsWith("taxipath")?"Taxiways":"Stations";
+  const open=new Set<string>(["HIFR.Refuelling","LaunchPoint.Aircraft","RecoveryPoint.Aircraft","Elevator.Operations","TaxiPoint.Parking","FlightDeck.Operations","DeckZone.Zone"]);
+  const handles=get().helicopter?["Connection"]:refuelPoints;
+  let tab:Tab=get().newDeck&&get().hifr?"HIFR":get().newDeck?"Deck":focus==="hifr"?"HIFR":focus?.startsWith("deckzone")?"Zones":focus?.startsWith("taxipath")?"Taxiways":"Stations";
   let name=get().nodes.find(n=>n.name.toLowerCase()===focus)?.name;
   let key:TaxiKey,zone=Math.max(0,get().zones.findIndex(z=>z.name.toLowerCase()===focus)),index=0;
   let airOwner="",airKey=holdKeys[0],adding:StationType|"point"|"zone",copy:TaxiNode,polygon:Vector[]=[];
@@ -55,11 +56,14 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
   sync();
   function points():Vector[] {
     if (tab==="Zones") return adding==="zone"?polygon:currentZone()?.points??[];
+    if (tab==="HIFR")return get().hifr?handles.map(k=>point(get().hifr[k])??[0,0,0] as Vector):[];
     if (tab!=="Air paths") return [];
     try {return routePoints(props()[airKey]);} catch {return [];}
   }
   function setPoints(list:Vector[]) {
-    if (tab==="Zones") {
+    if (tab==="HIFR") {
+      get().hifr[refuelPoints[index]]=list[index].join(",");
+    } else if (tab==="Zones") {
       if (adding==="zone") polygon=list;
       else currentZone().points=list;
     } else {
@@ -70,6 +74,7 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
   }
   function overlay():DeckOverlay {
     if (tab==="Taxiways") return;
+    if (tab==="HIFR")return {mode:tab,index,points:points(),labels:handles};
     if (tab==="Zones") return {mode:tab,zone:adding==="zone"?-1:zone,points:points(),index,loop:true};
     if (tab==="Air paths") return {mode:tab,index,loop:holdKeys.includes(airKey),approach:owner()?.positions.Position,
       points:points().map(([x,y,z])=>[x*mile,y,z*mile])};
@@ -77,6 +82,7 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
   }
   function fitPoints(all:boolean) {
     const layer=overlay();
+    if(tab==="HIFR")return [...plan,...layer.points];
     if (tab==="Air paths") {
       const p=layer.points;
       return p.length?[...p,layer.approach??[0,0,0] as Vector]:[[-mile*4,0,-mile*4],[mile*4,0,mile*4]] as Vector[];
@@ -97,6 +103,7 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
   }
   const tabButtons=tabs.map((t,i)=>{
     const b=button(nav,"",()=>{if (tab!==t) switchTab(t);});
+    if(get().helicopter&&t!=="HIFR")b.hidden=true;
     b.id="deck-tab-"+i;
     b.title=t;
     b.setAttribute("role","tab");
@@ -108,6 +115,7 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
     return b;
   });
   nav.onkeydown=e=>{
+    if(get().helicopter)return;
     const current=tabs.indexOf(tab);
     const next={Home:0,End:tabs.length-1,ArrowLeft:(current+tabs.length-1)%tabs.length,ArrowRight:(current+1)%tabs.length}[e.key];
     if (next===undefined) return;
@@ -225,6 +233,7 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
     if (tab==="Taxiways") return;
     const bar=panel.querySelector(".taxi-tip");
     const hint=tab==="Stations"?"Drag a station to move it · Drag the gold handle to turn · Scroll to zoom":
+      tab==="HIFR"?"Drag the refuelling points on the model. Edit height in the inspector.":
       tab==="Deck"?"Flight deck settings · Select Stations to place takeoff and landing points":
       "Drag points to move · Double-click a segment to insert · Scroll to zoom";
     bar.textContent=hint;
@@ -243,13 +252,45 @@ export function deckTools(panel:HTMLElement,get:()=>TaxiLayout,plan:Vector[],foc
       button(body,"Cancel",()=>{cancel();refresh();});return;
     }
     if (tab==="Stations") stations();
+    else if(tab==="HIFR"){
+      text("Helicopter in-flight refuelling","h3");
+      const layout=get(),values=layout.hifr;
+      if(!values){
+        button(body,"Enable HIFR",()=>change(()=>layout.hifr={Enabled:"True",Rate:"2.5",MaxSeaState:"4",Helicopters:""})).className="deck-primary";
+        return;
+      }
+      if(!layout.helicopter)select("Handle",handles,handles[index],k=>{index=handles.indexOf(k);refresh();});
+      position(points()[index],p=>values[refuelPoints[index]]=p.join(","));
+      const other={...values};
+      for(const key of refuelPoints)delete other[key];
+      deckProperties(body,layout,"HIFR",other,v=>change(()=>{
+        for(const key of refuelPoints)if(values[key]!==undefined)v[key]=values[key];
+        layout.hifr=v;
+      }),open);
+      if(layout.helicopter){text("Set the hose connection in helicopter model coordinates. The lower sea state limit applies.");return;}
+      text("Enter comma-separated helicopter IDs. Both ship and helicopter must enable HIFR. The lower sea state limit applies.");
+      if(/^true$/i.test(values.Enabled)&&!values.Helicopters?.trim())text("No helicopters are allowed yet.");
+      if(/^false$/i.test(layout.settings.HelipadCanRefuel))text("This deck has refuelling disabled.");
+    }
     else if (tab==="Deck") {
       text(get().newDeck?"New flight deck":"Flight deck settings","h3");
       if (get().newDeck) text("Start with capacity and crew, then place stations on the model. Apply creates the flight deck in this file.");
+      const {nodes,settings}=get();
+      const transient=/^true$/i.test(settings.TransientHelipadOnly);
+      const physical=!transient&&/^false$/i.test(settings.HasAircraftHangar);
+      const slots=nodes.filter(n=>stationType(n.name)==="TaxiPoint"&&/^true$/i.test(n.settings?.IsParking));
+      if(transient)text("Transient helipad only. Visiting helicopters cannot park here permanently.");
+      if(physical){
+        text("Physical deck parking: "+slots.length+" marked taxi points. DeckParkSlots: "+(settings.DeckParkSlots??1)+".");
+        if(!slots.length)text("Mark a taxi point as parking so aircraft can recover here.");
+        for(const n of slots)if(!nodes.some(e=>e.name==="Elevator"+(n.settings.ParkingElevator??1)))
+          text(n.name+" refers to missing Elevator"+(n.settings.ParkingElevator??1)+".");
+      }
       deckProperties(body,get(),"FlightDeck",get().settings,v=>change(()=>get().settings=v),open);
     } else shape();
   }
   function place(p:Vector,at?:number) {
+    if(tab==="HIFR")return;
     if (adding==="zone") {polygon.push([round(p[0]),height(),round(p[2])]);index=polygon.length-1;refresh();return;}
     change(()=>{
       if (adding && adding!=="point" && adding!=="zone") {

@@ -66,13 +66,13 @@ body.taxi-mode > :not(canvas,#taxi) { visibility:hidden }
   content:""; position:absolute; bottom:0; inset-inline:5px; height:2px; background:var(--accent);
 }
 #taxi nav button i.codicon { display:none }
-@container (max-width:335px) {
+@container (max-width:395px) {
   #taxi nav { padding:0 2px }
   #taxi nav button { flex:1 1 0; padding-inline:2px; min-width:26px }
   #taxi nav button i.codicon { display:block }
   #taxi nav button span { display:none }
 }
-@container (min-width:238px) and (max-width:335px) {
+@container (min-width:238px) and (max-width:395px) {
   #taxi nav button[aria-selected=true] { flex:1 0 auto }
   #taxi nav button[aria-selected=true] span { display:block }
 }

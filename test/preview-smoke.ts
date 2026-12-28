@@ -173,7 +173,7 @@ export const run = async () => {
   const suppress = fixes.find(f => f.title === "Suppress invalid-value on this line");
   assert.ok(suppress?.edit);
   await vscode.workspace.applyEdit(suppress.edit);
-  assert.equal(meshIni.lineAt(6).text, "ArmorType=Typo ; sp-ini-ignore invalid-value");
+  assert.equal(meshIni.lineAt(6).text, "ArmorType=Typo # sp-ini-ignore invalid-value");
   await waitFor(() => !vscode.languages.getDiagnostics(meshIni.uri).some(d => d.code === "invalid-value"));
   editSource.selection = new vscode.Selection(4, 0, 4, 0);
   await vscode.commands.executeCommand("seapower-ini.toggleSection");

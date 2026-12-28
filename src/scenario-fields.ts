@@ -11,6 +11,9 @@ export const conditionTypes=["Time","OnMissionStart","UnitDestroyed","UnitsInThe
   "UnitDamageState","TriggerCompleted","TriggerFailed","VariableCheck","HasNoUnitsOfType","NoIncomingWeapons",
   "UnitsAreOutOfAmmo","UnitHasNoGuidanceSystems","AircraftRecovered","Generic","JoinedCondition"];
 export const missionOptions:Record<string,string[]>={
+  missionScenarioType:["Historical","Fictional"],
+  missionFog:["0","1","2","3","4"],
+  missionMapTheme:["Auto","Light","Dark"],
   missionCrew:["Green","Trained","Seasoned","Veterans","Ultra"],
   missionTelegraph:["-1","0","1","2","3","4","5"],
   missionFill:["Fill","RadialGradient","CrosshatchLeft","CrosshatchRight","Crosshatch","PlusPattern","Grid","XPattern"],
@@ -21,6 +24,9 @@ export const missionOptions:Record<string,string[]>={
   missionCheck:Object.keys(comparisons)
 };
 export function missionRule(section:string,key:string) {
+  if(/^general$/i.test(section)&&/^scenariotype$/i.test(key))return "missionScenarioType";
+  if(/^environment$/i.test(section)&&/^fogamount$/i.test(key))return "missionFog";
+  if(/^language_/i.test(section)&&/^missionbriefingmaptheme$/i.test(key))return "missionMapTheme";
   if(unitPattern.test(section)) {
     if(/^crewskill$/i.test(key))return "missionCrew";
     if(/^telegraph$/i.test(key)&&/(vessel|submarine)\d+$/i.test(section))return "missionTelegraph";
@@ -47,6 +53,21 @@ export function recoveryPoints(doc:Scenario,unit:IniSection) {
     return owner===side;
   });
 }
+export function mapColor(raw:string){
+  if(!raw)return;
+  if(/^[\da-f]{6}$/i.test(raw))return "#"+raw;
+  const rgb=raw.split(",").map(v=>v.trim());
+  if(rgb.length===3&&rgb.every(v=>/^\d+$/.test(v)&&+v<=255))
+    return "#"+rgb.map(v=>(+v).toString(16).padStart(2,"0")).join("");
+}
+export function missionProperties(s:IniSection) {
+  if(/^general$/i.test(s.name))return ["ScenarioAuthor","ScenarioType"];
+  if(/^environment$/i.test(s.name))return ["Weather","FogAmount"];
+  if(/^language_/i.test(s.name))return ["MissionBriefingMapTheme"];
+  if(/^sides$/i.test(s.name))return s.keys.filter(k=>/^side\d+$/i.test(k.name)).flatMap(k=>[k.name+"MapColor",k.name+"MapColorNight"]);
+  if(/(Aircraft|Helicopter)\d+$/i.test(s.name))return ["OnboardFuelState","CargoFuelState"];
+  return [];
+}
 export function missionSuggestions(doc:Scenario,s:IniSection,key:string):string[] {
   const fixed=missionOptions[missionRule(s.name,key)];
   if(fixed)return fixed;
@@ -70,6 +91,7 @@ export function pretty(name:string) {
     .replace(/\bNm\b/g,"nm").replace(/\bId\b/g,"ID");
 }
 export function optionLabel(s:IniSection,key:string,value:string) {
+  if(missionRule(s.name,key)==="missionFog")return ["None","Light","Moderate","Dense","Very dense"][+value]??value;
   if(missionRule(s.name,key)==="missionTelegraph"&&Object.hasOwn(telegraph,value))return telegraph[value]+" ("+value+")";
   if(/^Telegraph$/i.test(key)&&/Aircraft\d+$/i.test(s.name)&&/^[0-4]$/.test(value))
     return ["Very low","Low","Medium","High","Very high"][Number(value)]+" ("+value+")";

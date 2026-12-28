@@ -44,7 +44,7 @@ test("per-material tints preserve shared pixels and respect shader alpha",()=>{
 });
 
 test("applying RGB preserves texture paths, alpha, comments and line endings",()=>{
-  const source="[Properties]\r\n_BaseColor=Color,{*}FF000080 ; keep\r\n_Color=Color,red\r\n[Textures]\r\n_MainTex=ribs.png\r\n";
+  const source="[Properties]\r\n_BaseColor=Color,{*}FF000080 # keep\r\n_Color=Color,red\r\n[Textures]\r\n_MainTex=ribs.png\r\n";
   assert.equal(paintedMaterial(source,"#0044ff"),source.replace("FF000080","0044FF80"));
   assert.match(paintedMaterial("[Shader]\nPath=Standard","#123456"),/\[Properties\]\n_Color=Color,\{\*\}123456/);
   assert.throws(()=>paintedMaterial(source,"red"));

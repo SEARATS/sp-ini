@@ -19,6 +19,10 @@ const hints:Record<string,string>={
   CommanderNations:"Separate nations with |. Apply to edit each navy and its ranks.",
   CommanderStartingRankLevel:"Use the numeric level listed in Officer ranks.",
   SameNationUnitDiscount:"Fraction of the unit price, e.g. 0.2 for 20%.",
+  AutoRearmOnMissionComplete:"False blocks completion rearming. Leaving this unset allows matching conditions to grant it.",
+  CampaignCompletionRepair:"Repair after the mission when the conditions pass. False blocks the repair.",
+  CampaignCompletionRestoreAirGroup:"Restore the embarked air group after completion. False blocks the grant.",
+  WavesAutoEquipLoadoutAfterMissions:"Change the wave loadout after these mission numbers.",
   TaskForceModeShipPrepReadyAircraft:"Ready across the fleet. Leave both counts blank for no limit.",
   TaskForceModeShipPrepInProgressAircraft:"Setting either count makes the other default to zero.",
   TaskForceModeDefaultDisposition:"Initial positioning of deployed ships",
@@ -115,6 +119,7 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
     function record(key:string,value:string|null) {
       const initial=group.values[key]??(key===allowedKey?null:"");
       if(value===initial)dirty.delete(key);else dirty.set(key,value);
+      if(mission&&/rearm/i.test(key))reflectRearm();
       changed?.(!!dirty.size);
     }
     function heading(title:string) {
@@ -155,9 +160,23 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
     const rearmHint=document.createElement("small");
     rearmHint.className="warning";
     function reflectRearm() {
-      rearmHint.textContent=/^false$/i.test(valueOf("TaskForceModeRearm"))?"Rearming is off. These conditions have no effect.":"";
+      const explicit=valueOf("TaskForceModeRearm");
+      const gated=(base:string)=>valueOf(base+"ByVariableAND")||valueOf(base+"ByVariableOR");
+      const off=!gated("TaskForceModeRearm")&&(valueOf("AutoRearmOnMissionComplete")||gated("AutoRearmOnMissionComplete"));
+      rearmHint.textContent=explicit?(/^false$/i.test(explicit)?"Preparation rearming is off. These conditions have no effect.":""):
+        "Before the mission, rearming defaults to "+(off?"off because a completion rule is set.":"on.");
     }
     function field(key:string) {
+      const service=/^(AutoRearmOnMissionComplete|CampaignCompletionRepair|CampaignCompletionRestoreAirGroup)ByVariable(AND|OR)$/.exec(key);
+      if(mission&&service) {
+        const base=service[1]+"ByVariable";
+        if(service[2]==="AND")fields.append(actionConditions(labelFor(service[1]),base,values[key],values[base+"OR"],locked,record));
+        return;
+      }
+      if(mission&&/^(Reward(Points|Cap)ByVariable|TaskForceModeCompletionRestoreHistoricalAirgroupByVariableAND)$/.test(key)) {
+        const title=key.startsWith("Reward")?labelFor(key):"Restore historical air group when all match";
+        fields.append(conditionList(key,title,values[key],locked,v=>record(key,v)).root);return;
+      }
       if(mission&&key==="TaskForceModeRearmByVariableAND") {
         const checks=actionConditions("Rearm","TaskForceModeRearmByVariable",values[key],values.TaskForceModeRearmByVariableOR,locked,record);
         checks.append(rearmHint);fields.append(checks);reflectRearm();return;
@@ -209,7 +228,6 @@ export function configFields(dialog:HTMLDialogElement,fields:Element,filter:HTML
       control.oninput=control.onchange=()=>{
         const value=control.value.trim();
         record(key,ranks?value.split(/\r?\n/).map(s=>s.trim()).filter(Boolean).join("|"):value);
-        if(key==="TaskForceModeRearm")reflectRearm();
         if(mission&&(key===generation||key===deployment)) {
           if(key===generation&&value!=="Generated"&&/^true$/i.test(valueOf(deployment))) {
             (form.elements.namedItem(deployment) as HTMLSelectElement).value="False";

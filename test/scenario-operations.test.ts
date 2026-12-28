@@ -38,11 +38,11 @@ test("mission quick fixes use live section counts, station geometry and the laun
   const base=parse("[General]\nUnitType=Vessel\n[AirGroup]\njet=Squadron1,3");
   const file={uri:"file:///mod/vessels/carrier.ini",rel:"vessels/carrier.ini",source:"Workspace"};
   catalog.add(file,base);
-  const text=(starter.replace("NumberOfTriggers=0","NumberOfTriggers=3 ; leave\nTaskforce1_Formation1=Taskforce1Vessel1,Taskforce1Vessel2|Screen|Loose")+
+  const text=(starter.replace("NumberOfTriggers=0","NumberOfTriggers=3 # leave\nTaskforce1_Formation1=Taskforce1Vessel1,Taskforce1Vessel2|Screen|Loose")+
     "\n[Trigger1]\nAction_Units=Taskforce1Vessel2\nAction_SetEnabledStatus=True\n"+
     "[Taskforce1Vessel1]\nType=carrier\nHeading=0\nGeoPosition=0,0,0\nWaypoints=geo,0,2,0\n"+
     "[Taskforce1Vessel2]\nHeading=0\nGeoPosition=0,1,0\nStationPosition=RangeBearing,5,0\n"+
-    "[CivilianRoute1]\nUnitType=Aircraft\nSpawnFrom=Taskforce1Vessel1\nAllowedUnits=jet,missing ; note\n"+
+    "[CivilianRoute1]\nUnitType=Aircraft\nSpawnFrom=Taskforce1Vessel1\nAllowedUnits=jet,missing # note\n"+
     "[Taskforce2Aircraft2]\nHomeBase=Taskforce1Vessel1\n").replaceAll("\n","\r\n");
   const doc=parse(text),document=TextDocument.create(uri,"ini",7,text);
   const wings=await launchWings(doc,catalog,new Materials(path=>path===file.uri?base:undefined));
@@ -57,12 +57,12 @@ test("mission quick fixes use live section counts, station geometry and the laun
   assert.doesNotMatch(fixed,/LambertExtent/);
   assert.ok(issues.some(d=>d.code==="scenario-bounds"&&d.severity===2));
   assert.match(apply("Use suggested play area"),/LambertExtent=/);
-  assert.match(fixed,/NumberOfTriggers=1 ; leave\r\n/);
+  assert.match(fixed,/NumberOfTriggers=1 # leave\r\n/);
   assert.match(fixed,/NumberOfTaskforce1Vessels=2\r\n/);
   assert.match(fixed,/Taskforce1_NumberOfFormations=1\r\n/);
   assert.ok(issues.some(d=>d.code==="scenario-numbering"));
   assert.doesNotMatch(fixed,/NumberOfTaskforce2Aircraft/);
-  assert.match(apply("Remove missing"),/AllowedUnits=jet ; note/);
+  assert.match(apply("Remove missing"),/AllowedUnits=jet # note/);
   assert.match(apply("Start disabled"),/Disabled=True/);
   assert.match(apply("Clear opposing"),/HomeBase=\r\n/);
   assert.equal(apply("Face all initial courses").match(/Heading=90/g)?.length,2);

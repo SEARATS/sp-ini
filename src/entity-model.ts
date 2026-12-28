@@ -415,6 +415,12 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
   ];
   const objects: EntityObject[] = [];
   const sections = new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+  const refuel=sections.get("hifr");
+  if(refuel)for(const key of ["Connection","Pickup","Station"]){
+    const position=point(field(refuel,key.toLowerCase())?.value);
+    if(position)objects.push({id:"object:hifr/"+key.toLowerCase(),name:"HIFR · "+key,group:"Flight deck",
+      source:refuel.source,position,anchor:root?.id,placement:key});
+  }
   const taxiPaths = Number(field(sections.get("flightdeck"),"numberoftaxipaths")?.value ?? 0);
   const zoneCount = Number(field(sections.get("flightdeck"),"numberofdeckzones")?.value);
   const partById=new Map(parts.map(p=>[p.id,p]));

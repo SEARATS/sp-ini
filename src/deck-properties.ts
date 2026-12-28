@@ -5,7 +5,7 @@ import type {TaxiLayout} from "./taxiways";
 export const fieldLabel=(key:string)=>key.replace(/^FlightDeck_/,"").replaceAll("_"," ").replace(/([a-z])([A-Z])/g,"$1 $2");
 const options={Type:[...deckZoneTypes],ArmorType:["None","Minor","Moderate","Heavy"]};
 const aircraft=["Plane","STOL","VTOL","Helicopter"];
-const defaults:Record<string,string>={Type:"Deck",AllowedType:"Plane",ArmorType:"None"};
+const defaults:Record<string,string>={Rate:"2.5",MaxSeaState:"4",Type:"Deck",AllowedType:"Plane",ArmorType:"None"};
 const numberKey=/Capacity$|Count$|Slots$|Delay$|Interval$|Velocity$|Speed$|State$|Time$|Separation$|Distance$|Length(Large)?$|Duration$|Rotation$|Ascend$|Integrity$|CurveKeys$/;
 
 export function deckProperties(body:HTMLElement,layout:TaxiLayout,kind:keyof typeof deckFields,values:DeckValues,
@@ -83,7 +83,7 @@ export function deckProperties(body:HTMLElement,layout:TaxiLayout,kind:keyof typ
       block.append(add);
     }
   }
-  for (const [name,fields] of Object.entries(groups)) group(name,fields.split(" "));
+  for (const [name,fields] of Object.entries(groups)) group(name,layout.helicopter&&kind==="HIFR"?["Enabled","MaxSeaState"]:fields.split(" "));
   if (kind==="FlightDeck") {
     const countKey="FlightDeck_NumberOfAccountableAmmunitionCategories";
     const count=Number(values[countKey]??0);

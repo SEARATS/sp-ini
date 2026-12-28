@@ -36,9 +36,8 @@ export class MissionLoadouts {
     return names?.length?[...new Set(["Default",...names])]:[];
   }
 
-  invalid(section:IniSection,value:string) {
+  invalid(section:IniSection,value:string,type=field(section,"type")?.value) {
     if(!value||/^(default|empty|ferry|random|none)$/i.test(value)||/[{},|]/.test(value))return;
-    const type=field(section,"type")?.value;
     const names=this.choices(type);
     if(names.length&&!names.some(n=>n.toLowerCase()===value.toLowerCase()))return {type,names};
   }

@@ -15,7 +15,9 @@ export const circuitKeys=["CircuitWaypoints","LargeCircuitWaypoints","Helicopter
 export const airKeys=[...holdKeys,...departureKeys,...circuitKeys];
 const sizes="SupportsSmall SupportsLarge SupportsVeryLarge";
 const blocking="BlocksLaunchPoints BlocksRecoveryPoints BlocksElevators";
+export const refuelPoints=["Connection","Pickup","Station"];
 export const deckFields={
+  HIFR:{Refuelling:"Enabled Rate MaxSeaState Helicopters"},
   FlightDeck:{
     Operations:"AircraftCapacity GroundCrewCount DeckParkSlots LaunchDelay SpawnInterval LandingWhileLaunching AllowDeckParkLoadoutChanges HasAircraftHangar",
     Aircraft:"AircraftSupported UnsupportedAircraft TransientHelipadOnly HelipadCanRefuel HelipadCanRearm HelipadBlocksSystems",
@@ -43,7 +45,7 @@ export const deckFields={
   TaxiPoint:{Parking:"IsParking ParkingElevator"},
   DeckZone:{Zone:"Type Name"}
 };
-export const booleanKeys=new Set(("LandingWhileLaunching AllowDeckParkLoadoutChanges HasAircraftHangar TransientHelipadOnly HelipadCanRefuel HelipadCanRearm "+sizes+
+export const booleanKeys=new Set(("Enabled LandingWhileLaunching AllowDeckParkLoadoutChanges HasAircraftHangar TransientHelipadOnly HelipadCanRefuel HelipadCanRearm "+sizes+
   " Arrested RequiresFreeLaunchpoint StartsLowered SingleVehicle CloseDoorsAfterTaxi IsParking").split(" "));
 export const linkKeys:Record<string,StationType>={
   AssociatedLaunchPoints:"LaunchPoint",TakeoffRequiresFreeLaunchpoints:"LaunchPoint",BlocksLaunchPoints:"LaunchPoint",
@@ -51,7 +53,7 @@ export const linkKeys:Record<string,StationType>={
 };
 export function propertyNames(kind:keyof typeof deckFields) {
   return Object.values(deckFields[kind]).flatMap(keys=>keys.split(" ")).concat(
-    kind==="FlightDeck"?[...holdKeys,...departureKeys,"FlightDeck_NumberOfAccountableAmmunitionCategories"]:kind==="RecoveryPoint"?circuitKeys:[]);
+    kind==="HIFR"?refuelPoints:kind==="FlightDeck"?[...holdKeys,...departureKeys,"FlightDeck_NumberOfAccountableAmmunitionCategories"]:kind==="RecoveryPoint"?circuitKeys:[]);
 }
 export function routePoints(text:string):Vector[] {
   if (!text) return [];

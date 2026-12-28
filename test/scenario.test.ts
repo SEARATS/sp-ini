@@ -11,7 +11,7 @@ const base="[Mission]\r\n[Environment]\r\nMapCenterLatitude=-54\r\nMapCenterLong
 const ship="[Taskforce1Vessel1]\r\n";
 const old="  RelativePositionInNm  =  60,Deep,-60   // keep";
 test("renaming a condition updates only that definition and its exact references",()=>{
-  const raw="[Trigger6]\nCondition_Exit_Type=UnitsInTheArea\n  Condition_Exit_Units = BlueVessel1 ; keep Exit\n"+
+  const raw="[Trigger6]\nCondition_Exit_Type=UnitsInTheArea\n  Condition_Exit_Units = BlueVessel1 # keep Exit\n"+
     "Condition_Exit_East_Type=Time\nConditionsCompleted=(<Exit> OR <Exit_East>) AND NOT <EXIT>\nAction_UnitsFromCondition=Exit\nName=Exit";
   const next=renameCondition(raw,"Exit","Leave");
   assert.equal(next,raw.replaceAll("Condition_Exit_Type","Condition_Leave_Type").replace("Condition_Exit_Units","Condition_Leave_Units")
@@ -25,16 +25,16 @@ test("renaming a condition updates only that definition and its exact references
 
 test("deleting a named condition prunes nested references without changing its neighbours or affected units",()=>{
   const raw="[Trigger1]\nName=Exit\nCondition_Exit_Type=UnitsInTheArea\nCondition_Exit_Units=BlueVessel1\n"+
-    "Condition_Exit_East_Type=Time\nCondition_Exit_East_Time=150\nConditionsCompleted=(<Exit> OR <EXIT>) AND NOT <Exit_East> OR <Exit> ; keep";
+    "Condition_Exit_East_Type=Time\nCondition_Exit_East_Time=150\nConditionsCompleted=(<Exit> OR <EXIT>) AND NOT <Exit_East> OR <Exit> # keep";
   const next=removeCondition(raw,"Exit");
-  assert.equal(next,"[Trigger1]\nName=Exit\nCondition_Exit_East_Type=Time\nCondition_Exit_East_Time=150\nConditionsCompleted=NOT <Exit_East> ; keep");
+  assert.equal(next,"[Trigger1]\nName=Exit\nCondition_Exit_East_Type=Time\nCondition_Exit_East_Time=150\nConditionsCompleted=NOT <Exit_East> # keep");
   assert.equal(removeCondition(next,"Exit_East"),"[Trigger1]\nName=Exit");
   assert.throws(()=>removeCondition(raw+"\nAction_UnitsFromCondition=Exit","Exit"),/affected units/);
   assert.throws(()=>removeCondition(raw.replace(" OR "," XOR "),"Exit"),/Text mode/);
 });
 
 test("trigger form and text edits round-trip together without changing the next trigger",()=>{
-  const block="[Trigger6]\nName=Release DOGO\nCondition_Condition1_Time = 150  ; seconds\nAction_SetEnabledStatus=True\nAction_Units=BlueVessel1\nAction_EnableTriggers=Trigger7";
+  const block="[Trigger6]\nName=Release DOGO\nCondition_Condition1_Time = 150  # seconds\nAction_SetEnabledStatus=True\nAction_Units=BlueVessel1\nAction_EnableTriggers=Trigger7";
   const next="\r\n\r\n; other trigger\r\n[Trigger7]\r\nName=Return";
   const file=base+block.replaceAll("\n","\r\n")+next,doc=parse(file);
   const raw=sectionSource(doc,find(doc,"Trigger6"));
@@ -50,14 +50,14 @@ test("trigger form and text edits round-trip together without changing the next 
 });
 
 test("unit text mode includes staged position, route and spawn edits and preserves adjacent sections",()=>{
-  const original="[Taskforce1Vessel1]\nRelativePositionInNM=0,0,0\nRandomSpawnCenter=0,0,0\nWaypoints=geo,0,1,0\nSpawnByVariableOR=Flag ; keep";
+  const original="[Taskforce1Vessel1]\nRelativePositionInNM=0,0,0\nRandomSpawnCenter=0,0,0\nWaypoints=geo,0,1,0\nSpawnByVariableOR=Flag # keep";
   const drafts=new Map([["Waypoints","geo,0,2,0|Loop"],["SpawnByVariableOR",""],["SpawnByVariableAND","Ready,IsTrue"]]);
   const raw=withSectionEdits(original,drafts,{lat:0,lon:0},{lat:"1",lon:"2",height:"10"});
   const s=find(parse(raw),"Taskforce1Vessel1");
   assert.equal(get(s,"GeoPosition"),"1,2,10");
   assert.equal(get(s,"RandomSpawnCenter"),"120.000002,0,60.000001");
   assert.equal(get(s,"Waypoints"),"geo,0,2,0|Loop");
-  assert.ok(raw.endsWith("SpawnByVariableAND=Ready,IsTrue ; keep"));
+  assert.ok(raw.endsWith("SpawnByVariableAND=Ready,IsTrue # keep"));
   const description="[Language_en]\nDescription=First paragraph\n\nAnother paragraph\nName=Old";
   const crlf=(s:string)=>s.replaceAll("\n","\r\n");
   const text=base+crlf(original+"\n"+description);
@@ -102,7 +102,7 @@ test("move a waypoint without dropping commands, neighboring points or a loop",(
   assert.equal(editRoute(raw,p,null,0),"geo,1,2,3/SetTelegraph,3|Loop");
 });
 test("new units, triggers, formations, zones and objectives keep their counts and references",()=>{
-  let text=starter;
+  let text=starter.replace("FormatVersion=2.0.0","FormatVersion=1.0.0");
   const p={lat:54,lon:12};
   for(const kind of ["Vessel","Vessel","Aircraft","Trigger","Zone","Symbol","Anchor","PatrolZone","CivilianRoute","Formation","Objective"]) {
     const item=createItem(parse(text),kind,"Taskforce1","example",p,["Taskforce1Vessel1","Taskforce1Vessel2"]);

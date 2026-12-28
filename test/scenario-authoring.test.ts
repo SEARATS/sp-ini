@@ -1,3 +1,4 @@
+import {scenarioDocument} from "../src/scenario-content";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
@@ -108,7 +109,7 @@ test("a seeded route crosses the date line and loops through both return points"
   assert.ok(bounds.contains(center));
   assert.ok(!bounds.contains(points.at(-1)));
   const {section,changes}=graphic(parse(starter),"ThreatArrow",[center,destination(center,2,110)],"Arrow","Taskforce1","Blue");
-  assert.ok(Math.abs(+get(find(parse(editScenario(starter,changes)),section),"Bearing")-110)<.01);
+  assert.ok(Math.abs(+get(find(scenarioDocument(editScenario(starter,changes)),section),"Bearing")-110)<.01);
 });
 
 test("adding a prerequisite keeps the original OR grouped and creates a separate activation rule",()=>{

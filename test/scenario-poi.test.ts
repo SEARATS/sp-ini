@@ -103,14 +103,14 @@ test("layer edits keep numbered settings together and disabling loading preserve
   const files=["a","b","c"].map(name=>({file:name+".ini",target:name+".ini",kind:"Port" as const}));
   let text="[Mission]\r\n[Environment]\r\nLoadBackgroundData=False\r\n[BackgroundData]\r\nNumberOfBackgroundPortFiles=2\r\n"+
     "BackgroundPortFile1_Path=\\A.ini\r\nBackgroundPortFile1_DefaultGroupFile=first\r\n"+
-    "BackgroundPortFile2_Path=\\b.ini ; keep\r\nBackgroundPortFile2_DefaultGroupFile=second\r\nOther=7\r\n";
+    "BackgroundPortFile2_Path=\\b.ini # keep\r\nBackgroundPortFile2_DefaultGroupFile=second\r\nOther=7\r\n";
   const toggle=(index:number,on:boolean)=>text=editScenario(text,backgroundChanges(parse(text),files[index],on));
   toggle(2,true);
   assert.match(text,/NumberOfBackgroundPortFiles=3/);
   assert.match(text,/LoadBackgroundData=True/);
   assert.equal(editScenario(text,[loadBackground(false)]),text.replace("=True","=False"));
   toggle(0,false);
-  assert.match(text,/BackgroundPortFile1_Path=\\b.ini ; keep\r\nBackgroundPortFile1_DefaultGroupFile=second/);
+  assert.match(text,/BackgroundPortFile1_Path=\\b.ini # keep\r\nBackgroundPortFile1_DefaultGroupFile=second/);
   assert.match(text,/BackgroundPortFile2_Path=\\c.ini/);
   toggle(2,false);
   toggle(1,false);
@@ -127,7 +127,7 @@ test("layer prefixes branch only when shared and preserve the full file identity
 });
 
 test("POI edits preserve extension directives, line endings and unrelated fields",()=>{
-  const text="#!extend campaigns/airports.ini\r\n\r\n[Base]\r\nLocation=1,2,3 ; keep\r\nNation=UK\r\n";
+  const text="#!extend campaigns/airports.ini\r\n\r\n[Base]\r\nLocation=1,2,3 # keep\r\nNation=UK\r\n";
   assert.ok(isPoiFile("test.ini",text));
   assert.ok(!isPoiFile("campaigns/mission.ini","[Mission]\nLocation=1,2\nNation=UK"));
   const moved=editPois(text,[{section:"Base",key:"Location",value:"45,-10,3"}]);

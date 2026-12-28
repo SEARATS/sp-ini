@@ -7,7 +7,7 @@ import type {TaxiLayout,TaxiNode,TaxiPath,TaxiKey} from "./taxiways";
 export type Handle={node:string;key:TaxiKey} | {path:string;index:number};
 export interface Bend {index:number;replace:number;control:Vector;count:number}
 export interface DeckOverlay {
-  mode:"Stations"|"Zones"|"Air paths"|"Deck";
+  mode:"Stations"|"Zones"|"Air paths"|"Deck"|"HIFR"; labels?:string[];
   station?:TaxiNode; zone?:number; points?:Vector[]; index?:number; loop?:boolean; approach?:Vector;
 }
 export function modelPlan(root:Object3D):Vector[] {
@@ -169,7 +169,7 @@ export function taxiChart(canvas:HTMLCanvasElement,redraw:()=>void) {
         if (pts.length) stroke(pts.at(-1),overlay.approach,"#91e6b7",1.5);
         dot(overlay.approach,undefined,"Landing","#91e6b7",false);
       }
-      pts.forEach((p,index)=>dot(p,{path:"series",index},String(index+1),bright,index===overlay.index));
+      pts.forEach((p,index)=>dot(p,{path:"series",index},overlay.labels?.[index]??String(index+1),bright,index===overlay.index));
       redraw();return;
     }
     for (const node of layout.nodes) {

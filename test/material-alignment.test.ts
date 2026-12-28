@@ -12,7 +12,7 @@ const check=(lib:string,ini:string,dir="")=>{
 };
 test("either material can supply the diffuse map without changing options, other materials or comments",()=>{
   const m='newmtl Skip\r\nmap_Kd untouched.png\r\nnewmtl Paint\r\n  map_Kd -clamp on -s 1 1 1 "old map.png"   # local\r\n';
-  const ini="[Shader]\r\nPath=Standard\r\n[Textures]\r\n_MainTex=art/new paint.png ; base color\r\n";
+  const ini="[Shader]\r\nPath=Standard\r\n[Textures]\r\n_MainTex=art/new paint.png # base color\r\n";
   const [issue]=check(m,ini,"units");
   assert.equal(issue.preferredTarget,"mtl");
   const m2=apply(m,issue.toMtl),i2=apply(ini,issue.toIni);
@@ -28,15 +28,15 @@ test("one-sided diffuse maps can be added or cleared and comments survive",()=>{
   assert.deepEqual(check(m,apply(i,issue.toIni)),[]);
   assert.equal(apply(m,issue.toMtl),"newmtl Paint\n  # old\n");
   const blank="newmtl Paint\nnewmtl Another";
-  const textured="[Textures]\n_MainTex=hull.png  ; note\n";
+  const textured="[Textures]\n_MainTex=hull.png  # note\n";
   [issue]=check(blank,textured);
   assert.equal(issue.preferredTarget,"mtl");
   assert.equal(apply(blank,issue.toMtl),"newmtl Paint\nmap_Kd hull.png\nnewmtl Another");
-  assert.equal(apply(textured,issue.toIni),"[Textures]\n_MainTex=  ; note\n");
+  assert.equal(apply(textured,issue.toIni),"[Textures]\n_MainTex=  # note\n");
 });
 test("diffuse color fixes retain alpha, normalize equivalent values and ignore ambiguous forms",()=>{
   const m="newmtl Paint\nKd 1 0 0";
-  const i="[Properties]\n_Color=Color, {*}00FF0080 ; authored";
+  const i="[Properties]\n_Color=Color, {*}00FF0080 # authored";
   const [issue]=check(m,i);
   assert.equal(issue.preferredTarget,"mtl");
   assert.equal(apply(i,issue.toIni),i.replace("00FF0080","FF000080"));

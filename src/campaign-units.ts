@@ -5,7 +5,8 @@ import {requiredConditions} from "./campaign-effects";
 import {graphData} from "./campaign-graph";
 import {oobGroup,oobChoices,oobFiles,orderOfBattle,type OobChoice} from "./campaign-oob";
 import type {VariableFile} from "./campaign-variables";
-import {find,get,unitPattern,placement,mapCenter,sides,createItem,editScenario,editIniSections,valid,geo,type Position,type Point,type Scenario,type Change} from "./scenario";
+import {percentages,unitChoices} from "./scenario-choices";
+import {scenarioUnit,find,get,unitPattern,placement,mapCenter,sides,createItem,editScenario,editIniSections,valid,geo,type Position,type Point,type Scenario,type Change} from "./scenario";
 import {scenarioLabel,sectionDetail,type UnitInfo} from "./scenario-details";
 
 type Kind="Vessel"|"Submarine"|"Aircraft"|"Helicopter"|"LandUnit";
@@ -15,7 +16,7 @@ type Hull={id:string;label:string;count?:number};
 export type UnitPool={name:string;roster:string;kind:Kind;hulls:Hull[]};
 type Link={name:string;line:number;condition:string;loss?:boolean};
 export type CampaignUnit={
-  section:string;side:string;kind:Kind;sectionKind:Kind;index?:number;name:string;hull:Hull;line:number;start:number;
+  alternatives?:string[];section:string;side:string;kind:Kind;sectionKind:Kind;index?:number;name:string;hull:Hull;line:number;start:number;
   role:"Player"|"OPFOR"|"Friendly"|"Neutral"|"Other";nation?:string;
   theater?:{pool:string;persistent:boolean};formation?:string;zone?:string;
   managed?:"Deployment anchor"|"Campaign fleet"|"Replacement slot";
@@ -152,21 +153,29 @@ export function campaignUnits(campaign:Scenario,docs:Map<string,Scenario>,files:
       if(!match)continue;
       const [,side,kind]=match,sectionKind=kinds.find(k=>k.toLowerCase()===kind.toLowerCase());
       const air=sectionKind==="Aircraft"||sectionKind==="Helicopter";
-      const type=get(s,"Type")||"",name=scenarioLabel(doc,s,names.get(type.toLowerCase()));
+      const raw=get(s,"Type")||"",choice=scenarioUnit(s),type=choice?.shotUnit||raw;
+      const name=scenarioLabel(doc,s,names.get(type.toLowerCase()));
       targets[s.name]=name;
       if(!sectionKind)continue;
       const or=get(s,"SpawnByVariableOR");
-      const variant=air&&get(s,"SquadronReference")||get(s,"VariantReference");
+      const variant=choice?.appearance;
       const unit:CampaignUnit={spawnConflict:or!==undefined&&(get(s,"SpawnByVariableAND")!==undefined||or.includes("|")),
         section:s.name,line:s.line,start:s.start,side,name,role:role(side.toLowerCase()),nation:nationFor(side),
         sectionKind,kind:sectionKind==="Vessel"&&subs.has(type.toLowerCase())?"Submarine":sectionKind,
         managed:air||sectionKind==="LandUnit"?undefined:control(s,side,kind),
         flight:air?{details:sectionDetail(doc,s,names.get(type.toLowerCase())),base:get(s,"CampaignAirbase"),
-          home:get(s,"HomeBase"),loadout:get(s,"LoadoutVariant")}:undefined,
+          home:get(s,"HomeBase"),loadout:choice?.loadout}:undefined,
         hull:hull(type,variant),position:placement(s,center)?.point,
         dynamic:yes(get(s,"DynamicGenerationSlot")),roster:get(s,"DynamicGenerationRoster")?.replace(/^tf2$/i,"Taskforce2")||"Catalog",
         allowed:split(get(s,"DynamicGenerationAllowedTypes"),"|"),links:[]};
-      if(enemyShip(unit)&&!unit.dynamic&&/^taskforce2$/i.test(side))
+      if(/[,|]/.test(raw)){
+        try{
+          const choices=unitChoices(raw),odds=percentages(choices);
+          if(choices.length>1||choices.some(c=>c.variants))unit.alternatives=choices.map((c,i)=>
+            odds[i]+"% · "+hull(c.type,c.variants||variant).label+(c.loadout&&c.loadout!=="Default"?" · "+c.loadout:""));
+        }catch(e){unit.alternatives=[e.message];}
+      }
+      if(!unit.alternatives&&enemyShip(unit)&&!unit.dynamic&&/^taskforce2$/i.test(side))
         unit.theater=tracked.get(rosterHull(unit).toLowerCase());
       if(unit.dynamic) {
         const points=Number(get(s,"DynamicGenerationPointBudget")),min=get(s,"DynamicGenerationMinUnits"),max=get(s,"DynamicGenerationMaxUnits");
@@ -216,6 +225,7 @@ export function selectUnit(fleet:Fleet,action:{from:number;section:string;to?:nu
   const unit=source&&[...source.ships,...source.aircraft,...source.ground].find(s=>s.section===action.section);
   const target=fleet.missions.find(m=>m.id===(action.to??action.from));
   if(!unit||!target)throw Error("The unit or mission is unavailable.");
+  if(unit.alternatives)throw Error("Edit the unit choices in the scenario before assigning a fixed hull.");
   if(unit.managed)throw Error("The campaign manages this deployment slot. Select an authored unit instead.");
   if(action.to!==undefined&&(action.to<=source.id||source.file===target.file))throw Error("Choose a later, different mission.");
   if(source.partial||target.partial)throw Error("Edit missions with INI directives in source.");

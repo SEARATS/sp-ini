@@ -30,7 +30,7 @@ test("mesh definitions and wireframes use the referenced OBJ and global vertex i
 });
 
 test("suppressing one diagnostic preserves other rules and the same rule on other lines", () => {
-  const doc = parse("[General]\nArmorType=None\nArmorType=typo ; keep comment ; sp-ini-ignore invalid-value\nArmorType=typo");
+  const doc = parse("[General]\nArmorType=None\nArmorType=typo # keep comment ; sp-ini-ignore invalid-value\nArmorType=typo");
   const issues = diagnostics(doc, new Catalog(), "file:///mod/vessels/demo.ini");
   assert.deepEqual(issues.map(d => [d.range.start.line, d.code]), [[2, "conflicting-duplicate-key"], [3, "conflicting-duplicate-key"], [3, "invalid-value"]]);
   assert.deepEqual(suppression(doc.lines[2], 2, "conflicting-duplicate-key"), { line: 2, start: doc.lines[2].length, text: ",conflicting-duplicate-key" });

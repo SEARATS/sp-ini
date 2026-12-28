@@ -1,7 +1,8 @@
 import {deploymentFocus} from "./scenario-focus";
 import {scenarioBounds} from "./scenario-bounds";
 import type {IniSection} from "./ini";
-import {find,get,geo,mapCenter,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
+import {unitChoices,percentages} from "./scenario-choices";
+import {scenarioUnit,find,get,geo,mapCenter,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
 
 export interface UnitInfo {
   name:string;
@@ -81,9 +82,9 @@ export function missionRows(m:MissionPreview):Detail["rows"] {
 export function scenarioLabel(doc:Scenario,s:IniSection,info?:UnitInfo) {
   const lang=language(doc);
   if(unitPattern.test(s.name)) {
-    const variant=get(s,"SquadronReference")||get(s,"VariantReference");
+    const variant=scenarioUnit(s)?.appearance;
     return get(lang,s.name+"NameOverride")||get(lang,s.name+"ShortNameOverride")||
-      info?.variants?.[variant?.toLowerCase()]||info?.title||get(s,"Type")||s.name;
+      info?.variants?.[variant?.toLowerCase()]||info?.title||scenarioUnit(s)?.shotUnit||s.name;
   }
   const key=get(s,"LabelKey");
   const locale=lang?.name.replace(/^language_/i,"");
@@ -106,7 +107,14 @@ export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
     }
     return {title,subtitle:title!==s.name?s.name:undefined,rows,note:s.keys.length+(s.keys.length===1?" property":" properties")};
   }
-  const [,side,kind]=unit,type=read("Type"),variant=read("SquadronReference")||read("VariantReference");
+  const [,side,kind]=unit,choice=scenarioUnit(s);
+  const type=choice?.shotUnit||read("Type"),variant=choice?.appearance;
+  if(/[,|]/.test(read("Type"))){
+    try{
+      const choices=unitChoices(read("Type")),odds=percentages(choices);
+      choices.forEach((r,i)=>rows.push([odds[i]+"%",join(r.type,r.variants,r.loadout,r.count&&"×"+r.count)]));
+    }catch(e){rows.push(["Invalid choices",e.message]);}
+  }
   const affiliation=role(find(doc,"Mission"),side);
   const loc=placement(s,mapCenter(doc));
   const wp=read("Waypoints"),points=wp?route(wp,mapCenter(doc)).filter(w=>w.point).length:0;
@@ -117,7 +125,7 @@ export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
     ["Position",loc?pointText(loc.point):read("PositionRelativeTo")?"Relative to "+read("PositionRelativeTo"):"Unresolved"],
     [/submarine/i.test(kind)?"Depth":"Altitude",height!=="0" || /aircraft|helicopter|submarine/i.test(kind)?height:""],
     ["Course",join(heading&&heading+"°",telegraph&&"Telegraph "+telegraph,points?count(points,"waypoint"):"",/\|Loop$/i.test(wp)?"Loop":"")],
-    ["Loadout",read("LoadoutVariant")],["Orders",join(read("MissionType"),read("WeaponStatus"),read("RadarsActive")&&(/^true$/i.test(read("RadarsActive"))?"Radar on":"Radar off"))],
+    ["Loadout",choice?.loadout],["Orders",join(read("MissionType"),read("WeaponStatus"),read("RadarsActive")&&(/^true$/i.test(read("RadarsActive"))?"Radar on":"Radar off"))],
     ["Crew",join(read("CrewSkill"),read("Morale")&&"Morale "+read("Morale"))],
     ["Spawn",join(read("RandomSpawnRange")&&read("RandomSpawnRange").replace(",","–")+" nm",/^true$/i.test(read("Disabled"))?"Disabled":"")]);
   return {title,subtitle:join(info?.classification||kinds[kind.toLowerCase()],read("Nation")?.toUpperCase(),side,affiliation==="player"?"Player":affiliation==="enemy"?"Enemy":""),rows,
@@ -132,6 +140,10 @@ export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number
 
 // Shown on labels, so help never obscures the field being edited.
 export const fieldHelp:Record<string,string>={
+  onboardfuelstate:"Starting fuel as a percentage, from 0 to 100. Defaults to full.",
+  cargofuelstate:"Starting transferable fuel on aircraft with a separate refuelling supply, from 0 to 100.",
+  fogamount:"Fog intensity from 0 to 4. Requires Fog in Weather. Defaults to Moderate.",
+  missionbriefingmaptheme:"Controls the briefing map. Falls back to the English setting, then Auto.",
   domain:"Chooses the tactical map symbol for a ship, aircraft, submarine or ground contact.",
   bearing:"Clockwise degrees from north. Rotates a threat arrow or area on the map.",
   visiblein:"Map views where Sea Power displays this symbol. The editor shows all views together.",

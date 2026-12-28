@@ -14,7 +14,7 @@ Type=Linear
 [Language_en]
 Name=Breakout
 [Missions]
-NumberOfMissions=4 ; include both events
+NumberOfMissions=4 # include both events
 [Mission1]
 Type=Mission
 MissionFile=campaigns/trial/missions/First.ini
@@ -78,14 +78,14 @@ test("tasking flights keep compact and extended rows, separate unit restrictions
 });
 
 test("campaign entry text shares form validation and retains translations, notes and empty roster rules",()=>{
-  const text=campaign.replace("Name_en=Landing","Name_en=Landing\nName_de=Landung  ; keep\nCustom=1").replaceAll("\n","\r\n");
+  const text=campaign.replace("Name_en=Landing","Name_en=Landing\nName_de=Landung  # keep\nCustom=1").replaceAll("\n","\r\n");
   const {entries}=graphData(parse(text),true);
   const source=entryDraft(entries[0].source,{kind:"update",id:1,changes:{name:"Beach",note:"Test"},
     settings:{[allowedKey]:"",TaskForceModeRearmByVariableOR:"Ready,IsTrue"}},entries);
   const update=(source:string)=>apply(text,{kind:"update",id:1,source,changes:{}});
   const next=update(source.replace("Custom=1","Custom=2"));
   assert.ok(next.includes("# @note Test\r\n"));
-  assert.ok(next.includes("Name_en=Beach\r\nName_de=Landung  ; keep\r\nCustom=2"));
+  assert.ok(next.includes("Name_en=Beach\r\nName_de=Landung  # keep\r\nCustom=2"));
   assert.ok(next.includes(allowedKey+"=\r\n"));
   assert.ok(next.endsWith(text.slice(text.indexOf("[Mission2]"))));
   for(const invalid of ["[Mission2]","Parents=4","MaxVessels=-1","Name_en=Duplicate","#!extend another.ini"])
@@ -105,7 +105,7 @@ test("group text edits only the settings being shown, including commander colors
 
 test("campaign switches and mission overrides round-trip without touching events or other rules",()=>{
   const key="TaskForceModeEnableTaskForceBuilder";
-  const text=campaign.replace("[Mission1]","[Mission1]\n# @note Landing day\n"+key+"=True  ; builder")
+  const text=campaign.replace("[Mission1]","[Mission1]\n# @note Landing day\n"+key+"=True  # builder")
     .replace("[Mission2]","[Mission2]\n"+key+"=True").replaceAll("\n","\r\n");
   const data=(t:string)=>graphData(parse(t));
   assert.equal(data(text).settings.switches.Enabled,false);
@@ -113,13 +113,13 @@ test("campaign switches and mission overrides round-trip without touching events
   assert.equal(data(on).settings.switches.Enabled,true);
   const off=apply(on,{kind:"setting",key,mission:"all",value:"False"});
   assert.deepEqual(data(off).entries.map(n=>n.force?.[key]),[false,undefined,undefined,false]);
-  assert.equal(off,on.replace("True  ; builder","False  ; builder").replace("[Mission4]","[Mission4]\r\n"+key+"=False"));
+  assert.equal(off,on.replace("True  # builder","False  # builder").replace("[Mission4]","[Mission4]\r\n"+key+"=False"));
   const one=apply(off,{kind:"setting",key,mission:1,value:"True"});
   const disabled=apply(one,{kind:"setting",key:"Enabled",value:"False"});
   assert.deepEqual(data(disabled).entries.map(n=>n.force?.[key]),[true,undefined,undefined,false]);
   assert.equal(apply(disabled,{kind:"setting",key:"Enabled",value:"True"}),one);
   assert.throws(()=>apply(on,{kind:"setting",key,mission:2,value:"False"}),/mission/);
-  assert.throws(()=>apply(on.replace("; builder","\r\n"+key+"=False"),{kind:"setting",key,mission:"all",value:"True"}),/duplicate/);
+  assert.throws(()=>apply(on.replace("# builder","\r\n"+key+"=False"),{kind:"setting",key,mission:"all",value:"True"}),/duplicate/);
   assert.throws(()=>apply(on,{kind:"setting",key:"Enabled",value:"False\nbad=True"}),/On or Off/);
   const include="TaskForceModeIncludesTaskForce";
   const repeated=on.replace("[Mission4]","[Mission4]\r\n"+include+"=True\r\n"+include+"=True  # repeated");
@@ -134,10 +134,10 @@ test("campaign switches and mission overrides round-trip without touching events
 });
 
 test("mission generation accounts for deployment zones and campaign options preserve unrelated rules",()=>{
-  const start=campaign.replace("[Mission2]","TaskForceModeDeploymentOptions=True ; override\nTaskForceModeDeploymentZone1_SpawnAnchor=Taskforce1Vessel1\n[Mission2]");
+  const start=campaign.replace("[Mission2]","TaskForceModeDeploymentOptions=True # override\nTaskForceModeDeploymentZone1_SpawnAnchor=Taskforce1Vessel1\n[Mission2]");
   const key="TaskForceModeMissionGenerationType";
   const updated=apply(start,{kind:"setting",key,mission:1,value:"Replaced"});
-  assert.match(updated,/DeploymentOptions=False ; override\nTaskForceModeDeploymentZone1_SpawnAnchor=Taskforce1Vessel1/);
+  assert.match(updated,/DeploymentOptions=False # override\nTaskForceModeDeploymentZone1_SpawnAnchor=Taskforce1Vessel1/);
   assert.equal(graphData(parse(updated)).entries[0].force.generation,"Replaced");
   const all=apply(updated,{kind:"setting",key,mission:"all",value:"Generated"});
   assert.equal(all.match(/MissionGenerationType=Generated/g)?.length,2);
@@ -154,7 +154,7 @@ test("mission generation accounts for deployment zones and campaign options pres
 });
 
 test("graph and mission settings share deployment, inclusion and threat options without changing events",()=>{
-  const source=campaign.replace("[Mission2]","TaskForceModeIncludesTaskForce=True\nTaskForceModeIncludesTaskForce=True ; same\nTaskForceModeDeploymentOptions=True\n[Mission2]");
+  const source=campaign.replace("[Mission2]","TaskForceModeIncludesTaskForce=True\nTaskForceModeIncludesTaskForce=True # same\nTaskForceModeDeploymentOptions=True\n[Mission2]");
   const options={TaskForceModeDefaultDisposition:"Formation",TaskForceModeIncludesTaskForce:"False",
     TaskForceModeThreatProfileShip:"True,4",TaskForceModeThreatProfileAir:"True,?",TaskForceModeThreatProfileLand:"False",
     TaskForceModeThreatProfileSub:"True,3",TaskForceModeIncludesAirwing:"True",TaskForceModeIncludesSubmarine:"False",
@@ -162,23 +162,23 @@ test("graph and mission settings share deployment, inclusion and threat options 
   const action={kind:"configure" as const,section:"Mission1",values:options};
   const text=apply(source,action),doc=parse(text);
   assert.equal(text.match(/TaskForceModeIncludesTaskForce=False/g)?.length,2);
-  assert.ok(text.includes("False ; same"));
+  assert.ok(text.includes("False # same"));
   assert.equal(text.slice(text.indexOf("[Mission2]")),campaign.slice(campaign.indexOf("[Mission2]")));
   assert.equal(graphData(doc).entries[0].force.zones,false);
   const group=configGroupsFor(doc).find(g=>g.section==="Mission1");
   assert.deepEqual(group.values,{...options,TaskForceModeDeploymentOptions:"False"});
   assert.throws(()=>apply(source,{...action,values:{TaskForceModeThreatProfileShip:"True,6"}}),/level/);
-  assert.throws(()=>apply(source.replace("True ; same","False ; same"),action),/Ambiguous/);
+  assert.throws(()=>apply(source.replace("True # same","False # same"),action),/Ambiguous/);
 });
 
 test("one entry edit applies metadata and settings together, including for new missions",()=>{
-  const source=campaign.replace("IsUnlocked=True","IsUnlocked=True\nTaskForceModeDefaultDisposition=Dispersed ; keep").replaceAll("\n","\r\n");
+  const source=campaign.replace("IsUnlocked=True","IsUnlocked=True\nTaskForceModeDefaultDisposition=Dispersed # keep").replaceAll("\n","\r\n");
   const settings={TaskForceModeDefaultDisposition:"Formation",TaskForceModeThreatProfileAir:"True,3"};
   const update={kind:"update" as const,id:1,changes:{name:"Arrival",note:"Check timing",result:"Victory"},settings};
   assert.equal(graphEdit(parse(source),update,"\r\n").length,1);
   const text=apply(source,update);
   assert.match(text,/\[Mission1\]\r\n# @note Check timing\r\nRequiredResult=Victory/);
-  assert.match(text,/Name_en=Arrival\r\nIsUnlocked=True\r\nTaskForceModeDefaultDisposition=Formation ; keep\r\nTaskForceModeThreatProfileAir=True,3/);
+  assert.match(text,/Name_en=Arrival\r\nIsUnlocked=True\r\nTaskForceModeDefaultDisposition=Formation # keep\r\nTaskForceModeThreatProfileAir=True,3/);
   const append={kind:"append" as const,type:"Mission" as const,name:"Departure",file:"campaigns/trial/exit.ini",parents:[1],unlocked:false,settings};
   const next=graphData(parse(apply(text,append))).entries.at(-1);
   assert.equal(next.name,"Departure");
@@ -328,7 +328,7 @@ const nextEntry:NewEntry={kind:"append",type:"Mission",name:"Fifth mission",file
 
 test("the new entry form creates forks and joins, updating the count and retaining comments",()=>{
   const next=apply(campaign,nextEntry);
-  assert.match(next,/NumberOfMissions=5 ; include both events/);
+  assert.match(next,/NumberOfMissions=5 # include both events/);
   assert.match(next,/Name_en=Fifth mission\nMissionFile=campaigns\/trial\/missions\/5.ini\nRequiredResult=Victory/);
   const last=graphData(parse(next)).entries.at(-1);
   assert.deepEqual(last.parents,[2,4]);
@@ -350,7 +350,7 @@ test("a newspaper can start a blank campaign without any external file",()=>{
 
 test("a bad form cannot corrupt the campaign or add an impossible dependency",()=>{
   for (const fields of [{file:"campaigns/trial/file#bad.ini"},{file:"campaigns/trial/../bad.ini"},
-    {file:"campaigns/trial/page.xml"},{name:"New\n[Bad]"},{name:" "},{name:"Bad ; comment"},{parents:[1,1]},
+    {file:"campaigns/trial/page.xml"},{name:"New\n[Bad]"},{name:" "},{name:"Bad # comment"},{parents:[1,1]},
     {parents:[5]},{result:"Win"}]) assert.throws(()=>apply(campaign,{...nextEntry,...fields}));
   assert.throws(()=>apply(campaign.replace("Missions=4","Missions=3"),nextEntry),/number/);
 });
@@ -377,11 +377,11 @@ test("shorter parallel branches land at the join without wrapping around the gra
 
 
 test("update only submitted fields, preserving localized content, JSON and inline comments",()=>{
-  const text=campaign.replace("Name_en=Landing","Name_en = Landing  ; keep\nName_fr=Arrivée")
+  const text=campaign.replace("Name_en=Landing","Name_en = Landing  # keep\nName_fr=Arrivée")
     .replace("Parents=2, 3",'Parents=2, 3\nUnlockConditionsJSON={"completedMissions":[2]}');
   const next=apply(text,{kind:"update",id:1,changes:{name:"Approach",result:"Victory",unlocked:false,
     description:"Arrive at dawn",file:"campaigns/trial/missions/Approach.ini",specialNote:"Bring escorts."}});
-  assert.match(next,/Name_en = Approach  ; keep\nName_fr=Arrivée/);
+  assert.match(next,/Name_en = Approach  # keep\nName_fr=Arrivée/);
   assert.ok(next.endsWith(text.slice(text.indexOf("[Mission2]"))));
   const first=graphData(parse(next)).entries[0];
   assert.equal(first.specialNote,"Bring escorts.");

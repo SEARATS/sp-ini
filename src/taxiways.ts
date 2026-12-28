@@ -22,7 +22,7 @@ export interface TaxiPath {
 }
 export interface TaxiLayout {
   nodes:TaxiNode[]; paths:TaxiPath[]; zones:DeckZone[]; settings:DeckValues;
-  counts:Record<string,number>; newDeck?:boolean;
+  counts:Record<string,number>; newDeck?:boolean; hifr?:DeckValues; helicopter?:boolean;
 }
 export function emptyDeck():TaxiLayout {
   return {nodes:[],paths:[],zones:[],settings:{},counts:{},newDeck:true};
@@ -38,12 +38,13 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
   const sections=new Map<string,IniSection>();
   for (const section of doc.sections) {
     const name=section.name.toLowerCase();
-    if (!/^(flightdeck|(?:deckzone|taxipoint|taxipath|elevator|launchpoint|recoverypoint)[1-9]\d*)$/.test(name)) continue;
+    if (!/^(flightdeck|hifr|(?:deckzone|taxipoint|taxipath|elevator|launchpoint|recoverypoint)[1-9]\d*)$/.test(name)) continue;
     requireValue(!sections.has(name),"Duplicate section ["+section.name+"].");
     sections.set(name,section);
   }
   const deck=sections.get("flightdeck");
-  if (!deck) return;
+  const refuel=sections.get("hifr");
+  if(!deck)return refuel&&!doc.modifiers.length?{...emptyDeck(),hifr:settings(refuel,"HIFR")}:undefined;
   function get(section:IniSection,key:string) {
     const entries=section.keys.filter(k=>k.name.toLowerCase()===key.toLowerCase());
     requireValue(entries.every(k=>!k.repeated && k.value===entries[0].value),"Resolve repeated "+key+" in ["+section.name+"] before editing.");
@@ -115,7 +116,7 @@ export function taxiLayout(doc:ReturnType<typeof parse>):TaxiLayout | undefined 
     requireValue(points.every(Boolean),"Check points in "+s.name+".");
     return {name:s.name,points,settings:settings(s,"DeckZone")};
   });
-  return {nodes,paths,zones,counts,settings:settings(deck,"FlightDeck")};
+  return {nodes,paths,zones,counts,settings:settings(deck,"FlightDeck"),...(refuel?{hifr:settings(refuel,"HIFR")}:{})};
 }
 
 export function taxiEdits(text:string,next:TaxiLayout) {
@@ -163,6 +164,16 @@ export function taxiEdits(text:string,next:TaxiLayout) {
     }
     for (const key of Object.keys(before)) if (!Object.hasOwn(after,key)) result[key]=undefined;
     return result;
+  }
+  if(next.hifr){
+    const changes=changed("HIFR",base.hifr,next.hifr);
+    for(const [key,value] of Object.entries(changes)){
+      if(value===undefined)continue;
+      if(["Connection","Pickup","Station"].includes(key))requireValue(point(value),"Enter X,Y,Z for HIFR "+key+".");
+      if(key==="Rate")requireValue(+value>=.1&&+value<=10,"HIFR rate must be between 0.1 and 10.");
+      if(key==="MaxSeaState")requireValue(/^[0-6]$/.test(value),"HIFR sea state must be between 0 and 6.");
+    }
+    if(Object.keys(changes).length)write("HIFR",changes,!base.hifr);
   }
   const counts=changed("FlightDeck",base.settings,next.settings);
   const numbers=Object.fromEntries(stationTypes.map(kind=>[kind,(base.counts[kind]??0)+base.nodes.filter(n=>stationType(n.name)===kind).length]));
@@ -220,7 +231,7 @@ export function taxiEdits(text:string,next:TaxiLayout) {
   });
   if (next.zones.length!==base.zones.length) counts.NumberOfDeckZones=String(next.zones.length);
   if (next.paths.length>base.paths.length) counts.NumberOfTaxiPaths=String(next.paths.length);
-  write("FlightDeck",counts,base.newDeck);
+  if(!base.newDeck||Object.keys(counts).length)write("FlightDeck",counts,base.newDeck);
   if (append.length) {
     const line=doc.lines.length-1;
     edits.push({line,start:doc.lines[line].length,length:0,value:eol+append.join(eol)+eol});

@@ -510,7 +510,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       let historyBusy=false;
       let resolvedParts:EntityScene["parts"]=[];
       let target:ReturnType<typeof kitTarget>;
-      let editVersion=-1, editable=new Map<string,IniSource>(),canStartDeck=false;
+      let editVersion=-1, editable=new Map<string,IniSource>(),canStartDeck=false,canEditHifr=false;
       let serial=0, sources = new Map<string,IniSource>();
       const lodSetting="seapowerIni.entityPreview.checkLods";
       let knownAssets:string[] = [];
@@ -612,9 +612,13 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           let taxi:ReturnType<typeof taxiLayout>,taxiError:string;
           canStartDeck=!!parsed && !scene.flightDeck && !parsed.modifiers.length &&
             /\/(land_units|vessels)\//i.test(document.uri.path) && !parsed.sections.some(s=>/^flightdeck$/i.test(s.name));
-          if (canStartDeck) taxi=emptyDeck();
-          if (parsed && parsed.sections.some(s=>/^flightdeck$/i.test(s.name))) {
-            try {taxi=taxiLayout(parsed);}
+          canEditHifr=!!parsed&&!parsed.modifiers.length&&!parsed.sections.some(s=>/^flightdeck$/i.test(s.name))&&/\/aircraft\//i.test(document.uri.path)&&
+            parsed.sections.some(s=>/^hifr$/i.test(s.name));
+          if (parsed && (canStartDeck||canEditHifr||parsed.sections.some(s=>/^flightdeck$/i.test(s.name)))) {
+            try {
+              taxi=taxiLayout(parsed)??(canStartDeck?emptyDeck():undefined);
+              if(taxi&&canEditHifr)taxi.helicopter=true;
+            }
             catch (error) {taxiError=error.message;}
           }
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,
@@ -676,9 +680,10 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         if (message.type==="applyTaxi") {
           try {
             if (!panel.active || !ready() || message.version!==serial || document.isClosed ||
-                shotPlan.standalone || referenceLocked(document.uri) || message.layout?.newDeck && !canStartDeck)
+                shotPlan.standalone || referenceLocked(document.uri) || message.layout?.newDeck && !canStartDeck && !canEditHifr)
               throw Error("Preview changed. Close the flight deck editor and reopen it on the current INI.");
-            const changes=taxiEdits(document.getText(),message.layout);
+            const layout=canEditHifr?{...emptyDeck(),hifr:message.layout.hifr}:message.layout;
+            const changes=taxiEdits(document.getText(),layout);
             const edit=new vscode.WorkspaceEdit();
             for (const c of changes)
               edit.replace(document.uri,new vscode.Range(c.line,c.start,c.line,c.start+c.length),c.value);

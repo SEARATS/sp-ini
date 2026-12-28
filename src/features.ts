@@ -1,3 +1,4 @@
+import {unitChoices} from "./scenario-choices";
 import {campaignDiagnostics,campaignFiles,missionId,missionLink,missionSuggestions} from "./campaign";
 import {campaignKeys,campaignSections} from "./campaign-fields";
 import {bearingRanges} from "./system-arcs";
@@ -16,7 +17,7 @@ import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
 import { vesselLocalization } from "./vessel-localization";
-import {missionSuggestions as scenarioSuggestions,optionLabel,recoveryPoints} from "./scenario-fields";
+import {missionProperties,missionSuggestions as scenarioSuggestions,optionLabel,recoveryPoints} from "./scenario-fields";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
 import {defaultMissingEntries, type MissingEntries} from "./missing-entries";
@@ -55,7 +56,7 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     const start = from + (raw.slice(from, pos.character).match(/^\s*/)[0].length);
     return result(CompletionItemKind.File, start, next < 0 ? raw.trimEnd().length : next, [...catalog.paths.values()].flat());
   }
-  if (/(?:;|#|(?<!:)\/\/)/.test(before)) return;
+  if (activeText(before)!==before) return;
   raw=activeText(raw);
   if (before.trimStart().startsWith("[")) {
     let schemas = [...catalog.sections.values()].map(groups => groups.get(group)).filter(Boolean);
@@ -74,7 +75,9 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     const schemas = catalog.schemas(section.name, group);
     const modKeys=catalog.dllMods.keys(group,section,before.trim()),active=modKeys.filter(k=>catalog.dllMods.enabled(k.profile));
     const hidden=new Set(modKeys.filter(k=>!catalog.dllMods.enabled(k.profile)).map(k=>k.name.toLowerCase()));
-    const defaults=group==="linear campaign" ? [...campaignKeys(section.name)?.values() ?? []] : [];
+    const defaults=group==="linear campaign" ? [...campaignKeys(section.name)?.values() ?? []] :
+      group==="mission"?missionProperties(section).map(name=>({name})):
+      group==="vessels"&&/^WeaponSystem\d+$/i.test(section.name)?["EarlyLoad","AirReadyTrainPosition","AirReadyElevationAngles"].map(name=>({name})):[];
     const keys=[...defaults,...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
     const priority=missing ? [...missing.check(group,doc)].filter(issue=>issue.fix.kind==="addProperty" &&
       issue.section.name.toLowerCase()===section.name.toLowerCase()).map(({fix,severity})=>({
@@ -272,6 +275,15 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
         key.start, key.valueStart+key.value.length);
       continue;
     }
+    if(/^(vessels|aircraft)$/.test(group)&&/^hifr$/i.test(key.section?.name??"")){
+      const name=key.name.toLowerCase();
+      if(name==="maxseastate"&&Number.isInteger(+key.value)&&(+key.value<0||+key.value>6))
+        report("hifr-limit",DiagnosticSeverity.Warning,"Sea Power clamps MaxSeaState to 0 through 6.");
+      if(name==="rate"&&Number.isFinite(+key.value)&&(+key.value<.1||+key.value>10))
+        report("hifr-limit",DiagnosticSeverity.Warning,"Sea Power clamps Rate to 0.1 through 10.");
+      if(group==="vessels"&&name==="enabled"&&/^true$/i.test(key.value)&&!field(key.section,"helicopters")?.value.split(",").some(v=>v.trim()))
+        report("hifr-allowlist",DiagnosticSeverity.Warning,"Add helicopter IDs to Helicopters. An empty list permits no refuelling.");
+    }
     const rule = valueRule(group, key.section?.name, key.name, catalog,key.section);
     const numeric = rule ? /^(?:number|integer|count|latitude|longitude|vector[234])$/.test(rule.type)
       : isPlacementField(key.name) || /^scale$/i.test(key.name);
@@ -295,6 +307,14 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
       else if (count > 2147483647) report("count-overflow", DiagnosticSeverity.Error, key.name + " exceeds the largest integer Sea Power can read (2147483647).");
     }
     const kind = unitKind(key.section);
+    if(group==="mission"&&(kind==="aircraft"||kind==="helicopter")&&/^type$/i.test(key.name)&&/[,|]/.test(key.value)&&!key.repeated){
+      // Syntax errors are reported by the scenario checks. Resolve each tuple
+      // against its own mod-aware aircraft definition.
+      let alternatives:ReturnType<typeof unitChoices>=[];
+      try{alternatives=unitChoices(key.value);}catch{}
+      for(const choice of alternatives)if(choice.loadout&&catalog?.loadouts.invalid(key.section,choice.loadout,choice.type))
+        report("mission-loadout",DiagnosticSeverity.Warning,choice.type+" does not list '"+choice.loadout+"' in AvailableLoadouts.");
+    }
     if (group==="mission" && (kind==="aircraft"||kind==="helicopter") && /^loadoutvariant$/i.test(key.name) && !key.repeated) {
       const invalid=catalog?.loadouts.invalid(key.section,key.value);
       if(invalid)report("mission-loadout",DiagnosticSeverity.Warning,invalid.type+" does not list '"+key.value+"' in AvailableLoadouts.");

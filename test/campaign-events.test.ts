@@ -106,7 +106,7 @@ Type=Linear
 [CampaignSettings]
 Settings=Flag,Other
 [CampaignSetting_Flag]
-Default=True ; keep
+Default=True # keep
 [Mission1]
 MissionFile=a.ini
 UnlockByVariableAND=Flag,StringEqual,Flag | Flag,IsTrue
@@ -153,7 +153,7 @@ test("add a campaign variable only to selected mission files, including shared a
     "[TaskForceMode]","PortsFile=ports.ini","[Mission1]","Type=FreeEvent","FilePath_en=note.xml",
     ...["a.ini","b.ini","a.ini","c.ini","absent.ini"].map((file,i)=>"[Mission"+(i+2)+"]\nType=Mission\nMissionFile="+file)
   ].join("\n"));
-  const source={"a.ini":"[CampaignVariables]\nFlag=True ; keep\n\n[Trigger1]\nName=Intro",
+  const source={"a.ini":"[CampaignVariables]\nFlag=True # keep\n\n[Trigger1]\nName=Intro",
     "b.ini":"[General]\nTitle=B\n","c.ini":"[CampaignVariables]\n","ports.ini":"[Ports]"};
   const scan=await variableReport({file:"campaign.ini",uri,...variableUses(campaign,true)},variableLinks(campaign),
     Object.entries(source).map(([file,text])=>({file,uri:file,...variableUses(parse(text))})),
@@ -168,7 +168,7 @@ test("add a campaign variable only to selected mission files, including shared a
     lines[p.line]+=text;
     source[file]=lines.join("\n");
   }
-  assert.equal(source["a.ini"],"[CampaignVariables]\nFlag=True ; keep\nUK_Supply=3\n\n[Trigger1]\nName=Intro");
+  assert.equal(source["a.ini"],"[CampaignVariables]\nFlag=True # keep\nUK_Supply=3\n\n[Trigger1]\nName=Intro");
   assert.equal(source["b.ini"],"[General]\nTitle=B\n\n[CampaignVariables]\nUK_Supply=3\n");
   assert.throws(()=>variableChanges(scan,{...create,name:"flag"}),/already/);
   assert.throws(()=>variableChanges(scan,{...create,missions:[0,3]}),/available/);

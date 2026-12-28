@@ -47,6 +47,7 @@ export class Chart extends ChartProjection {
   bounds?:Point[];
   suggestedBounds=false;
   drawn:Mark[]=[];
+  readonly sideColors=new Map<string,string>();
   readonly icons=new TacticalIcons();
   private labels:{mark:Mark;left:number;right:number;top:number;bottom:number}[]=[];
   labelAt(x:number,y:number) {
@@ -73,7 +74,7 @@ export class Chart extends ChartProjection {
       c.save();c.transform(a,b,d,e,x,y);
     };
     const side=(s:IniSection)=>affiliation(s,player,enemy);
-    const color=(s:IniSection)=>symbolColor(s,side(s));
+    const color=(s:IniSection)=>this.sideColors.get(unitPattern.exec(s.name)?.[1].toLowerCase())??symbolColor(s,side(s));
     const units=new Map<string,Mark>();
     const paths=new Map<IniSection,Mark[]>();
     for(const m of points) {
@@ -108,7 +109,7 @@ export class Chart extends ChartProjection {
         c.restore();
       }
       const corners=group.filter(m=>/^GeoPoint\d+$/i.test(m.key));
-      const kind=symbolKind(s);
+      const kind=symbolKind(s)||get(s,"Shape")?.toLowerCase();
       if(kind==="line"||kind==="polygon") {
         const path=corners.sort((a,b)=>Number(a.key.slice(8))-Number(b.key.slice(8)));
         if(kind==="polygon"){poly(path,true);continue;}

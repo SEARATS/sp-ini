@@ -17,7 +17,7 @@ test("camera defaults apply independently to the three baked Kidd poses",()=>{
   ]);
   assert.equal(screenshotViews("[Models]\nMesh=hull\n"+screenshotTemplate()).standalone,false);
   assert.deepEqual(screenshotViews("[Screenshot.Bad]\nUnit=a\nDistance=-1").views,[]);
-  const partial=screenshotViews("[Screenshot.A]\nUnit=ship ; note\nYaw=0\n[Screenshot.B]\nUnit=plane").views;
+  const partial=screenshotViews("[Screenshot.A]\nUnit=ship # note\nYaw=0\n[Screenshot.B]\nUnit=plane").views;
   assert.deepEqual(partial.map(v=>[v.unit,v.yaw,v.distance]),[["ship",0,300],["plane",35,300]]);
 });
 

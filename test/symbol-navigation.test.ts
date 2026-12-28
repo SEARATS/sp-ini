@@ -13,7 +13,7 @@ import { MeshFiles } from "../src/meshes";
 const pos = (line: number, character = 2) => ({ line, character });
 const never = () => false;
 const base = "file:///mod/vessels/base.ini", other = "file:///mod/vessels/other.ini";
-const parts = "[Submodels]\nSubModel1=Dish\n[Dish]\nMesh=Dish\n[SensorSystem1]\nMount=Dish ; Dish\nNotes=Dish";
+const parts = "[Submodels]\nSubModel1=Dish\n[Dish]\nMesh=Dish\n[SensorSystem1]\nMount=Dish # Dish\nNotes=Dish";
 
 test("Outline categories nest in source order and enclose their children", () => {
   const result = symbols(parse("[General]\nUnitType=Vessel\n[----- Flight -----]\n[FlightDeck]\n[ === Deck points === ]\n[LaunchPoint1]\nPosition=1,2,3\n[----- Sensors -----]\n[SensorSystem1]"));

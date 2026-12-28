@@ -20,7 +20,7 @@ export function screenshotViews(text:string) {
   for (const section of doc.sections) {
     const name=/^Screenshot\.([\w-]{1,64})$/i.exec(section.name)?.[1];
     if (!name || views.length===128) continue;
-    const read=(key:string)=>(field(section,key) ?? field(defaults,key))?.value.split(/\/\/|;|#/,1)[0].trim();
+    const read=(key:string)=>(field(section,key) ?? field(defaults,key))?.value.trim();
     const unit=read("unit");
     if (!unit || unit.length>180 || /[\/\\:\[\]\x00-\x1f]|\.ini$/i.test(unit)) continue;
     const frame=/^(\d{1,5}):(\d{1,5})$/.exec(read("frame") ?? "16:10");

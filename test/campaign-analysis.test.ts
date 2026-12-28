@@ -27,7 +27,7 @@ Taskforce1_Formation1=Taskforce1Aircraft1,Taskforce1Aircraft2
 Taskforce2_NumberOfFormations=0
 [Taskforce1Aircraft1]
 Type=export
-LoadoutVariant=Strike ; leave comment
+LoadoutVariant=Strike # leave comment
 [Taskforce1Aircraft2]
 Type=JET
 LoadoutVariant=cap
@@ -46,7 +46,7 @@ LoadoutVariant=Strike`;
   const fixes=issues.map(issue=>diagnosticFixes(document,doc,index,issue,false));
   const updated=TextDocument.applyEdits(document,[...fixes[0][0].edit.changes[uri],...fixes[1][1].edit.changes[uri]]);
   assert.match(updated,/NumberOfFormations=1/);
-  assert.match(updated,/LoadoutVariant=CAP ; leave comment/);
+  assert.match(updated,/LoadoutVariant=CAP # leave comment/);
   assert.ok(!diagnostics(parse(updated),index,uri).some(d=>issues.some(i=>i.code===d.code)));
   add("aircraft/jet.ini","[WeaponSystems]\nAvailableLoadouts=Escort","Workspace");
   assert.equal(index.loadouts.choices("jet").includes("Strike"),false);

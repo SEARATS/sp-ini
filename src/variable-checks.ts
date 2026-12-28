@@ -4,6 +4,13 @@ export const comparisons={
   IsTrue:"Is true",IsFalse:"Is false",BoolEqual:"Boolean equals",NumberEqual:"Number equals",
   NumberGreaterThan:"Greater than",NumberLessThan:"Less than",StringEqual:"Text equals"
 };
+export function rewardTerm(raw:string) {
+  const split=raw.lastIndexOf(",");
+  const condition=split<0?raw:raw.slice(0,split);
+  const amount=split<0?"":raw.slice(split+1).trim();
+  const valid=!!condition.split(",")[0].trim()&&/^\+?\d+$/.test(amount)&&+amount>0&&+amount<=2147483647;
+  return {condition,amount,valid};
+}
 export const variableActions=["Spawn","Rearm","Repair"] as const;
 export const variableAction=/^Action_Variable(Set|Add|Multiply|Divide|InvertBool)(?:_\d+)?$/i;
 export const variableKey=/^(Spawn|Rearm|Repair)ByVariable(AND|OR)$/i;

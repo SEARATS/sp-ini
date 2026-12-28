@@ -22,7 +22,7 @@ test("mount part links use declared submodels and preserve ContainerBase sentine
 });
 
 test("identical repeats warn, conflicting assignments point to the earlier different value", () => {
-  const doc = parse("[Paint]\nShade=Grey\nshade = Grey ; same\nShade=Blue\nShade=Grey\n[Next]\nShade=Blue");
+  const doc = parse("[Paint]\nShade=Grey\nshade = Grey # same\nShade=Blue\nShade=Grey\n[Next]\nShade=Blue");
   const issues = diagnostics(doc, new Catalog(), uri);
   assert.deepEqual(issues.map(d => [d.code, d.severity]), [
     ["duplicate-key", 2], ["conflicting-duplicate-key", 1], ["conflicting-duplicate-key", 1]

@@ -25,24 +25,24 @@ function fix(s:string) {
 }
 
 test("main scale is ignored until the quick fix creates a registered mesh with its own material",()=>{
-  const s=[...base,"ResourcesMaterialFolder=paint/","ResourcesMaterial=body.ini ; finish",
-    "Scale=2,3,4 ; resize","[Submodels]","MainMesh=Door","[Door]","Parent=Truck","Mesh=door","Scale=3,3,3"].join("\r\n");
+  const s=[...base,"ResourcesMaterialFolder=paint/","ResourcesMaterial=body.ini # finish",
+    "Scale=2,3,4 # resize","[Submodels]","MainMesh=Door","[Door]","Parent=Truck","Mesh=door","Scale=3,3,3"].join("\r\n");
   assert.deepEqual(parts(s)[0].scale,[1,1,1]);
   const result=fix(s);
   assert(!result.replaceAll("\r\n","").includes("\n"));
   assert(result.includes("ResourcesRoot=truck.obj, CORRECT_OBJ_ORIENTATION"));
   assert(result.includes("[Submodels]\r\nMainMesh2=Truck\r\nMainMesh=Door"));
-  assert(result.includes("[Truck]\r\nMesh=Truck\r\nResourcesMaterialFolder=paint/\r\nMaterial=body.ini ; finish\r\nScale=2,3,4 ; resize"));
+  assert(result.includes("[Truck]\r\nMesh=Truck\r\nResourcesMaterialFolder=paint/\r\nMaterial=body.ini # finish\r\nScale=2,3,4 # resize"));
   assert.deepEqual(parts(result).map(p=>[p.meshName,p.parent,p.scale]),[
     ["Dummy",undefined,[1,1,1]],["Truck","models",[2,3,4]],["door","truck",[3,3,3]]]);
 });
 
 test("legacy registration keeps numbered entries, parent links and comments when a name is occupied",()=>{
-  const result=fix([...base,"Scale=2,2,2","NumberOfSubModels=1","SubModel1=Door ; original",
+  const result=fix([...base,"Scale=2,2,2","NumberOfSubModels=1","SubModel1=Door # original",
     "[Door]","Mesh=door","Parent=Truck","[Truck]","Other=1","[MainMesh]","Other=2"].join("\n"));
   assert(result.includes("NumberOfSubModels=2"));
   assert(result.includes("SubModel1=MainMesh2"));
-  assert(result.includes("SubModel2=Door ; original"));
+  assert(result.includes("SubModel2=Door # original"));
   assert.equal(parts(result)[2].parent,"mainmesh2");
 });
 
