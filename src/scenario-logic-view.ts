@@ -205,25 +205,44 @@ export function logicTool(t:Tool){
   }
   focus.onchange=view.onchange=()=>refresh();refresh();
 }
-export function statusTool(t:Tool){
-  const members=t.ids.length?t.ids:[t.selected];
-  const list=el("div",t.body,"","tool-stack type-pool");
-  for(const s of t.doc.sections.filter(s=>unitPattern.test(s.name))){
-    const check=toggle(list,t.label(s),members.includes(s.name));check.value=s.name;
-  }
-  list.querySelector("input:checked")?.scrollIntoView({block:"nearest"});
-  const state=pick(t.body,"Unit status",["Enable","Disable"]);
-  const after=pick(t.body,"When",[["","Mission start"],...titles(t)]);
-  el("small",t.body,"Adds a separate trigger so existing actions keep their affected units.");
-  applyButton(t,"Create rule",()=>{
-    const changes=activation(t.doc,Array.from(list.querySelectorAll("input:checked"),(x:HTMLInputElement)=>x.value),state.value==="Enable",after.value);
-    t.commit(changes,changes[1].section);
-  });
-  el("h3",t.body,"Existing rules");
-  for(const s of triggers(t.doc))if(get(s,"Action_SetEnabledStatus")!==undefined) {
+export function unitStatus(t:Tool,info:HTMLElement,disabled:boolean,change:(disabled:boolean)=>void){
+  const initial=toggle(t.body,"Start enabled",!disabled);
+  initial.disabled=t.locked;
+  const rules=triggers(t.doc).filter(s=>get(s,"Action_SetEnabledStatus")!==undefined&&
+    get(s,"Action_Units")?.split(",").some(id=>id.trim().toLowerCase()===t.selected.toLowerCase()));
+  const summary=()=>info.textContent=(initial.checked?"Enabled":"Disabled")+
+    (rules.length?" · "+rules.length+(rules.length===1?" rule":" rules"):"");
+  summary();
+  initial.onchange=()=>{change(!initial.checked);summary();};
+  for(const s of rules) {
     const enable=/^True$/i.test(get(s,"Action_SetEnabledStatus"));
-    action(t.body,(enable?"Enable":"Disable")+" · "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link");
+    const name=get(s,"Name")||s.name,verb=enable?"Enable":"Disable";
+    const text=name.startsWith(verb+" ")?name:verb+" · "+name;
+    action(t.body,text,()=>t.select(s.name),"tool-link").title=s.name;
   }
+  if(t.locked)return;
+  const add=el("details",t.body);
+  el("summary",add,"New activation rule");
+  add.ontoggle=()=>{
+    if(!add.open||add.childElementCount>1)return;
+    const form=el("div",add,"","tool-stack");
+    const state=pick(form,"Action",["Enable","Disable"],initial.checked?"Disable":"Enable");
+    const after=pick(form,"When",[["","Mission start"],...titles(t)]);
+    const targets=el("details",form),label=el("summary",targets);
+    const members=new Set(t.ids);
+    const count=()=>label.textContent="Affected units · "+members.size;
+    count();
+    targets.ontoggle=()=>{
+      if(!targets.open||targets.childElementCount>1)return;
+      const list=el("div",targets,"","tool-stack type-pool");
+      for(const s of t.doc.sections.filter(s=>unitPattern.test(s.name))){
+        const check=toggle(list,t.label(s),members.has(s.name));
+        check.title=s.name;check.disabled=s.name===t.selected;
+        check.onchange=()=>{if(check.checked)members.add(s.name);else members.delete(s.name);count();};
+      }
+    };
+    applyButton(t,"Create rule",()=>t.commit(activation(t.doc,[...members],state.value==="Enable",after.value)),form);
+  };
 }
 // Format the preview only. Mission strings must never be inserted as HTML.
 function messagePreview(box:HTMLElement,value:string){
