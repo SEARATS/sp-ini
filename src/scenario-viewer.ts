@@ -3,7 +3,7 @@ import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
 import {generated,trafficBatches} from "./scenario-traffic";
-import {savedLayout} from "./scenario-logic";
+import {savedLayout,scenarioMessages} from "./scenario-logic";
 import {workbench,addModes,type AddMode,type View} from "./scenario-workbench";
 import {addSearch,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
@@ -179,7 +179,7 @@ button(header,"Toggle inspector",()=>{main.classList.toggle("no-inspector");},"l
 const notice=el("div",document.body,"","notice");notice.role="alert";
 const main=el("main",document.body),nav=el("nav",main),filter=el("div",nav,"","filter");
 const search=input(filter,"","Find units or properties");search.type="search";search.oninput=outline;
-const group=select(filter,["All sections","Units","Legacy positions","Needs review","Triggers","Map","Operations","Mission"],"Filter sections");
+const group=select(filter,["All sections","Units","Legacy positions","Needs review","Triggers","Map","Operations","Mission","Messages"],"Filter sections");
 group.onchange=outline;
 const tree=el("div",nav,"","scroll");
 const center=el("section",main),bar=el("div",center,"","bar");
@@ -295,8 +295,9 @@ function indexUnitGroups(){
     for(const m of batch.members.values())groupByUnit.set(m.section.toLowerCase(),folder);
   }
 }
-function openTool(name:View,where?:Point,roster?:Fleet){
-  if(!doc||pending||unapplied()||layer)return;
+function openTool(target:View|{message:string},where?:Point,roster?:Fleet){
+  if(!doc||pending||unapplied()||layer||!bench.canLeave())return;
+  const name=typeof target==="string"?target:"Messages";
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
     notice.textContent="The unit catalog is still loading. Try again shortly.";return;
   }
@@ -305,6 +306,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
   const tab=addModes.find(m=>m.tool===name);
   if(tab){addMode=tab;updateAddButtons();remember();}
   const optionsVersion=version,options=toolOptions(where);
+  if(typeof target!=="string")options.messageKey=target.message;
   // Explicit placement starts new traffic, even with a saved member selected.
   if(name==="Traffic"&&where)options.selected="";
   bench.open(name,{...options,roster},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,undefined,where);
@@ -450,7 +452,7 @@ function revealSelected(focus=false){
   if(focus)active.focus({preventScroll:true});
 }
 function choose(name:string,pan=false) {
-  if(unapplied())return;
+  if(unapplied()||!bench.canLeave())return;
   bench.close();
   if(!selection.has(name))selection.clear();
   selected=name;mode();main.classList.remove("no-inspector");outline();inspect();
@@ -480,11 +482,32 @@ function outline() {
   hover.hide();
   const scroll=tree.scrollTop;tree.replaceChildren();unitRows.clear();
   const q=searchable(search.value.trim());
-  const showMessages=!layer&&(!group.selectedIndex||group.value==="Mission")&&(!q||"messages".includes(q));
-  if(showMessages){
-    const messages=el("div",tree,"","message-entry");
-    button(messages,"Messages",()=>openTool("Messages"),"comment-discussion");
-    if(!locked)button(messages,"New message",()=>openTool("New message"),"add",false);
+  function branch(name:string,count:number){
+    const folder=el("details",tree);folder.open=!!search.value||!!group.selectedIndex||!collapsed.has(name);
+    folder.ontoggle=()=>{
+      if(folder.isConnected&&!search.value&&!group.selectedIndex) {
+        folder.open?collapsed.delete(name):collapsed.add(name);
+        remember();
+      }
+    };
+    const summary=el("summary",folder,name);el("small",summary,String(count));
+    return {folder,summary};
+  }
+  if(!layer&&(!group.selectedIndex||group.value==="Mission"||group.value==="Messages")){
+    const {keys,languages}=scenarioMessages(doc);
+    const all=!q||"messages".includes(q);
+    const matches=all?keys:keys.filter(key=>searchable(key).includes(q)||languages.some(lang=>searchable(get(lang,key)||"").includes(q)));
+    if(all||matches.length){
+      const {folder,summary}=branch("Messages",matches.length);
+      folder.className="message-entry";
+      if(!locked)summary.prepend(button(summary,"New message",()=>openTool("New message"),"add",false));
+      for(const key of matches){
+        const entry=button(folder,key,()=>openTool({message:key}));
+        entry.dataset.message=key;
+        if(key===bench.messageKey)entry.setAttribute("aria-current","true");
+      }
+      if(!matches.length)el("small",folder,"No messages yet");
+    }
   }
   const groups=new Map<string,IniSection[]>();
   for(const s of doc.sections) {
@@ -500,14 +523,7 @@ function outline() {
     groups.get(label).push(s);
   }
   for(const [name,sections] of groups) {
-    const folder=el("details",tree);folder.open=!!search.value||!!group.selectedIndex||!collapsed.has(name);
-    folder.ontoggle=()=>{
-      if(folder.isConnected&&!search.value&&!group.selectedIndex) {
-        folder.open?collapsed.delete(name):collapsed.add(name);
-        remember();
-      }
-    };
-    const summary=el("summary",folder,name);el("small",summary,String(sections.length));
+    const {folder}=branch(name,sections.length);
     const folders=new Map<string,{box:HTMLDetailsElement;count:HTMLElement;size:number}>();
     for(const s of sections) {
       const unit=!layer&&unitPattern.exec(s.name);
@@ -555,7 +571,7 @@ function outline() {
     }
     for(const {count,size} of folders.values())count.textContent=String(size);
   }
-  if(!groups.size&&!showMessages)el("p",tree,"No matches");
+  if(!tree.childElementCount)el("p",tree,"No matches");
   tree.scrollTop=scroll;remember();
 }
 const collapsed=new Set<string>(saved?.collapsed??["Translations","Weapons"]);

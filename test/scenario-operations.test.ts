@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {starter,find,get} from "../src/scenario";
 import {formations,transferMembers} from "../src/scenario-placement";
-import {timeline,savedLayout} from "../src/scenario-logic";
+import {timeline,savedLayout,messageReferences,scenarioMessages,parseMessage} from "../src/scenario-logic";
 import {countFixes,editWithCourse,missionIssues} from "../src/scenario-operations";
 import {triggerPlan} from "../src/scenario-triggers";
 import {editTraffic,trafficBatches,type Recipe} from "../src/scenario-traffic";
@@ -13,6 +13,20 @@ import {diagnostics} from "../src/features";
 import {diagnosticFixes} from "../src/diagnostic-fixes";
 import {Materials} from "../src/materials";
 import {launchWings} from "../src/scenario-systems";
+
+test("message hierarchy combines languages and resolves custom trigger keys without listing unrelated text",()=>{
+  const text=starter+"\n[Language_de]\nBrief=Auftrag\nExtra=From=HQ\\nBody=Text\nMapSymbol_2=A|B|C\n"+
+    "[Trigger1]\nAction_Taskforce1_Message=BRIEF\nAction_Taskforce2_Message=Pending\nAction_Taskforce1_VoiceMessage=Sound\n";
+  const doc=parse(text.replace("Description=","Description=Summary\nBrief=Orders\nMessage1=Unattached\nIntelligenceItem1=Report"));
+  assert.deepEqual(scenarioMessages(doc).keys,["Brief","Message1","Extra","Pending"]);
+  assert.deepEqual(messageReferences(doc,"Brief").map(s=>s.name),["Trigger1"]);
+  const classic=parseMessage("<size=40>Heading</size>|<color={*}ffc68c>Orders</color>|Ready");
+  assert.equal(classic.get("body"),"<color={*}ffc68c>Orders</color>");
+  assert.equal(classic.get("buttontext"),"Ready");
+  const naval=parseMessage("From=HQ\nTo=Escort\nInfo=Team A\nTeam B\nBody=Ready = yes\nContinue\nButtonText=OK\nPopupStyle=NavalMessage");
+  assert.equal(naval.get("info"),"Team A\nTeam B");
+  assert.equal(naval.get("body"),"Ready = yes\nContinue");
+});
 
 test("mission quick fixes use live section counts, station geometry and the launch platform's air group",async()=>{
   const catalog=new Catalog(),uri="file:///mod/missions/escort.ini";
