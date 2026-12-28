@@ -283,6 +283,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           const images=page?.images.map(([key,uri])=>[key,web.asWebviewUri(vscode.Uri.parse(uri)).with({query:"v="+artRevision}).toString()]);
           return web.postMessage({type:"storyParent",request,xml:page?.xml,dir:page?.dir,name:page?.name,description:page?.description,images});
         }
+        if(msg.type==="waveGuide")return vscode.commands.executeCommand("seapower-ini.openManual","manual/reinforcements.md");
         if(msg.type==="wave") {
           const {request,version,operation}=msg,write=["edit","create","save"].includes(operation);
           const reply=(result:object)=>web.postMessage({type:"wave",request,version,operation,...result});

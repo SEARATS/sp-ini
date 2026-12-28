@@ -13,6 +13,12 @@ const topics:{title:string;rules:Rule[]}[]=[
     ["Mission settings","Generated missions place the selected force. Replaced missions fill numbered slots. Authored missions use the units in the file. Deployment options can also make the game generate the player’s force.","TaskForceModeMissionGenerationType / TaskForceModeDeploymentOptions"],
     ["Builder access","Open Settings to change access for one mission or all missions. The builder requires Task Force Mode and points. Historical reinforcements hide it. Turn off Use fleet for a mission that should use its own ships.","TaskForceModeEnableTaskForceBuilder=False / TaskForceModeIncludesTaskForce=False"]
   ]},
+  {title:"Reinforcements",rules:[
+    ["Points","Players spend points on eligible roster units when the builder is available. A mission can also deliver preset units. The Points list is independent of Waves.","UnitAcquisitionRules / DefaultUnitAcquisitionRule / CampaignForcePresetsPoints"],
+    ["Waves","Preset groups supply the force. Compare difficulties in Units → Reinforcements. Filtering out a ship removes its assigned aircraft. Independent flights use their own filters.","CampaignForcePresets / Unit1Difficulties / Unit1Aircraft / IndependentAircraft"],
+    ["Delivery","Complete the milestone and unlock the receiving mission. The grant can wait until the mission opens. Test delivery simulates that state. A requested detachment only affects a hull that is present.","HistoricalReinforcementsAfter / HistoricalReinforcementsOnMissionOpen / HistoricalReinforcementsToReserve / DetachUnits"],
+    ["Wave refit","The last required entry to finish triggers a loadout change for compatible ships. Later arrivals can inherit the refit.","WavesAutoEquipLoadout / WavesAutoEquipLoadoutAfterMissions"]
+  ]},
   {title:"Ship assignments",rules:[
     ["Fixed ship","The mission specifies the ship type and variant. Check its roster and variable conditions to learn whether a previous loss prevents it spawning.","Type / VariantReference"],
     ["Deployment anchor","The position and movement of this template place the deployed force. The named ship is only a starting point. A mission can also specify an anchor for each deployment zone.","TaskForceModeAnchor / TaskForceModeDeploymentZone#_SpawnAnchor"],

@@ -58,23 +58,42 @@ export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>voi
       form.dialog.close();
     });
     const box=form.body,entries=graph.entries.map((e):[string,string]=>["Mission"+e.id,label(e.id)]);
-    box.append(field("After completing",menu([["","No milestone"],...entries],m.after,v=>draft.after=v)),
+    const warning=node("p","","warning");
+    function milestone() {
+      warning.textContent=(draft.waves.length||draft.points.length)&&!entries.some(([id])=>eq(id,draft.after))?
+        "Choose a completed entry as the milestone. Without it the game skips this delivery.":"";
+    }
+    box.append(field("After completing",menu([["","No milestone"],...entries],m.after,v=>{draft.after=v;milestone();})),
       check("Wait until this mission opens",m.open,v=>draft.open=v));
     if(config.reserve)box.append(field("Destination",menu([["","Default (reserve)"],["True","Reserve"],["False","Active force"]],m.reserve,v=>draft.reserve=v)));
-    const grid=node("div","","wave-assign");
+    const grid=node("div","","wave-assign"),labels=new Set<string>(),duplicates=new Set<string>();
+    for(const {name} of state.presets) {
+      if(labels.has(name.toLowerCase()))duplicates.add(name.toLowerCase());
+      labels.add(name.toLowerCase());
+    }
     for(const k of ["waves","points"] as const) {
-      const pane=node("div");pane.append(node("strong",k==="waves"?"Waves":"Points"));
+      const pane=node("div"),total=node("small");
+      pane.append(node("strong",k==="waves"?"Waves":"Points"),total);
+      function preview() {
+        const result=projectWave(state.presets,draft[k],level,sub);
+        total.className=result.errors.length?"warning":"";
+        total.textContent=result.errors[0]||level+" · "+summary(result.ships,"ship")+" · "+result.aircraft+" aircraft"+
+          (result.detach?" · "+result.detach+" leaving":"");
+        milestone();
+      }
       const ids=state.presets.map(p=>p.id);
       for(const id of [...ids,...m[k].filter(v=>!ids.some(name=>eq(name,v)))]) {
         const p=state.presets.find(p=>eq(p.id,id));
         const row=check(p?.name??id+" (missing)",m[k].some(n=>eq(n,id)),on=>{
-          draft[k]=draft[k].filter(n=>!eq(n,id));if(on)draft[k].push(id);
+          draft[k]=draft[k].filter(n=>!eq(n,id));if(on)draft[k].push(id);preview();
         });
+        if(p&&duplicates.has(p.name.toLowerCase()))row.append(node("small",id));
         row.title=id;pane.append(row);
       }
+      preview();
       grid.append(pane);
     }
-    box.append(grid,node("small","Presets are shared across entries. Each economy uses its own list."));
+    box.append(warning,grid,node("small","Presets are shared across entries. Each economy uses its own list."));
     watchForm();
   }
   function watchForm() {
@@ -108,11 +127,23 @@ export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>voi
     title.append(out);panel.append(title,controls,node("small","Preview only. These switches simulate campaign progress."));update();
     return panel;
   }
-  function preset(p?:Formation) {
-    form=formationForm(p,units,levels().filter(l=>!eq(l,"Custom")),draft=>{
-      form.apply.disabled=true;ask("edit",{preset:draft,create:!p});
+  function preset(p?:Formation,copy=false) {
+    form=formationForm(copy?{...p,id:""}:p,units,levels().filter(l=>!eq(l,"Custom")),draft=>{
+      form.apply.disabled=true;ask("edit",{preset:draft,create:!p||copy});
     });
+    if(copy)form.body.prepend(node("p","Copying the editable fields from "+p.id+". Give the copy a new ID, then assign it in Edit delivery."));
+    else if(p) {
+      const uses=references(p);
+      if(uses.length)form.body.prepend(node("p","Changes affect "+uses.map(r=>"#"+r.id+" ("+r.economy+")").join(", ")+"."));
+    }
     watchForm();
+  }
+  function references(p:Formation) {
+    return config.missions.flatMap(m=>{
+      const matches=(id:string)=>eq(id,p.id);
+      const economy=[m.waves.some(matches)&&"Waves",m.points.some(matches)&&"Points"].filter(Boolean).join(" + ");
+      return economy?[{id:m.id,economy}]:[];
+    });
   }
   function showList() {
     list.replaceChildren();
@@ -140,7 +171,7 @@ export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>voi
   function flight(r:Flight){return identity(r,"× "+r.count);}
   function presetActions(p:Formation) {
     const group=node("div","","wave-buttons");
-    if(!state.locked&&!p.errors.length)group.append(action("Edit preset",()=>preset(p),"edit"));
+    if(!state.locked&&!p.errors.length)group.append(action("Edit preset",()=>preset(p),"edit"),action("Copy preset",()=>preset(p,true),"copy",true));
     group.append(action("Open "+p.id+" in source",()=>ask("source",{id:p.id}),"go-to-file",true));
     return group;
   }
@@ -214,7 +245,16 @@ export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>voi
       const library=node("details","","wave-library"),title=node("summary","All presets · "+state.presets.length);
       library.append(title);
       for(const p of state.presets) {
-        const row=node("div","","wave-line");row.append(node("span",p.name===p.id?p.id:p.name+" · "+p.id),presetActions(p));library.append(row);
+        const row=node("div","","wave-line"),name=node("div",p.name===p.id?p.id:p.name+" · "+p.id);
+        const links=node("div","","wave-gate"),uses=references(p);
+        if(!uses.length)links.append(node("small","Unassigned"));
+        for(const use of uses) {
+          const link=action("#"+use.id+" · "+use.economy,()=>{
+            open(use.id);body.scrollTop=0;
+          });
+          link.title=label(use.id);links.append(link);
+        }
+        name.append(links);row.append(name,presetActions(p));library.append(row);
       }
       if(!state.locked)body.append(action("New preset",()=>preset(),"add"));
       body.append(library);
@@ -227,7 +267,8 @@ export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>voi
     if(mode==="waves"&&!locked)toolbar.append(action("Wave refit",refit,"settings-gear"));
     if(state?.file&&!state.problem)toolbar.append(action(state.file,()=>ask("source"),"go-to-file"));
     if(state?.dirty&&!state.locked)toolbar.append(action("Save presets",()=>ask("save"),"save"));
-    toolbar.append(action("Refresh",refresh,"refresh",true));
+    toolbar.append(action("Refresh",refresh,"refresh",true),action("Campaign settings",settings,"gear",true),
+      action("Reinforcements and fleet economy",()=>send({type:"waveGuide"}),"book",true));
     showList();details();remember();
   }
   return {root,search,open,refresh,selection:()=>({selected,choice,level,mode}),

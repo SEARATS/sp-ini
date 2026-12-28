@@ -79,7 +79,7 @@ Search for the title under **Sea Power INI**. Some actions appear only in a cont
 | New Scenario… | Start a mission INI | `seapower-ini.newScenario` |
 | Open Points of Interest… | Open a map dataset | `seapower-ini.openPois` |
 | Convert Unit Positions to GeoPosition | Migrate resolvable positions | `seapower-ini.convertCoordinates` |
-| Open Campaign Editor | Open campaign.ini | `seapower-ini.openCampaign` |
+| Open Campaign Editor | Edit [campaigns](campaigns.md) and preview [reinforcement deliveries](reinforcements.md) | `seapower-ini.openCampaign` |
 | Open Event Editor | Inspect XML or XAML | `seapower-ini.openEventPage` |
 
 ### [Testing and automation](testing.md)

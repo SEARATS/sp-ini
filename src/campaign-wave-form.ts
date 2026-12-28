@@ -33,12 +33,12 @@ export function popup(title:string,accept:()=>void) {
 
 export function formationForm(original:Formation,units:Map<string,UnitInfo>,levels:string[],save:(preset:Formation)=>void) {
   const p:Formation=original?structuredClone(original):{id:"",name:"",ships:[],detach:[],aircraft:[],flagship:"",errors:[]};
-  const form=popup(original?"Edit preset · "+p.id:"New formation preset",()=>save(p));
+  const form=popup(original?.id?"Edit preset · "+p.id:"New formation preset",()=>save(p));
   const {body}=form;
   function input(value:string,change:(v:string)=>void,hint="") {
     const box=node("input");box.value=value;box.placeholder=hint;box.oninput=()=>change(box.value.trim());return box;
   }
-  const id=input(p.id,v=>p.id=v,"e.g. escort_01");id.disabled=!!original;
+  const id=input(p.id,v=>p.id=v,"e.g. escort_01");id.disabled=!!original?.id;
   const top=node("div","","wave-grid"),rows=node("div"),catalogs=node("div");
   body.append(top,rows,catalogs);
   const ships=node("datalist"),air=node("datalist");ships.id="wave-vessels";air.id="wave-aircraft";

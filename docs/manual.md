@@ -14,14 +14,15 @@ In **VS Code** or **VSCodium**, press **Ctrl+Shift+P** and run **Sea Power INI: 
 | Get completions, trace a reference, resolve errors, configure imports or support a code mod | [2. INI editing and checks](manual/editing.md) |
 | Inspect a ship, aircraft or land unit, fit parts, tint a material or check a collider | [3. Units and kitbashing](manual/units.md) |
 | Bring in an OBJ, FBX or Blender scene and generate INI sections | [4. Model files and export](manual/models.md) |
-| Lay out an airfield or carrier, connect stations and build a taxi curve | [5. Flight decks](manual/flight-decks.md) |
+| Lay out an airfield or carrier, connect taxiways or set up helicopter refuelling | [5. Flight decks](manual/flight-decks.md) |
 | Set the play area, edit terrain layers and POIs, place units and formations or draw on the map | [6. Scenario map and units](manual/scenarios.md) |
 | Generate shipping, fishing boats or air traffic, import AIS tracks or preview orders | [7. Traffic and playback](manual/traffic.md) |
 | Build triggers, combine conditions, assign actions or edit messages | [8. Mission logic](manual/logic.md) |
-| Author branches, edit campaign settings, manage variables, fleets, rosters and persistent losses | [9. Linear campaigns](manual/campaigns.md) |
-| Create a story page, change a layout, localize an introduction or debug an event | [10. Events and translations](manual/events.md) |
-| Test a mod, set up screenshot cameras or diagnose missing content | [11. Testing and tools](manual/testing.md) |
-| Find a command, setting, shortcut or default | [12. Reference](manual/reference.md) |
+| Author branches, set rewards and repairs, manage variables, rosters and persistent losses | [9. Linear campaigns](manual/campaigns.md) |
+| Choose Points or Waves, assign ships and flights, test deliveries or plan a refit | [10. Reinforcements and fleet economy](manual/reinforcements.md) |
+| Create a story page, change a layout, localize an introduction or debug an event | [11. Events and translations](manual/events.md) |
+| Test a mod, set up screenshot cameras or diagnose missing content | [12. Testing and tools](manual/testing.md) |
+| Find a command, setting, shortcut or default | [13. Reference](manual/reference.md) |
 
 ## Which file do I open?
 

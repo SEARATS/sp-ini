@@ -23,6 +23,12 @@ For a worked example, open `vessels/usn_ddg_kidd.ini` as a reference. Compare th
 3. **Systems.** Follow the sensor and weapon assignments to the parts they use. Turn on **System arcs** and inspect the horizontal and vertical limits. Hover `ViewArcs` for bearing, elevation and isometric diagrams. Rotating search radars can warn about authored sectors. Aircraft weapon arcs narrower than five degrees receive a hint. Check whether the narrow arc is intentional.
 4. **Effects.** Expand **Particles** and use **Widget** to see emitter origins, bounds and velocity. Ctrl+click the emitter to inspect its assignment. Check propeller and rudder motion, the estimated waterline and the moving part’s clearance. Use **Inspect model** to turn off the selected surface tint when checking colors.
 
+## Check measurements and weapon readiness
+
+When reviewing a hull, hover over `FrontalArea`, `SideArea`, `BottomArea` and `Volume`. Positive values in `[Measured]` can supply the effective measurements. Check those overrides before adding apparently missing `[General]` fields.
+
+In a numbered `[WeaponSystem1]` section, use completion for `EarlyLoad`, `AirReadyTrainPosition` and `AirReadyElevationAngles`. Check the Boolean and numeric values in **Problems** and verify the ready position in Sea Power. For helicopter support, see [in-flight refuelling](flight-decks.md#helicopter-in-flight-refuelling).
+
 ## Follow an aircraft loadout
 
 Open `aircraft/usn_f-14a.ini` and find `AvailableLoadouts` under `[WeaponSystems]`. Select `AirToAirLongRange` in the preview. Trace `[WeaponSystem1AirToAirLongRange]` and `[WeaponSystem2AirToAirLongRange]`. A station number belongs to a particular weapon system. A loadout can therefore use `Station1` in more than one section.
