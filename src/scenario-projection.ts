@@ -92,6 +92,13 @@ export class ChartProjection extends Projection {
     const [a,b,c,d]=this.tangent(p),east=Math.sin(degrees*rad),south=-Math.cos(degrees*rad);
     return Math.atan2(a*east+c*south,-b*east-d*south)/rad;
   }
+  // Invert bearing at the placement point. The projected heading should
+  // follow the pointer even away from the center of the globe.
+  headingFromDrag(p:Point,dx:number,dy:number) {
+    const [a,b,c,d]=this.tangent(p);
+    const east=d*dx-c*dy,north=b*dx-a*dy;
+    return (Math.round(Math.atan2(east,north)/rad)+360)%360;
+  }
   trace(c:CanvasRenderingContext2D,vertices:Point[],closed=false) {
     const coordinates=vertices.map(p=>[p.lon,p.lat]);
     if(closed&&coordinates.length>2) {

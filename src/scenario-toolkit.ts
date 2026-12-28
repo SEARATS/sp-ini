@@ -28,7 +28,7 @@ export interface Tool {
   label:(s:IniSection)=>string;map:Chart;point:Point;ids:string[];
   commit:(edit:Edit,focus?:string)=>void;select:(id:string,pan?:boolean)=>void;
   status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
-  pick?:(p:Point)=>void;finish?:()=>void;back?:()=>void;
+  pick?:(p:Point,heading?:number)=>void;finish?:()=>void;back?:()=>void;
   lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number}[];
   roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;equipment?:(data:Equipment)=>void;
   drag?:(p:Point,index:number,snap?:boolean)=>void;
