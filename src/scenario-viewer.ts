@@ -25,7 +25,8 @@ import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
 import {conditionTypes,conditionField,conditionValue,pretty,requiredScenarioField} from "./scenario-fields";
-import {types,picker,propertyControl,properties,directionKey} from "./scenario-properties";
+import {picker,propertyControl,properties,directionKey} from "./scenario-properties";
+import {unitList,type UnitEntry} from "./scenario-unit-list";
 import {deploymentFocus} from "./scenario-focus";
 import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
 import {scenarioBounds,type Bounds} from "./scenario-bounds";
@@ -941,102 +942,110 @@ function elevationTip(e:PointerEvent,p:Point) {
 let inCampaign=false,roster:{file:string;choices:OobChoice[]},receiveRoster:(file:string,choices:OobChoice[])=>void;
 function unitForm(t:Tool,location?:Point) {
   let useRoster=!!roster;
-  function indexUnits(){
-    return kinds.flatMap(type=>unitChoices(type).map(({label,value})=>({
-      label,detail:type,choose:()=>{kind.value=type;update(value);}
-    })));
-  }
-  let index:ReturnType<typeof indexUnits>;
-  const search=addSearch(t.body,"Find a unit by name or ID",()=>index??=indexUnits());
+  const search=addSearch(t.body,"Find a unit by name or ID");
   const box=el("div",t.body,"","form add-unit");
   const params=el("div",box,"","tool-row");
   const kind=select(el("label",params,"Item","tool-field"),[...kinds,"Formation","Trigger","Objective","Side","CivilianRoute","PatrolZone","Zone","Symbol","Anchor"],"Item");
   const side=select(el("label",params,"Side","tool-field"),sides(doc),"Side");
-  const fields=el("div",box);
-  function unitChoices(type:string){
-    if(!useRoster||!roster)return types(catalog.units,type);
-    return roster.choices.filter(r=>r.kind===type).map((r,i)=>{
-      const u=names?.get(r.unit.toLowerCase());
-      const label=u?.variants?.[r.reference.toLowerCase()]||u?.title;
-      const name=label&&label!==r.unit?label+" · "+r.unit:r.unit;
-      return {value:String(i),label:name+" / "+r.reference+" · "+r.section};
-    });
+  const row=el("div",box,"","row roster-actions");
+  const browser=unitList(box,search,kind,update);
+  row.append(browser.count);
+  function load(role?:string){
+    receiveRoster=(file,choices)=>{
+      if(!box.isConnected)return;
+      if(!choices.length){notice.textContent="No roster entries in "+file+".";return;}
+      roster={file,choices};useRoster=true;
+      if(!choices.some(c=>c.kind===kind.value))kind.value=choices[0].kind;
+      refresh();
+    };
+    api.postMessage({type:"openOob",role});
   }
-  function update(value="") {
+  if(inCampaign) {
+    button(row,"Player roster",()=>load("player"));
+    button(row,"OPFOR roster",()=>load("opfor"));
+  }
+  button(row,"Load roster…",()=>load(),"folder-opened");
+  const toggle=button(row,"All units",()=>{useRoster=!useRoster;refresh();});
+  const rosterName=el("small",row);
+  const fields=el("div",box,"","unit-setup");
+  let current:UnitEntry;
+  function refresh(){
+    search.value="";
+    toggle.hidden=!roster;
+    toggle.textContent=toggle.title=toggle.ariaLabel=useRoster?"All units":"Use roster";
+    rosterName.hidden=!useRoster;
+    rosterName.textContent=useRoster?roster.file:"";
+    browser.populate(t.catalog,useRoster?roster?.choices:undefined);
+    browser.filter();
+    update();
+  }
+  function update(entry?:UnitEntry) {
+    current=entry;
     fields.replaceChildren();t.pick=undefined;t.status("");
-    if(search.value)search.dispatchEvent(new Event("input"));
     if(bench.current==="Add unit")canvas.classList.remove("picking");
     const unit=kinds.includes(kind.value),formation=kind.value==="Formation";
     side.parentElement.hidden=["Trigger","Side"].includes(kind.value);
-    if(unit) {
-      const row=el("div",fields,"","row roster-actions");
-      const load=(role?:string)=>{
-        receiveRoster=(file,choices)=>{
-          if(!box.isConnected)return;
-          if(!choices.length){notice.textContent="No roster entries in "+file+".";return;}
-          roster={file,choices};useRoster=true;index=undefined;
-          if(!choices.some(c=>c.kind===kind.value))kind.value=choices[0].kind;
-          update();
-        };
-        api.postMessage({type:"openOob",role});
-      };
-      if(inCampaign) {
-        button(row,"Player roster",()=>load("player"));
-        button(row,"OPFOR roster",()=>load("opfor"));
-      }
-      button(row,"Load roster…",()=>load(),"folder-opened");
-      if(roster)button(row,useRoster?"All units":"Use roster",()=>{useRoster=!useRoster;index=undefined;update();});
-    }
-    const fromRoster=unit&&useRoster&&roster;
-    const options=fromRoster?roster.choices.filter(r=>r.kind===kind.value):[];
-    const choices=unit?unitChoices(kind.value):[];
-    if(fromRoster) {
-      el("small",fields,roster.file+" · "+options.length+" choices. Place one unit on the selected side.");
-      if(!options.length){el("p",fields,"Choose another unit type or load another roster.");button(fields,"Cancel",bench.close);return;}
-    }
-    function sources(value:string) {
-      provenance.replaceChildren();
-      const info=names?.get((fromRoster?options[Number(value)]?.unit:value)?.toLowerCase());
-      if(!value||!info?.source)return;
-      for(const source of [info.source,...info.alternatives??[]]){
-        const link=button(provenance,(source===info.source?"Open source · ":"Overridden · ")+source,
-          ()=>api.postMessage({type:"unitSource",name:info.name,source}),"go-to-file");
-        link.classList.add("tool-link");link.title=source;
-      }
-    }
-    const name=unit&&choices.length?picker(fields,"Unit type",choices,value,sources,false,false):
+    row.hidden=!unit&&!search.value;
+    const choice=entry?.roster,info=entry?.info;
+    const manual=unit&&!useRoster&&!t.catalog.size;
+    const name=unit&&!manual?undefined:
       input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
-    const provenance=el("div",fields,"","unit-provenance");
-    if(value)sources(value);
-    if(fromRoster&&options.length>1&&["Vessel","Submarine"].includes(kind.value)){
-      button(fields,"Preview roster group",()=>{
-        const group=options.filter(o=>o.section===(options[Number(name.value)]??options[0]).section);
-        openTool("Place group",location,{name:group[0].section,units:group.map(o=>({type:o.unit,reference:o.reference,kind:o.kind}))});
-      },"organization");
+    let variant:HTMLSelectElement;
+    if(entry){
+      const selected=el("div",fields,"","row unit-selection");
+      const title=el("strong",selected,entry.reference?info.title||entry.id:entry.title);
+      title.title=entry.id;
+      for(const source of [info?.source,...info?.alternatives??[]].filter(Boolean)){
+        button(selected,(source===info.source?"Open source · ":"Overridden · ")+source,
+          ()=>api.postMessage({type:"unitSource",name:info.name,source}),"go-to-file",false);
+      }
+      if(!choice){
+        const air=["Aircraft","Helicopter"].includes(kind.value);
+        const label=air?"Squadron":"Variant";
+        const options=Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(label.toLowerCase()))
+          .map(([id,text])=>({value:id[0].toUpperCase()+id.slice(1),label:text}));
+        if(options.length){
+          const initial=label+"1";
+          if(!options.some(o=>o.value===initial))options.unshift({value:initial,label:label+" 1"});
+          variant=picker(fields,label,options,entry.reference||initial,()=>{},false,false);
+        }
+      }else if(["Vessel","Submarine"].includes(kind.value)){
+        const group=roster.choices.filter(o=>o.kind===choice.kind&&o.section===choice.section);
+        if(group.length>1)button(fields,"Preview roster group",()=>openTool("Place group",location,
+          {name:choice.section,units:group.map(o=>({type:o.unit,reference:o.reference,kind:o.kind}))}),"organization");
+      }
     }
     if(location)el("p",fields,"At "+geo(location));
     const members:string[]=[];
     if(formation)formationMembers(el("div",fields),side.value,members,()=>{});
     function submit(p:Point) {
       try {
-        const choice=fromRoster&&name.value?options[Number(name.value)]:undefined;
-        if(fromRoster&&!choice)throw Error("Select a unit from the roster.");
-        const result=createItem(doc,kind.value,side.value,choice?.unit??name.value.trim(),p,members,choice?.reference);
+        const result=createItem(doc,kind.value,side.value,entry?.id??name?.value.trim(),p,members,choice?.reference??variant?.value);
         t.commit(result.changes,result.section);
       } catch(e) {t.status(e.message);}
     }
     const place=unit||["PatrolZone","Zone","Symbol","Anchor"].includes(kind.value);
     const actions=el("div",fields,"","row");
     const help=el("small",fields);
-    button(actions,place&&!location?"Place on map":"Add "+kind.value,()=>{
+    const add=button(actions,place&&!location?"Place on map":"Add "+kind.value,()=>{
       if(!place||location)return submit(location??map.center);
       t.pick=submit;canvas.classList.add("picking");
       help.textContent="Click the map to place "+kind.value+".";
-    },"add").className="primary";
+    },"add");
+    add.className="primary";add.disabled=unit&&!manual&&!entry;
     button(actions,"Cancel",bench.close);
   }
-  t.catalogLoaded=()=>{index=undefined;if(search.value)search.dispatchEvent(new Event("input"));};
-  kind.onchange=side.onchange=()=>update();update();
+  t.catalogLoaded=()=>{
+    browser.populate(t.catalog,useRoster?roster?.choices:undefined);
+    browser.filter(current);
+    if(!kinds.includes(kind.value)||current)return;
+    const manual=fields.querySelector("input");
+    if(manual?.value)return;
+    update();
+  };
+  kind.onchange=()=>{search.value="";browser.filter();update();};
+  side.onchange=()=>{if(kind.value==="Formation")update();};
+  refresh();
 }
 function positionForm(parent:HTMLElement,s:IniSection) {
   const loc=placement(s,origin),section=s.name;
