@@ -10,7 +10,8 @@ import {deckZoneTypes} from "./entity-model";
 import { field, directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
 import { materialProperties } from "./material-properties";
 import { detachedMounts, submodelOrder } from "./submodel-order";
-import {missionIssues} from "./scenario-operations";
+import {scenarioChecks} from "./scenario-diagnostics";
+import type {Wing} from "./scenario-placement";
 import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
@@ -172,7 +173,7 @@ function exact(context) {
   return context.items.filter(ref => normalize(ref.name) === token);
 }
 
-function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog, precision?: number) {
+function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog, precision?: number,wings?:Record<string,Wing[]>) {
   const places = exportPrecision(precision);
   const result = doc.issues.map(({ line, message }) => ({
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
@@ -196,10 +197,7 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
       severity:hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning,message,
       range:span(key.line,start,start+(length||key.name.length))});
   }
-  if(group==="mission")for(const {key,message,hint} of missionIssues(doc)){
-    result.push({code:"scenario-operations",source:"Sea Power INI",message,severity:hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning,
-      range:span(key.line,key.valueStart,key.valueStart+key.value.length)});
-  }
+  if(group==="mission")for(const {issue} of scenarioChecks(doc,wings))result.push(issue);
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));
   result.push(...vesselLocalization(doc,catalog,uri));

@@ -1,7 +1,6 @@
 import "./scenario-tools.css";
 import {groupTool,stationsTool} from "./scenario-groups-view";
 import {playbackTool} from "./scenario-playback-view";
-import {missionChecks} from "./scenario-operations-view";
 import {trafficTool,boundsTool,symbolTool} from "./scenario-drawing-view";
 import {logicTool,unitStatus,messagesTool} from "./scenario-logic-view";
 import {equipmentTool,rangesTool} from "./scenario-equipment-view";
@@ -10,8 +9,8 @@ import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Playback":playbackTool,"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Play area":boundsTool,
-  "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"Equipment":equipmentTool};
+const views={"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Play area":boundsTool,
+  "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"New message":(t:Tool)=>messagesTool(t,true),"Equipment":equipmentTool};
 export const addModes=[
   {label:"Unit",tool:"Add unit"},{label:"Group",tool:"Place group"},
   {label:"Drawing",tool:"Draw symbol"},{label:"Traffic",tool:"Traffic"}
@@ -20,7 +19,6 @@ export type AddMode=typeof addModes[number];
 export type View=keyof typeof views|"Remove unit"|"Add unit";
 const systemTabs=["Equipment","Ranges"] as const;
 type SystemTab=typeof systemTabs[number];
-export const toolNames:View[]=["Mission checks","Messages"];
 type Options=Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">;
 
 function tabStrip(parent:HTMLElement,id:string,label:string,labels:readonly string[],choose:(i:number)=>void){
@@ -185,7 +183,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     // A chart shortcut or roster import can explicitly replace one tab.
     const old=pages.get(name);
     old?.cancelAis?.();old?.body.remove();
-    pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph"||name==="Messages");
+    pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph"||name==="Messages"||name==="New message");
     addTabs.bar.hidden=next!=="add";formationTabs.bar.hidden=next!=="formation";
     if(next==="unit")inspector.bar.parentElement.append(pane);
     title.textContent=next==="add"?"Add to scenario":next==="formation"?"Formation":name;

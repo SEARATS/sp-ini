@@ -6,8 +6,9 @@ import {readEntityDefinition,selectEntity} from "./entity-selection";
 import {find,get,unitPattern,type Scenario} from "./scenario";
 import {readWing} from "./scenario-placement";
 import {carried,type Equipment,type Ring} from "./scenario-equipment";
+import {routeId} from "./scenario-operations";
 
-export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials:Materials):Promise<Equipment> {
+async function platform(doc:Scenario,id:string,catalog:Catalog,materials:Materials) {
   const unit=find(doc,id),type=get(unit,"Type"),appearance=get(unit,"VariantReference")||get(unit,"SquadronReference");
   const file=catalog.preferred(catalog.units.get(type?.toLowerCase())??[])[0]?.file;
   if(!file)throw Error("No indexed definition for "+type);
@@ -15,6 +16,28 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
   if(!definition)throw Error("Could not read "+type);
   const {paint}=await selectEntity({uri:file.uri,text:"",shotUnit:type,appearance},catalog,materials);
   const wing=carried(unit,readWing(/^true$/i.test(get(paint.selected,"CustomAirGroup"))?paint.selected:find(definition,"AirGroup")));
+  return {unit,definition,wing};
+}
+
+// Resolve only referenced flight decks. Diagnostics don't need the sensors,
+// magazines and ammunition definitions used by the equipment inspector.
+export async function launchWings(doc:Scenario,catalog:Catalog,materials:Materials){
+  const bases=new Set<string>();
+  for(const route of doc.sections){
+    if(!routeId.test(route.name)||!get(route,"AllowedUnits")||!/^(aircraft|helicopter)$/i.test(get(route,"UnitType")))continue;
+    const id=get(route,"SpawnFrom"),base=id&&find(doc,id);
+    if(base&&unitPattern.test(base.name)&&!/^true$/i.test(get(base,"CustomAirGroup")))bases.add(base.name);
+  }
+  const wings:Record<string,Equipment["wing"]>={};
+  for(const id of bases){
+    const data=await platform(doc,id,catalog,materials).catch(()=>undefined);
+    if(data)wings[id]=data.wing;
+  }
+  return wings;
+}
+
+export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials:Materials):Promise<Equipment> {
+  const {unit,definition,wing}=await platform(doc,id,catalog,materials);
   const year=Number(get(find(doc,"Environment"),"Date")?.split(",")[0]);
   const load=get(unit,"LoadoutVariant")||"Default",systems=find(definition,"WeaponSystems");
   const rings=new Map<string,Ring>(),stores:Equipment["stores"]=[],magazines=new Set<string>();

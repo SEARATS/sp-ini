@@ -48,7 +48,7 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import {equipment,equipmentBatch} from "./scenario-systems";
+import {equipment,equipmentBatch,launchWings} from "./scenario-systems";
 import { field, isSilhouetteArea, parse } from "./ini";
 import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
@@ -391,6 +391,8 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
   const lines=new Set(context.diagnostics.filter(d=>d.code===reuseCode).map(d=>d.range.start.line));
   if (reuseOnly) lines.add(range.start.line);
   const version=document.version, index=indexes;
+  const wings=context.diagnostics.some(d=>d.code==="scenario-operations"&&/^\s*AllowedUnits\s*=/i.test(doc.lines[d.range.start.line]))?
+    await launchWings(doc,index.checked,materials):undefined;
   const excluded=textDocument.uri.startsWith("file:") && index.excludes(fileURLToPath(textDocument.uri));
   const reuse=lines.size && !excluded && !replaceOnly ?
     reuseActions(document,doc,await meshReuse(doc,index.checked,meshes,stock),lines,versionedEdits) : [];
@@ -406,9 +408,17 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
     if (d.code!=="missing-reference") return true;
     const from=document.offsetAt(d.range.start),to=document.offsetAt(d.range.end);
     return start===end ? from<=start && start<=to : from<end && start<to;
-  }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
+  }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits,wings));
   if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
-  return [...reuse,...(replacement ? [replacement] : []),...review,...actions];
+  // Missing counts can share a section header and offer the same bulk action.
+  const offered=new Set<string>();
+  const unique=actions.filter(action=>{
+    if(!action.edit)return true;
+    const key=JSON.stringify([action.title,action.edit]);
+    if(offered.has(key))return false;
+    offered.add(key);return true;
+  });
+  return [...reuse,...(replacement ? [replacement] : []),...review,...unique];
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
