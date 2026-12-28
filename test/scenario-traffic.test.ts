@@ -76,6 +76,29 @@ test("grid starts and search tracks fit the oval, while course previews leave ga
   }
 });
 
+test("expanding squares fit the grid and preserve an explicit leg count and spacing on update",()=>{
+  const recipe:Recipe={kind:"Spawn area",name:"Grid",unitKind:"Vessel",side:"Neutral",speed:2,altitude:0,
+    routes:[{points:[{lat:40,lon:-73}],count:20,enabled:true,types:["ship"],seed:5,spread:10}],
+    spawn:{shape:"Square",placement:"Grid",topHeight:0,topSpeed:2,course:0,endCourse:0,
+      movement:"Search pattern",randomVariant:false,repeats:true,chance:100,fuel:false}};
+  const original=editTraffic(mission,{recipe});
+  recipe.spawn.searchLegs=12;
+  const fitted=editTraffic(original,{id:"t1",recipe});
+  for(const u of trafficUnits(trafficBatches(parse(fitted)).get("t1").recipe).values()){
+    const points=route(u.fields.Waypoints);
+    assert.equal(points.length,12);
+    // The shorter side of each cell is 2 NM. Six spacings cover 96% of it.
+    assert.ok(Math.abs(measure(u.point,points[0].point).range-.32)<.001);
+  }
+  recipe.spawn.searchLegs=19;recipe.spawn.searchSpacingNm=.2;
+  const changed=parse(editTraffic(fitted,{id:"t1",recipe}));
+  const unit=find(changed,"NeutralVessel1"),path=route(get(unit,"Waypoints"));
+  assert.equal(path.length,19);
+  assert.ok(Math.abs(measure(path[0].point,path[1].point).range-.2)<.001);
+  recipe.spawn.searchLegs=1.5;
+  assert.throws(()=>trafficUnits(recipe),/search legs/);
+});
+
 test("airport suggestions stay out of port lanes and preserve route-specific loops and aircraft heights",()=>{
   const net=shipping([file("airports.ini","[AAA]\nLocation=0,-2\nDestinations={BBB,1,civ_}\n[BBB]\nLocation=0,2")]);
   assert.equal(net.routes.length,0);

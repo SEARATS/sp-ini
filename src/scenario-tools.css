@@ -103,19 +103,12 @@ aside>.form[hidden]{display:none}
 .tool-body .traffic-new{flex:none;width:28px;height:28px;padding:0}
 .traffic-section{border-top:1px solid var(--line);padding-top:8px;gap:5px}
 .traffic-section>.tool-row strong{flex:1;font-weight:600;font-size:12px}
-.traffic-section>.tool-row{gap:2px}
+.traffic-section>.tool-row{gap:2px;flex-wrap:wrap}
 .traffic-section>.tool-row button{padding:4px 5px;gap:3px}
 .traffic-section>.tool-row .tool-link{white-space:nowrap}
 .traffic-section>.tool-row button .codicon{font-size:14px}
-.traffic-sources{gap:5px}
-.traffic-sources>.tool-row{position:relative;flex-wrap:wrap;gap:4px}
-.traffic-sources .tool-link{white-space:nowrap;padding-inline:3px}
-.traffic-sources details{border:0;flex:1 0 max-content}
+.traffic-sources details{border:0}
 .traffic-sources summary{font-size:13px;font-weight:400;letter-spacing:0;text-transform:none;padding:4px 0}
-.traffic-sources .tool-row summary{display:flex;align-items:center;justify-content:space-between;gap:6px;background:var(--vscode-dropdown-background,#313131);color:var(--vscode-dropdown-foreground,inherit);padding:5px 8px;border:1px solid var(--vscode-dropdown-border,transparent);border-radius:2px}
-.traffic-sources .tool-row summary::after{content:"";width:6px;height:6px;border:solid currentColor;border-width:0 1px 1px 0;transform:translateY(-2px) rotate(45deg)}
-.traffic-picker{position:absolute;inset:100% 0 auto;z-index:2;background:var(--vscode-dropdown-background,#313131);color:var(--vscode-dropdown-foreground,inherit);border:1px solid var(--focus);padding:6px;box-shadow:0 3px 8px var(--vscode-widget-shadow,#0004)}
-.traffic-picker input{border-color:var(--vscode-input-border,var(--subtle))}
 .traffic-sources>details[open]>summary{padding-bottom:9px}
 .traffic-footer{position:sticky;bottom:-14px;background:var(--panel);padding:10px 0 14px;display:grid;gap:8px;border-top:1px solid var(--line)}
 .traffic-footer .tool-row{gap:4px;flex-wrap:wrap;justify-content:flex-start}
@@ -123,12 +116,9 @@ aside>.form[hidden]{display:none}
 .traffic-footer{container-type:inline-size}
 @container (max-width:315px){.traffic-footer .tool-row button{padding-inline:4px;font-size:12px}.traffic-footer .tool-row button.primary .codicon{display:none}}
 .traffic-footer p{font-size:12px;color:var(--subtle)}
-.traffic-options,.traffic-routes{overflow:auto;max-height:172px}
-.traffic-options{margin-top:6px}
-.traffic-options button{width:100%;white-space:normal;overflow-wrap:anywhere;text-align:left}
-.traffic-options small{margin-left:auto;white-space:nowrap}
-.traffic-options button,.traffic-routes .tool-row{min-height:29px;padding:2px 6px;font-size:12px}
-.traffic-options button:hover,.traffic-routes .tool-row:hover{background:var(--vscode-list-hoverBackground,#2a2d2e)}
+.traffic-routes{overflow:auto;max-height:clamp(150px,26vh,300px)}
+.traffic-routes .tool-row{min-height:29px;padding:2px 6px;font-size:12px}
+.traffic-routes .tool-row:hover{background:var(--vscode-list-hoverBackground,#2a2d2e)}
 .traffic-routes .tool-row.editing{background:var(--vscode-list-activeSelectionBackground,#063d61);color:var(--vscode-list-activeSelectionForeground,white)}
 .traffic-routes button{display:block;flex:1;min-width:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:3px;font-size:13px}
 .traffic-routes .editing small{color:inherit}
