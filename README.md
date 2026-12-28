@@ -4,7 +4,7 @@
 
 Sea Power INI is an editor extension for Sea Power modders. It flags errors, autocompletes INI entries and lets you Ctrl+click references to open their definitions. You can also edit ships in 3D, inspect firing arcs and colliders, and fit parts from other units.
 
-**All-in-one editor for Windows x64** (next release) · [Portable ZIP](https://github.com/SEARATS/sp-ini/releases/latest/download/Sea-Power-INI-Portable-x64.zip) · [Installer](https://github.com/SEARATS/sp-ini/releases/latest/download/Sea-Power-INI-Setup-x64.exe)
+**All-in-one editor for Windows x64** · [Portable ZIP](https://github.com/SEARATS/sp-ini/releases/latest/download/Sea-Power-INI-Portable-x64.zip) · [Installer](https://github.com/SEARATS/sp-ini/releases/latest/download/Sea-Power-INI-Setup-x64.exe)
 
 Both include [VSCodium](https://vscodium.com/), Sea Power INI and SP Theme. Extract the ZIP and run **VSCodium.exe**, or use the installer to add **Sea Power INI** to your Start menu.
 
