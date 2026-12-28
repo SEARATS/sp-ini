@@ -35,7 +35,7 @@ import {parse,sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {chartRuler} from "./scenario-ruler";
 import {copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
-type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
+type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;addMode?:typeof addModes[number]["label"];center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
 const el=<T extends keyof HTMLElementTagNameMap>(tag:T,parent:HTMLElement,text="",className="")=>{
@@ -122,13 +122,51 @@ let catalog:{units:UnitInfo[];fields:Record<string,string[]>}={units:[],fields:{
 let pending=false,addPoint:((p:Point)=>void)|undefined;
 const header=el("header",document.body);
 button(header,"Toggle outline",()=>{main.classList.toggle("no-list");},"layout-sidebar-left",false);
-const title=el("strong",header);
-const add=button(header,"Add",()=>{if(!unapplied())newItem();},"add");add.className="primary";
+const headingBar=el("div",header,"","scenario-heading");
+const title=el("strong",headingBar);
+const additions=el("div",headingBar,"","scenario-add");
+additions.role="group";additions.ariaLabel="Add to scenario";
+const addModes=[
+  {label:"Unit",tool:undefined},{label:"Group",tool:"Place group"},
+  {label:"Drawing",tool:"Draw symbol"},{label:"Traffic",tool:"Traffic"}
+] as const;
+let addMode=addModes.find(m=>m.label===saved?.addMode)??addModes[0];
+const addButtons=addModes.map(mode=>{
+  const b=button(additions,"Add "+mode.label.toLowerCase(),()=>{
+    if(!doc||pending||locked||unapplied())return;
+    if(layer)return newItem();
+    addMode=mode;updateAddButtons();remember();
+    if(!mode.tool)newItem();
+    else openTool(mode.tool,map.center);
+  },"add",false);
+  b.append(mode.label);
+  return b;
+});
+const chooseAdd=button(additions,"Choose what to add",()=>{
+  const rect=additions.getBoundingClientRect();
+  menu.show(new MouseEvent("contextmenu",{clientX:rect.left,clientY:rect.bottom}),"Add to scenario",
+    addModes.map((mode,i)=>({title:mode.label,shortcut:mode===addMode?"✓":"",run:()=>addButtons[i].click()})));
+},"chevron-down",false);
+chooseAdd.className="primary add-picker";
+chooseAdd.setAttribute("aria-haspopup","menu");
+function updateAddButtons(){
+  chooseAdd.hidden=!!layer;
+  chooseAdd.disabled=locked;
+  addButtons.forEach((b,i)=>{
+    b.hidden=!!layer&&i!==0;
+    b.disabled=locked;
+    b.classList.toggle("primary",layer?i===0:addModes[i]===addMode);
+  });
+  if(layer){
+    addButtons[0].lastChild.textContent="Location";
+    addButtons[0].ariaLabel=addButtons[0].title="Add location";
+  }
+}
 const extras=button(header,"Tools",()=>{
   if(!doc||pending||unapplied())return;
   const rect=extras.getBoundingClientRect();
   menu.show(new MouseEvent("contextmenu",{clientX:rect.left,clientY:rect.bottom}),"Scenario tools",
-    toolNames.map(name=>({title:name,run:()=>openTool(name)})));
+    toolNames.filter(name=>!addModes.some(m=>m.tool===name)).map(name=>({title:name,run:()=>openTool(name)})));
 },"tools");
 const logic=button(header,"Logic",()=>openTool("Trigger graph"),"git-merge");
 const playback=button(header,"Playback",()=>openTool("Playback"),"history");
@@ -258,7 +296,8 @@ function openTool(name:View,where?:Point,roster?:Fleet){
   if(editing)back.click();
   mode();hover.hide();main.classList.remove("no-inspector");
   const initial=version;
-  bench.open(name,{shipping,roster,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
+  // Explicit placement starts new traffic, even with a saved member selected.
+  bench.open(name,{shipping,roster,graphPositions,doc,locked,selected:name==="Traffic"&&where?"":selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
     map,point:where||map.center,catalog:names??new Map(),label:labelFor,
     request:msg=>api.postMessage({...msg,version:initial}),select:choose,
@@ -497,7 +536,7 @@ let rememberTimer:number;
 function remember() {
   window.clearTimeout(rememberTimer);
   rememberTimer=window.setTimeout(()=>{
-    if(doc)api.setState?.({graphPositions,selected,textMode,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked,triggerRoutes.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
+    if(doc)api.setState?.({graphPositions,selected,textMode,addMode:addMode.label,center:map.center,zoom:map.zoom,layers:[...layers.map(l=>l.checked),poiToggle.checked,triggerRoutes.checked],filter:group.value,query:search.value,collapsed:[...collapsed]});
   },120);
 }
 function draw() {
@@ -1785,7 +1824,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   notice.textContent=data.error||(layer?editableLayer(doc)?"":"Edit this layer's directives in source.":!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
   const {changes,skipped,reasons:causes}=conversions(doc);
   reasons=causes;
-  add.disabled=save.disabled=locked;
+  updateAddButtons();save.disabled=locked;
   convert.hidden=locked||!changes.length;
   convert.lastChild.textContent="Convert "+changes.length+" positions";
   convert.title="Convert all resolvable legacy unit positions to GeoPosition";

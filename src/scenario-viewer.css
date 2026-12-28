@@ -24,6 +24,16 @@ header,footer,.bar,.row,.hint{display:flex;align-items:center;gap:6px}
 header,footer,.bar,.hint,h3{padding:6px 10px}
 header,.bar,h3,.filter{border-bottom:1px solid var(--line)}
 header{gap:9px}
+.scenario-heading{display:flex;align-items:center;gap:9px;flex:1;min-width:210px;container:heading / inline-size}
+.scenario-add{display:flex;flex:none;align-items:center}
+.scenario-add button:not(.primary){display:none}
+.scenario-add:has(.add-picker:not([hidden])) button:not(.add-picker){border-radius:2px 0 0 2px}
+.scenario-add .add-picker{padding-inline:3px;border-radius:0 2px 2px 0;border-left-color:#fff6}
+@container heading (min-width:34em){
+ .scenario-add{gap:3px}
+ .scenario-add button:not([hidden]):not(.add-picker){display:inline-flex;border-radius:2px}
+ .scenario-add .add-picker{display:none}
+}
 header strong{font-weight:500;font-size:14px;margin-right:auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 header>span,.hint,footer,small,.bar,p{color:var(--subtle);font-size:12px}
 .hint span,footer span:first-child,.row>span:first-child,.row>strong{margin-right:auto}
@@ -278,6 +288,7 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
  .bar label{white-space:nowrap}
 }
 @media(max-width:760px){main{grid-template-columns:36% 64%;grid-template-rows:minmax(0,54%) minmax(0,46%)}section{grid-area:1/1/2/3}header strong{order:-1;flex-basis:100%;padding:3px 6px}
+ .scenario-heading{display:contents}
  header{font-size:12px}header button{padding:4px}
  .hint{font-size:11px}.hint span:last-child{display:none}
  main.no-inspector{grid-template-columns:100% 0}
