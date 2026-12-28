@@ -108,6 +108,10 @@ canvas.picking{cursor:crosshair}
 .form details,.extra{margin-top:8px;border-top:1px solid var(--line)}
 .form details:first-child{border:0;margin-top:0}
 .form label{display:block;font-size:12px}
+.form .tool-body{padding:0 0 6px;gap:7px}
+.form .tool-body .tool-check{display:flex}
+.form .tool-body .tool-field:not([hidden]){display:grid}
+.form :is(.unit-activation,.unit-stations)>summary small{max-width:62%;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;text-transform:none;letter-spacing:normal;color:var(--subtle)}
 .form label input,.extra input{margin:4px 0}
 .form>select,.form>div>input{margin-bottom:8px}
 .pending{padding:6px 10px;border-bottom:1px solid var(--line)}

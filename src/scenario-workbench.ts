@@ -3,7 +3,7 @@ import {groupTool,stationsTool} from "./scenario-groups-view";
 import {playbackTool} from "./scenario-playback-view";
 import {missionChecks} from "./scenario-operations-view";
 import {trafficTool,boundsTool,symbolTool} from "./scenario-drawing-view";
-import {logicTool,statusTool,messagesTool} from "./scenario-logic-view";
+import {logicTool,unitStatus,messagesTool} from "./scenario-logic-view";
 import {equipmentTool,rangesTool} from "./scenario-equipment-view";
 import {deletionPlan} from "./scenario-remove";
 import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
@@ -11,7 +11,7 @@ import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
 const views={"Playback":playbackTool,"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Play area":boundsTool,
-  "Draw symbol":symbolTool,"Trigger graph":logicTool,"Unit status":statusTool,"Messages":messagesTool,"Equipment":equipmentTool};
+  "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"Equipment":equipmentTool};
 export const addModes=[
   {label:"Unit",tool:"Add unit"},{label:"Group",tool:"Place group"},
   {label:"Drawing",tool:"Draw symbol"},{label:"Traffic",tool:"Traffic"}
@@ -20,7 +20,8 @@ export type AddMode=typeof addModes[number];
 export type View=keyof typeof views|"Remove unit"|"Add unit";
 const systemTabs=["Equipment","Ranges"] as const;
 type SystemTab=typeof systemTabs[number];
-export const toolNames=Object.keys(views).filter(name=>name!=="Play area"&&!systemTabs.some(k=>k===name)&&!addModes.some(m=>m.tool===name)) as View[];
+export const toolNames:View[]=["Mission checks","Messages"];
+type Options=Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">;
 
 function tabStrip(parent:HTMLElement,id:string,label:string,labels:readonly string[],choose:(i:number)=>void){
   const bar=el("div",parent,"","tool-tabs");
@@ -64,7 +65,37 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   let active:Tool,current:View,groups:Fleet[]=[],ticket=0;
   let family:"unit"|"formation"|"add"|"other";
   let inspector:ReturnType<typeof tabStrip>,properties:HTMLElement;
+  let stations:Tool;
+  function unitSections(form:HTMLElement,opts:Options,disabled:boolean,change:(disabled:boolean)=>void,formation:string){
+    const section=(name:string,cls:string)=>{
+      const box=el("details",form,"",cls);
+      const summary=el("summary",box,name);
+      const info=el("small",summary);
+      const feedback=el("div",box,"","tool-warning");
+      feedback.role="status";
+      const body=el("div",box,"","tool-stack tool-body");
+      const status=(message:string)=>{feedback.textContent=message;};
+      const t:Tool={...opts,groups,body,lines:[],dots:[],draw,status,
+        guard:f=>{status("");try{f();}catch(e){status(e.message);}}};
+      return {box,info,t};
+    };
+    const status=section("Status","unit-activation");
+    unitStatus(status.t,status.info,disabled,change);
+    const plot=section("Stations","unit-stations");
+    plot.info.textContent=opts.ids.length>1?opts.ids.length+" selected":formation||"Unassigned";
+    plot.box.ontoggle=()=>{
+      if(!plot.box.isConnected)return;
+      stations=plot.box.open?plot.t:undefined;
+      if(stations&&!plot.t.body.childElementCount)plot.t.guard(()=>stationsTool(plot.t,true));
+      draw();
+    };
+  }
+  function chartTool(){
+    if(active)return active;
+    if(stations?.body.isConnected&&!properties.hidden&&stations.dots.length)return stations;
+  }
   function unitTabs(parent:HTMLElement,form:HTMLElement,choose:(name:SystemTab)=>void){
+    stations=undefined;
     properties=form;
     inspector=tabStrip(parent,"unit","Unit",["Properties",...systemTabs],i=>i?choose(systemTabs[i-1]):showProperties());
     form.before(inspector.bar);
@@ -124,7 +155,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       return true;
     }
     if(msg.type==="groups"){
-      const target=pages.get("Place group")??pages.get("Stations")??active;
+      const target=pages.get("Place group")??pages.get("Stations")??chartTool();
       if(msg.error)target?.status(msg.error);
       else if(msg.groups){groups=msg.groups;target?.library?.(groups);}
       return true;
@@ -145,7 +176,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     }
     return false;
   }
-  function open(name:View,opts:Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">,remove:()=>void,text:string,start?:number,location?:Point) {
+  function open(name:View,opts:Options,remove:()=>void,text:string,start?:number,location?:Point) {
     const next=addModes.some(m=>m.tool===name)?"add":name==="Stations"||opts.formation?"formation":
       name==="Equipment"||name==="Ranges"?"unit":"other";
     if(next!==family||next==="other"||name==="Stations")close();
@@ -205,8 +236,9 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     draw();
   }
   function paint(){
-    if(!active)return;
-    const {map,lines,dots}=active;
+    const tool=chartTool();
+    if(!tool)return;
+    const {map,lines,dots}=tool;
     const c=canvas.getContext("2d");c.save();
     c.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
     c.lineWidth=1.8;c.setLineDash([6,4]);
@@ -235,23 +267,25 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     canvas.setPointerCapture(e.pointerId);
   }
   function down(e:PointerEvent,p:Point){
-    if(!active||!p)return false;
-    if(active.drag){
-      handle=active.dots.findIndex(d=>{
-        const pt=active.map.project(d.p);
+    const tool=chartTool();
+    if(!tool||!p)return false;
+    if(tool.drag){
+      handle=tool.dots.findIndex(d=>{
+        const pt=tool.map.project(d.p);
         return !(current==="Traffic"&&d.label)&&!d.label?.match(/^F?\d+$/)&&!pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
-      if(handle<0&&current==="Stations")handle=active.dots.findIndex(d=>{
-        const pt=active.map.project(d.p);return !pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
+      if(handle<0&&(current==="Stations"||tool===stations))handle=tool.dots.findIndex(d=>{
+        const pt=tool.map.project(d.p);return !pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
       if(handle>=0){grab(e,handle);return true;}
     }
-    if(!active.pick)return false;
-    canvas.focus();active.guard(()=>active.pick(p));return true;
+    if(!tool.pick)return false;
+    canvas.focus();tool.guard(()=>tool.pick(p));return true;
   }
   function moving(p:Point,snap=false){
-    if(!active||handle<0)return false;
-    if(p)active.guard(()=>active.drag(p,handle,snap));return true;
+    const tool=chartTool();
+    if(!tool?.drag||handle<0)return false;
+    if(p)tool.guard(()=>tool.drag(p,handle,snap));return true;
   }
   function release(){handle=-1;}
   canvas.addEventListener("pointerup",release);
@@ -270,7 +304,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,showTab,unitTabs,paint,down,grab,moving,receive,get current(){return current;},
+  return {open,close,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
     get mapWidth(){return active?Math.min(canvas.clientWidth,pane.getBoundingClientRect().left-canvas.getBoundingClientRect().left):canvas.clientWidth;},
     get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
 }
