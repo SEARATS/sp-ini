@@ -137,15 +137,39 @@ aside>.form[hidden]{display:none}
 .message-grid>.tool-stack>.tool-field textarea{min-height:clamp(220px,50vh,620px);font-family:var(--vscode-editor-font-family,monospace)}
 .message-grid .tool-row{flex-wrap:wrap}
 .message-grid .tool-row .tool-field{min-width:min(120px,100%)}
-.message-sample{white-space:pre-wrap;overflow-wrap:anywhere;background:#142532;color:#e4ebef;padding:18px 20px;line-height:1.5;border:1px solid #475f6e}
+/* Modal.xaml uses 3/11 of the screen by 6/10. Preview at 1920×1080,
+   scaling the whole panel (including inline rich text) to the available column. */
+.message-sample{container-type:inline-size;display:grid;grid-template-columns:minmax(0,1fr);justify-items:center;--panel-height:max(500px,100vh - 235px)}
 .message-sample:empty{display:none}
-.message-title{font-size:18px;line-height:1.25;border-bottom:1px solid #4c6473;padding-bottom:12px;margin-bottom:14px}
-.message-sample.naval{font-family:var(--vscode-editor-font-family,monospace)}
-.message-sample dl{display:grid;grid-template-columns:auto minmax(0,1fr);gap:4px 14px;margin:0 0 14px;border-bottom:1px solid #4c6473;padding-bottom:12px}
-.message-sample dt{color:#a8c4d5;text-transform:uppercase}
-.message-sample dd{margin:0}
-.message-buttons{margin-top:20px;display:flex;gap:8px;flex-wrap:wrap;justify-content:flex-end}
-.message-buttons>span{background:#29475a;border:1px solid #617d8f;padding:4px 14px;border-radius:2px}
+.message-sample>small{margin-top:10px;color:var(--subtle)}
+/* 75% black over the game's 20% #ccc overlay, assuming a neutral mid-gray scene. */
+.message-panel{display:flex;flex-direction:column;width:100%;max-width:524px;height:648px;zoom:min(1,calc(100cqw / 524px),calc(var(--panel-height) / 648px));background:#242424;color:#d7d7d7;font:20px/1.2 Roboto,Arial,sans-serif;white-space:pre-wrap;overflow-wrap:anywhere}
+.message-title{margin:0 33px 17.5px;padding:17.5px 0;text-align:center;font-size:40px;border-bottom:1px solid #c8c8c8}
+.message-content{flex:1;min-height:0;overflow:auto;margin:0 33px;padding-right:25px}
+.message-buttons{display:flex;flex-wrap:wrap;justify-content:center;gap:10px;margin:10px 20px 15px;font-size:30px;font-weight:bold;text-align:center}
+.message-buttons>span{display:block;align-content:center;min-width:min(160px,100%);max-width:100%;padding:2px 22px;background:#393d40}
+.message-panel[data-style=notification]{max-width:640px;height:auto;zoom:1;background:#252b30;border:1px solid #4b555c;font-size:15px}
+.message-panel[data-style=notification] .message-title{background:#343b40;text-align:left;margin:0;padding:6px 10px;border-color:#4b555c;font-size:15px;font-weight:bold}
+.message-panel[data-style=notification] .message-content{flex:auto;margin:10px 12px 0;padding:0;max-height:280px}
+.message-panel[data-style=notification] .message-buttons{justify-content:end;margin:10px 12px 12px;font-size:15px}
+.message-panel[data-style=notification] .message-buttons>span{min-width:100px;padding:2px 8px}
+.message-panel[data-style=briefing]{max-width:1220px;zoom:min(1,calc(100cqw / 760px));height:auto;padding:28px 34px 24px;border:1px solid #7c858c;color:#dde7f2;font-size:18px}
+.message-panel[data-style=briefing] .message-title{margin:0;padding:0 0 22px;color:#d8e6f8;border-color:#65717a;font:bold 34px/46px Roboto,Arial,sans-serif}
+.message-panel[data-style=briefing] .message-content{flex:auto;margin:34px;max-height:430px;padding:0;line-height:38px}
+.message-panel[data-style=briefing] .message-buttons{margin:0;font-size:20px;border-top:1px solid #65717a;padding-top:22px}
+.message-panel[data-style=briefing] .message-buttons>span{min-width:min(360px,48%);min-height:66px;padding:4px 18px}
+.message-panel[data-style=naval]{max-width:728px;height:952px;zoom:min(1,calc(100cqw / 728px),calc(var(--panel-height) / 952px));padding:42px;background:#f2e7cb;color:black;border:1px solid #1a1a1a;font-family:"Courier New",monospace;box-shadow:2px 2px 8px #0006}
+.message-panel[data-template=ussr]{font-family:Consolas,monospace;background:#fcfbf5;color:#292926;border-color:#a7a59a;font-size:18px}
+.message-panel[data-template=argentina]{font-family:"Special Elite","Courier New",monospace;background:linear-gradient(129deg,#dadcd5,#f0f0e8 32%,#e7e9e2 76%,#d4d8d1);color:#49677f;border-color:#92968c;font-size:18px}
+.message-panel[data-style=naval] .message-title{display:flex;justify-content:space-between;align-items:center;font:bold 18px "Courier New",monospace;margin:0 0 10px;padding:0 0 2px;border-color:currentColor}
+.message-panel[data-style=naval] .message-title>span:only-child{margin:auto;font-size:14px}
+.message-panel[data-style=naval] .message-title>span:not(:only-child):first-child,.message-panel[data-style=naval] .message-title>span:nth-child(3){font:bold 26px "Arial Narrow",Arial,sans-serif}
+.message-panel[data-style=naval] .message-content{margin:0;padding:0}
+.message-panel:is([data-template=ussr],[data-template=argentina]) .message-buttons{font-size:18px}
+.message-panel dl{display:grid;grid-template-columns:6ch minmax(0,1fr);margin:1em 0}
+.message-panel dd{margin:0}
+.message-panel[data-style=naval] .message-buttons{margin:18px 0 0;padding-top:12px;border-top:1px solid;font-size:16px}
+.message-panel[data-style=naval] .message-buttons>span{background:transparent;min-width:280px;min-height:50px;padding:4px 18px;border:1px solid}
 @container (max-width:720px){.message-grid{grid-template-columns:minmax(0,1fr)}.message-grid>.tool-stack>.tool-field textarea{min-height:180px}}
 @media(max-width:760px){
   main:has(>.message-pane:not([hidden])):not(.no-list) nav{grid-area:1/1/-1/2;z-index:8}

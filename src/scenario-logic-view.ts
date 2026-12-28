@@ -248,7 +248,8 @@ export function unitStatus(t:Tool,info:HTMLElement,disabled:boolean,change:(disa
 // Format the preview only. Mission strings must never be inserted as HTML.
 function richText(box:HTMLElement,value:string){
   const stack=[{tag:"",node:box}];
-  for(const token of value.split(/(<\/?(?:b|i|u|color|size)(?:=[^<>]{1,24})?>)/gi)){
+  const markup=value.replace(/\[(\/?(?:b|i|u|color|size)(?:=[^\[\]]{1,24})?)\]/gi,"<$1>");
+  for(const token of markup.split(/(<\/?(?:b|i|u|color|size)(?:=[^<>]{1,24})?>)/gi)){
     const match=/^<(\/?)(\w+)(?:=([^<>]+))?>$/.exec(token);
     const parent=stack.at(-1).node;
     if(!match){parent.append(token);continue;}
@@ -259,31 +260,75 @@ function richText(box:HTMLElement,value:string){
     else if(tag==="color"&&/^(#[0-9a-f]{3,8}|[a-z]+)$/i.test(param)&&CSS.supports("color",param)){
       const node=el("span",parent);node.style.color=param;stack.push({tag,node});
     }else if(tag==="size"&&/^\d+%?$/.test(param)){
-      const node=el("span",parent),px=parseInt(param)*(param.endsWith("%")?.14:1);
-      node.style.fontSize=Math.max(9,Math.min(72,px))+"px";stack.push({tag,node});
+      const node=el("span",parent),size=parseInt(param);
+      node.style.fontSize=param.endsWith("%")?Math.min(300,size)+"%":Math.max(9,Math.min(72,size))+"px";
+      stack.push({tag,node});
     }else parent.append(token);
   }
 }
-function messagePreview(box:HTMLElement,text:string){
+function navalHeading(box:HTMLElement,fields:Map<string,string>,classification:string){
+  const template=fields.get("template")?.trim().toLowerCase()||"usausnavy";
+  const headings:Record<string,string[]>={
+    usausnavy:["NAVAL MESSAGE","***"+classification+"***","NAVY DEPARTMENT"],
+    usajcs:["DEPARTMENT OF DEFENSE\nJCS MESSAGE CENTER"],
+    britain:["NAVAL MESSAGE",classification,"MINISTRY OF DEFENCE"],
+    japan:["NAVAL MESSAGE",classification,"MARITIME STAFF OFFICE"],
+    nato:["NATO MESSAGE",classification,"NAVAL COMMAND"],
+    australiaran:["SIGNAL",classification,"COMAUSFLT"],
+    chinaplan:["PLA NAVY MESSAGE",classification,"海军司令部"],
+    chinapla:["PLA DIRECTIVE",classification,"中央军委"],
+    ussr:["DIRECTIVE",classification],
+    argentina:['MENSAJE "OPERACIONES"',classification]
+  };
+  box.dataset.template=template;
+  const title=el("div",box,"","message-title");
+  for(const label of Object.hasOwn(headings,template)?headings[template]:["NAVAL MESSAGE",classification])el("span",title,label);
+}
+
+// A trigger's firing time is unknown while editing. Use the scenario start for the DTG.
+function navalDate(env:IniSection|undefined){
+  const [year,month,day]=get(env,"Date")?.split(",").map(Number)??[];
+  const [hour,minute]=get(env,"Time")?.split(",").map(Number)??[];
+  const name="JAN FEB MAR APR MAY JUN JUL AUG SEP OCT NOV DEC".split(" ")[month-1];
+  if(!name||!year||!day||!Number.isInteger(hour)||!Number.isInteger(minute))return "";
+  const two=(n:number)=>String(n).padStart(2,"0");
+  return " "+two(day)+two(hour)+two(minute)+"Z "+name+" "+two(year%100);
+}
+
+function messagePreview(box:HTMLElement,text:string,env:IniSection|undefined){
   box.replaceChildren();
-  const fields=parseMessage(text),title=fields.get("title"),body=fields.get("body");
-  const naval=fields.has("from")||fields.has("subj");
-  box.classList.toggle("naval",naval);
-  if(title)richText(el("div",box,"","message-title"),title);
+  if(!text.trim())return;
+  const fields=parseMessage(text),style=fields.get("popupstyle")?.trim().toLowerCase();
+  const role=fields.get("messagerole")?.trim().toLowerCase();
+  const briefing=style==="intro"||style==="outro",naval=style==="navalmessage";
+  const notification=style==="notification"||style==="radiomessage"||style==="radio message";
+  const outro=role==="outro"||(style==="outro"&&role!=="intro");
+  const panel=el("div",box,"","message-panel");
+  panel.dataset.style=naval?"naval":notification?"notification":briefing?"briefing":"default";
+  const classification=(fields.get("classification")||"Secret").replace(/^topsecret$/i,"Top Secret").toUpperCase();
+  if(naval)navalHeading(panel,fields,classification);
+  else richText(el("div",panel,"","message-title"),fields.get("title")??fields.get("header")??"Message");
+  const content=el("div",panel,"","message-content");
   if(naval){
-    const lines=el("dl",box);
-    for(const key of ["Classification","Precedence","From","To","Info","Subj"]){
-      const value=fields.get(key.toLowerCase());
+    const precedence=(fields.get("precedence")||"Routine").toUpperCase();
+    const code=precedence==="FLASH"?"Z":precedence==="IMMEDIATE"?"O":precedence==="PRIORITY"?"P":"R";
+    el("div",content,precedence+"\n"+code+navalDate(env));
+    const lines=el("dl",content);
+    for(const key of ["from","to","info","subj"]){
+      const value=fields.get(key);
       if(!value)continue;
-      el("dt",lines,key);richText(el("dd",lines),value);
+      el("dt",lines,key==="from"?"FM":key.toUpperCase());richText(el("dd",lines),value);
     }
   }
-  if(body)richText(el("div",box,"","message-body"),body);
-  const buttons=fields.get("buttontext")?.split("|").filter(Boolean);
-  if(buttons?.length){
-    const bar=el("div",box,"","message-buttons");
-    for(const label of buttons)richText(el("span",bar),label);
-  }
+  const standard=naval&&!["ussr","argentina","chinapla","chinaplan","australiaran"].includes(panel.dataset.template);
+  if(standard)el("div",content,classification+"\n\n");
+  richText(el("div",content,"","message-body"),fields.get("body")??"");
+  if(standard)el("div",content,"\n\n"+classification+"\n\nDECL OADR BT");
+  const bar=el("div",panel,"","message-buttons");
+  richText(el("span",bar),fields.get("buttontext")??"Close");
+  if(outro)el("span",bar,"Exit mission");
+  if(!naval&&(fields.has("from")||fields.has("subj")))
+    el("small",box,"Set PopupStyle=NavalMessage to show the routing fields in game.");
 }
 
 const decoded=(value:string)=>value?.replace(/\\n/g,"\n")??"";
@@ -319,7 +364,7 @@ export function messagesTool(t:Tool,create=false){
     apply.disabled=t.locked||!dirty;
     discard.hidden=!dirty;
     if(!dirty)t.status("");
-    messagePreview(preview,field.value);
+    messagePreview(preview,field.value,find(t.doc,"Environment"));
   }
   function load(){
     language=lang.value;
@@ -360,9 +405,11 @@ function newMessage(t:Tool,langs:IniSection[],lang:HTMLSelectElement,wrap:HTMLEl
     const keys=style.value==="Naval"?["From","To","Info","Subj","Precedence","Classification","Template","Body"]:
       classic?["Caption","Text","Buttons"]:["Title","Body","ButtonText","PopupStyle"];
     const values=keys.map(k=>/^(Body|Text)$/.test(k)?el("textarea",el("label",fields,k,"tool-field")):input(fields,k,k.startsWith("Button")?"Close":k==="PopupStyle"?"Notification":""));
-    const text=()=>values.map((v,i)=>(classic?"":keys[i]+"=")+v.value).join(classic?"|":"\n");
-    fields.oninput=()=>messagePreview(preview,text());
-    messagePreview(preview,text());
+    const text=()=>values.map((v,i)=>(classic?"":keys[i]+"=")+v.value).join(classic?"|":"\n")+
+      (style.value==="Naval"?"\nPopupStyle=NavalMessage":"");
+    const update=()=>messagePreview(preview,text(),find(t.doc,"Environment"));
+    fields.oninput=update;
+    update();
     applyButton(t,"Create message",()=>{
       if(!values.some((v,i)=>/^(Body|Text|Title|Caption|Subj)$/.test(keys[i])&&v.value.trim()))throw Error("Enter message text first.");
       t.commit(attachMessage(t.doc,id.value,"Action_"+side.value+"_Message",key.value,lang.value,encoded(text())),id.value||lang.value);
