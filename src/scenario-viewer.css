@@ -60,10 +60,10 @@ nav small{display:inline-block;min-width:25px}
 nav button.active,nav button.active:hover:not(:disabled){background:var(--vscode-list-activeSelectionBackground,#04395e);color:var(--vscode-list-activeSelectionForeground,#fff)}
 nav button .codicon{float:right;color:var(--subtle)}
 nav .message-entry{border-bottom:1px solid var(--line);padding-bottom:3px}
-nav .message-entry summary{line-height:22px;padding:2px 6px 2px 8px}
-nav .message-entry summary small{min-width:0;padding-right:4px}
-nav .message-entry summary button{float:right;width:22px;padding:3px}
-nav .message-entry summary button .codicon{color:var(--vscode-textLink-foreground,#4daafc)}
+nav summary:has(>button .codicon-add){line-height:22px;padding:2px 6px 2px 8px}
+nav summary:has(>button .codicon-add) small{min-width:0;padding-right:4px}
+nav summary>button:has(.codicon-add){float:right;width:22px;padding:3px}
+nav summary>button .codicon-add{color:var(--vscode-textLink-foreground,#4daafc)}
 nav .message-entry>small{display:block;padding:4px 20px}
 nav [data-message]{padding-block:5px;font-size:12px}
 nav [data-message][aria-current]{background:var(--vscode-list-activeSelectionBackground,#04395e);color:var(--vscode-list-activeSelectionForeground,#fff)}
@@ -81,6 +81,7 @@ canvas.picking{cursor:crosshair}
 .viewport>canvas.covered{visibility:hidden}
 .bounds-corner{position:absolute;top:-9px;left:-9px;width:18px;height:18px;padding:0;justify-content:center;cursor:grab;touch-action:none}
 .bounds-corner::before{content:"";width:7px;height:7px;border:1.5px solid #ffc362;background:#102737}
+.bounds-corner.suggested::before{border-style:dashed;opacity:.75}
 .bounds-corner:is(:hover,:focus-visible)::before{background:#ffc362}
 .viewport canvas.covered~.bounds-corner{display:none}
 .viewport canvas:is(.measuring,.picking)~.bounds-corner{pointer-events:none}
@@ -178,7 +179,7 @@ canvas.picking{cursor:crosshair}
 .form .ref-picker label:not([hidden]){display:flex;gap:6px;align-items:center;margin:5px 0;overflow-wrap:anywhere}
 .form .ref-picker label[hidden]{display:none}
 .form .ref-picker input[type=checkbox]{flex:none}
-.unit-checks>.action-conditions+.action-conditions{margin-top:10px;padding-top:10px;border-top:1px solid var(--line)}
+.unit-checks>.action-conditions+.action-conditions{margin-top:12px}
 .unit-checks .variable-checks{font-size:12px}
 .unit-checks .check-tools{gap:4px}
 .inspector-heading{display:flex;align-items:center;gap:8px}

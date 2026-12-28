@@ -53,6 +53,8 @@ export function faceCourse(doc:Scenario,only?:Set<string>){
 // Update only affected units in the same undo step. Explicit headings win.
 export function editWithCourse(text:string,changes:Change[]){
   const result=editScenario(text,changes);
+  // Rebasing map offsets changes their encoding, not the unit's course.
+  if(changes.some(c=>c.section==="Environment"&&c.key==="LambertExtent"))return result;
   const touched=new Set<string>(),manual=new Set<string>(),groups=new Set<string>();
   for(const c of changes){
     if(unitPattern.test(c.section)){

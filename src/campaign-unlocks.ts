@@ -1,7 +1,6 @@
 import type {MissionNode} from "./campaign-graph";
 import {element,button,select} from "./list-controls";
-import {conditionRow} from "./variable-condition-view";
-import {variableTerm,comparisonValue} from "./variable-checks";
+import {variableRule} from "./variable-condition-view";
 
 // Each group edits one pipe-delimited list. Keep each original term until its
 // own controls change, including shorthand, custom checks and mixed casing.
@@ -48,27 +47,8 @@ export function unlockEditor(root:HTMLDetailsElement,entry:MissionNode,entries:M
     label.hidden=!a&&!b&&!source.value;
   }
   function appendRule(group:Group,raw:string,open=false) {
-    const item=element("details","","unlock-rule"),summary=element("summary");
-    const name=element("span"),result=element("span"),fields=element("div","","unlock-fields");
-    summary.append(name,result);item.append(summary,fields);
-    function describe(value:string) {
-      item.dataset.term=value;
-      const term=variableTerm(value);
-      name.textContent=term?.name||value||"New condition";
-      result.textContent=term?comparisonValue(term.check,term.value):"";
-      summary.title=(name.textContent+" "+result.textContent).trim();
-    }
-    describe(raw);
-    conditionRow(fields,raw,group.rows.childElementCount,group.readOnly,value=>{
-      describe(value);changed();
-    });
-    const labels=fields.children.length===1?["Custom rule"]:["Variable","Comparison","Value"];
-    Array.from(fields.children).forEach((control,i)=>{
-      const label=element("label",labels[i]);
-      control.replaceWith(label);label.append(control);
-    });
+    const {item,actions}=variableRule(raw,group.rows.childElementCount,group.readOnly,changed);
     if(!group.readOnly) {
-      const actions=element("div","","unlock-actions");
       const other=group===all?any:all;
       if(!other.readOnly)actions.append(button("Move to "+other.title,()=>{
         const bad=item.querySelector<HTMLInputElement>(":invalid");
@@ -78,7 +58,6 @@ export function unlockEditor(root:HTMLDetailsElement,entry:MissionNode,entries:M
       actions.append(button("Remove condition",()=>{
         item.remove();update();changed();group.add.focus({preventScroll:true});
       },"trash"));
-      fields.append(actions);
     }
     group.rows.append(item);
     item.open=open;
