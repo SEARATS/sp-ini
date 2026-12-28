@@ -231,14 +231,15 @@ function setStation(m:Member,range:number,bearing:number,course:number,reference
   m.bearing=step?heading(Math.round((angle+reference)/5)*5-reference):angle;
 }
 
-export function stationsTool(t:Tool) {
+export function stationsTool(t:Tool,inline=false) {
   const current=t.selected?.toLowerCase();
   const fleets=formationChoices(t.doc),selected=fleets.find(g=>g.ids.some(id=>id.toLowerCase()===current));
-  const options:[string,string][]=fleets.map(g=>[g.key.name,g.label+" ("+g.ids.length+")"]);
+  const options:[string,string][]=fleets.filter(g=>!inline||g===selected).map(g=>[g.key.name,g.label+" ("+g.ids.length+")"]);
   if(t.ids.length>1)options.unshift(["selection","Selected units · "+t.ids.length]);
   membership(t,fleets);
-  if(!options.length){el("small",t.body,"Shift-click or Shift-drag on the chart to select units.");return;}
+  if(!options.length){el("small",t.body,"Shift-click other units on the chart to create a formation.");return;}
   const choice=pick(t.body,"Formation",options,t.ids.length>1?"selection":selected?.key.name);
+  choice.parentElement.hidden=inline&&options.length===1;
   const pane=el("div",t.body,"","tool-stack");
   function render(){
     t.lines=[];t.dots=[];t.drag=undefined;t.draw();
@@ -248,11 +249,7 @@ export function stationsTool(t:Tool) {
     const leader=find(t.doc,ids[0]),initial=Number(get(leader,"Heading"))||0;
     let course=initial;
     let center=placement(leader,mapCenter(t.doc)).point;
-    const name=input(pane,"Preset name",fleet.name);
-    const fictional=toggle(pane,"Fictional group",!!t.groups.find(g=>g.name===fleet.name)?.fictional);
-    fictional.parentElement.title="Mark this saved preset as fictional in Place group.";
     el("strong",pane,t.label(leader)+" · leader");
-    const tools=row(pane);
     const plot=stationPlot(pane,fleet,()=>course,move);
     const {field:headingField}=angleInput(pane,"Leader heading °",+heading(initial).toFixed(6),.000001);
     const relative=toggle(pane,"Bearings relative to leader");
@@ -296,17 +293,23 @@ export function stationsTool(t:Tool) {
     }
     headingField.oninput=()=>t.guard(()=>{course=number(headingField);refreshBearings();});
     relative.onchange=refreshBearings;preview();
-    action(tools,"Fit stations",()=>{t.map.fit(points());t.draw();},"","screen-full");
+    action(pane,"Fit stations on chart",()=>{t.map.fit(points());t.draw();},"","screen-full");
     function valid() {
       const invalid=pane.querySelector<HTMLInputElement>("input:invalid");
       if(invalid)invalid.reportValidity();
       return !invalid;
     }
-    action(tools,"Save preset",()=>{
+    const preset=el("details",pane);
+    el("summary",preset,"Formation preset");
+    const name=input(preset,source?"Preset name":"Formation name",fleet.name);
+    const fictional=toggle(preset,"Fictional group",!!t.groups.find(g=>g.name===fleet.name)?.fictional);
+    fictional.parentElement.title="Mark this saved preset as fictional in Place group.";
+    action(preset,"Save preset",()=>{
       if(!name.value.trim()||!valid())return;
       t.request({type:"groups",save:{...fleet,name:name.value.trim(),fictional:fictional.checked}});
       t.library=()=>t.status("Saved in Place group · "+name.value);
     },"","save");
+    if(!source)preset.before(name.parentElement);
     applyButton(t,source?"Apply positions":"Create formation",()=>{
       if(!valid())return;
       const targets=new Map(points().map((p,i)=>[ids[i],p]));
@@ -319,8 +322,8 @@ export function stationsTool(t:Tool) {
         if(ids.some(id=>unitPattern.exec(id)[1]!==side))throw Error("Choose units on one side.");
         changes.push(...createItem(t.doc,"Formation",side,name.value,center,ids).changes);
       }
-      t.commit(changes,ids[0]);
-    });
+      t.commit(changes,inline?t.selected:ids[0]);
+    },pane);
   }
   choice.onchange=()=>t.guard(render);render();
 }
