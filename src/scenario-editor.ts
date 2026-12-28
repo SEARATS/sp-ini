@@ -77,6 +77,7 @@ async function play(doc:vscode.TextDocument,context:vscode.ExtensionContext) {
 type SceneRequest=(params:PreviewRequest,token:vscode.CancellationToken)=>Promise<unknown>;
 function scenarioImages(doc:vscode.TextDocument,web:vscode.Webview,request:SceneRequest) {
   const tasks=new Map<number,vscode.CancellationTokenSource>();
+  const catalog=new Set<string>();
   // Index once per edit. Scrubbing the outline can touch many units in a large mission.
   const units=new Map<string,ReturnType<typeof scenarioUnit>>();
   let indexedVersion:number;
@@ -96,28 +97,30 @@ function scenarioImages(doc:vscode.TextDocument,web:vscode.Webview,request:Scene
     tasks.get(ticket)?.cancel();
     tasks.delete(ticket);
   }
-  function load(ticket:number,section:string,version:number) {
-    const unit=resolve(section,version);
+  function load({ticket,section,version,catalogId,appearance,pictureOnly}:{
+    ticket:number;section?:string;version?:number;catalogId?:string;appearance?:string;pictureOnly?:boolean;
+  }) {
+    // Unplaced units must come from the catalog sent to this webview.
+    const unit=catalogId!==undefined?(!doc.isClosed&&catalog.has(catalogId)&&
+      (!appearance||/^(variant|squadron)\d+$/i.test(appearance))?{shotUnit:catalogId,appearance}:undefined):resolve(section,version);
     if(!unit||!Number.isSafeInteger(ticket)) {
-      void web.postMessage({type:"unitImage",ticket,kind:"model"});
+      void web.postMessage({type:"unitImage",ticket,kind:pictureOnly?"picture":"model"});
       return;
     }
     cancel(ticket);
     const task=new vscode.CancellationTokenSource();
     tasks.set(ticket,task);
-    // Only derive unit identifiers from the current document. Do not send the
-    // entire scenario (or let the first placement determine the selected unit).
     const base:PreviewRequest={uri:doc.uri.toString(),text:"",...unit};
     async function send(kind:"picture"|"model") {
       const payload=await request({...base,render:kind==="model",scenarioPreview:kind},task.token).catch(()=>undefined);
       if(tasks.get(ticket)===task)await web.postMessage({type:"unitImage",ticket,kind,payload});
     }
-    void Promise.allSettled([send("picture"),send("model")]).then(()=>{
+    void Promise.allSettled(pictureOnly?[send("picture")]:[send("picture"),send("model")]).then(()=>{
       if(tasks.get(ticket)===task)tasks.delete(ticket);
       task.dispose();
     });
   }
-  return {load,cancel,dispose(){for(const id of tasks.keys())cancel(id);}};
+  return {load,cancel,catalog,dispose(){for(const id of tasks.keys())cancel(id);}};
 }
 const openLayers=new Map<string,(name:string)=>void>(),initialPoints=new Map<string,string>();
 async function createLayer(target:string,point?:Poi) {
@@ -258,7 +261,12 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
     void loadMap();
     if(layer)return;
     const id=++generation;
-    void server("seapower/scenarioCatalog",{locale:vscode.env.language}).then(data=>id===generation&&web.postMessage({catalog:data}),()=>undefined);
+    void server<{units:{name:string}[]}>("seapower/scenarioCatalog",{locale:vscode.env.language}).then(data=>{
+      if(id!==generation)return;
+      pictures.catalog.clear();
+      for(const unit of data.units)pictures.catalog.add(unit.name);
+      void web.postMessage({catalog:data});
+    },()=>undefined);
     void server("seapower/scenarioIcons",{}).then(data=>id===generation&&web.postMessage({icons:data}),()=>undefined);
   };
   const reload=indexed(names);
@@ -338,7 +346,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       } catch(e){await web.postMessage({type:"groups",error:e.message});}
       return;
     }
-    if(msg.type==="unitImage")return pictures.load(msg.ticket,msg.section,msg.version);
+    if(msg.type==="unitImage")return pictures.load(msg);
     if(msg.type==="cancelUnitImage")return pictures.cancel(msg.ticket);
     try {
       if(msg.type==="ready") {
