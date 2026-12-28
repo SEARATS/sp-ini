@@ -52,7 +52,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   const pane=el("div",main,"","scenario-tools");
   pane.hidden=true;
   const header=row(pane),title=el("strong",header);
-  action(header,"Close",close,"","close");
+  const canLeave=()=>active?.canLeave?.()??true;
+  action(header,"Close",()=>{if(canLeave())close();},"","close");
   const addTabs=tabStrip(pane,"add","Add to scenario",addModes.map(m=>m.label),i=>openAdd(addModes[i]));
   let switchFormation:(name:SystemTab)=>void;
   const formationTabs=tabStrip(pane,"formation","Formation",["Stations",...systemTabs],
@@ -129,6 +130,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   }
   function close(){
     if(!pages.size)return;
+    if(active?.messageKey)main.querySelector("nav [data-message][aria-current]")?.removeAttribute("aria-current");
     if(family==="unit"){properties.hidden=false;inspector.select(0,properties);main.append(pane);}
     for(const page of pages.values()){
       page.cancelAis?.();page.playback?.dispose();page.body.remove();
@@ -183,10 +185,13 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     // A chart shortcut or roster import can explicitly replace one tab.
     const old=pages.get(name);
     old?.cancelAis?.();old?.body.remove();
-    pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph"||name==="Messages"||name==="New message");
+    pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph");
+    pane.classList.toggle("message-pane",name==="Messages"||name==="New message");
+    if(opts.messageKey)for(const entry of main.querySelectorAll<HTMLElement>("nav [data-message]"))
+      if(entry.dataset.message===opts.messageKey)entry.setAttribute("aria-current","true");
     addTabs.bar.hidden=next!=="add";formationTabs.bar.hidden=next!=="formation";
     if(next==="unit")inspector.bar.parentElement.append(pane);
-    title.textContent=next==="add"?"Add to scenario":next==="formation"?"Formation":name;
+    title.textContent=next==="add"?"Add to scenario":next==="formation"?"Formation":opts.messageKey??name;
     const body=el("div",pane,"","scroll tool-stack tool-body");
     function status(message:string){
       body.dataset.status=message;
@@ -203,7 +208,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         if("type" in msg&&msg.type==="equipment")t.ticket=++ticket;
         opts.request({...msg,ticket:t.ticket});
       },
-      select:(id,pan)=>{close();opts.select(id,pan);},
+      select:(id,pan)=>{if(canLeave()){close();opts.select(id,pan);}},
       commit:(edits,focus)=>{if(active===t&&!t.locked){opts.commit(edits,focus);close();}}};
     pages.set(name,t);showTab(name,false);
     t.guard(()=>{
@@ -297,12 +302,13 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         e.preventDefault();e.stopImmediatePropagation();return;
       }
     }
-    if(e.key==="Escape"){close();e.stopImmediatePropagation();return;}
+    if(e.key==="Escape"){if(canLeave())close();e.stopImmediatePropagation();return;}
     if((e.target as HTMLElement)?.matches?.("input,textarea,select,button"))return;
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
+  return {open,close,canLeave,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
+    get messageKey(){return active?.messageKey;},
     get mapWidth(){return active?Math.min(canvas.clientWidth,pane.getBoundingClientRect().left-canvas.getBoundingClientRect().left):canvas.clientWidth;},
     get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
 }

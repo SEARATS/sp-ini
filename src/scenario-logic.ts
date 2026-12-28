@@ -3,7 +3,6 @@
 import {launchQueue,routeId} from "./scenario-operations";
 import {find,get,sides,unitPattern,type Scenario,type Change} from "./scenario";
 import {triggerClauses,triggerExpression,type Clause} from "./trigger-logic";
-import type {IniSection} from "./ini";
 import {removeCondition} from "./scenario-text";
 import {sectionSource} from "./ini-section";
 
@@ -93,10 +92,38 @@ export function activation(doc:Scenario,units:string[],enabled:boolean,after:str
   return [{section:"Mission",key:"NumberOfTriggers",value:String(count+1)},...Object.entries(values).map(([key,value])=>({section,key,value}))];
 }
 export function messageReferences(doc:Scenario,key:string) {
-  return triggers(doc).filter(s=>s.keys.some(k=>/^Action_/i.test(k.name)&&list(k.value).includes(key)));
+  return triggers(doc).filter(s=>s.keys.some(k=>/^Action_.+_Message$/i.test(k.name)&&k.value.toLowerCase()===key.toLowerCase()));
 }
-export function messageFields(s:IniSection) {
-  return s.keys.filter(k=>!/^MapSymbol_/i.test(k.name));
+
+// Translations share one row. Include custom trigger keys and unattached messages,
+// but keep mission titles, intelligence entries and map labels in Translations.
+export function scenarioMessages(doc:Scenario){
+  const keys=new Map<string,string>(),languages=doc.sections.filter(s=>/^Language_\w+$/i.test(s.name));
+  for(const s of triggers(doc))for(const k of s.keys)
+    if(/^Action_.+_Message$/i.test(k.name)&&k.value)keys.set(k.value.toLowerCase(),k.value);
+  const result=new Map<string,string>();
+  for(const lang of languages)for(const entry of lang.keys){
+    const id=entry.name.toLowerCase();
+    if(result.has(id))continue;
+    const formatted=/^(?:Title|From|Body)=/i.test(entry.value)||/^[^|]*\|[^|]*\|/.test(entry.value);
+    if(keys.has(id)||(!/^MapSymbol_/i.test(entry.name)&&(id.includes("message")||formatted)))result.set(id,entry.name);
+  }
+  for(const [id,name] of keys)if(!result.has(id))result.set(id,name);
+  return {languages,keys:[...result.values()]};
+}
+
+// Split only known fields at line starts. Equals signs and multiline text
+// inside a message body are ordinary text.
+export function parseMessage(text:string){
+  const fields=new Map<string,string>();
+  if(/^(?:title|body|from|to|subj|precedence|classification|template)=/i.test(text)){
+    const chunks=text.split(/^(title|body|buttontext|popupstyle|messagerole|from|to|info|subj|precedence|classification|template)=/gim);
+    for(let i=1;i<chunks.length;i+=2)fields.set(chunks[i].toLowerCase(),chunks[i+1].replace(/\r?\n$/,""));
+  }else if(text.includes("|")){
+    const [title,body,...buttons]=text.split("|");
+    fields.set("title",title);fields.set("body",body);fields.set("buttontext",buttons.join("|"));
+  }else fields.set("body",text);
+  return fields;
 }
 export function attachMessage(doc:Scenario,trigger:string,action:string,key:string,language:string,value:string):Change[] {
   if(!/^[\w.-]+$/.test(key)||!value.trim()||get(find(doc,language),key)!==undefined)throw Error("Use a new message key and enter text.");

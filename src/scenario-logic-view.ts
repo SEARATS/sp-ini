@@ -1,7 +1,8 @@
 import {layout} from "./campaign-layout";
 import {type Tool,action,applyButton,el,pick,row,input,toggle,optionLabel} from "./scenario-toolkit";
-import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,messageFields,messageReferences,type Edge,type LinkKind} from "./scenario-logic";
+import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,parseMessage,messageReferences,type Edge,type LinkKind} from "./scenario-logic";
 import {find,get,unitPattern,sides} from "./scenario";
+import type {IniSection} from "./ini";
 import {pretty} from "./scenario-fields";
 
 import {clock} from "./scenario-playback-view";
@@ -245,14 +246,13 @@ export function unitStatus(t:Tool,info:HTMLElement,disabled:boolean,change:(disa
   };
 }
 // Format the preview only. Mission strings must never be inserted as HTML.
-function messagePreview(box:HTMLElement,value:string){
-  box.replaceChildren();
+function richText(box:HTMLElement,value:string){
   const stack=[{tag:"",node:box}];
   for(const token of value.split(/(<\/?(?:b|i|u|color|size)(?:=[^<>]{1,24})?>)/gi)){
     const match=/^<(\/?)(\w+)(?:=([^<>]+))?>$/.exec(token);
     const parent=stack.at(-1).node;
     if(!match){parent.append(token);continue;}
-    const [,end,key,param]=match,tag=key.toLowerCase();
+    const [,end,key,raw]=match,tag=key.toLowerCase(),param=raw?.replace(/^\{\*\}/,"#");
     if(end&&tag===stack.at(-1).tag){stack.pop();continue;}
     if(end||stack.length>20){parent.append(token);continue;}
     if(tag==="b"||tag==="i"||tag==="u")stack.push({tag,node:el(tag,parent)});
@@ -260,50 +260,87 @@ function messagePreview(box:HTMLElement,value:string){
       const node=el("span",parent);node.style.color=param;stack.push({tag,node});
     }else if(tag==="size"&&/^\d+%?$/.test(param)){
       const node=el("span",parent),px=parseInt(param)*(param.endsWith("%")?.14:1);
-      node.style.fontSize=Math.max(9,Math.min(36,px))+"px";stack.push({tag,node});
+      node.style.fontSize=Math.max(9,Math.min(72,px))+"px";stack.push({tag,node});
     }else parent.append(token);
   }
 }
+function messagePreview(box:HTMLElement,text:string){
+  box.replaceChildren();
+  const fields=parseMessage(text),title=fields.get("title"),body=fields.get("body");
+  const naval=fields.has("from")||fields.has("subj");
+  box.classList.toggle("naval",naval);
+  if(title)richText(el("div",box,"","message-title"),title);
+  if(naval){
+    const lines=el("dl",box);
+    for(const key of ["Classification","Precedence","From","To","Info","Subj"]){
+      const value=fields.get(key.toLowerCase());
+      if(!value)continue;
+      el("dt",lines,key);richText(el("dd",lines),value);
+    }
+  }
+  if(body)richText(el("div",box,"","message-body"),body);
+  const buttons=fields.get("buttontext")?.split("|").filter(Boolean);
+  if(buttons?.length){
+    const bar=el("div",box,"","message-buttons");
+    for(const label of buttons)richText(el("span",bar),label);
+  }
+}
+
+const decoded=(value:string)=>value?.replace(/\\n/g,"\n")??"";
+const encoded=(value:string)=>value.replace(/\r?\n/g,"\\n");
+
 export function messagesTool(t:Tool,create=false){
   const langs=t.doc.sections.filter(s=>/^Language_\w+$/i.test(s.name));
-  const base=find(t.doc,"Language_en")??langs[0],head=row(t.body);
-  const lang=pick(head,"Edit language",langs.length?langs.map(s=>s.name):["Language_en"],base?.name);
-  const decoded=(v:string)=>v?.replace(/\\n/g,"\n")??"";
-  const encoded=(v:string)=>v.replace(/\r?\n/g,"\\n");
-  if(!create){
-    const search=input(head,"Search messages","","search");
-    const list=el("div",t.body,"","tool-stack");
-    const editor=el("div",t.body,"","tool-stack");
-    function refresh(){
-      list.replaceChildren();editor.replaceChildren();
-      if(!base){el("small",list,"No messages yet.");return;}
-      const to=find(t.doc,lang.value);
-      const keys=[...new Set([...messageFields(base),...messageFields(to)].map(k=>k.name))];
-      const choices=keys.filter(k=>(k+" "+get(base,k)+" "+get(to,k)).toLowerCase().includes(search.value.toLowerCase()));
-      if(!choices.length){el("small",list,"No matching entries.");return;}
-      const key=pick(list,"Entry · "+choices.length,choices);
-      function edit(){
-        editor.replaceChildren();
-        const linked=messageReferences(t.doc,key.value);
-        for(const s of linked)action(editor,"Used by "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link","references");
-        const pair=row(editor);
-        if(to!==base)el("textarea",el("label",pair,base.name,"tool-field"),decoded(get(base,key.value))).readOnly=true;
-        const field=el("textarea",el("label",pair,to.name,"tool-field"),decoded(get(to,key.value)));
-        field.readOnly=t.locked;
-        const sample=el("details",editor);sample.open=true;el("summary",sample,"Formatted preview");
-        const preview=el("div",sample,"","message-sample");
-        field.oninput=()=>messagePreview(preview,field.value);
-        messagePreview(preview,field.value);
-        applyButton(t,"Apply text",()=>t.commit([{section:to.name,key:key.value,value:encoded(field.value)}],to.name),editor);
-      }
-      key.onchange=edit;edit();
-    }
-    lang.onchange=search.oninput=refresh;refresh();
+  const key=t.messageKey,base=find(t.doc,"Language_en")??langs[0];
+  const head=row(t.body);
+  const first=key&&get(base,key)===undefined?langs.find(s=>get(s,key)!==undefined):base;
+  const lang=pick(head,"Edit language",langs.length?langs.map(s=>s.name):["Language_en"],first?.name??base?.name);
+  const linked=key?messageReferences(t.doc,key):[];
+  for(const s of linked)action(head,"Used by "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link","references");
+  const grid=el("div",t.body,"","message-grid");
+  const editor=el("div",grid,"","tool-stack");
+  const sample=el("div",grid,"","tool-stack");
+  el("strong",sample,"Formatted preview");
+  const preview=el("div",sample,"","message-sample");
+  if(create)return newMessage(t,langs,lang,editor,preview);
+  const original=el("details",editor);
+  el("summary",original,"Reference · "+base?.name);
+  const reference=el("textarea",original,decoded(get(base,key)));
+  reference.readOnly=true;
+  const field=el("textarea",el("label",editor,"Message text","tool-field"));
+  field.spellcheck=false;
+  field.readOnly=t.locked;
+  const controls=row(editor);
+  const apply=applyButton(t,"Apply text",()=>t.commit([{section:lang.value,key,value:encoded(field.value)}],lang.value),controls);
+  const discard=action(controls,"Discard",load,"","discard");
+  let language:string,source:string;
+  function update(){
+    const dirty=source!==field.value;
+    apply.disabled=t.locked||!dirty;
+    discard.hidden=!dirty;
+    if(!dirty)t.status("");
+    messagePreview(preview,field.value);
   }
-  if(t.locked)return;
-  const add=create?undefined:el("details",t.body);
-  if(add){el("summary",add,"New message");add.open=!base;}
-  const wrap=el("div",add??t.body,"","tool-stack"),settings=row(wrap);
+  function load(){
+    language=lang.value;
+    source=decoded(get(find(t.doc,language),key));
+    original.hidden=language===base?.name||!reference.value;
+    field.value=source;
+    field.placeholder=t.locked?"No translation":"Enter a message for "+language;
+    update();
+  }
+  t.canLeave=()=>{
+    if(field.value===source)return true;
+    t.status("Apply or discard the message edits before switching.");
+    return false;
+  };
+  lang.onchange=()=>{if(t.canLeave())load();else lang.value=language;};
+  field.oninput=update;
+  load();
+}
+
+function newMessage(t:Tool,langs:IniSection[],lang:HTMLSelectElement,wrap:HTMLElement,preview:HTMLElement){
+  const settings=row(wrap);
   const id=pick(settings,"Trigger",[["","Unattached"],...titles(t)],/^Trigger\d+$/i.test(t.selected)?t.selected:"");
   const side=pick(settings,"To side",sides(t.doc)),style=pick(settings,"Format",["Popup","Naval","Classic"]);
   const key=input(wrap,"Message key",""),fields=el("div",wrap,"","tool-stack");
@@ -319,14 +356,16 @@ export function messagesTool(t:Tool,create=false){
   side.onchange=id.onchange=propose;propose();
   function render(){
     fields.replaceChildren();
+    const classic=style.value==="Classic";
     const keys=style.value==="Naval"?["From","To","Info","Subj","Precedence","Classification","Template","Body"]:
-      style.value==="Classic"?["Caption","Text","Buttons"]:["Title","Body","ButtonText","PopupStyle"];
+      classic?["Caption","Text","Buttons"]:["Title","Body","ButtonText","PopupStyle"];
     const values=keys.map(k=>/^(Body|Text)$/.test(k)?el("textarea",el("label",fields,k,"tool-field")):input(fields,k,k.startsWith("Button")?"Close":k==="PopupStyle"?"Notification":""));
+    const text=()=>values.map((v,i)=>(classic?"":keys[i]+"=")+v.value).join(classic?"|":"\n");
+    fields.oninput=()=>messagePreview(preview,text());
+    messagePreview(preview,text());
     applyButton(t,"Create message",()=>{
-      const classic=style.value==="Classic";
       if(!values.some((v,i)=>/^(Body|Text|Title|Caption|Subj)$/.test(keys[i])&&v.value.trim()))throw Error("Enter message text first.");
-      const value=values.map((v,i)=>(classic?"":keys[i]+"=")+encoded(v.value)).join(classic?"|":"\\n");
-      t.commit(attachMessage(t.doc,id.value,"Action_"+side.value+"_Message",key.value,lang.value,value),id.value||lang.value);
+      t.commit(attachMessage(t.doc,id.value,"Action_"+side.value+"_Message",key.value,lang.value,encoded(text())),id.value||lang.value);
     },fields);
   }
   style.onchange=render;render();
