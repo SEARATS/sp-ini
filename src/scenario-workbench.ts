@@ -272,7 +272,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     handle=index;
     canvas.setPointerCapture(e.pointerId);
   }
-  function down(e:PointerEvent,p:Point){
+  function down(e:PointerEvent,p:Point,heading?:number){
     const tool=chartTool();
     if(!tool||!p)return false;
     if(tool.drag){
@@ -286,7 +286,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       if(handle>=0){grab(e,handle);return true;}
     }
     if(!tool.pick)return false;
-    canvas.focus();tool.guard(()=>tool.pick(p));return true;
+    canvas.focus();tool.guard(()=>tool.pick(p,heading));return true;
   }
   function moving(p:Point,snap=false){
     const tool=chartTool();
