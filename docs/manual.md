@@ -1,10 +1,10 @@
 # Sea Power INI manual
 
-[Project and downloads](../README.md) · [Commands and settings](manual/reference.md) · [Troubleshooting](manual/testing.md#troubleshooting) · [Screenshot gallery](gallery.md)
+[Commands and settings](manual/reference.md) · [Troubleshooting](manual/testing.md#troubleshooting) · [Screenshot gallery](gallery.md)
 
 **New to modding?** [Build a small mission in a local mod](manual/first-mod.md). You can finish that exercise with the installed game, an editor and a few stock units. You can leave Blender and the game bridge until you need them.
 
-This manual follows the extension in this checkout. If you are using a published build, check its version against the [changelog](../CHANGELOG.md). The visual workflows use VS Code or VSCodium. [Notepad++](../notepadpp/README.md) uses the language server through NppLspClient.
+In **VS Code** or **VSCodium**, press **Ctrl+Shift+P** and run **Sea Power INI: Open Manual**. You can also choose **Manual** in Sea Power Projects. Search by task, button name or INI key. The chapters and interactive examples work offline. Screenshots and GIFs load from GitHub when you open the relevant section.
 
 ## Find a task
 
@@ -20,7 +20,7 @@ This manual follows the extension in this checkout. If you are using a published
 | Build triggers, combine conditions, assign actions or edit messages | [8. Mission logic](manual/logic.md) |
 | Author branches, edit campaign settings, manage variables, fleets, rosters and persistent losses | [9. Linear campaigns](manual/campaigns.md) |
 | Create a story page, change a layout, localize an introduction or debug an event | [10. Events and translations](manual/events.md) |
-| Run a test, set up screenshot cameras, automate checks or diagnose missing content | [11. Testing and tools](manual/testing.md) |
+| Test a mod, set up screenshot cameras or diagnose missing content | [11. Testing and tools](manual/testing.md) |
 | Find a command, setting, shortcut or default | [12. Reference](manual/reference.md) |
 
 ## Which file do I open?

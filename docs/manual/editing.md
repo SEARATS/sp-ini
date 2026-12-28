@@ -41,11 +41,11 @@ When a finding is intentional, **Suppress Diagnostic on This Line** adds a comme
 3. Clear **Static analysis** on a donor to see which dependencies your project needs. Navigation and previews can still resolve it. A preview that works with these settings can therefore coexist with a missing-reference warning.
 4. Keep reference access read-only for vanilla and subscribed files. **Enable Read-Only Reference Previews in Workspace** sets workspace file protection patterns and enables preview tabs. Use **Access → Editable** only for a folder you intend to maintain.
 
-Indexed roots are watched for changes, including external references. After moving a library or changing large numbers of files, run **Rebuild Content Index** if results are stale. [Search sources and ordering](../setup.md#analyze-saved-inis) explains the project, Resources and StreamingAssets roots.
+Indexed roots are watched for changes, including external references. After moving a library or changing large numbers of files, run **Rebuild Content Index** if results are stale. See [Imports and search](reference.md#imports-and-search) for project, Resources and StreamingAssets locations.
 
 ## Check more than one file
 
-Save the project. Run **Analyze INI Files…** and choose **Entire workspace** for the project with its imports or **Vanilla game** for the installed originals in isolation. Each scan replaces the previous scan. Open editors continue checking unsaved text. Compare like with like when reproducing a report. For a repeatable command-line check see [Testing and tools](testing.md#run-checks-from-a-checkout).
+Choose **File → Save All**. Run **Analyze INI Files…** and choose **Entire workspace** for the project with its imports or **Vanilla game** for the installed originals in isolation. Each scan replaces the previous scan. Open editors continue checking unsaved text. Select a result in **Problems** to go to its source.
 
 ---
 

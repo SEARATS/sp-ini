@@ -13,37 +13,41 @@ Start with a saved, enabled local mod. Confirm the game sees the intended versio
 | Check a save during development | With the Hotreload companion active, save a supported INI and check the status bar for the result. Open Problems for reported errors. A stale status means the extension has no recent game heartbeat. Check `Player.log` and reload in game when needed. |
 | Test a campaign | Start a fresh campaign for defaults. Try victory, failure, retry, alternate branches and losses. Compare with a saved run. Check the ship that actually deploys at each anchor. |
 
-**Hotreload and the Game Bridge work independently.** Enable one copy of the [Hotreload companion](../hotreload/companion.md) and its required mods. Open the unit in the Encyclopedia and save a local INI, OBJ, MTL or image. The watcher skips Workshop sources. A disposable test scenario can set `PreviewUnit` under `[Hotreload]`. Rebuilding can discard runtime state. For direct launch and camera batches see [CLI and Game Bridge setup](../hotreload/companion.md#open-in-game). **Open in Game** resolves the unit by name in active content. It does not send unsaved text.
+**Hotreload and the Game Bridge work independently.** Enable one copy of the [Hotreload companion](https://steamcommunity.com/sharedfiles/filedetails/?id=3848094519) and its required mods. Open the unit in the Encyclopedia and save a local INI, OBJ, MTL or image. The watcher skips Workshop sources. A disposable test scenario can set `PreviewUnit` under `[Hotreload]`. Rebuilding can discard runtime state. For direct launch and camera batches use [Sea Power CLI and its Game Bridge](https://github.com/SEARATS/sp-cli). **Open in Game** resolves the unit by name in active content. It does not send unsaved text.
 
 **Before sharing**, reopen the mod from a clean workspace and repeat the test with only the declared dependencies. Check another language, a missing optional donor and a mission with traffic or late reinforcements where relevant.
 
 ## Plan and bake screenshots
 
-1. Start from a unit INI and run **New Screenshot INI**. Check the target name and save the plan as `screenshots.ini`. The [example plan](../hotreload/screenshots.ini) shows the syntax.
+1. Start from a unit INI and run **New Screenshot INI**. Check the target name and save the plan as `screenshots.ini`.
 2. In **Visual Preview → Display options → Show cameras**, check the gold camera positions and blue frames. Double-click a marker to see the shot and **Esc** to return. Adjust camera angle, distance and focus in the plan.
 3. With a compatible CLI and Game Bridge, leave the game at the main menu or Encyclopedia, dismiss startup dialogs and choose **Bake Screenshots in Game…** on the saved file. Choose a new output folder. Keep the game rendering while the batch runs.
-4. Check the generated images for the right unit, lighting and framing. The game stays on the last unit. See [shot properties and command-line options](../hotreload/screenshot-bake.md).
+4. Check the generated images for the right unit, lighting and framing. The game stays on the last unit.
 
 ![Camera framing in the editor beside the in-game result](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/camera-comparison.jpg)
 
-## Run checks from a checkout
+## Try two camera angles
 
-Use the [build instructions](../setup.md#build) first. Run from the project checkout. These commands check files saved on disk.
+Paste this plan into a new `screenshots.ini`. Both cameras use the same hull, distance and framing. Change `Yaw` to rotate around the unit or `Pitch` to look farther down. Each shot inherits the defaults independently.
 
-```powershell
-pnpm run analyze "C:\Mods\Harbor Practice"
-pnpm run analyze --vanilla
+```ini
+[ScreenshotDefaults]
+Unit=usn_ddg_kidd
+Variant=0
+Distance=240
+Frame=16:10
+ShowHud=false
+
+[Screenshot.Bow]
+Yaw=145
+Pitch=14
+
+[Screenshot.Broadside]
+Yaw=90
+Pitch=8
 ```
 
-An exit code of 0 means the scan completed without errors, 1 means lint errors and 2 means file or setup problems. The vanilla scan isolates the original data. For model authoring see the [generator examples](../setup.md#generate-submodels-and-colliders). Contributors can also consult the [release process](../release-process.md).
-
-## Connect an MCP client
-
-Use the [MCP configuration guide](../mcp.md) for installation and tool parameters. Choose the connection according to the question.
-
-- **What is in the saved project?** Use the language tools in a trusted workspace. Start with `workspace_symbols` or `analyze_workspace`. Follow references, inspect diagnostics or ask for proposed fixes and rename previews. Use `refresh_index` after changing files. The server excludes unsaved buffers and external imports and reads saved INIs up to 4 MiB. A proposed edit still needs applying.
-- **What is in the visible scene?** Leave the preview visible and run **Start Preview MCP and Copy Configuration** in that editor window. Keep the session key private. Connect the client, call `list_previews` and wait for readiness. After `select_loadout`, wait again and call `list_parts` for current IDs. Use `measure_clearance` for a pair of parts and `capture_preview` for an image. Zero distance can mean contact or intersection. It does not give penetration depth or test containment.
-- **Finished?** Run **Stop Preview MCP** or close that window. Copy a fresh configuration after restarting. An external saved-file server has a separate lifecycle. Check what project text and paths your client shares.
+`Variant` is a zero-based Encyclopedia index. `Distance` and focus offsets (`Right`, `Up`, `Forward`) are in metres. Set `Fov` for the vertical field of view. Each batch creates a new folder with numbered PNGs and a `manifest.json`. If a shot fails, the completed images remain in that folder.
 
 ## Troubleshooting
 

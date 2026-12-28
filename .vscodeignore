@@ -14,6 +14,8 @@ reader/**
 tsconfig.json
 notepadpp/**
 docs/screenshots/**
+docs/manual.md
+docs/manual/**
 
 .gitmodules
 external/**
@@ -23,6 +25,7 @@ docs/code-review-*/**
 dist/**
 !dist/*.js
 !dist/*.css
+!dist/manual.html
 !dist/*LICENSE.txt
 !dist/third-party-licenses.txt
 !dist/export_referenced_meshes.py

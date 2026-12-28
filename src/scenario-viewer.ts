@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import "./direction-dial.css";
 import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";

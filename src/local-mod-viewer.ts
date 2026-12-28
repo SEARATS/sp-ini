@@ -57,6 +57,7 @@ function setPage(creating:boolean) {
   (creating ? title : search).focus();
   validate();
 }
+el("manual").onclick=()=>api.postMessage({type:"manual"});
 el("new").onclick=()=>setPage(true);
 el("cancel").onclick=el("back").onclick=()=>setPage(false);
 el("browse").onclick=()=>request("browse");
