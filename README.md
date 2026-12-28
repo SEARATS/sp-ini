@@ -1,6 +1,6 @@
 # Sea Power INI
 
-[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [VSCodium (Open VSX)](https://open-vsx.org/extension/searats/seapower-ini) | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
+[Downloads](https://github.com/SEARATS/sp-ini/releases) | [Manual](docs/manual.md) | [Changelog](CHANGELOG.md) | [VS Code Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) | [Editor setup](https://github.com/SEARATS/sp-ini/blob/main/docs/setup.md) | [VSCodium (Open VSX)](https://open-vsx.org/extension/searats/seapower-ini) | [Steam Workshop](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) | [Notepad++](https://github.com/SEARATS/sp-ini/blob/main/notepadpp/README.md)
 
 Sea Power INI is an editor extension for Sea Power modders. It flags errors, autocompletes INI entries and lets you Ctrl+click references to open their definitions. You can also edit ships in 3D, inspect firing arcs and colliders, and fit parts from other units.
 
@@ -47,6 +47,10 @@ Choose **Flight** mode to inspect taxi paths and recovery points. On Tarawa, fol
 
 [![Selecting a helicopter recovery route and watching Tarawa’s elevator lower the aircraft][flight-operations]][flight-operations]
 
+On an editable carrier or airfield, choose **Edit flight deck → Taxiways → All paths**. Follow the arrows from recovery points to elevators and launch stations, then select a path to [round a turn or move a waypoint](docs/manual/flight-decks.md#round-a-turn).
+
+[![Fourteen directed taxi paths on a carrier in the flight deck editor][flight-deck-paths]][flight-deck-paths]
+
 Use **Preview Unit Card** to see a unit’s specifications and equipment. [Follow a radar from its unit card to the source INI](docs/gallery.md#unit-cards).
 
 ### Model files
@@ -92,6 +96,12 @@ Open a mission INI and choose **Visual Preview**. To start from scratch, run **S
 Select a unit on the chart or in the list to see its orders, waypoints and model. Right-click the map to add a unit. Zoom out to see the globe.
 
 Choose **3D Edit** to move or rotate the selection in **World** or **Local** space. Press **F** to center the camera on it. Moving a unit writes `GeoPosition`. For older scenarios, use **Convert to GeoPosition** on one unit or convert all positions the editor can resolve.
+
+### Traffic and playback
+
+Choose **+** beside **Neutral**, draw a trade route and press **Enter**. Choose **Generate group**, then **Playback** to check the traffic. [Reopen the group](docs/manual/traffic.md#change-a-saved-group) to adjust the route or ship count.
+
+[![Drawing a route off New York, generating five civilian ships and watching their orders play out][traffic-playback]][traffic-playback]
 
 ### Triggers
 
@@ -143,6 +153,9 @@ For an existing campaign XML or XAML file, choose **Open Event Editor**. Select 
 ## More examples
 
 [Open the screenshot gallery](docs/gallery.md) for ship models, camera setup, source navigation, aircraft loadouts, local mods and campaign stills.
+
+[flight-deck-paths]: https://raw.githubusercontent.com/SEARATS/sp-media/dd817b6d7f5e874fb5245f832a1a46c7b8f3e4eb/sp-ini/docs/screenshots/flight-deck-paths.png
+[traffic-playback]: https://raw.githubusercontent.com/SEARATS/sp-media/dd817b6d7f5e874fb5245f832a1a46c7b8f3e4eb/sp-ini/docs/screenshots/scenario-traffic-playback.gif
 
 [campaign-diagnostics]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-diagnostics.png
 [campaign-persistence]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-persistence.png
