@@ -222,15 +222,17 @@ const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit
 const map=new Chart(canvas);
 const unitCursor=el("canvas",viewport,"","unit-cursor");
 unitCursor.hidden=true;unitCursor.ariaHidden="true";
+const courseLine=el("div",viewport,"","unit-course"),courseLabel=el("span",viewport,"","unit-heading-readout");
+courseLine.hidden=courseLabel.hidden=true;
 let cursorIcon:ReturnType<typeof placementIcon>;
-function paintUnitCursor(p:Point){
+function paintUnitCursor(p:Point,heading=0){
   if(!cursorIcon||!p||unitCursor.hidden)return;
   const size=Math.round(48*devicePixelRatio);
   if(unitCursor.width!==size)unitCursor.width=unitCursor.height=size;
   const c=unitCursor.getContext("2d");
   c.setTransform(size/48,0,0,size/48,size/2,size/2);
   c.clearRect(-24,-24,48,48);
-  map.icons.marker(c,cursorIcon.key,cursorIcon.ink,21,map.bearing(p,0));
+  map.icons.marker(c,cursorIcon.key,cursorIcon.ink,21,map.bearing(p,heading));
 }
 let pendingPlacement:Tool;
 const cornerButtons=Array.from({length:4},(_,i)=>{
@@ -663,6 +665,7 @@ function zoom(factor:number,x=map.width/2,y=map.height/2) {
   navigate();
 }
 canvas.onkeydown=e=>{
+  if(drag?.placing!==undefined)return;
   const move={ArrowLeft:[-60,0],ArrowRight:[60,0],ArrowUp:[0,-60],ArrowDown:[0,60]}[e.key];
   if(move) {
     e.preventDefault();map.pan(map.center,-move[0],-move[1]);navigate();
@@ -675,8 +678,30 @@ canvas.onwheel=e=>{
   const delta=e.deltaY*(e.deltaMode===1?36:e.deltaMode===2?map.height:1);
   zoom(Math.exp(-Math.max(-120,Math.min(120,delta))*.22/120),e.offsetX,e.offsetY);
 };
-type Drag={x:number;y:number;box?:boolean;mark?:Mark;start:Point;active:boolean;version:number;originals?:Map<Mark,Point>};
+type Drag={x:number;y:number;box?:boolean;mark?:Mark;start:Point;active:boolean;version:number;originals?:Map<Mark,Point>;placing?:number};
 let drag:Drag,keepSelection:string[];
+function aimUnit(d:Drag,e:PointerEvent){
+  const dx=e.offsetX-d.x,dy=e.offsetY-d.y,length=Math.hypot(dx,dy);
+  const heading=length<4?0:map.headingFromDrag(d.start,dx,dy);
+  courseLine.hidden=courseLabel.hidden=length<4;
+  if(length>=4){
+    courseLine.style.color=cursorIcon.ink;
+    courseLine.style.width=length+"px";
+    courseLine.style.transform="translate("+d.x+"px,"+d.y+"px) rotate("+Math.atan2(dy,dx)+"rad)";
+    courseLabel.textContent=String(heading).padStart(3,"0")+"°";
+    courseLabel.style.left=Math.max(0,Math.min(bench.mapWidth-50,e.offsetX+10))+"px";
+    courseLabel.style.top=Math.max(0,Math.min(canvas.clientHeight-24,e.offsetY-26))+"px";
+  }
+  paintUnitCursor(d.start,heading);
+  return heading;
+}
+function endAim(){
+  if(drag?.placing===undefined)return;
+  const pointer=drag.placing;
+  drag=undefined;
+  courseLine.hidden=courseLabel.hidden=unitCursor.hidden=true;
+  if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
+}
 function restoreDrag(d:Drag){
   if(d?.originals)for(const [m,p] of d.originals)Object.assign(m,p);
 }
@@ -708,9 +733,19 @@ function hit(x:number,y:number) {
   return best;
 }
 canvas.onpointerdown=e=>{
+  if(drag?.placing!==undefined)return;
   const location=map.inverse(e.offsetX,e.offsetY);
   if(measurement.down(e,location)){hover.hide();return;}
   if(e.button!==0||pending||unapplied())return;
+  if(bench.placingUnit&&cursorIcon){
+    if(!location)return;
+    canvas.focus();canvas.setPointerCapture(e.pointerId);
+    drag={x:e.offsetX,y:e.offsetY,start:location,active:false,version,placing:e.pointerId};
+    unitCursor.hidden=false;
+    unitCursor.style.transform="translate("+drag.x+"px,"+drag.y+"px)";
+    paintUnitCursor(location);
+    return;
+  }
   if(bench.down(e,location))return;
   if(addPoint) {
     if(!location)return;
@@ -761,6 +796,10 @@ canvas.onpointerdown=e=>{
 };
 canvas.onpointerleave=()=>{unitCursor.hidden=true;cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
+  if(drag?.placing!==undefined){
+    if(e.pointerId===drag.placing)aimUnit(drag,e);
+    return;
+  }
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
   coords.textContent=location?geo(location):"";
@@ -801,6 +840,14 @@ canvas.onpointermove=e=>{
   }
 };
 canvas.onpointerup=e=>{
+  if(drag?.placing!==undefined){
+    const d=drag;
+    if(d.placing!==e.pointerId)return;
+    const heading=aimUnit(d,e);
+    endAim();
+    if(d.version===version&&bench.placingUnit&&!pending&&!locked)bench.down(e,d.start,heading);
+    return;
+  }
   if(measurement.release(e))return;
   const d=drag;drag=undefined;
   if(d?.box){
@@ -839,11 +886,13 @@ canvas.onpointerup=e=>{
   } catch(e) {notice.textContent=e.message;restoreDrag(d);draw();}
 };
 function cancel() {
+  endAim();
   marquee.hidden=true;
   restoreDrag(drag);
   drag=undefined;mode();draw();
 }
 canvas.onpointercancel=e=>{if(!measurement.release(e))cancel();};
+canvas.onlostpointercapture=e=>{if(drag?.placing===e.pointerId)endAim();};
 window.onkeydown=e=>{if(e.key==="Escape"&&!unapplied()){cancel();inspect();}};
 // Keep the whole globe in frame when the editor is resized or split.
 let previousMinimum=map.minimumZoom;
@@ -993,6 +1042,7 @@ function unitForm(t:Tool,location?:Point) {
   const row=el("div",box,"","row roster-actions");
   const browser=unitList(box,search,kind,update,previews,map);
   function resetPreview(){
+    endAim();
     previews.hide("catalog");preview.replaceChildren();
     unitCursor.hidden=true;cursorIcon=undefined;
   }
@@ -1018,7 +1068,7 @@ function unitForm(t:Tool,location?:Point) {
   const fields=el("div",box,"","unit-setup");
   let current:UnitEntry;
   function updateCursor(){
-    if(current&&!location)cursorIcon=placementIcon(find(doc,"Mission"),side.value,kind.value,current.info?.classification);
+    if(!location&&kinds.includes(kind.value))cursorIcon=placementIcon(find(doc,"Mission"),side.value,kind.value,current?.info?.classification);
     paintUnitCursor(cursor);
   }
   function refresh(){
@@ -1077,10 +1127,10 @@ function unitForm(t:Tool,location?:Point) {
     if(location)el("p",fields,"At "+geo(location));
     const members:string[]=[];
     if(formation)formationMembers(el("div",fields),side.value,members,()=>{});
-    function submit(p:Point) {
+    function submit(p:Point,heading=0) {
       try {
         if(!t.body.isConnected||t.body.hidden)return;
-        const result=createItem(doc,kind.value,side.value,entry?.id??name?.value.trim(),p,members,unit?reference():undefined);
+        const result=createItem(doc,kind.value,side.value,entry?.id??name?.value.trim(),p,members,unit?reference():undefined,heading);
         // Each click allocates a fresh section using the last acknowledged document.
         toolOptions().commit(result.changes,result.section);
         if(unit&&!location)pendingPlacement=t;
@@ -1098,14 +1148,15 @@ function unitForm(t:Tool,location?:Point) {
       updateCursor();
       t.pick=submit;
       if(bench.current==="Add unit")canvas.classList.add("picking");
-      el("small",actions,"Click the map to place copies · Esc to finish");
+      el("small",actions,"Click to place · Drag to set heading · Esc to finish");
       button(actions,"Done",bench.close,"check").className="primary";
       return;
     }
     const add=button(actions,place&&!location?"Place on map":"Add "+kind.value,()=>{
       if(!place||location)return submit(location??map.center);
       t.pick=submit;canvas.classList.add("picking");
-      help.textContent="Click the map to place "+kind.value+".";
+      if(unit)updateCursor();
+      help.textContent=unit?"Click to place · Drag to set heading":"Click the map to place "+kind.value+".";
     },"add");
     add.className="primary";
     button(actions,"Cancel",bench.close);
@@ -1943,6 +1994,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   menu.close();
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
+  endAim();
   pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;marquee.hidden=true;
   indexUnitGroups();
   const shared=savedLayout(doc),signature=JSON.stringify([shared,doc.sections.filter(s=>/^Trigger\d+$/i.test(s.name)).map(s=>s.name)]);

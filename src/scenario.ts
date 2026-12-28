@@ -208,7 +208,7 @@ export function sides(doc:Scenario) {
     ...doc.sections.map(s=>unitPattern.exec(s.name)?.[1]),
     ...mission?.keys.map(k=>/^NumberOf(Neutral|Taskforce\d+)(?:Vessels|Aircraft|Helicopters|LandUnits|Submarines|Biologics)$/i.exec(k.name)?.[1])??[]].filter(Boolean))];
 }
-export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[],reference?:string) {
+export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Point,members:string[]=[],reference?:string,heading=0) {
   const changes:Change[]=[];
   function put(section:string,values:Record<string,string>) {
     for(const [key,value] of Object.entries(values)) changes.push({section,key,value});
@@ -228,7 +228,7 @@ export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Po
       if(!name) throw Error("Select a unit type.");
       const air=["Aircraft","Helicopter"].includes(kind);
       put(section,{Type:name,...(air?{SquadronReference:reference||"Squadron1"}:{VariantReference:reference||"Variant1"}),
-        GeoPosition:geo(p)+","+(air?"1000":"0"),Heading:"0",Telegraph:"2",CrewSkill:"Trained"});
+        GeoPosition:geo(p)+","+(air?"1000":"0"),Heading:String(heading),Telegraph:"2",CrewSkill:"Trained"});
     } else if(kind==="Trigger") put(section,{Name:name||section,Disabled:"False",Condition_Condition1_Type:"Time",
       Condition_Condition1_Time:"60",ConditionsCompleted:"<Condition1>"});
     else if(kind==="CivilianRoute") put(section,{Name:name||section,OperationKey:section,Taskforce:side,
