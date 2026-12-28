@@ -264,57 +264,69 @@ function messagePreview(box:HTMLElement,value:string){
     }else parent.append(token);
   }
 }
-export function messagesTool(t:Tool){
+export function messagesTool(t:Tool,create=false){
   const langs=t.doc.sections.filter(s=>/^Language_\w+$/i.test(s.name));
-  if(!langs.length)throw Error("Add a Language section first.");
   const base=find(t.doc,"Language_en")??langs[0],head=row(t.body);
-  const lang=pick(head,"Edit language",langs.map(s=>s.name),langs.find(s=>s!==base)?.name);
-  const search=input(head,"Search messages","","search");
-  const list=el("div",t.body,"","tool-stack");
-  const editor=el("div",t.body,"","tool-stack");
+  const lang=pick(head,"Edit language",langs.length?langs.map(s=>s.name):["Language_en"],base?.name);
   const decoded=(v:string)=>v?.replace(/\\n/g,"\n")??"";
   const encoded=(v:string)=>v.replace(/\r?\n/g,"\\n");
-  function refresh(){
-    list.replaceChildren();editor.replaceChildren();
-    const to=find(t.doc,lang.value);
-    const keys=[...new Set([...messageFields(base),...messageFields(to)].map(k=>k.name))];
-    const choices=keys.filter(k=>(k+" "+get(base,k)+" "+get(to,k)).toLowerCase().includes(search.value.toLowerCase()));
-    if(!choices.length){el("small",list,"No matching entries.");return;}
-    const key=pick(list,"Entry · "+choices.length,choices);
-    function edit(){
-      editor.replaceChildren();
-      const linked=messageReferences(t.doc,key.value);
-      for(const s of linked)action(editor,"Used by "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link","references");
-      const pair=row(editor);
-      if(to!==base)el("textarea",el("label",pair,base.name,"tool-field"),decoded(get(base,key.value))).readOnly=true;
-      const field=el("textarea",el("label",pair,to.name,"tool-field"),decoded(get(to,key.value)));
-      field.readOnly=t.locked;
-      const sample=el("details",editor);sample.open=true;el("summary",sample,"Formatted preview");
-      const preview=el("div",sample,"","message-sample");
-      field.oninput=()=>messagePreview(preview,field.value);
-      messagePreview(preview,field.value);
-      applyButton(t,"Apply text",()=>t.commit([{section:to.name,key:key.value,value:encoded(field.value)}],to.name),editor);
+  if(!create){
+    const search=input(head,"Search messages","","search");
+    const list=el("div",t.body,"","tool-stack");
+    const editor=el("div",t.body,"","tool-stack");
+    function refresh(){
+      list.replaceChildren();editor.replaceChildren();
+      if(!base){el("small",list,"No messages yet.");return;}
+      const to=find(t.doc,lang.value);
+      const keys=[...new Set([...messageFields(base),...messageFields(to)].map(k=>k.name))];
+      const choices=keys.filter(k=>(k+" "+get(base,k)+" "+get(to,k)).toLowerCase().includes(search.value.toLowerCase()));
+      if(!choices.length){el("small",list,"No matching entries.");return;}
+      const key=pick(list,"Entry · "+choices.length,choices);
+      function edit(){
+        editor.replaceChildren();
+        const linked=messageReferences(t.doc,key.value);
+        for(const s of linked)action(editor,"Used by "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link","references");
+        const pair=row(editor);
+        if(to!==base)el("textarea",el("label",pair,base.name,"tool-field"),decoded(get(base,key.value))).readOnly=true;
+        const field=el("textarea",el("label",pair,to.name,"tool-field"),decoded(get(to,key.value)));
+        field.readOnly=t.locked;
+        const sample=el("details",editor);sample.open=true;el("summary",sample,"Formatted preview");
+        const preview=el("div",sample,"","message-sample");
+        field.oninput=()=>messagePreview(preview,field.value);
+        messagePreview(preview,field.value);
+        applyButton(t,"Apply text",()=>t.commit([{section:to.name,key:key.value,value:encoded(field.value)}],to.name),editor);
+      }
+      key.onchange=edit;edit();
     }
-    key.onchange=edit;edit();
+    lang.onchange=search.oninput=refresh;refresh();
   }
-  lang.onchange=search.oninput=refresh;refresh();
-  if(t.locked||!triggers(t.doc).length)return;
-  const add=el("details",t.body);el("summary",add,"New trigger message");
-  const wrap=el("div",add,"","tool-stack"),settings=row(wrap);
-  const id=pick(settings,"Trigger",titles(t),/^Trigger\d+$/i.test(t.selected)?t.selected:undefined);
+  if(t.locked)return;
+  const add=create?undefined:el("details",t.body);
+  if(add){el("summary",add,"New message");add.open=!base;}
+  const wrap=el("div",add??t.body,"","tool-stack"),settings=row(wrap);
+  const id=pick(settings,"Trigger",[["","Unattached"],...titles(t)],/^Trigger\d+$/i.test(t.selected)?t.selected:"");
   const side=pick(settings,"To side",sides(t.doc)),style=pick(settings,"Format",["Popup","Naval","Classic"]);
   const key=input(wrap,"Message key",""),fields=el("div",wrap,"","tool-stack");
-  function propose(){key.value="Side"+side.selectedIndex+id.value+"Message";}
+  let suggested="";
+  function propose(){
+    side.parentElement.hidden=!id.value;
+    const prefix=id.value?"Side"+side.selectedIndex+id.value+"Message":"Message";
+    let n=1,next=id.value?prefix:prefix+n;
+    while(langs.some(s=>get(s,next)!==undefined))next=prefix+(++n);
+    if(!key.value||key.value===suggested)key.value=next;
+    suggested=next;
+  }
   side.onchange=id.onchange=propose;propose();
   function render(){
     fields.replaceChildren();
     const keys=style.value==="Naval"?["From","To","Info","Subj","Precedence","Classification","Template","Body"]:
       style.value==="Classic"?["Caption","Text","Buttons"]:["Title","Body","ButtonText","PopupStyle"];
     const values=keys.map(k=>/^(Body|Text)$/.test(k)?el("textarea",el("label",fields,k,"tool-field")):input(fields,k,k.startsWith("Button")?"Close":k==="PopupStyle"?"Notification":""));
-    applyButton(t,"Create and attach",()=>{
+    applyButton(t,"Create message",()=>{
       const classic=style.value==="Classic";
+      if(!values.some((v,i)=>/^(Body|Text|Title|Caption|Subj)$/.test(keys[i])&&v.value.trim()))throw Error("Enter message text first.");
       const value=values.map((v,i)=>(classic?"":keys[i]+"=")+encoded(v.value)).join(classic?"|":"\\n");
-      t.commit(attachMessage(t.doc,id.value,"Action_"+side.value+"_Message",key.value,lang.value,value),id.value);
+      t.commit(attachMessage(t.doc,id.value,"Action_"+side.value+"_Message",key.value,lang.value,value),id.value||lang.value);
     },fields);
   }
   style.onchange=render;render();
