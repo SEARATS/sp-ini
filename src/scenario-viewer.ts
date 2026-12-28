@@ -310,9 +310,14 @@ function openTool(name:View,where?:Point,roster?:Fleet){
   mode();hover.hide();main.classList.remove("no-inspector");
   const tab=addModes.find(m=>m.tool===name);
   if(tab){addMode=tab;updateAddButtons();remember();}
-  const initial=version;
+  const optionsVersion=version,options=toolOptions(where);
   // Explicit placement starts new traffic, even with a saved member selected.
-  bench.open(name,{shipping,roster,graphPositions,doc,locked,selected:name==="Traffic"&&where?"":selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
+  if(name==="Traffic"&&where)options.selected="";
+  bench.open(name,{...options,roster},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,undefined,where);
+}
+function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
+  const initial=version;
+  return {shipping,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
     heights:points=>previews.terrain.heights(points),
     map,point:where||map.center,catalog:names??new Map(),label:labelFor,
@@ -322,7 +327,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
       if(Array.isArray(changes)&&!changes.length)return;
       reopenTraffic="traffic" in changes&&!!changes.traffic.recipe;
       pending=true;api.postMessage({type:"edit",changes,focus,version:initial});
-    }},()=>api.postMessage({type:"remove",section:selected,version:initial}),documentText,undefined,where);
+    }};
 }
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
@@ -418,7 +423,7 @@ function showPending() {
   if(row.hidden) notice.textContent="";
 }
 function validForm() {
-  const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *, .trigger-add *)");
+  const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *, .trigger-add *, .unit-stations *)");
   return !invalid||invalid.reportValidity();
 }
 function commit() {
@@ -700,7 +705,7 @@ canvas.onpointerdown=e=>{
     if(selection.has(name))selection.delete(name);else selection.add(name);
     if(selection.size)choose([...selection][0]);
     else choose("");
-    hint.firstChild.textContent=selection.size+" selected · drag to move · Alt moves routes too · Tools → Stations";
+    hint.firstChild.textContent=selection.size+" selected · drag to move · Alt moves routes too · Properties → Stations";
     draw();return;
   }
   if(e.shiftKey&&!candidate&&!layer){
@@ -770,7 +775,7 @@ canvas.onpointerup=e=>{
       if((x-d.x)*(x-e.offsetX)<=0&&(y-d.y)*(y-e.offsetY)<=0)selection.add(m.section.name);
     }
     choose([...selection][0]||"");
-    hint.firstChild.textContent=selection.size+" selected · Shift-click to adjust · Tools → Stations";
+    hint.firstChild.textContent=selection.size+" selected · Shift-click to adjust · Properties → Stations";
     draw();return;
   }
   if(!d?.active||!d.mark||d.version!==version)return;
@@ -852,7 +857,6 @@ function unitMenu(e:MouseEvent,s:IniSection) {
     {title:"Ranges…",run:()=>openTool("Ranges")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
     ...trafficMember(s)?[{title:"Edit generated traffic…",run:()=>openTool("Traffic")}]:[],
-    {title:"Activation rules…",run:()=>openTool("Unit status")},
     {title:"Remove unit…",disabled:locked,run:()=>openTool("Remove unit")},
     {title:"Copy unit",shortcut:"Ctrl+C",run:()=>copy(s),disabled:!duplicate},
     {title:"Duplicate…",run:()=>paste(undefined,duplicate),disabled:locked||!duplicate},
@@ -1225,8 +1229,6 @@ function formationForm(parent:HTMLElement,key:string,value:string,change:(raw:st
 
 function unitActions(parent:HTMLElement,s:IniSection) {
   const tools=el("details",parent);el("summary",tools,"Unit actions");
-  const disabled=/^true$/i.test(get(s,"Disabled"));
-  button(tools,disabled?"Enable":"Disable",()=>send([{section:s.name,key:"Disabled",value:disabled?"False":"True"}]));
   const loc=placement(s,origin);
   if(loc&&get(s,"Type"))button(tools,"Duplicate",()=>paste(undefined,copyUnit(s,origin)),"copy");
   button(tools,"Remove unit…",()=>openTool("Remove unit"),"trash");
@@ -1331,6 +1333,7 @@ function inspect(keep=false) {
   if(editing&&(!s||!items.some(m=>m.unit&&m.section===original)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
   const preview=!layer&&(visualFor("inspector",textMode&&!editing?undefined:s)??(!textMode&&s&&symbolPreview(s)));
+  const opened=keep?[...panel.querySelectorAll(".unit-activation[open],.unit-stations[open]")].map(d=>d.className):[];
   panel.replaceChildren();if(!s)return;
   const heading=el("h3",panel),caption=el("span",heading,s.name);
   if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,caption);
@@ -1352,6 +1355,15 @@ function inspect(keep=false) {
   if(!layer&&/^Mission$/i.test(section))missionSummary(box);
   if(preview&&!editing)box.append(preview);
   if(!layer&&unit)positionForm(box,s);
+  if(!layer&&unit){
+    const group=groupByUnit.get(section.toLowerCase());
+    bench.unitSections(box,toolOptions(),/^true$/i.test(current("Disabled")),disabled=>{
+      const original=get(s,"Disabled");
+      const value=disabled===/^true$/i.test(original)?original??"":disabled?"True":"False";
+      stage("Disabled",value);showPending();
+    },group?.tool==="Stations"?group.name:"");
+    for(const cls of opened)box.querySelector<HTMLDetailsElement>("."+cls).open=true;
+  }
   if(!layer&&unit&&!locked)unitActions(box,s);
   function current(key:string) {
     const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
@@ -1386,8 +1398,6 @@ function inspect(keep=false) {
   if(routeId.test(section))orderEquipment(get(s,"SpawnFrom"),launchPanel(box,s,doc));
   if(/^Mission$/i.test(section))button(box,"Mission checks",()=>openTool("Mission checks"),"checklist");
   if(unit) {
-    const quick=el("div",box,"","row");
-    button(quick,"Stations",()=>openTool("Stations"),"organization");
     if(trafficMember(s))button(box,"Edit generated traffic",()=>openTool("Traffic"),"edit");
     const groupCourse=courseTargets(doc).get(section);
     if(!locked&&groupCourse!==undefined&&faceCourse(doc,new Set([section])).length)
@@ -1510,7 +1520,7 @@ function inspect(keep=false) {
   }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string}) {
-    if(unit&&variableKey.test(k.name))return;
+    if(unit&&(variableKey.test(k.name)||/^disabled$/i.test(k.name)))return;
     if(routes.has(k.name.toLowerCase())||listField(section,k.name)?.mode==="formation")return;
     if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))return;
     const part=conditionField(s,k.name),action=trigger&&/^Action_/i.test(k.name);
@@ -1678,8 +1688,9 @@ function inspect(keep=false) {
     const known=catalog.fields[sectionGroup(section)]??[];
     const extra=el(trigger?"details":"div",box,"","extra");
     el(trigger?"summary":"strong",extra,"Add property");
-    const more=unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading","Disabled"]:[];
-    const managed=(key:string)=>trigger&&/^action_units$/i.test(key);
+    const more=unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading"]:[];
+    const managed=(key:string)=>trigger&&/^action_units$/i.test(key)||unit&&/^disabled$/i.test(key);
+    const managedHint=unit?"Use Start enabled under Status.":"Select affected units under Actions after adding a unit action.";
     const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined&&!managed(k)));
     const container=el("div",extra);
     let readValue:()=>string;
@@ -1687,7 +1698,7 @@ function inspect(keep=false) {
       container.replaceChildren();
       const field=key.value.trim();
       if(managed(field)) {
-        el("small",container,"Select affected units under Actions after adding a unit action.");
+        el("small",container,managedHint);
         return;
       }
       const options=properties(data,s,field);
@@ -1712,7 +1723,7 @@ function inspect(keep=false) {
     key.oninput=refresh;refresh();
     const add=button(extra,"Add property",()=>{
       const field=key.value.trim();
-      if(managed(field))throw Error("Select affected units under Actions after adding a unit action.");
+      if(managed(field))throw Error(managedHint);
       const value=readValue();
       if(get(s,field)!==undefined) throw Error("This property is already listed.");
       if(variableKey.test(field)) {
@@ -1809,7 +1820,9 @@ window.addEventListener("message",({data})=>{
     if(active)visualFor("inspector",find(doc,selected));
     if(editing)updateTools();
     hover.refresh();
-    if(!hasDraft()&&!panel.contains(document.activeElement)&&panel.querySelector("details"))inspect(true);
+    // A catalog refresh must not replace a station plot or activation rule being edited.
+    if(!hasDraft()&&!panel.contains(document.activeElement)&&panel.querySelector("details")&&
+      !panel.querySelector(".unit-stations[open],.unit-activation details[open]"))inspect(true);
     return;
   }
   if (!doc&&data.layer) {
