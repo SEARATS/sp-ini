@@ -1,10 +1,10 @@
-import {action,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
+import {action,addSearch,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
 import {transferMembers,formationType,rad,historical,singleShip,stationLayout,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
 export function groupTool(t:Tool) {
-  const filter=row(t.body);
-  const search=input(filter,"Find group","","search"),nation=pick(filter,"Navy",["All","US","USSR","Saved"]);
+  const search=addSearch(t.body,"Find group");
+  const nation=pick(t.body,"Navy",["All","US","USSR","Saved"]);
   const flags=row(t.body);flags.classList.add("fleet-filters");
   // A group explicitly opened from a campaign roster must remain selectable.
   const singles=toggle(flags,"Hide single ships",!t.roster||!singleShip(t.roster));
@@ -22,7 +22,7 @@ export function groupTool(t:Tool) {
     groups().forEach((g,i)=>{
       if((singles.checked&&singleShip(g))||(fictional.checked&&g.fictional))return;
       if(nation.value==="Saved"?!t.groups.includes(g):nation.value!=="All"&&nation.value!==g.nation)return;
-      if(![g.name,g.area,g.date,...g.units.map(u=>u.hull||u.type)].join(" ").toLowerCase().includes(search.value.toLowerCase()))return;
+      if(![g.name,g.area,g.date,...g.units.flatMap(u=>[u.hull,u.type,t.catalog.get(u.type?.toLowerCase())?.title])].join(" ").toLowerCase().includes(search.value.trim().toLowerCase()))return;
       if(g===current)choice=list.options.length;
       list.add(new Option([g.date?.slice(0,4),g.name,g.fictional?"Fictional":""].filter(Boolean).join(" · "),String(i)));
     });
@@ -247,6 +247,7 @@ export function stationsTool(t:Tool) {
   function render(){
     t.lines=[];t.dots=[];t.drag=undefined;t.draw();
     pane.replaceChildren();const source=fleets.find(g=>g.key.name===choice.value),ids=source?.ids||t.ids;
+    t.formation={name:source?.name||"Selected units",ids};
     const fleet=fleetFromUnits(t.doc,ids,source?.name||"My formation",source?.shape);
     const leader=find(t.doc,ids[0]),initial=Number(get(leader,"Heading"))||0;
     let course=initial;

@@ -1,6 +1,22 @@
 main{position:relative}
 .scenario-tools{position:absolute;inset:0 0 0 auto;width:clamp(320px,26vw,420px);z-index:7;display:flex;flex-direction:column;background:var(--panel);border-left:1px solid var(--line);box-shadow:-4px 0 15px #0002}
-.scenario-tools[hidden],.tool-body [hidden]{display:none}
+.scenario-tools[hidden],.tool-body[hidden],.tool-body [hidden]{display:none}
+.tool-tabs:not([hidden]){display:flex;padding:0 8px;gap:4px;border-bottom:1px solid var(--line)}
+.tool-tabs button{flex:1;justify-content:center;padding:8px 2px 7px;color:var(--subtle);border-radius:0;border-bottom:2px solid transparent}
+.tool-tabs button[aria-selected=true]{color:var(--vscode-tab-activeForeground,var(--vscode-foreground));border-bottom-color:var(--vscode-focusBorder,#2588cd)}
+aside>.scenario-tools{position:static;width:100%;flex:1;min-height:0;border:0;box-shadow:none}
+aside>.scenario-tools>.tool-row,aside:has(>.scenario-tools:not([hidden])) .inspector-heading>label{display:none}
+aside>.form[hidden]{display:none}
+.tool-body .add-unit{padding:0}
+.add-unit .tool-row{margin-bottom:10px}
+.add-unit .tool-row>.tool-field:not([hidden]){display:grid}
+.add-unit .row,.add-unit .picker{margin:8px 0}
+.add-unit .roster-actions{flex-wrap:wrap}
+.add-search{min-width:0}
+.add-results{max-height:190px;margin-top:4px}
+.add-results button{display:flex;width:100%;justify-content:space-between;text-align:left;white-space:normal;overflow-wrap:anywhere}
+.add-results button small{flex:none}
+.add-results>small{display:block;padding:6px}
 .scenario-tools.wide{width:100%;border:0}
 .scenario-tools>.tool-row{padding:8px 12px;border-bottom:1px solid var(--line);text-transform:uppercase;letter-spacing:.4px;font-size:11px}
 .scenario-tools>.tool-row button{font-size:13px}

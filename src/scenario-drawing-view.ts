@@ -1,4 +1,4 @@
-import {type Tool,row,el,pick,applyButton,input,angleInput,numeric,number,action,multiPoint,toggle} from "./scenario-toolkit";
+import {type Tool,row,el,pick,applyButton,input,angleInput,numeric,number,action,multiPoint,toggle,addSearch} from "./scenario-toolkit";
 import {trafficBatches,trafficUnits,editTraffic,type Recipe,type Lane} from "./scenario-traffic";
 import {aisPicker} from "./scenario-ais-view";
 import {civilianRole} from "./scenario-hulls";
@@ -13,6 +13,19 @@ import {symbolColors} from "./scenario-symbols";
 
 export function trafficTool(t:Tool){
   const saved=trafficBatches(t.doc);
+  const findTraffic=addSearch(t.body,"Find traffic groups, types or routes",()=>[
+    ...[...saved.values()].map(b=>({label:b.recipe?.name||b.id,detail:"Saved group",choose:()=>{
+      if(batches.value===b.id)return;
+      batches.value=b.id;batches.dispatchEvent(new Event("change"));
+    }})),
+    ...kind.disabled?[]:trafficKinds.map(label=>({label,detail:"Traffic type",choose:()=>{
+      if(kind.value===label)return;
+      kind.value=label;kind.dispatchEvent(new Event("change"));
+    }})),
+    ...kind.value!=="Trade route"?[]:routes.map((r,i)=>({label:portName(r,i),detail:Math.round(r.nm)+" NM",choose:()=>{
+      t.guard(()=>selectPort(i,true));
+    }}))
+  ]);
   const current=[...saved.values()].find(b=>[...b.members.values()].some(m=>m.section===t.selected));
   const groupBar=row(t.body);
   const batches=pick(groupBar,"Saved traffic",[["","New group"],...[...saved.values()].map(b=>
@@ -156,6 +169,7 @@ export function trafficTool(t:Tool){
     available.hidden=!trade||!routes.length;
     availableTitle.textContent="Port routes · "+routes.length+" suggested";
     renderPorts();
+    if(findTraffic.value)findTraffic.dispatchEvent(new Event("input"));
     if(fishing&&zones.length){
       const grounds=group("Fishing zones");
       zones.forEach((z,i)=>grounds.append(new Option(z.name,"z"+i)));
@@ -185,6 +199,14 @@ export function trafficTool(t:Tool){
     const name=r.from+" → "+r.to;
     return routes.some((s,j)=>j!==i&&s.from===r.from&&s.to===r.to)?name+" ("+Math.round(r.nm)+" NM · "+(i+1)+")":name;
   }
+  function selectPort(i:number,enabled:boolean){
+    const r=routes[i],source=portName(r,i);
+    const existing=lanes.findIndex(l=>l.source===source);
+    if(existing>=0){setEnabled(existing,enabled);return;}
+    const types=vesselTypes(r.types,false).filter(id=>!/^civ_(fv|raft|pod)_/.test(id));
+    addRoute({source,types:types.length?types:[...selected],enabled:true,points:r.points,reverse:r.reverse,
+      direction:r.reverse&&!r.reverse.length?"Forward":"Both",count:8,spread:1,seed:17+lanes.length},true);
+  }
   function renderPorts(){
     const scroll=options.scrollTop;
     options.replaceChildren();
@@ -196,12 +218,7 @@ export function trafficTool(t:Tool){
       const box=toggle(options,source,lanes[existing]?.enabled);
       box.ariaLabel=source;
       el("small",box.parentElement,Math.round(r.nm)+" NM");
-      box.onchange=()=>t.guard(()=>{
-        if(existing>=0){setEnabled(existing,box.checked);return;}
-        const types=vesselTypes(r.types,false).filter(id=>!/^civ_(fv|raft|pod)_/.test(id));
-        addRoute({source,types:types.length?types:[...selected],enabled:true,points:r.points,reverse:r.reverse,
-          direction:r.reverse&&!r.reverse.length?"Forward":"Both",count:8,spread:1,seed:17+lanes.length},true);
-      });
+      box.onchange=()=>t.guard(()=>selectPort(i,box.checked));
     });
     options.scrollTop=scroll;
     if(!options.childElementCount)el("small",options,"No matching ports.");
@@ -512,7 +529,11 @@ export function trafficTool(t:Tool){
 }
 export function symbolTool(t:Tool) {
   const points:Point[]=[];
-  const kind=pick(t.body,"Graphic",["Line","Circle","Label","ThreatArrow","Polygon"]);
+  const graphics=["Line","Circle","Label","ThreatArrow","Polygon"];
+  addSearch(t.body,"Find a drawing type",()=>graphics.map(value=>({
+    label:value==="ThreatArrow"?"Threat arrow":value,choose:()=>{kind.value=value;preview();}
+  })));
+  const kind=pick(t.body,"Graphic",graphics);
   const name=input(t.body,"Label",""),settings=row(t.body),side=pick(settings,"Side",sides(t.doc)),color=pick(settings,"Color",symbolColors,"Blue");
   const count=el("small",t.body);
   function preview(){
