@@ -158,9 +158,16 @@ function equipmentFor(t:Tool,body:HTMLElement,id:string){
         el("small",root,slot.mount+" · "+slot.key).title=slot.section;
         const line=row(root);
         const ammo=input(line,"Ammunition",raw?.[0]??slot.ammo),n=numeric(line,"Count",Number(raw?.[1]??slot.count),0,999999);
-        const changed=()=>{dirty=true;};
-        let dirty=false;ammo.oninput=n.oninput=changed;
-        action(root,"Restore default",()=>{ammo.value=slot.ammo;n.value=String(slot.count);changed();},"tool-link","discard");
+        let dirty=false;
+        const restore=action(root,"Restore default",()=>{
+          ammo.value=slot.ammo;n.value=String(slot.count);changed();
+        },"tool-link","discard");
+        function updateRestore(){
+          restore.hidden=ammo.value.trim()===slot.ammo&&n.valueAsNumber===slot.count;
+        }
+        function changed(){dirty=true;updateRestore();}
+        ammo.oninput=n.oninput=changed;
+        updateRestore();
         return ()=>{
           if(!dirty)return [];
           if(!ammo.value&&!slot.ammo)return [{section:slot.section,key:slot.key,value:null}];
