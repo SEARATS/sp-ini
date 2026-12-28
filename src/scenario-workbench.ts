@@ -230,6 +230,13 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         if(!plan.blocked.length)applyButton(t,"Confirm removal",()=>{close();remove();});
       }else if(name==="Playback")playbackTool(t,start);
       else views[name](t);
+      if(t.finish){
+        const finish=t.finish;
+        t.finish=()=>{
+          finish();
+          if(active===t)canvas.classList.toggle("picking",!!t.pick);
+        };
+      }
       canvas.classList.toggle("picking",!!t.pick);
     });
     draw();
