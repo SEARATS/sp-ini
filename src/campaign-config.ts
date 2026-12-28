@@ -1,3 +1,4 @@
+import {waveConfig} from "./campaign-waves";
 import {rewardTerm} from "./variable-checks";
 import {activeText,parse} from "./ini";
 import {readSection} from "./ini-section";
@@ -104,6 +105,8 @@ export function configGroupsFor(doc:Scenario) {
     if(included.length)groups.push({title,section,keys:included,values});
   }
   for(const [title,{section,keys}] of Object.entries(configGroups))group(title,section,keys.split(" "));
+  const choices=waveConfig(doc).files.filter(f=>f.name&&/^[\w .-]+$/.test(f.name));
+  if(choices.length)group("Formation files by choice",force,choices.map(f=>"FormationsFile_"+f.name));
   for(const [section,key,prefix,fields] of [[force,"TaskForceDifficultyPresets",preset,difficulty],["CampaignSettings","Settings","CampaignSetting_",custom]]) {
     for(const name of list(get(find(doc,section),key)))group((prefix===preset?"Difficulty · ":"Setting · ")+name,prefix+name,fields.split(" "));
   }
