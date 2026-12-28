@@ -12,73 +12,183 @@ import type {Point} from "./scenario";
 
 const views={"Playback":playbackTool,"Mission checks":missionChecks,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Unit status":statusTool,"Messages":messagesTool,"Equipment":equipmentTool};
-export type View=keyof typeof views|"Remove unit";
-export const toolNames=Object.keys(views).filter(name=>name!=="Play area") as View[];
+export const addModes=[
+  {label:"Unit",tool:"Add unit"},{label:"Group",tool:"Place group"},
+  {label:"Drawing",tool:"Draw symbol"},{label:"Traffic",tool:"Traffic"}
+] as const;
+export type AddMode=typeof addModes[number];
+export type View=keyof typeof views|"Remove unit"|"Add unit";
+const systemTabs=["Equipment","Ranges"] as const;
+type SystemTab=typeof systemTabs[number];
+export const toolNames=Object.keys(views).filter(name=>name!=="Play area"&&!systemTabs.some(k=>k===name)&&!addModes.some(m=>m.tool===name)) as View[];
 
-export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>void,paintFrame:()=>void){
+function tabStrip(parent:HTMLElement,id:string,label:string,labels:readonly string[],choose:(i:number)=>void){
+  const bar=el("div",parent,"","tool-tabs");
+  bar.role="tablist";bar.ariaLabel=label;
+  const buttons=labels.map((text,i)=>{
+    const b=action(bar,text,()=>choose(i));
+    b.role="tab";b.id=id+"-tab-"+i;
+    b.onkeydown=e=>{
+      const n=labels.length;
+      const next={ArrowLeft:(i+n-1)%n,ArrowRight:(i+1)%n,Home:0,End:n-1}[e.key];
+      if(next===undefined)return;
+      e.preventDefault();buttons[next].click();buttons[next].focus();
+    };
+    return b;
+  });
+  function select(index:number,body:HTMLElement){
+    buttons.forEach((b,i)=>{
+      b.setAttribute("aria-selected",String(i===index));
+      b.tabIndex=i===index?0:-1;
+    });
+    body.role="tabpanel";body.id=id+"-page-"+index;
+    body.setAttribute("aria-labelledby",buttons[index].id);
+    buttons[index].setAttribute("aria-controls",body.id);
+  }
+  return {bar,select};
+}
+
+export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>void,paintFrame:()=>void,
+  openAdd:(mode:AddMode)=>void,unitForm:(tool:Tool,location?:Point)=>void){
   const pane=el("div",main,"","scenario-tools");
   pane.hidden=true;
-  const header=row(pane),title=el("strong",header),feedback=el("div",pane,"","tool-feedback");
-  const body=el("div",pane,"","scroll tool-stack tool-body");
+  const header=row(pane),title=el("strong",header);
   action(header,"Close",close,"","close");
-  let active:Tool,groups:Fleet[]=[],ticket=0;
+  const addTabs=tabStrip(pane,"add","Add to scenario",addModes.map(m=>m.label),i=>openAdd(addModes[i]));
+  let switchFormation:(name:SystemTab)=>void;
+  const formationTabs=tabStrip(pane,"formation","Formation",["Stations",...systemTabs],
+    i=>i?switchFormation(systemTabs[i-1]):showTab("Stations"));
+  const feedback=el("div",pane,"","tool-feedback");
+  // Only the active page owns map interaction. Keep the other drafts until the sidebar closes.
+  const pages=new Map<View,Tool & {ticket:number}>();
+  let active:Tool,current:View,groups:Fleet[]=[],ticket=0;
+  let family:"unit"|"formation"|"add"|"other";
+  let inspector:ReturnType<typeof tabStrip>,properties:HTMLElement;
+  function unitTabs(parent:HTMLElement,form:HTMLElement,choose:(name:SystemTab)=>void){
+    properties=form;
+    inspector=tabStrip(parent,"unit","Unit",["Properties",...systemTabs],i=>i?choose(systemTabs[i-1]):showProperties());
+    form.before(inspector.bar);
+    inspector.select(0,form);
+    if(family==="unit"){
+      parent.append(pane);
+      if(current)showTab(current,false);
+    }
+  }
+  function showProperties(){
+    inspector.select(0,properties);
+    properties.hidden=false;
+    if(family!=="unit")return;
+    active=undefined;current=undefined;pane.hidden=true;handle=-1;
+    canvas.classList.remove("picking");draw();
+  }
   let handle=-1;
+  function showTab(name:View,redraw=true){
+    const tool=pages.get(name);
+    if(!tool)return false;
+    current=name;active=tool;handle=-1;pane.hidden=false;
+    for(const page of pages.values())page.body.hidden=page!==active;
+    if(family==="add")addTabs.select(addModes.findIndex(m=>m.tool===name),tool.body);
+    if(family==="formation")formationTabs.select(["Stations",...systemTabs].indexOf(name),tool.body);
+    if(family==="unit"){
+      properties.hidden=true;
+      inspector.select(name==="Equipment"?1:2,tool.body);
+    }
+    feedback.textContent=tool.body.dataset.status||"";
+    canvas.classList.toggle("picking",!!tool.pick);
+    if(redraw)draw();
+    return true;
+  }
   function close(){
-    if(!active)return;
-    active.cancelAis?.();
-    active.playback?.dispose();
-    handle=-1;active=undefined;ticket++;pane.hidden=true;
-    canvas.classList.remove("picking");body.replaceChildren();draw();
+    if(!pages.size)return;
+    if(family==="unit"){properties.hidden=false;inspector.select(0,properties);main.append(pane);}
+    for(const page of pages.values()){
+      page.cancelAis?.();page.playback?.dispose();page.body.remove();
+    }
+    pages.clear();family=undefined;switchFormation=undefined;
+    handle=-1;active=undefined;current=undefined;pane.hidden=true;
+    canvas.classList.remove("picking");draw();
   }
   function receive(msg) {
+    // Replies belong to the requesting page, even after a tab switch.
+    const owner=typeof msg.ticket==="number"?[...pages.values()].find(page=>page.ticket===msg.ticket):undefined;
     if(msg.type==="catalog"){
-      if(active){active.catalog=msg.names;active.catalogLoaded?.();}
+      for(const t of pages.values()){t.catalog=msg.names;t.catalogLoaded?.();}
       return true;
     }
     if(msg.type==="ais"){
-      if(active&&msg.ticket===ticket)active.ais?.(msg);
+      owner?.ais?.(msg);
       return true;
     }
     if(msg.type==="shipping"){
-      if(active){active.shipping=msg.shipping;active.refreshShipping?.(msg.shipping);}
+      for(const t of pages.values()){t.shipping=msg.shipping;t.refreshShipping?.(msg.shipping);}
       return true;
     }
     if(msg.type==="groups"){
-      if(msg.error)active?.status(msg.error);
-      else if(msg.groups){groups=msg.groups;active?.library?.(groups);}
+      const target=pages.get("Place group")??pages.get("Stations")??active;
+      if(msg.error)target?.status(msg.error);
+      else if(msg.groups){groups=msg.groups;target?.library?.(groups);}
       return true;
     }
     if(msg.type==="equipmentBatch"){
-      if(active&&msg.ticket===ticket)active.guard(()=>{
-        active.equipmentBatch?.(msg.data??{});
+      owner?.guard(()=>{
+        owner.equipmentBatch?.(msg.data??{});
         if(msg.error)throw Error(msg.error);
       });
       return true;
     }
     if(msg.type==="equipment"){
-      if(active&&msg.ticket===ticket)active.guard(()=>{
-        if(msg.error){body.querySelector(".equipment-loading")?.remove();throw Error(msg.error);}
-        active.equipment?.(msg.data);
+      owner?.guard(()=>{
+        if(msg.error){owner.body.querySelector(".equipment-loading")?.remove();throw Error(msg.error);}
+        owner.equipment?.(msg.data);
       });
       return true;
     }
     return false;
   }
-  function open(name:View,opts:Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">,remove:()=>void,text:string,start?:number) {
-    close();ticket++;pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph"||name==="Messages");
-    title.textContent=name;body.replaceChildren();body.scrollTop=0;
-    function status(message:string){feedback.textContent=message;}
+  function open(name:View,opts:Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">,remove:()=>void,text:string,start?:number,location?:Point) {
+    const next=addModes.some(m=>m.tool===name)?"add":name==="Stations"||opts.formation?"formation":
+      name==="Equipment"||name==="Ranges"?"unit":"other";
+    if(next!==family||next==="other"||name==="Stations")close();
+    family=next;
+    if(next==="unit"&&showTab(name))return;
+    // A chart shortcut or roster import can explicitly replace one tab.
+    const old=pages.get(name);
+    old?.cancelAis?.();old?.body.remove();
+    pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph"||name==="Messages");
+    addTabs.bar.hidden=next!=="add";formationTabs.bar.hidden=next!=="formation";
+    if(next==="unit")inspector.bar.parentElement.append(pane);
+    title.textContent=next==="add"?"Add to scenario":next==="formation"?"Formation":name;
+    const body=el("div",pane,"","scroll tool-stack tool-body");
+    function status(message:string){
+      body.dataset.status=message;
+      if(active===t)feedback.textContent=message;
+    }
     function guard(f:()=>void){
       status("");try{f();}catch(e){status(e.message);}
     }
-    const t:Tool={...opts,status,guard,groups,body,lines:[],dots:[],draw:name==="Playback"?paintFrame:draw,
+    const t:Tool & {ticket:number}={...opts,ticket:++ticket,status,guard,groups,body,lines:[],dots:[],draw:name==="Playback"?paintFrame:draw,
       playFrom:(time,id)=>open("Playback",{...opts,selected:id},remove,text,time),
-      request:msg=>opts.request({...msg,ticket}),
+      request:msg=>{
+        if(pages.get(name)!==t)return;
+        // A second member selection supersedes an in-flight equipment lookup.
+        if("type" in msg&&msg.type==="equipment")t.ticket=++ticket;
+        opts.request({...msg,ticket:t.ticket});
+      },
       select:(id,pan)=>{close();opts.select(id,pan);},
       commit:(edits,focus)=>{if(active===t&&!t.locked){opts.commit(edits,focus);close();}}};
-    active=t;
+    pages.set(name,t);showTab(name,false);
     t.guard(()=>{
-      if(name==="Remove unit"){
+      if(name==="Stations"){
+        switchFormation=page=>{
+          const formation=t.formation;
+          if(!formation?.ids.length){status("Select a formation or multiple units first.");return;}
+          if(pages.get(page)?.formation===formation&&showTab(page))return;
+          const {ids}=formation;
+          open(page,{...opts,formation,ids,selected:ids.includes(t.selected)?t.selected:ids[0]},remove,text);
+        };
+        stationsTool(t);
+      }else if(name==="Add unit")unitForm(t,location);
+      else if(name==="Remove unit"){
         const plan=deletionPlan(text,t.selected);
         el("strong",body,"Remove "+t.selected+"?");
         if(plan.blocked.length) {
@@ -129,9 +239,9 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(active.drag){
       handle=active.dots.findIndex(d=>{
         const pt=active.map.project(d.p);
-        return !(title.textContent==="Traffic"&&d.label)&&!d.label?.match(/^F?\d+$/)&&!pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
+        return !(current==="Traffic"&&d.label)&&!d.label?.match(/^F?\d+$/)&&!pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
-      if(handle<0&&title.textContent==="Stations")handle=active.dots.findIndex(d=>{
+      if(handle<0&&current==="Stations")handle=active.dots.findIndex(d=>{
         const pt=active.map.project(d.p);return !pt.hidden&&Math.hypot(e.offsetX-pt.x,e.offsetY-pt.y)<10;
       });
       if(handle>=0){grab(e,handle);return true;}
@@ -148,12 +258,19 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   canvas.addEventListener("pointercancel",release);
   window.addEventListener("keydown",e=>{
     if(!active)return;
+    if(e.key==="Escape"&&(e.target as HTMLElement)?.closest?.(".add-search")){
+      const search=active.body.querySelector<HTMLInputElement>(".add-search input");
+      if(search?.value){
+        search.value="";search.dispatchEvent(new Event("input"));search.focus();
+        e.preventDefault();e.stopImmediatePropagation();return;
+      }
+    }
     if(e.key==="Escape"){close();e.stopImmediatePropagation();return;}
     if((e.target as HTMLElement)?.matches?.("input,textarea,select,button"))return;
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,paint,down,grab,moving,receive,get current(){return active?title.textContent:undefined;},
+  return {open,close,showTab,unitTabs,paint,down,grab,moving,receive,get current(){return current;},
     get mapWidth(){return active?Math.min(canvas.clientWidth,pane.getBoundingClientRect().left-canvas.getBoundingClientRect().left):canvas.clientWidth;},
     get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};
 }

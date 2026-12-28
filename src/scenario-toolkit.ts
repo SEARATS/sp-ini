@@ -12,6 +12,7 @@ export interface Tool {
   playFrom?:(time:number,id:string)=>void;
   graphPositions:Record<number,{x:number;y:number}>;
   body:HTMLElement;doc:Scenario;selected:string;catalog:Map<string,UnitInfo>;locked:boolean;
+  formation?:{name:string;ids:string[]};
   equipmentBatch?:(data:Record<string,Equipment>)=>void;
   catalogLoaded?:()=>void;
   hiddenUnits?:Set<string>;
@@ -40,6 +41,40 @@ export function action(parent:HTMLElement,label:string,run:()=>void,style="",ico
 export function input(parent:HTMLElement,label:string,value:string,kind="text") {
   const root=el("label",parent,label,"tool-field"),field=el("input",root);
   field.type=kind;field.value=value;field.ariaLabel=label;return field;
+}
+type SearchHit={label:string;detail?:string;choose:()=>void};
+export function addSearch(parent:HTMLElement,placeholder:string,choices?:()=>SearchHit[]) {
+  const box=el("div",parent,"","add-search");
+  const search=el("input",box);search.type="search";search.ariaLabel=search.placeholder=placeholder;
+  if(!choices)return search;
+  const matches=el("div",box,"","add-results scroll");
+  matches.hidden=true;
+  function filter(){
+    const terms=search.value.trim().toLowerCase();
+    matches.replaceChildren();matches.hidden=!terms;
+    if(!terms)return;
+    for(const hit of choices()){
+      if(!(hit.label+" "+(hit.detail||"")).toLowerCase().includes(terms))continue;
+      const b=action(matches,hit.label,()=>{
+        search.value="";filter();search.focus();hit.choose();
+      });
+      if(hit.detail)el("small",b,hit.detail);
+      if(matches.childElementCount===40)break;
+    }
+    if(!matches.childElementCount)el("small",matches,"No matches");
+    matches.scrollTop=0;
+  }
+  search.oninput=filter;
+  box.onkeydown=e=>{
+    if(matches.hidden)return;
+    const buttons=Array.from(matches.querySelectorAll("button")),i=buttons.indexOf(e.target as HTMLButtonElement);
+    if(e.key==="Enter"&&i<0)buttons[0]?.click();
+    else if(e.key==="ArrowDown")buttons[Math.min(i+1,buttons.length-1)]?.focus();
+    else if(e.key==="ArrowUp"&&i>=0)(buttons[i-1]??search).focus();
+    else return;
+    e.preventDefault();
+  };
+  return search;
 }
 export function numeric(parent:HTMLElement,label:string,value:number,min=0,max=9999,step=1) {
   const f=input(parent,label,String(value),"number");f.min=String(min);f.max=String(max);f.step=String(step);return f;

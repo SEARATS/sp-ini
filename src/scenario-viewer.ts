@@ -4,7 +4,8 @@ import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
 import {generated,trafficBatches,type Batch} from "./scenario-traffic";
 import {savedLayout} from "./scenario-logic";
-import {workbench,toolNames,type View} from "./scenario-workbench";
+import {workbench,toolNames,addModes,type AddMode,type View} from "./scenario-workbench";
+import {addSearch,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
 import {moveUnits,type Fleet} from "./scenario-placement";
 import {offsetPoints} from "./scenario-drawing";
@@ -126,19 +127,15 @@ const headingBar=el("div",header,"","scenario-heading");
 const title=el("strong",headingBar);
 const additions=el("div",headingBar,"","scenario-add");
 additions.role="group";additions.ariaLabel="Add to scenario";
-const addModes=[
-  {label:"Unit",tool:undefined},{label:"Group",tool:"Place group"},
-  {label:"Drawing",tool:"Draw symbol"},{label:"Traffic",tool:"Traffic"}
-] as const;
 let addMode=addModes.find(m=>m.label===saved?.addMode)??addModes[0];
+function openAdd(next:AddMode){
+  if(!doc||pending||locked||unapplied())return;
+  if(layer)return layerItem();
+  if(!bench.showTab(next.tool))return openTool(next.tool,next.tool==="Traffic"?map.center:undefined);
+  addMode=next;updateAddButtons();remember();
+}
 const addButtons=addModes.map(mode=>{
-  const b=button(additions,"Add "+mode.label.toLowerCase(),()=>{
-    if(!doc||pending||locked||unapplied())return;
-    if(layer)return newItem();
-    addMode=mode;updateAddButtons();remember();
-    if(!mode.tool)newItem();
-    else openTool(mode.tool,map.center);
-  },"add",false);
+  const b=button(additions,"Add "+mode.label.toLowerCase(),()=>openAdd(mode),"add",false);
   b.className="primary";
   b.append(mode.label);
   return b;
@@ -167,7 +164,7 @@ const extras=button(header,"Tools",()=>{
   if(!doc||pending||unapplied())return;
   const rect=extras.getBoundingClientRect();
   menu.show(new MouseEvent("contextmenu",{clientX:rect.left,clientY:rect.bottom}),"Scenario tools",
-    toolNames.filter(name=>!addModes.some(m=>m.tool===name)).map(name=>({title:name,run:()=>openTool(name)})));
+    toolNames.map(name=>({title:name,run:()=>openTool(name)})));
 },"tools");
 const logic=button(header,"Logic",()=>openTool("Trigger graph"),"git-merge");
 const playback=button(header,"Playback",()=>openTool("Playback"),"history");
@@ -283,7 +280,7 @@ const footer=el("footer",center),coords=el("span",footer);
 button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
-const bench=workbench(main,canvas,draw,paintMap);
+const bench=workbench(main,canvas,draw,paintMap,openAdd,unitForm);
 let shipping:import("./scenario-shipping").Shipping;
 let graphPositions=saved?.graphPositions??{},layoutSource:string;
 const selection=new Set<string>();
@@ -296,6 +293,8 @@ function openTool(name:View,where?:Point,roster?:Fleet){
   }
   if(editing)back.click();
   mode();hover.hide();main.classList.remove("no-inspector");
+  const tab=addModes.find(m=>m.tool===name);
+  if(tab){addMode=tab;updateAddButtons();remember();}
   const initial=version;
   // Explicit placement starts new traffic, even with a saved member selected.
   bench.open(name,{shipping,roster,graphPositions,doc,locked,selected:name==="Traffic"&&where?"":selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
@@ -307,7 +306,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
       if(Array.isArray(changes)&&!changes.length)return;
       reopenTraffic="traffic" in changes&&!!changes.traffic.recipe;
       pending=true;api.postMessage({type:"edit",changes,focus,version:initial});
-    }},()=>api.postMessage({type:"remove",section:selected,version:initial}),documentText);
+    }},()=>api.postMessage({type:"remove",section:selected,version:initial}),documentText,undefined,where);
 }
 const poseLabel=el("span",bar,"","scene-name");
 function updateTools() {
@@ -749,7 +748,7 @@ canvas.onpointerup=e=>{
       if((x-d.x)*(x-e.offsetX)<=0&&(y-d.y)*(y-e.offsetY)<=0)selection.add(m.section.name);
     }
     choose([...selection][0]||"");
-    hint.firstChild.textContent=selection.size+" selected · Shift-click to adjust · Tools → Stations or Ranges";
+    hint.firstChild.textContent=selection.size+" selected · Shift-click to adjust · Tools → Stations";
     draw();return;
   }
   if(!d?.active||!d.mark||d.version!==version)return;
@@ -827,7 +826,8 @@ function unitMenu(e:MouseEvent,s:IniSection) {
     {title:"Center on unit",shortcut:"F",run:centerUnit,disabled:!duplicate},
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
     {title:"Preview orders…",run:()=>openTool("Playback")},
-    {title:"Equipment and ranges…",run:()=>openTool("Equipment")},
+    {title:"Equipment…",run:()=>openTool("Equipment")},
+    {title:"Ranges…",run:()=>openTool("Ranges")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
     ...trafficMember(s)?[{title:"Edit generated traffic…",run:()=>openTool("Traffic")}]:[],
     {title:"Activation rules…",run:()=>openTool("Unit status")},
@@ -850,7 +850,7 @@ function groundMenu(e:MouseEvent,p:Point) {
   ]);
   const movable=s&&unitPattern.test(s.name)&&placement(s,origin)&&!/^true$/i.test(get(s,"LockPosition"));
   menu.show(e,geo(p),[
-    {title:"Add unit here…",disabled:locked,run:()=>newItem(p)},
+    {title:"Add unit here…",disabled:locked,run:()=>openTool("Add unit",p)},
     {title:"Place group here…",disabled:locked,run:()=>openTool("Place group",p)},
     {title:"Draw traffic…",disabled:locked,run:()=>openTool("Traffic",p)},
     {title:"Measure…",run:()=>{if(editing)back.click();if(!editing)measurement.line(p);}},
@@ -872,7 +872,7 @@ canvas.oncontextmenu=e=>{
         {section:mark.poi.name,key:"Location",value:geo(mark)}
       ],mark.poi.name)}]:source?.vanilla?[{title:"Extend in a local mod…",
         run:()=>api.postMessage({type:"extendLayer",uri:mark.layer,name:mark.poi.name})}]:[],
-      {title:layer?"Add location here…":"Add unit here…",disabled:locked,run:()=>newItem(map.inverse(x,y))}
+      {title:layer?"Add location here…":"Add unit here…",disabled:locked,run:()=>layer?layerItem(map.inverse(x,y)):openTool("Add unit",map.inverse(x,y))}
     ]);
   }
   else if(mark?.unit)unitMenu(e,mark.section);
@@ -919,28 +919,42 @@ function elevationTip(e:PointerEvent,p:Point) {
 }
 
 let inCampaign=false,roster:{file:string;choices:OobChoice[]},receiveRoster:(file:string,choices:OobChoice[])=>void;
-function newItem(location?:Point) {
-  bench.close();
-  if(layer)return layerItem(location);
+function unitForm(t:Tool,location?:Point) {
   let useRoster=!!roster;
-  editing=false;updateTools();mode();main.classList.remove("no-inspector");
-  previews.hide("inspector");viewport.querySelector(".unit-visual")?.remove();panel.replaceChildren();
-  el("h3",panel,"Add to scenario");
-  const box=el("div",panel,"","scroll form");
-  const kind=select(box,[...kinds,"Formation","Trigger","Objective","Side","CivilianRoute","PatrolZone","Zone","Symbol","Anchor"],"Item");
-  const side=select(box,sides(doc),"Side");
+  function indexUnits(){
+    return kinds.flatMap(type=>unitChoices(type).map(({label,value})=>({
+      label,detail:type,choose:()=>{kind.value=type;update(value);}
+    })));
+  }
+  let index:ReturnType<typeof indexUnits>;
+  const search=addSearch(t.body,"Find a unit by name or ID",()=>index??=indexUnits());
+  const box=el("div",t.body,"","form add-unit");
+  const params=el("div",box,"","tool-row");
+  const kind=select(el("label",params,"Item","tool-field"),[...kinds,"Formation","Trigger","Objective","Side","CivilianRoute","PatrolZone","Zone","Symbol","Anchor"],"Item");
+  const side=select(el("label",params,"Side","tool-field"),sides(doc),"Side");
   const fields=el("div",box);
-  function update() {
-    fields.replaceChildren();mode();
+  function unitChoices(type:string){
+    if(!useRoster||!roster)return types(catalog.units,type);
+    return roster.choices.filter(r=>r.kind===type).map((r,i)=>{
+      const u=names?.get(r.unit.toLowerCase());
+      const label=u?.variants?.[r.reference.toLowerCase()]||u?.title;
+      const name=label&&label!==r.unit?label+" · "+r.unit:r.unit;
+      return {value:String(i),label:name+" / "+r.reference+" · "+r.section};
+    });
+  }
+  function update(value="") {
+    fields.replaceChildren();t.pick=undefined;t.status("");
+    if(search.value)search.dispatchEvent(new Event("input"));
+    if(bench.current==="Add unit")canvas.classList.remove("picking");
     const unit=kinds.includes(kind.value),formation=kind.value==="Formation";
-    side.hidden=["Trigger","Side"].includes(kind.value);
+    side.parentElement.hidden=["Trigger","Side"].includes(kind.value);
     if(unit) {
       const row=el("div",fields,"","row roster-actions");
       const load=(role?:string)=>{
         receiveRoster=(file,choices)=>{
           if(!box.isConnected)return;
           if(!choices.length){notice.textContent="No roster entries in "+file+".";return;}
-          roster={file,choices};useRoster=true;
+          roster={file,choices};useRoster=true;index=undefined;
           if(!choices.some(c=>c.kind===kind.value))kind.value=choices[0].kind;
           update();
         };
@@ -951,19 +965,14 @@ function newItem(location?:Point) {
         button(row,"OPFOR roster",()=>load("opfor"));
       }
       button(row,"Load roster…",()=>load(),"folder-opened");
-      if(roster)button(row,useRoster?"All units":"Use roster",()=>{useRoster=!useRoster;update();});
+      if(roster)button(row,useRoster?"All units":"Use roster",()=>{useRoster=!useRoster;index=undefined;update();});
     }
     const fromRoster=unit&&useRoster&&roster;
     const options=fromRoster?roster.choices.filter(r=>r.kind===kind.value):[];
-    const choices=fromRoster?options.map((r,i)=>{
-      const u=names?.get(r.unit.toLowerCase());
-      const label=u?.variants?.[r.reference.toLowerCase()]||u?.title;
-      const name=label&&label!==r.unit?label+" · "+r.unit:r.unit;
-      return {value:String(i),label:name+" / "+r.reference+" · "+r.section};
-    }):unit?types(catalog.units,kind.value):[];
+    const choices=unit?unitChoices(kind.value):[];
     if(fromRoster) {
       el("small",fields,roster.file+" · "+options.length+" choices. Place one unit on the selected side.");
-      if(!options.length){el("p",fields,"Choose another unit type or load another roster.");button(fields,"Cancel",()=>inspect());return;}
+      if(!options.length){el("p",fields,"Choose another unit type or load another roster.");button(fields,"Cancel",bench.close);return;}
     }
     function sources(value:string) {
       provenance.replaceChildren();
@@ -975,9 +984,10 @@ function newItem(location?:Point) {
         link.classList.add("tool-link");link.title=source;
       }
     }
-    const name=unit&&choices.length?picker(fields,"Unit type",choices,"",sources):
+    const name=unit&&choices.length?picker(fields,"Unit type",choices,value,sources,false,false):
       input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
     const provenance=el("div",fields,"","unit-provenance");
+    if(value)sources(value);
     if(fromRoster&&options.length>1&&["Vessel","Submarine"].includes(kind.value)){
       button(fields,"Preview roster group",()=>{
         const group=options.filter(o=>o.section===(options[Number(name.value)]??options[0]).section);
@@ -992,14 +1002,21 @@ function newItem(location?:Point) {
         const choice=fromRoster&&name.value?options[Number(name.value)]:undefined;
         if(fromRoster&&!choice)throw Error("Select a unit from the roster.");
         const result=createItem(doc,kind.value,side.value,choice?.unit??name.value.trim(),p,members,choice?.reference);
-        send(result.changes,result.section);
-      } catch(e) {notice.textContent=e.message;}
+        t.commit(result.changes,result.section);
+      } catch(e) {t.status(e.message);}
     }
     const place=unit||["PatrolZone","Zone","Symbol","Anchor"].includes(kind.value);
-    button(fields,place&&!location?"Place on map":"Add "+kind.value,()=>place&&!location?mode(submit,"Click the map to place "+kind.value):submit(location??map.center),"add").className="primary";
-    button(fields,"Cancel",()=>{mode();inspect();});
+    const actions=el("div",fields,"","row");
+    const help=el("small",fields);
+    button(actions,place&&!location?"Place on map":"Add "+kind.value,()=>{
+      if(!place||location)return submit(location??map.center);
+      t.pick=submit;canvas.classList.add("picking");
+      help.textContent="Click the map to place "+kind.value+".";
+    },"add").className="primary";
+    button(actions,"Cancel",bench.close);
   }
-  kind.onchange=side.onchange=update;update();
+  t.catalogLoaded=()=>{index=undefined;if(search.value)search.dispatchEvent(new Event("input"));};
+  kind.onchange=side.onchange=()=>update();update();
 }
 function positionForm(parent:HTMLElement,s:IniSection) {
   const loc=placement(s,origin),section=s.name;
@@ -1296,6 +1313,7 @@ function inspect(keep=false) {
     else {inspect(true);paintMap();}},"discard");
   const box=el("div",panel,"","scroll form");
   sectionMode(heading,box,original);
+  if(!layer&&unitPattern.test(section))bench.unitTabs(panel,box,openTool);
   if(editing&&preview)viewport.append(preview);
   else viewport.querySelector(".unit-visual")?.remove();
   if(textMode)return;
@@ -1339,7 +1357,6 @@ function inspect(keep=false) {
   if(/^Mission$/i.test(section))button(box,"Mission checks",()=>openTool("Mission checks"),"checklist");
   if(unit) {
     const quick=el("div",box,"","row");
-    button(quick,"Equipment",()=>openTool("Equipment"),"radio-tower");
     button(quick,"Stations",()=>openTool("Stations"),"organization");
     if(trafficMember(s))button(box,"Edit generated traffic",()=>openTool("Traffic"),"edit");
     const groupCourse=courseTargets(doc).get(section);

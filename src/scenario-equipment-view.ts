@@ -19,7 +19,8 @@ export function rangesTool(t:Tool){
   if(!units.length)throw Error("No units with known positions.");
   const sides=[...new Set(units.map(u=>u.side))];
   const options:[string,string][]=sides.map(side=>[side,side+" · "+units.filter(u=>u.side===side).length]);
-  if(t.ids.length)options.unshift(["selection","Selected units · "+t.ids.length]);
+  if(t.ids.length)options.unshift(["selection",t.formation?t.formation.name+" · "+t.ids.length:
+    t.ids.length===1?t.label(find(t.doc,t.ids[0])):"Selected units · "+t.ids.length]);
   options.push(["*","All units · "+units.length]);
   const scope=pick(t.body,"Show ranges for",options);
   el("small",t.body,"Nominal maximum per unit and system category. Actual detection and engagement depend on conditions.");
@@ -65,21 +66,32 @@ export function rangesTool(t:Tool){
 }
 
 export function equipmentTool(t:Tool){
-  const s=find(t.doc,t.selected);
+  if(!t.formation)return equipmentFor(t,t.body,t.selected);
+  const ids=t.formation.ids.filter(id=>find(t.doc,id));
+  if(!ids.length)throw Error("No formation members found.");
+  const member=pick(t.body,"Member",ids.map(id=>[id,t.label(find(t.doc,id))]),ids.includes(t.selected)?t.selected:ids[0]);
+  const body=el("div",t.body,"","tool-stack");
+  member.onchange=()=>t.guard(()=>{
+    t.lines=[];t.draw();body.replaceChildren();
+    equipmentFor(t,body,member.value);
+  });
+  equipmentFor(t,body,member.value);
+}
+function equipmentFor(t:Tool,body:HTMLElement,id:string){
+  const s=find(t.doc,id);
   if(!s||!unitPattern.test(s.name))throw Error("Select a unit first.");
   const info=t.catalog.get(get(s,"Type")?.toLowerCase());
-  el("strong",t.body,t.label(s));
-  const source=el("details",t.body);el("summary",source,"Definition · "+(info?.source?.split(" / ")[0]||"Unresolved"));
+  const source=el("details",body);el("summary",source,"Definition · "+(info?.source?.split(" / ")[0]||"Unresolved"));
   if(info?.source)for(const ref of [info.source,...info.alternatives??[]]){
     action(source,(ref===info.source?"Open source · ":"Overridden · ")+ref,
       ()=>t.request({type:"unitSource",name:info.name,source:ref}),"tool-link","go-to-file");
   }
   else el("p",source,get(s,"Type"));
-  const loading=el("p",t.body,"Resolving equipment…","equipment-loading");
+  const loading=el("p",body,"Resolving equipment…","equipment-loading");
   t.equipment=(data:Equipment)=>{
     loading.remove();
     const center=placement(s,mapCenter(t.doc))?.point;
-    const rings=el("div",t.body,"","tool-stack");
+    const rings=el("div",body,"","tool-stack");
     el("h3",rings,"Nominal ranges");
     el("small",rings,[get(find(t.doc,"Environment"),"Date")?.split(",")[0],get(s,"LoadoutVariant")||"Default","Detection depends on conditions"].filter(Boolean).join(" · "));
     const enabled=data.rings.map(()=>true);
@@ -99,7 +111,7 @@ export function equipmentTool(t:Tool){
     refresh();
     const tasks=readyTasks(s);
     if(data.wing.length||tasks.length||info?.flightDeck) {
-      const box=el("details",t.body);box.open=tasks.length>0;
+      const box=el("details",body);box.open=tasks.length>0;
       const summary=el("summary",box),form=el("div",box,"","tool-stack");
       function render(){
         form.replaceChildren();
@@ -133,12 +145,12 @@ export function equipmentTool(t:Tool){
         if(!t.locked&&data.wing.length)action(form,"Add task",()=>{
           const w=data.wing[0];tasks.push({...w,count:1,loadout:"Default",tail:["0"]});render();
         },"","add");
-        applyButton(t,"Apply tasks",()=>t.commit(readyChanges(s,tasks,data.wing,t.catalog)),form);
+        applyButton(t,"Apply tasks",()=>t.commit(readyChanges(s,tasks,data.wing,t.catalog),s.name),form);
       }
       render();
     }
     if(data.stores.length) {
-      const box=el("details",t.body);el("summary",box,"Mission stores · "+data.stores.length);
+      const box=el("details",body);el("summary",box,"Mission stores · "+data.stores.length);
       const slots=data.stores.map(slot=>{
         const section=find(t.doc,slot.section);
         const value=get(section,slot.key),raw=slot.loaded?value?.split(","):[value,get(section,slot.key+"_Count")];
@@ -157,7 +169,7 @@ export function equipmentTool(t:Tool){
       });
       applyButton(t,"Apply stores",()=>{
         const changes:Change[]=slots.flatMap(f=>f());
-        if(changes.length)t.commit(changes);
+        if(changes.length)t.commit(changes,s.name);
       },box);
     }
   };

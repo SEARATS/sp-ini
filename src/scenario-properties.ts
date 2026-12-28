@@ -64,9 +64,9 @@ const add=<T extends keyof HTMLElementTagNameMap>(parent:HTMLElement,name:T,text
 };
 // Use native selects for small enums, with a filter for large catalogs. Keep
 // unrecognized tokens available even before a mod has finished indexing.
-export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false) {
+export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false,filter=true) {
   const wrap=add(parent,"div");wrap.className="picker";
-  const search=options.length>18&&!locked?add(wrap,"input"):undefined;
+  const search=filter&&options.length>18&&!locked?add(wrap,"input"):undefined;
   const list=add(wrap,"select");list.ariaLabel=title;list.disabled=locked;
   const show=()=>{
     list.replaceChildren();
