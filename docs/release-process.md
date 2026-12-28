@@ -6,6 +6,8 @@ The same process as [Keel](https://github.com/SEARATS/sp-rats-keel/blob/main/doc
 
 - Merge into `main` as often as needed. Nothing is published.
 - Each PR adds its bullets under `## Unreleased` at the top of [CHANGELOG.md](../CHANGELOG.md).
+  - Start each bullet with a **bold title that makes sense alone**, then a colon and the details. The release text and the Discord post show only the titles. Without one they show the first sentence.
+  - Group bullets under `### <group>` headings when there are many. `### Under the hood` (tests, build, docs) stays out of the release text.
 - No version bump in a PR: `version` in `package.json` stays at the last release.
 - **Build editor releases** builds and tests every PR.
 
@@ -16,11 +18,11 @@ One release owner runs it, start to finish.
 | # | Step | What |
 |---|---|---|
 | 1 | Decide | "Today we release", who owns it, the number (table below) |
-| 2 | Snapshot | PR "Release x.y.z": `## Unreleased` becomes `## x.y.z - <date>`, `version` in `package.json` set, a fresh empty `## Unreleased` above it; merge it |
+| 2 | Snapshot | PR "Release x.y.z": `## Unreleased` becomes `## x.y.z - <date> - <what it is about>` (the last part is optional), `version` in `package.json` set, a fresh empty `## Unreleased` above it; merge it |
 | 3a | Prepare | Run the local vanilla index build below from the merged release commit. This prepares a draft release. |
 | 3b | Tag | `git tag vx.y.z <merge commit>` and `git push origin vx.y.z` |
-| 4 | Build + publish | The tag starts **Publish editor releases**. The build checks the version and publishes the release on GitHub using the CHANGELOG notes. Marketplace and Open VSX use the same VSIX when their respective flags are enabled. |
-| 5 | Virus scan | the release's `stock-reader.exe` and other program files through VirusTotal; a flagged file is pulled and fixed before anyone is pointed at it |
+| 4 | Build + publish | The tag starts **Publish editor releases**. The build checks the version and prepares the draft with short notes made from the CHANGELOG (`node scripts/release-notes.mjs x.y.z` shows them). It is published only after a clean virus scan; the Drydock's bot then posts it in #releases. Marketplace and Open VSX use the same VSIX when their respective flags are enabled. |
+| 5 | Virus scan | part of step 4: every file goes through VirusTotal. If one is flagged or has no result, the draft stays a draft and nothing goes to the registries. Fix it, or rerun the failed job if VirusTotal was only slow |
 | 6 | Tell people | the release owner posts (Discord, wherever the users are) |
 
 A tag whose version has no `## x.y.z` section in the CHANGELOG fails before anything is published.
