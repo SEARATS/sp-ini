@@ -26,7 +26,7 @@ header,.bar,h3,.filter{border-bottom:1px solid var(--line)}
 header{gap:9px}
 .scenario-heading{display:flex;align-items:center;gap:9px;flex:1;min-width:210px;container:heading / inline-size}
 .scenario-add{display:flex;flex:none;align-items:center}
-.scenario-add button:not(.primary){display:none}
+.scenario-add button:not(.current):not(.add-picker){display:none}
 .scenario-add:has(.add-picker:not([hidden])) button:not(.add-picker){border-radius:2px 0 0 2px}
 .scenario-add .add-picker{padding-inline:3px;border-radius:0 2px 2px 0;border-left-color:#fff6}
 @container heading (min-width:34em){

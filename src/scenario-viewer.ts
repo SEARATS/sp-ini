@@ -139,6 +139,7 @@ const addButtons=addModes.map(mode=>{
     if(!mode.tool)newItem();
     else openTool(mode.tool,map.center);
   },"add",false);
+  b.className="primary";
   b.append(mode.label);
   return b;
 });
@@ -155,7 +156,7 @@ function updateAddButtons(){
   addButtons.forEach((b,i)=>{
     b.hidden=!!layer&&i!==0;
     b.disabled=locked;
-    b.classList.toggle("primary",layer?i===0:addModes[i]===addMode);
+    b.classList.toggle("current",layer?i===0:addModes[i]===addMode);
   });
   if(layer){
     addButtons[0].lastChild.textContent="Location";
