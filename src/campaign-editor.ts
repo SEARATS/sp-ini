@@ -6,6 +6,8 @@ import {realpath} from "node:fs/promises";
 import {eventPreviews,type CampaignRequest,type CampaignResponse,type EventLink} from "./campaign-events";
 import {parse} from "./ini";
 import {configGroupsFor} from "./campaign-config";
+import {waveConfig} from "./campaign-waves";
+import {waveEditor} from "./wave-editor";
 import {handleCommander} from "./commander-editor";
 import {handleOob} from "./oob-editor";
 import type {UnitInfo} from "./scenario-details";
@@ -230,7 +232,17 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
         },delay);
       }
       const refresh=indexed(()=>{artRevision++;previews(0);});
+      const watched=new Set<string>();
+      const watcher=vscode.workspace.createFileSystemWatcher(new vscode.RelativePattern(dir,"**/*.[iI][nN][iI]"));
+      let waveTimer:ReturnType<typeof setTimeout>;
+      function waveChanged(location:vscode.Uri) {
+        if(!watched.has(location.toString().toLowerCase()))return;
+        clearTimeout(waveTimer);
+        waveTimer=setTimeout(()=>{if(!disposed)void web.postMessage({type:"waveChanged"});},180);
+      }
+      watcher.onDidChange(waveChanged);watcher.onDidCreate(waveChanged);watcher.onDidDelete(waveChanged);
       function changed(doc:vscode.TextDocument) {
+        waveChanged(doc.uri);
         if(linked(doc))previews();
       }
       const closed=vscode.workspace.onDidCloseTextDocument(changed);
@@ -238,7 +250,11 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
         const locked=await campaignReadOnly(document);
         const doc=parse(document.getText()),data=graphData(doc,true,language());
         const version=document.version;
-        await web.postMessage({data,config:configGroupsFor(doc),base,details,locked:locked || !!data.notice,version,error,focus});
+        const waves=waveConfig(doc);
+        watched.clear();
+        for(const file of [...waves.files.map(f=>f.file),waves.localization])if(file)
+          watched.add(vscode.Uri.joinPath(dir,file.replaceAll("\\","/")).toString().toLowerCase());
+        await web.postMessage({data,waves,config:configGroupsFor(doc),base,details,locked:locked || !!data.notice,version,error,focus});
         if(version!==document.version||disposed)return;
         local={file:"campaign.ini",uri:uri.toString(),...variableUses(doc,true)};
         links=variableLinks(doc);
@@ -267,10 +283,23 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
           const images=page?.images.map(([key,uri])=>[key,web.asWebviewUri(vscode.Uri.parse(uri)).with({query:"v="+artRevision}).toString()]);
           return web.postMessage({type:"storyParent",request,xml:page?.xml,dir:page?.dir,name:page?.name,description:page?.description,images});
         }
+        if(msg.type==="wave") {
+          const {request,version,operation}=msg,write=["edit","create","save"].includes(operation);
+          const reply=(result:object)=>web.postMessage({type:"wave",request,version,operation,...result});
+          if(write&&busy)return reply({error:"An edit is in progress. Try again."});
+          if(write)busy=true;
+          try {await reply({state:await waveEditor(document,msg,language(),campaignReadOnly)});}
+          catch(e){await reply({error:e.message});}
+          finally {
+            if(write)busy=false;
+            if(write&&document.version!==version)await update();
+          }
+          return;
+        }
         if(msg.type==="oobCatalog") {
           try {
             const {units}=await catalog();
-            return web.postMessage({type:"oob",units:units.map(({name,title,kinds,variants})=>({name,title,kinds,variants}))});
+            return web.postMessage({type:"oob",units:units.map(({name,title,kinds,variants,loadouts})=>({name,title,kinds,variants,loadouts}))});
           } catch {return web.postMessage({type:"oob",units:[]});}
         }
         if(msg.type==="oob"||msg.type==="commander") {
@@ -420,7 +449,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
       });
       panel.onDidDispose(()=>{
         disposed=true;clearTimeout(timer);request?.cancel();refresh.dispose();closed.dispose();
-        messages.dispose();changes.dispose();configs.dispose();
+        clearTimeout(waveTimer);watcher.dispose();messages.dispose();changes.dispose();configs.dispose();
       });
       const nonce=randomUUID(),asset=(name:string)=>web.asWebviewUri(vscode.Uri.joinPath(dist,name));
       web.html=`<!doctype html><html lang="en"><head><meta charset="utf-8">

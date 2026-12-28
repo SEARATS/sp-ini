@@ -2,6 +2,7 @@ import "./campaign-viewer.css";
 import {textSwitch} from "./section-mode";
 import "./variable-condition-view.css";
 import {setVariableNames} from "./variable-condition-view";
+import {waveView,type WaveSelection} from "./campaign-wave-view";
 import {unitView} from "./campaign-unit-view";
 import {unitInfoView} from "./campaign-unit-info";
 import {commanderView} from "./campaign-commander-view";
@@ -18,9 +19,9 @@ import {layout,cardWidth,cardHeight} from "./campaign-layout";
 import type {CampaignGraph,MissionNode,GraphAction} from "./campaign-graph";
 import {campaignLanguages,campaignOptions} from "./campaign-fields";
 
-type UnitsPage=UnitTab|"info";
+type UnitsPage=UnitTab|"info"|"waves";
 type View="graph"|"variables"|"settings"|"commander"|"oob"|UnitsPage;
-type State={view?:View;textMode?:boolean;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
+type State={waveSelection?:WaveSelection;view?:View;textMode?:boolean;lastUnit?:UnitsPage;byMission?:Partial<Record<UnitTab,boolean>>;map:boolean;details?:string[];selected?:number;zoom:number;x:number;y:number};
 declare function acquireVsCodeApi():{postMessage(msg:unknown):void;getState():State;setState(state:State):void};
 const api=acquireVsCodeApi(),saved=api.getState(),hover=editorHover();
 let previews:Record<string,MissionPreview>={},loading=true;
@@ -228,12 +229,14 @@ const subbuttons=categories.map(key=>{
   return {key,b,count};
 });
 const info=unitInfoView(),infoTab=button("Info","info",()=>changeView("info"));
-subnav.append(infoTab);
+const waves=waveView(msg=>api.postMessage({...msg,version}),edit,id=>{changeView("graph");select(id,true);},()=>changeView("settings"),saved?.waveSelection,remember);
+const waveTab=button("Reinforcements","",()=>changeView("waves"));
+subnav.append(waveTab,infoTab);
 readOnly.hidden=true;
 graphTab.append(graphCount);varsTab.append(variableCount);
 tabs.append(graphTab,varsTab,unitsTab,settingsTab,orderTab);
 header.append(title,readOnly,tabs,search,tools,variables.addButton,source);
-function changeView(next:View) {
+function changeView(next:View,mission?:number) {
   hover.hide();
   view=next;
   const isUnit=next!=="graph"&&next!=="variables"&&next!=="settings"&&next!=="commander"&&next!=="oob";
@@ -245,6 +248,8 @@ function changeView(next:View) {
   generalTab.setAttribute("aria-pressed",String(view==="settings"));
   commanderTab.setAttribute("aria-pressed",String(view==="commander"));
   if(isUnit)lastUnit=next;
+  waves.root.hidden=view!=="waves";
+  waveTab.setAttribute("aria-pressed",String(view==="waves"));
   info.root.hidden=view!=="info";
   infoTab.setAttribute("aria-pressed",String(view==="info"));
   variables.root.hidden=view!=="variables";subnav.hidden=!isUnit;
@@ -265,6 +270,7 @@ function changeView(next:View) {
   else if(view==="settings")settings.update(graph,locked);
   else if(view==="commander")commander.open();
   else if(view==="oob")order.open();
+  else if(view==="waves")waves.open(mission);
   else if(view==="info")info.highlight();
   else unitViews.get(view).reveal();
   remember();
@@ -278,7 +284,7 @@ area.append(canvas,panel);
 variables.root.hidden=subnav.hidden=true;
 for(const tab of unitViews.values())tab.root.hidden=true;
 settingsNav.hidden=true;
-document.body.append(header,subnav,settingsNav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),info.root,settings.root,settings.dialog,commander.root,order.root);
+document.body.append(header,subnav,settingsNav,notice,area,variables.root,...Array.from(unitViews.values(),tab=>tab.root),waves.root,info.root,settings.root,settings.dialog,commander.root,order.root);
 
 let graph:CampaignGraph,version=0,locked=true,selected=saved?.selected,connecting:number;
 let plan:ReturnType<typeof layout>,zoom=saved?.zoom ?? 1;
@@ -295,7 +301,7 @@ function checkValues() {
   return keys;
 }
 function remember() {
-  api.setState({view,textMode,lastUnit,byMission:Object.fromEntries(categories.map(k=>[k,unitViews.get(k).byMission])),map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
+  api.setState({waveSelection:waves.selection(),view,textMode,lastUnit,byMission:Object.fromEntries(categories.map(k=>[k,unitViews.get(k).byMission])),map:showMap,details:checkValues(),selected,zoom,x:stage.scrollLeft,y:stage.scrollTop});
 }
 function send(type:string,id=selected,action?:GraphAction) {
   api.postMessage({type,id,action,version});
@@ -546,9 +552,10 @@ function inspect() {
   if(n.type==="Mission") {
     const units=button("Units in this mission","symbol-namespace",()=>{
       for(const tab of unitViews.values())tab.filter(n.id);
-      changeView(lastUnit==="info"?"ships":lastUnit);
+      changeView(lastUnit==="info"||lastUnit==="waves"?"ships":lastUnit);
     });
-    units.className="var-entry";props.append(units);
+    const reinforcements=button("Reinforcements","package",()=>changeView("waves",n.id));
+    units.className=reinforcements.className="var-entry";props.append(units,reinforcements);
   }
   noteEditor(n);
   const before=group(n.required.length>1 ? "Prerequisites · all required" : "Prerequisites");
@@ -665,7 +672,7 @@ search.onkeydown=e=>{
 document.addEventListener("keydown",e=>{
   if(view!=="graph") {
     if((e.ctrlKey||e.metaKey)&&e.key==="f"&&!document.querySelector("dialog[open]")) {
-      const input=view==="commander"?commander.search:view==="oob"?order.search:view==="settings"?settings.search:view==="variables"?variables.search:view==="info"?info.search:unitViews.get(view).search;
+      const input=view==="commander"?commander.search:view==="oob"?order.search:view==="settings"?settings.search:view==="variables"?variables.search:view==="info"?info.search:view==="waves"?waves.search:unitViews.get(view).search;
       e.preventDefault();input.focus();input.select();
     }
     return;
@@ -699,9 +706,11 @@ mini.onpointerdown=e=>{
 new ResizeObserver(()=>{if (plan) size();}).observe(stage);
 window.addEventListener("message",e=>{
   const msg=e.data;
+  if(msg.type==="waveChanged")return waves.refresh();
+  if(msg.type==="wave"){if(msg.version===version)waves.receive(msg);return;}
   if(msg.type==="commander")return commander.receive(msg);
   if(msg.type==="oob") {
-    if(msg.units)dialog.catalog({units:msg.units});
+    if(msg.units){dialog.catalog({units:msg.units});waves.catalog(msg.units);}
     return order.receive(msg);
   }
   if(msg.type==="unitResult"){unitViews.get(msg.tab)?.result(msg);return;}
@@ -740,6 +749,7 @@ window.addEventListener("message",e=>{
   pages={};
   updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
+  waves.update(graph,msg.waves,locked);
   settings.config(msg.config,msg.error);
   dialog.catalog({groups:msg.config??[]});
   if(view==="settings")settings.update(graph,locked);
