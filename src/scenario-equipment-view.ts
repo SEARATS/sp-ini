@@ -10,105 +10,95 @@ import type {IniSection} from "./ini";
 const rangeColors={"Air radar":"#6abaff","Surface radar":"#ffce71","Active sonar":"#68eac7","Passive sonar":"#ed8a85",
   "Anti-air":"#cfa2ff","Anti-surface":"#d7e885","ASW":"#9aaaf8","Guns":"#ff8acb"};
 export const ringColor=(category:string)=>rangeColors[category]??"#eee";
-export function rangesTool(t:Tool){
+export function equipmentTool(t:Tool){
   const origin=mapCenter(t.doc);
   const units=t.doc.sections.flatMap(s=>{
-    const side=unitPattern.exec(s.name)?.[1],center=side&&placement(s,origin)?.point;
-    return center?[{s,side,center}]:[];
+    const side=unitPattern.exec(s.name)?.[1];
+    return side?[{s,side,center:placement(s,origin)?.point}]:[];
   });
-  if(!units.length)throw Error("No units with known positions.");
-  const sides=[...new Set(units.map(u=>u.side))];
-  const options:[string,string][]=sides.map(side=>[side,side+" · "+units.filter(u=>u.side===side).length]);
-  if(t.ids.length)options.unshift(["selection",t.formation?t.formation.name+" · "+t.ids.length:
-    t.ids.length===1?t.label(find(t.doc,t.ids[0])):"Selected units · "+t.ids.length]);
+  const ids=(t.formation?.ids??[t.selected]).filter(id=>units.some(u=>u.s.name===id));
+  if(!ids.length)throw Error("Select a unit first.");
+  const member=t.formation&&pick(t.body,"Member",ids.map(id=>[id,t.label(find(t.doc,id))]),ids.includes(t.selected)?t.selected:ids[0]);
+  const editor=el("div",t.body,"","tool-stack");
+  const panel=el("details",t.body);panel.open=true;
+  el("summary",panel,"Nominal ranges");
+  const body=el("div",panel,"","tool-stack");
+  const options:[string,string][]=[];
+  if(t.ids.length>1)options.push(["selection",(t.formation?.name||"Selected units")+" · "+t.ids.length]);
+  options.push(["member",member?"Current member":t.label(find(t.doc,t.selected))]);
+  for(const side of new Set(units.map(u=>u.side)))options.push([side,side+" · "+units.filter(u=>u.side===side).length]);
   options.push(["*","All units · "+units.length]);
-  const scope=pick(t.body,"Show ranges for",options);
-  el("small",t.body,"Nominal maximum per unit and system category. Actual detection and engagement depend on conditions.");
-  const summary=el("strong",t.body);
-  const fit=action(t.body,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points));t.draw();},"","screen-full");
-  const controls=el("div",t.body,"","tool-stack");
+  const scope=pick(body,"Show ranges for",options);
+  const line=row(body),summary=el("small",line);
+  const fit=action(line,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points));t.draw();},"","screen-full");
+  const controls=el("div",body,"","tool-stack");
+  el("small",body,"Maximum per unit and category. Actual detection and engagement depend on conditions.");
   const cache=new Map<string,Equipment>(),hidden=new Set<string>();
+  let editing:string;
   function refresh(){
-    const rows=units.filter(({s,side})=>scope.value==="*"||(scope.value==="selection"?t.ids.includes(s.name):scope.value===side));
+    const id=member?.value??t.selected;
+    const rows=units.filter(({s,side})=>scope.value==="*"||scope.value===side||
+      (scope.value==="selection"?t.ids.includes(s.name):s.name===id));
+    // Changing the overlay must leave unsaved stores and ready tasks intact.
+    if(editing!==id){
+      editor.replaceChildren();
+      if(cache.has(id)){
+        editing=id;
+        if(cache.get(id))equipmentFor(t,editor,find(t.doc,id),cache.get(id));
+        else el("small",editor,"Equipment unavailable for this unit.");
+      }
+    }
     controls.replaceChildren();t.lines=[];fit.disabled=true;t.draw();
-    const missing=rows.filter(u=>!cache.has(u.s.name));
+    const missing=rows.map(u=>u.s.name).filter(name=>!cache.has(name));
+    if(!cache.has(id)&&!missing.includes(id))missing.unshift(id);
     if(missing.length){
-      summary.textContent="Reading equipment for "+missing.length+" units…";
+      summary.textContent="Resolving equipment…";
       scope.disabled=true;
       t.equipmentBatch=data=>{
-        for(const {s} of missing)cache.set(s.name,data[s.name]);
+        for(const name of missing)cache.set(name,data[name]);
         scope.disabled=false;refresh();
       };
-      t.request({type:"equipmentBatch",sections:missing.map(u=>u.s.name)});
+      t.request({type:"equipmentBatch",sections:missing});
       return;
     }
-    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,points:circle(u.center,r.nm)}))??[]);
+    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,points:u.center&&circle(u.center,r.nm)}))??[]);
     const available=new Set(rings.map(u=>u.s)).size;
     function paint(){
-      t.lines=rings.filter(u=>!hidden.has(u.r.category)).map(u=>({points:u.points,color:ringColor(u.r.category)}));
-      summary.textContent=t.lines.length+" rings · "+available+" of "+rows.length+" units with known ranges";
+      t.lines=rings.filter(u=>u.points&&!hidden.has(u.r.category)).map(u=>({points:u.points,color:ringColor(u.r.category)}));
+      summary.textContent=!rings.length?"No supported ranges resolved.":rows.length===1&&!rows[0].center?"No fixed position.":
+        t.lines.length+" rings"+(rows.length>1?" · "+available+" of "+rows.length+" units with known ranges":"");
       fit.disabled=!t.lines.length;t.draw();
     }
     for(const category of Object.keys(rangeColors)){
       const group=rings.filter(u=>u.r.category===category).sort((a,b)=>b.r.nm-a.r.nm);
       if(!group.length)continue;
       const box=el("div",controls,"","tool-item equipment-range"),line=row(box);
-      const check=toggle(line,category+" · "+group.length,!hidden.has(category));
+      const check=toggle(line,category+(rows.length>1?" · "+group.length:""),!hidden.has(category));
+      check.disabled=group.every(u=>!u.center);
       check.onchange=()=>{if(check.checked)hidden.delete(category);else hidden.add(category);paint();};
       el("strong",line,group[0].r.nm.toFixed(1)+" NM").style.color=ringColor(category);
-      const details=el("details",box);
-      el("summary",details,"Systems");
-      for(const {s,r} of group)el("p",details,t.label(s)+" · "+r.name+" · "+r.nm.toFixed(1)+" NM").title=r.source;
+      if(rows.length===1)el("small",box,group[0].r.name).title=group[0].r.source;
+      else {
+        const details=el("details",box);
+        el("summary",details,"Systems");
+        for(const {s,r} of group)el("p",details,t.label(s)+" · "+r.name+" · "+r.nm.toFixed(1)+" NM").title=r.source;
+      }
     }
     paint();
   }
+  if(member)member.onchange=refresh;
   scope.onchange=refresh;refresh();
 }
 
-export function equipmentTool(t:Tool){
-  if(!t.formation)return equipmentFor(t,t.body,t.selected);
-  const ids=t.formation.ids.filter(id=>find(t.doc,id));
-  if(!ids.length)throw Error("No formation members found.");
-  const member=pick(t.body,"Member",ids.map(id=>[id,t.label(find(t.doc,id))]),ids.includes(t.selected)?t.selected:ids[0]);
-  const body=el("div",t.body,"","tool-stack");
-  member.onchange=()=>t.guard(()=>{
-    t.lines=[];t.draw();body.replaceChildren();
-    equipmentFor(t,body,member.value);
-  });
-  equipmentFor(t,body,member.value);
-}
-function equipmentFor(t:Tool,body:HTMLElement,id:string){
-  const s=find(t.doc,id);
-  if(!s||!unitPattern.test(s.name))throw Error("Select a unit first.");
-  const info=t.catalog.get(get(s,"Type")?.toLowerCase());
-  const source=el("details",body);el("summary",source,"Definition · "+(info?.source?.split(" / ")[0]||"Unresolved"));
-  if(info?.source)for(const ref of [info.source,...info.alternatives??[]]){
-    action(source,(ref===info.source?"Open source · ":"Overridden · ")+ref,
-      ()=>t.request({type:"unitSource",name:info.name,source:ref}),"tool-link","go-to-file");
-  }
-  else el("p",source,get(s,"Type"));
-  const loading=el("p",body,"Resolving equipment…","equipment-loading");
-  t.equipment=(data:Equipment)=>{
-    loading.remove();
-    const center=placement(s,mapCenter(t.doc))?.point;
-    const rings=el("div",body,"","tool-stack");
-    el("h3",rings,"Nominal ranges");
-    el("small",rings,[get(find(t.doc,"Environment"),"Date")?.split(",")[0],get(s,"LoadoutVariant")||"Default","Detection depends on conditions"].filter(Boolean).join(" · "));
-    const enabled=data.rings.map(()=>true);
-    function refresh(){
-      t.lines=center?data.rings.flatMap((r,i)=>enabled[i]?[{points:circle(center,r.nm),color:ringColor(r.category)}]:[]):[];
-      t.draw();
+function equipmentFor(t:Tool,body:HTMLElement,s:IniSection,data:Equipment){
+    const info=t.catalog.get(get(s,"Type")?.toLowerCase());
+    const source=el("details",body);
+    el("summary",source,["Definition",info?.source?.split(" / ")[0]||"Unresolved",get(find(t.doc,"Environment"),"Date")?.split(",")[0],get(s,"LoadoutVariant")||"Default"].filter(Boolean).join(" · "));
+    if(info?.source)for(const ref of [info.source,...info.alternatives??[]]){
+      action(source,(ref===info.source?"Open source · ":"Overridden · ")+ref,
+        ()=>t.request({type:"unitSource",name:info.name,source:ref}),"tool-link","go-to-file");
     }
-    data.rings.forEach((r,i)=>{
-      const box=el("div",rings,"","tool-item equipment-range"),line=row(box);
-      const field=toggle(line,r.category,true);
-      field.onchange=()=>{enabled[i]=field.checked;refresh();};
-      const label=el("strong",line,r.nm.toFixed(1)+" NM");label.style.color=ringColor(r.category);
-      el("small",box,r.name).title=r.source;
-    });
-    if(!data.rings.length)el("small",rings,"No supported ranges resolved.");
-    else if(center)action(rings,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points),center);t.draw();},"","screen-full");
-    refresh();
+    else el("p",source,get(s,"Type"));
     const tasks=readyTasks(s);
     if(data.wing.length||tasks.length||info?.flightDeck) {
       const box=el("details",body);box.open=tasks.length>0;
@@ -179,8 +169,6 @@ function equipmentFor(t:Tool,body:HTMLElement,id:string){
         if(changes.length)t.commit(changes,s.name);
       },box);
     }
-  };
-  t.request({type:"equipment",section:s.name});
 }
 
 // Keep unknown orders and extra fields byte-for-byte when a neighboring order changes.

@@ -310,15 +310,6 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       }catch(e){await web.postMessage({type,version,ticket,data:{},error:e.message});}
       return;
     }
-    if(!layer&&msg.type==="equipment") {
-      const {section,version,ticket}=msg;
-      if(doc.version!==version)return;
-      try {
-        const data=await server("seapower/scenarioEquipment",{text:doc.getText(),section});
-        await web.postMessage({type:"equipment",version,ticket,data});
-      } catch(e){await web.postMessage({type:"equipment",version,ticket,error:e.message});}
-      return;
-    }
     if(!layer&&msg.type==="groups"){
       const key="scenario.savedGroups";
       try {

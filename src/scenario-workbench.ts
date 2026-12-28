@@ -3,22 +3,22 @@ import {groupTool,stationsTool} from "./scenario-groups-view";
 import {playbackTool} from "./scenario-playback-view";
 import {trafficTool,boundsTool,symbolTool} from "./scenario-drawing-view";
 import {logicTool,unitStatus,messagesTool} from "./scenario-logic-view";
-import {equipmentTool,rangesTool} from "./scenario-equipment-view";
+import {equipmentTool} from "./scenario-equipment-view";
 import {deletionPlan} from "./scenario-remove";
 import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Ranges":rangesTool,"Traffic":trafficTool,"Play area":boundsTool,
-  "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"New message":(t:Tool)=>messagesTool(t,true),"Equipment":equipmentTool};
+const views={"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Play area":boundsTool,
+  "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"New message":(t:Tool)=>messagesTool(t,true),"Equipment & ranges":equipmentTool};
 export const addModes=[
   {label:"Unit",tool:"Add unit"},{label:"Group",tool:"Place group"},
   {label:"Drawing",tool:"Draw symbol"},{label:"Traffic",tool:"Traffic"}
 ] as const;
 export type AddMode=typeof addModes[number];
 export type View=keyof typeof views|"Remove unit"|"Add unit";
-const systemTabs=["Equipment","Ranges"] as const;
-type SystemTab=typeof systemTabs[number];
+const systems="Equipment & ranges";
+type SystemTab=typeof systems;
 type Options=Omit<Tool,"body"|"status"|"guard"|"lines"|"dots"|"groups"|"draw">;
 
 function tabStrip(parent:HTMLElement,id:string,label:string,labels:readonly string[],choose:(i:number)=>void){
@@ -55,9 +55,9 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   const canLeave=()=>active?.canLeave?.()??true;
   action(header,"Close",()=>{if(canLeave())close();},"","close");
   const addTabs=tabStrip(pane,"add","Add to scenario",addModes.map(m=>m.label),i=>openAdd(addModes[i]));
-  let switchFormation:(name:SystemTab)=>void;
-  const formationTabs=tabStrip(pane,"formation","Formation",["Stations",...systemTabs],
-    i=>i?switchFormation(systemTabs[i-1]):showTab("Stations"));
+  let switchFormation:()=>void;
+  const formationTabs=tabStrip(pane,"formation","Formation",["Stations",systems],
+    i=>i?switchFormation():showTab("Stations"));
   const feedback=el("div",pane,"","tool-feedback");
   // Only the active page owns map interaction. Keep the other drafts until the sidebar closes.
   const pages=new Map<View,Tool & {ticket:number}>();
@@ -96,7 +96,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   function unitTabs(parent:HTMLElement,form:HTMLElement,choose:(name:SystemTab)=>void){
     stations=undefined;
     properties=form;
-    inspector=tabStrip(parent,"unit","Unit",["Properties",...systemTabs],i=>i?choose(systemTabs[i-1]):showProperties());
+    inspector=tabStrip(parent,"unit","Unit",["Properties",systems],i=>i?choose(systems):showProperties());
     form.before(inspector.bar);
     inspector.select(0,form);
     if(family==="unit"){
@@ -118,10 +118,10 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     current=name;active=tool;handle=-1;pane.hidden=false;
     for(const page of pages.values())page.body.hidden=page!==active;
     if(family==="add")addTabs.select(addModes.findIndex(m=>m.tool===name),tool.body);
-    if(family==="formation")formationTabs.select(["Stations",...systemTabs].indexOf(name),tool.body);
+    if(family==="formation")formationTabs.select(name==="Stations"?0:1,tool.body);
     if(family==="unit"){
       properties.hidden=true;
-      inspector.select(name==="Equipment"?1:2,tool.body);
+      inspector.select(1,tool.body);
     }
     feedback.textContent=tool.body.dataset.status||"";
     canvas.classList.toggle("picking",!!tool.pick);
@@ -147,7 +147,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     // Replies belong to the requesting page, even after a tab switch.
     const owner=typeof msg.ticket==="number"?[...pages.values()].find(page=>page.ticket===msg.ticket):undefined;
     if(msg.type==="catalog"){
-      for(const t of pages.values()){t.catalog=msg.names;t.catalogLoaded?.();}
+      for(const t of pages.values()){t.catalog=msg.names;t.presets=msg.presets;t.catalogLoaded?.();}
       return true;
     }
     if(msg.type==="ais"){
@@ -171,18 +171,11 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       });
       return true;
     }
-    if(msg.type==="equipment"){
-      owner?.guard(()=>{
-        if(msg.error){owner.body.querySelector(".equipment-loading")?.remove();throw Error(msg.error);}
-        owner.equipment?.(msg.data);
-      });
-      return true;
-    }
     return false;
   }
   function open(name:View,opts:Options,remove:()=>void,text:string,start?:number,location?:Point) {
     const next=addModes.some(m=>m.tool===name)?"add":name==="Stations"||opts.formation?"formation":
-      name==="Equipment"||name==="Ranges"?"unit":"other";
+      name===systems?"unit":"other";
     if(next!==family||next==="other"||name==="Stations")close();
     family=next;
     if(next==="unit"&&showTab(name))return;
@@ -208,7 +201,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       request:msg=>{
         if(pages.get(name)!==t)return;
         // A second member selection supersedes an in-flight equipment lookup.
-        if("type" in msg&&msg.type==="equipment")t.ticket=++ticket;
+        if(name===systems&&"type" in msg&&msg.type==="equipmentBatch")t.ticket=++ticket;
         opts.request({...msg,ticket:t.ticket});
       },
       select:(id,pan)=>{if(canLeave()){close();opts.select(id,pan);}},
@@ -216,12 +209,12 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     pages.set(name,t);showTab(name,false);
     t.guard(()=>{
       if(name==="Stations"){
-        switchFormation=page=>{
+        switchFormation=()=>{
           const formation=t.formation;
           if(!formation?.ids.length){status("Select a formation or multiple units first.");return;}
-          if(pages.get(page)?.formation===formation&&showTab(page))return;
+          if(pages.get(systems)?.formation===formation&&showTab(systems))return;
           const {ids}=formation;
-          open(page,{...opts,formation,ids,selected:ids.includes(t.selected)?t.selected:ids[0]},remove,text);
+          open(systems,{...opts,formation,ids,selected:ids.includes(t.selected)?t.selected:ids[0]},remove,text);
         };
         stationsTool(t);
       }else if(name==="Add unit")unitForm(t,location);
@@ -319,6 +312,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   }
   return {open,close,placedUnit,canLeave,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
     get placingUnit(){return current==="Add unit"&&!!active.pick;},
+    get aimGroup(){return current==="Place group"?active.aim:undefined;},
     get messageKey(){return active?.messageKey;},
     get mapWidth(){return active?Math.min(canvas.clientWidth,pane.getBoundingClientRect().left-canvas.getBoundingClientRect().left):canvas.clientWidth;},
     get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};

@@ -8,7 +8,8 @@ import {workbench,addModes,type AddMode,type View} from "./scenario-workbench";
 import {addSearch,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
 import {formationChoices,moveUnits,type Fleet} from "./scenario-placement";
-import {offsetPoints} from "./scenario-drawing";
+import {offsetPoints,playable,suggestedArea} from "./scenario-drawing";
+import {projectedArea} from "./scenario-drawing-view";
 import {Relief} from "./scenario-relief";
 import {editableLayer,pointOfInterest,poiKinds,poiKindsFor,type PoiKind} from "./scenario-poi";
 import {mapLayers,poiMark,poiProperties,poiTip,movedPoi} from "./scenario-poi-view";
@@ -63,7 +64,7 @@ function select(parent:HTMLElement,choices:string[],title:string) {
   for(const name of choices) el("option",list,name).value=name;
   return list;
 }
-let bounds:Bounds,editing=false;
+let bounds:Bounds,ghost:Bounds,editing=false;
 let doc:Scenario,origin:Point,version:number,locked=false,selected="Mission",serial=0,items:Mark[]=[],visible:Mark[]=[];
 const previews=new UnitPreviews(message=>api.postMessage(message));
 window.addEventListener("pagehide",()=>previews.dispose());
@@ -120,7 +121,7 @@ function symbolPreview(s:IniSection) {
   card.addEventListener("paint-icon",paint);paint();
   return card;
 }
-let catalog:{units:UnitInfo[];fields:Record<string,string[]>}={units:[],fields:{}};
+let catalog:{units:UnitInfo[];fields:Record<string,string[]>;presets?:Fleet[]}={units:[],fields:{}};
 let pending=false,addPoint:((p:Point)=>void)|undefined;
 const header=el("header",document.body);
 button(header,"Toggle outline",()=>{main.classList.toggle("no-list");},"layout-sidebar-left",false);
@@ -205,7 +206,10 @@ water.onchange=()=>visualFor("inspector",find(doc,selected));
 const fitUnits=button(bar,"Fit units",()=>{if(bench.playback)return bench.playback.fit();map.fit(items.filter(m=>m.unit),origin);draw();},"screen-full");
 const fitAll=button(bar,"Fit all",()=>{map.fit(items,origin);draw();},"screen-full");
 const fitBounds=button(bar,"Fit bounds",()=>{
-  if(!bounds)return openTool("Play area");
+  if(!bounds){
+    if(ghost){layers[4].checked=true;map.fit(ghost.outline,origin);}
+    return openTool("Play area");
+  }
   layers[4].checked=true;map.fit(bounds.outline,origin);draw();
 },"screen-full");
 const layers=["Routes","Areas","Labels","Symbols","Bounds"].map(name=>{
@@ -290,6 +294,10 @@ const footer=el("footer",center),coords=el("span",footer);
 button(footer,"Zoom out",()=>zoom(.7),"remove",false);
 button(footer,"Zoom in",()=>zoom(1/.7),"add",false);
 const panel=el("aside",main);
+// Cancel the gesture before the workbench handles Escape to close the tool.
+window.addEventListener("keydown",e=>{
+  if(e.key==="Escape"&&drag?.placing!==undefined){endAim();e.stopImmediatePropagation();}
+},true);
 const bench=workbench(main,canvas,draw,paintMap,openAdd,unitForm);
 let shipping:import("./scenario-shipping").Shipping;
 let graphPositions=saved?.graphPositions??{},layoutSource:string;
@@ -310,10 +318,10 @@ function indexUnitGroups(){
     for(const m of batch.members.values())groupByUnit.set(m.section.toLowerCase(),folder);
   }
 }
-function openTool(target:View|{message:string},where?:Point,roster?:Fleet){
+function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newItem?:Tool["newItem"]){
   if(!doc||pending||unapplied()||layer||!bench.canLeave())return;
   const name=typeof target==="string"?target:"Messages";
-  if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
+  if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment & ranges")){
     notice.textContent="The unit catalog is still loading. Try again shortly.";return;
   }
   if(editing)back.click();
@@ -324,14 +332,14 @@ function openTool(target:View|{message:string},where?:Point,roster?:Fleet){
   if(typeof target!=="string")options.messageKey=target.message;
   // Explicit placement starts new traffic, even with a saved member selected.
   if(name==="Traffic"&&where)options.selected="";
-  bench.open(name,{...options,roster},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,undefined,where);
+  bench.open(name,{...options,roster,newItem},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,undefined,where);
 }
 function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
   const initial=version;
   return {shipping,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
     heights:points=>previews.terrain.heights(points),
-    map,point:where||map.center,catalog:names??new Map(),label:labelFor,
+    map,point:where||map.center,catalog:names??new Map(),presets:catalog.presets,label:labelFor,
     request:msg=>api.postMessage({...msg,version:initial}),select:choose,
     commit:(changes,focus=selected)=>{
       if(initial!==version||pending||locked||unapplied())throw Error("Review the current document and retry.");
@@ -358,7 +366,7 @@ function updateTools() {
   fitBounds.hidden=editing||!!layer||(!bounds&&locked);
   fitBounds.lastChild.textContent=fitBounds.title=fitBounds.ariaLabel=bounds?"Fit bounds":"Set bounds";
   routeLabel.hidden=editing||!!layer||!items.some(m=>/^Action_UnitWaypoints$/i.test(m.key));
-  layers.forEach((input,i)=>input.parentElement.hidden=layer?i!==2:i===4?!bounds:editing&&i!==2);
+  layers.forEach((input,i)=>input.parentElement.hidden=layer?i!==2:i===4?!bounds&&(!ghost||editing):editing&&i!==2);
   canvas.classList.toggle("covered",editing);
   if(editing)poseLabel.textContent=labelFor(find(doc,selected));
 }
@@ -537,8 +545,20 @@ function outline() {
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
   }
+  const forces=layer?[]:sides(doc);
+  if(!layer&&!locked&&!q){
+    const ensure=(name:string)=>{if(!groups.has(name))groups.set(name,[]);};
+    if(!group.selectedIndex||group.value==="Units")forces.forEach(ensure);
+    if(!group.selectedIndex||group.value==="Triggers")ensure("Triggers");
+  }
   for(const [name,sections] of groups) {
-    const {folder}=branch(name,sections.length);
+    const {folder,summary}=branch(name,sections.length);
+    if(!locked&&!layer&&(name==="Triggers"||forces.includes(name))){
+      const trigger=name==="Triggers";
+      const newItem=trigger?{kind:"Trigger"}:{kind:"Vessel",side:name};
+      summary.prepend(button(summary,trigger?"New trigger":"Add unit to "+name,
+        ()=>openTool("Add unit",undefined,undefined,newItem),"add",false));
+    }
     const folders=new Map<string,{box:HTMLDetailsElement;count:HTMLElement;size:number}>();
     for(const s of sections) {
       const unit=!layer&&unitPattern.exec(s.name);
@@ -620,10 +640,13 @@ function paintMap() {
   frame=requestAnimationFrame(()=>{
     frame=0;
     if(editing)return;
-    map.bounds=layers[4].checked&&bench.current!=="Play area"?bounds?.outline:undefined;
+    const area=bounds??ghost;
+    map.suggestedBounds=!!ghost;
+    map.bounds=layers[4].checked&&bench.current!=="Play area"?area?.outline:undefined;
     const showCorners=map.bounds&&!locked&&!layer&&!bench.active&&!addPoint;
     cornerButtons.forEach((button,i)=>{
-      const p=showCorners&&map.project(bounds.corners[i]);
+      const p=showCorners&&map.project(area.corners[i]);
+      button.classList.toggle("suggested",!!ghost);
       button.hidden=!p||p.hidden;
       if(!button.hidden)button.style.transform="translate("+Math.round(p.x)+"px,"+Math.round(p.y)+"px)";
     });
@@ -680,26 +703,28 @@ canvas.onwheel=e=>{
 };
 type Drag={x:number;y:number;box?:boolean;mark?:Mark;start:Point;active:boolean;version:number;originals?:Map<Mark,Point>;placing?:number};
 let drag:Drag,keepSelection:string[];
-function aimUnit(d:Drag,e:PointerEvent){
+function aimPlacement(d:Drag,e:PointerEvent){
   const dx=e.offsetX-d.x,dy=e.offsetY-d.y,length=Math.hypot(dx,dy);
-  const heading=length<4?0:map.headingFromDrag(d.start,dx,dy);
+  const heading=length<4?undefined:map.headingFromDrag(d.start,dx,dy);
   courseLine.hidden=courseLabel.hidden=length<4;
   if(length>=4){
-    courseLine.style.color=cursorIcon.ink;
+    courseLine.style.color=bench.aimGroup?"#69efd4":cursorIcon.ink;
     courseLine.style.width=length+"px";
     courseLine.style.transform="translate("+d.x+"px,"+d.y+"px) rotate("+Math.atan2(dy,dx)+"rad)";
     courseLabel.textContent=String(heading).padStart(3,"0")+"°";
     courseLabel.style.left=Math.max(0,Math.min(bench.mapWidth-50,e.offsetX+10))+"px";
     courseLabel.style.top=Math.max(0,Math.min(canvas.clientHeight-24,e.offsetY-26))+"px";
   }
-  paintUnitCursor(d.start,heading);
+  if(bench.aimGroup)bench.aimGroup(d.start,heading);
+  else paintUnitCursor(d.start,heading);
   return heading;
 }
-function endAim(){
+function endAim(cancelled=true){
   if(drag?.placing===undefined)return;
   const pointer=drag.placing;
   drag=undefined;
   courseLine.hidden=courseLabel.hidden=unitCursor.hidden=true;
+  if(cancelled)bench.aimGroup?.();
   if(canvas.hasPointerCapture(pointer))canvas.releasePointerCapture(pointer);
 }
 function restoreDrag(d:Drag){
@@ -737,10 +762,11 @@ canvas.onpointerdown=e=>{
   const location=map.inverse(e.offsetX,e.offsetY);
   if(measurement.down(e,location)){hover.hide();return;}
   if(e.button!==0||pending||unapplied())return;
-  if(bench.placingUnit&&cursorIcon){
+  if(bench.placingUnit&&cursorIcon||bench.aimGroup){
     if(!location)return;
     canvas.focus();canvas.setPointerCapture(e.pointerId);
     drag={x:e.offsetX,y:e.offsetY,start:location,active:false,version,placing:e.pointerId};
+    if(bench.aimGroup){bench.aimGroup(location);return;}
     unitCursor.hidden=false;
     unitCursor.style.transform="translate("+drag.x+"px,"+drag.y+"px)";
     paintUnitCursor(location);
@@ -797,7 +823,7 @@ canvas.onpointerdown=e=>{
 canvas.onpointerleave=()=>{unitCursor.hidden=true;cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
   if(drag?.placing!==undefined){
-    if(e.pointerId===drag.placing)aimUnit(drag,e);
+    if(e.pointerId===drag.placing)aimPlacement(drag,e);
     return;
   }
   const x=e.offsetX,y=e.offsetY;
@@ -843,9 +869,10 @@ canvas.onpointerup=e=>{
   if(drag?.placing!==undefined){
     const d=drag;
     if(d.placing!==e.pointerId)return;
-    const heading=aimUnit(d,e);
-    endAim();
-    if(d.version===version&&bench.placingUnit&&!pending&&!locked)bench.down(e,d.start,heading);
+    const heading=aimPlacement(d,e);
+    const place=d.version===version&&!pending&&((bench.placingUnit&&!locked)||!!bench.aimGroup);
+    endAim(!place);
+    if(place)bench.down(e,d.start,heading);
     return;
   }
   if(measurement.release(e))return;
@@ -939,8 +966,7 @@ function unitMenu(e:MouseEvent,s:IniSection) {
     {title:"Center on unit",shortcut:"F",run:centerUnit,disabled:!duplicate},
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
     {title:"Preview orders…",run:()=>openTool("Playback")},
-    {title:"Equipment…",run:()=>openTool("Equipment")},
-    {title:"Ranges…",run:()=>openTool("Ranges")},
+    {title:"Equipment & ranges…",run:()=>openTool("Equipment & ranges")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
     ...trafficMember(s)?[{title:"Edit generated traffic…",run:()=>openTool("Traffic")}]:[],
     {title:"Remove unit…",disabled:locked,run:()=>openTool("Remove unit")},
@@ -1178,7 +1204,12 @@ function unitForm(t:Tool,location?:Point) {
   };
   kind.onchange=()=>{search.value="";browser.filter();update();};
   side.onchange=()=>{if(kind.value==="Formation")update();else updateCursor();};
+  if(t.newItem){
+    kind.value=t.newItem.kind;
+    if(t.newItem.side)side.value=t.newItem.side;
+  }
   refresh();
+  if(t.newItem)(kind.value==="Trigger"?fields.querySelector("input"):search)?.focus();
 }
 function positionForm(parent:HTMLElement,s:IniSection) {
   const loc=placement(s,origin),section=s.name;
@@ -1482,6 +1513,7 @@ function inspect(keep=false) {
   const unit=unitPattern.test(section);
   if(!layer&&/^Mission$/i.test(section))missionSummary(box);
   if(preview&&!editing)box.append(preview);
+  const headingSlot=!layer&&unit?el("div",box):undefined;
   if(!layer&&unit)positionForm(box,s);
   if(!layer&&unit){
     const group=groupByUnit.get(section.toLowerCase());
@@ -1655,7 +1687,7 @@ function inspect(keep=false) {
     const check=part&&/^VariableCheck$/i.test(current(part.prefix+"Type"))&&comparisonName(current(part.prefix+"CheckType")||"IsTrue");
     if(check&&/^(Variable|CheckType|CompareTo)$/i.test(part.field))return;
     const parent=part?groupFor(part.prefix,part.name):action?actionPanel(k.name):
-      expression?groupFor("expression","When"):details;
+      expression?groupFor("expression","When"):headingSlot&&/^heading$/i.test(k.name)?headingSlot:details;
     const field=part?.field??(action?k.name.slice(7):k.name);
     const value=drafts.get(k.name)??k.value;
     const isType=part&&/^type$/i.test(field);
@@ -1935,7 +1967,7 @@ window.addEventListener("message",({data})=>{
     if(catalog.units.length)previews.reset();
     catalog=data.catalog;
     names=new Map(catalog.units.map(u=>[u.name.toLowerCase(),u]));
-    bench.receive({type:"catalog",names});
+    bench.receive({type:"catalog",names,presets:catalog.presets});
     if(!doc)return;
     // The dictionary can arrive after the user has started dragging or editing.
     // Rename existing marks and buttons in place to preserve focus and position.
@@ -2008,6 +2040,9 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
   locked=data.locked||(layer?!editableLayer(doc):!!doc.modifiers.length||!mission);
+  const suggestion=!bounds&&!layer&&mission?suggestedArea(doc):undefined;
+  ghost=suggestion?projectedArea(playable(suggestion.center,suggestion.edge,0,1)):undefined;
+  for(const button of cornerButtons)button.title=(ghost?"Suggested play area":"Play area")+" · Click to edit or drag to resize and rotate. Shift keeps the rotation.";
   const keepPlacing=changedVersion&&pendingPlacement&&data.applied&&!locked&&bench.placedUnit(pendingPlacement,doc);
   if(changedVersion&&!keepPlacing)bench.close();
   if(changedVersion||data.applied||data.error)pendingPlacement=undefined;
