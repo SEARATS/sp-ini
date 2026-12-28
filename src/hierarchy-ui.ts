@@ -5,7 +5,7 @@ import {requireWritableImport} from "./reference-access";
 import { basename, dirname, resolve } from "node:path";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
-import { ModelNode, Role, changes, colliderSnippet, defaultRole, flatten, generate, hierarchy, sceneHierarchy, snippet } from "./hierarchy";
+import { ModelNode, Role, changes, colliderSnippet, defaultRole, flatten, generate, rebindExport, hierarchy, sceneHierarchy, snippet } from "./hierarchy";
 import { readFbx } from "./fbx-reader";
 import { modelTags } from "./model-tags";
 import { parse } from "./ini";
@@ -100,6 +100,7 @@ export function registerHierarchy(context: vscode.ExtensionContext, reloadModels
     const model = resource || (node ? file : existing ? await referenced(existing,editor.selection.active.line) : undefined)
       || await pickFile("Choose model","fbx");
     if (!model) return;
+    const sourceName=vscode.workspace.asRelativePath(model,true).replaceAll("\\","/");
     const saved = readMeshOverrides(model.fsPath);
     const roots = orderHierarchy(assignMeshMaterials(hierarchy(await readFile(model.fsPath),saved.tags),saved.materials,saved.sectionNames),saved.order);
     const nodes = flatten(roots);
@@ -120,7 +121,7 @@ export function registerHierarchy(context: vscode.ExtensionContext, reloadModels
         canPickMany: true, matchOnDescription: true, matchOnDetail: true });
       if (!selected?.length) return;
       const paths = new Set(selected.map(item => item.node.path));
-      await vscode.env.clipboard.writeText(colliderSnippet(basename(model.fsPath), roots, paths, precision(),saved));
+      await vscode.env.clipboard.writeText(colliderSnippet(sourceName, roots, paths, precision(),saved));
       void vscode.window.showInformationMessage("Copied " + paths.size + (paths.size === 1 ? " collider." : " colliders."));
       return;
     }
@@ -134,7 +135,7 @@ export function registerHierarchy(context: vscode.ExtensionContext, reloadModels
     ))?.node;
     if (!root) return;
     if (from==="copy") {
-      await vscode.env.clipboard.writeText(snippet(basename(model.fsPath),root,{},undefined,precision(),saved));
+      await vscode.env.clipboard.writeText(snippet(sourceName,root,{},undefined,precision(),saved));
       void vscode.window.showInformationMessage("Copied the INI hierarchy for " + root.name + ".");
       return;
     }
@@ -158,7 +159,10 @@ export function registerHierarchy(context: vscode.ExtensionContext, reloadModels
       }
       const before = doc?.getText() || "", version = doc?.version;
       let after: string;
-      try { after = clipboard ? snippet(basename(model.fsPath),root,roles,undefined,precision(),saved) : generate(before,basename(model.fsPath),root,roles,undefined,precision(),saved); }
+      const rebound=before && rebindExport(before,sourceName,root.path);
+      if (rebound && await vscode.window.showWarningMessage(
+        "This export identifies only the filename. Review binding it to "+sourceName+"?",{modal:true},"Review")!=="Review") return;
+      try { after = clipboard ? snippet(sourceName,root,roles,undefined,precision(),saved) : generate(rebound || before,sourceName,root,roles,undefined,precision(),saved); }
       catch (e) { await vscode.window.showWarningMessage(String(e)); continue; }
       if (after===before) { await vscode.window.showInformationMessage("The target INI is up to date."); return; }
       const uri = vscode.Uri.from({scheme:"sp-ini-patch",path:clipboard ? "/Generated.ini" : "/"+basename(target.path)+".diff",query:randomUUID()});

@@ -1,3 +1,7 @@
+import {steering,telegraphKnots} from "./scenario-speeds";
+import {MissionLoadouts} from "./mission-loadouts";
+import {missionPresets} from "./scenario-presets";
+import {excluded,excludedDirectory,contentFile} from "./content-files";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -5,6 +9,7 @@ import { pathToFileURL } from "node:url";
 import { isColliderDeclaration, parse, sectionGroup, tokens } from "./ini";
 import { children, within, type ContentRoot } from "./roots";
 import { VanillaUsage } from "./vanilla-usage";
+import {isLinearCampaign} from "./campaign-fields";
 import { scalarType } from "./values";
 import {DllMods,type DllSettings} from "./dll-mods";
 import { MaterialFolders } from "./material-folders";
@@ -12,7 +17,7 @@ import { modelResourcePath } from "./model-resource-path";
 import {donorNations,donorMeshes,type KitPart} from "./kitbash-library";
 
 const unitFolders = { aircraft: ["aircraft", "helicopter"], vessels: ["vessel", "submarine"], land_units: ["landunit"], biologic: ["biologic"] };
-const excluded = new Set(["node_modules", "bin", "obj", "dist", "decompiled", "artifacts", "Library", "Packages"]);
+
 const normalize = value => value.replaceAll("\\", "/").toLowerCase();
 export interface CatalogFile {uri:string;rel:string;source:string;full?:string}
 export interface IndexedRef {name:string;line:number;start:number;file:CatalogFile}
@@ -44,6 +49,7 @@ function family(rel, doc) {
   if (target && !file.includes("/")) file = path.posix.join(path.posix.dirname(normalize(rel)), file);
   const parts = file.split("/");
   const name = parts.pop();
+  if (isLinearCampaign(name,doc)) return "linear campaign";
   if (name === "_info.ini") return "mod metadata";
   if (doc.sections.some(s => s.name.toLowerCase() === "mission") || parts.includes("missions")) return "mission";
   if (name.endsWith("_variants.ini")) return "variants";
@@ -67,6 +73,8 @@ function getOrCreate(map, key, make) {
 }
 
 class Catalog {
+  readonly loadouts=new MissionLoadouts();
+  readonly presets:ReturnType<typeof missionPresets>=[];
   readonly vanillaUsage = new VanillaUsage();
   readonly dllMods:DllMods;
   constructor(settings?:DllSettings) { this.dllMods=new DllMods(settings); }
@@ -113,6 +121,7 @@ class Catalog {
   paths = new Map();
   assets = new Map();
   filesByUri = new Map();
+  readonly mapFiles:{uri:string;rel:string;source:string;full:string}[]=[];
   references = new Map();
   cardDictionaries = new Map<string, Map<string, Map<string,string>>>();
   counts = new Map();
@@ -138,6 +147,8 @@ class Catalog {
     } else for (const part of donorMeshes(file,doc)) this.kitParts.set(part.id,part);
     if (/_(variants|squadrons)\.ini$/i.test(file.rel)) this.kitNations.set(uriKey(file.uri),donorNations(doc));
     const group = family(file.rel, doc);
+    if(group==="mission"&&doc.sections.some(s=>/^mission$/i.test(s.name)))
+      this.presets.push(...missionPresets(doc,file.source+" / "+file.rel));
     if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
     const words = new Set<string>();
     for (const entry of doc.entries) for (const field of entry.value.split(/[,|]/)) {
@@ -168,7 +179,13 @@ class Catalog {
     addPath(file.rel);
     this.filesByUri.set(uriKey(file.uri), file);
     const target = doc.modifiers.find(m => ["extend", "prepend"].includes(m.name));
+    if(/^(_info|config)\.ini$/i.test(file.rel)||/^config\.ini$/i.test(target?.args)||
+      (/^campaigns\/[^/]+\.ini$/i.test(file.rel)||/^[/\\]?campaigns[/\\]/i.test(target?.args))&&
+        (doc.entries.some(k=>/^Location$/i.test(k.name))||/(?:cities|ports|airports|installations|scenery|sea_links|patrol_areas)\.ini$/i.test(target?.args??file.rel)||
+          doc.entries.some(k=>/^StartPoint$/i.test(k.name)||/^Role$/i.test(k.name)&&/^Fishing$/i.test(k.value))))
+      this.mapFiles.push(file);
     const targets = target ? target.args.split(",").map(s => normalize(s.trim())) : [normalize(file.rel)];
+    this.loadouts.add(this.rank(file.source),normalize(file.rel),targets,doc);
     for (const rel of targets) {
       const vessel=vesselDictionary.exec(target && !rel.includes("/") ? path.posix.join(path.posix.dirname(normalize(file.rel)),rel) : rel);
       if (vessel) {
@@ -203,10 +220,15 @@ class Catalog {
     if (Object.hasOwn(unitFolders, parent) && !/_(?:variants|squadrons)\.ini$/i.test(filename) && filename.toLowerCase() !== "_info.ini" &&
         !doc.modifiers.some(m => ["extend", "prepend"].includes(m.name))) {
       const id = filename.slice(0, -4);
-      const type = doc.sections.find(s => s.name.toLowerCase() === "general")?.keys.find(k => k.name.toLowerCase() === "unittype");
+      const general = doc.sections.find(s => s.name.toLowerCase() === "general");
+      const type = general?.keys.find(k => k.name.toLowerCase() === "unittype");
       const kind = type?.value.toLowerCase();
       const kinds = kind === "vtol" ? ["aircraft"] : kind ? [kind] : unitFolders[parent];
-      getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds });
+      const flightDeck=doc.sections.some(s=>/^flightdeck$/i.test(s.name)&&s.keys.some(k=>/^aircraftcapacity$/i.test(k.name)&&Number(k.value)>0));
+      getOrCreate(this.units, id.toLowerCase(), () => []).push({ ...ref(id, type?.line || 0), kinds,flightDeck,
+        speeds:telegraphKnots(doc,kinds[0]),steering:steering(doc),
+        length:Number(general?.keys.find(k=>/^length$/i.test(k.name))?.value)||undefined,
+        beam:Number(general?.keys.find(k=>/^beam$/i.test(k.name))?.value)||undefined });
     }
     for (const section of doc.sections) {
       const groups = getOrCreate(this.sections, sectionGroup(section.name), () => new Map());
@@ -277,8 +299,8 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
     for (const entry of childrenHere.sort((a,b)=>(languageDir && dictionaryOrder(b.name)-dictionaryOrder(a.name)) || a.name.localeCompare(b.name))) {
       const full = path.join(dir, entry.name);
       if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) detectDll(dir,entry.name);
-      if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) await walk(full, base, source, omit);
-      else if (entry.isFile() && /\.(ini|png|jpe?g|tga|dds|obj|mtl|fbx|blend|prefab|mat|wav|ogg|xml|json|txt)$/i.test(entry.name) && !seen.has(full)) {
+      if (entry.isDirectory() && !excludedDirectory(entry.name,full)) await walk(full, base, source, omit);
+      else if (entry.isFile() && contentFile.test(entry.name) && !seen.has(full)) {
         seen.add(full);
         const file = { full, rel: path.relative(base, full).replaceAll("\\", "/"), uri: pathToFileURL(full).href, source };
         if (entry.name.toLowerCase().endsWith(".ini")) files.push(file);
@@ -367,6 +389,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       if (guid) catalog.addTextureGuid(guid,batch[i]);
     });
   }
+  if (analysis) analysis.index.sourceRanks=catalog.sourceRanks;
   await cache?.begin(new Set(files.map(file=>file.full)));
   for (let pos = 0; pos < files.length; pos += 24) {
     const batch = files.slice(pos, pos + 24);
@@ -395,7 +418,6 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
   }
   if (analysis) {
     const target=analysis.index;
-    target.sourceRanks=catalog.sourceRanks;
     for (const [key,file] of catalog.filesByUri) if (!analysis.excludes(file.full)) target.filesByUri.set(key,file);
     for (const map of ["assets","mirrorModels","mirrorMeshes"] as const) {
       for (const [key,refs] of catalog[map]) {

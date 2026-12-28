@@ -1,9 +1,11 @@
 import {addMaterialEdit} from "./material-paint-ui";
-import {registerPreviewMcp} from "./preview-mcp-host";
+import {previewQueries,registerPreviewMcp} from "./preview-mcp-host";
 import type {LivePreview} from "./preview-mcp";
 import {kitPalette,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
-import {isMaterialPreview} from "./visual-preview";
+import {isPoiFile} from "./scenario-poi";
+import {showScenarioEditor} from "./scenario-editor";
+import {isScenarioPreview,isMaterialPreview} from "./visual-preview";
 import {screenshotViews,shotUnits,unitCameras,type ShotView} from "./screenshot-views";
 import {kitInsertion,type kitTarget} from "./kit-insert";
 import type {KitHit} from "./kit-assembly-search";
@@ -25,6 +27,7 @@ import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
 import { parse,previewSourceRange,type IniSource } from "./ini";
+import {emptyDeck,taxiEdits,taxiLayout} from "./taxiways";
 import {localColliderParts,type EntityScene} from "./entity-model";
 import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
@@ -263,7 +266,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               <button id="fit-open">Open INI</button>
             </div>
             <textarea readonly rows="5" aria-label="Primitive collider INI draft"></textarea>
-            <button id="fit-copy">Copy draft</button>
+            <button id="fit-copy">Copy primitive sections</button>
             <div id="fit-note"></div>
           </div>
       </section>` : ""}
@@ -493,6 +496,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
   // Both editors follow the same document, asset watches and streamed scene updates.
   const entityProvider=(fitPage:boolean)=>vscode.window.registerCustomEditorProvider(fitPage ? fitPageType : entityType, {
     resolveCustomTextEditor(document,panel) {
+      if (!fitPage && (isScenarioPreview(document.uri.path,document.getText())||isPoiFile(document.uri.path,document.getText()))) {
+        return showScenarioEditor(document,panel,context,onIndexChanged,entityRequest,serverRequest);
+      }
       if (!fitPage && isMaterialPreview(document.uri.path,document.getText())) {
         return showMaterialPreview(document,panel,onIndexChanged,(params,token)=>serverRequest("seapower/materialPreview",params,token));
       }
@@ -504,7 +510,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       let historyBusy=false;
       let resolvedParts:EntityScene["parts"]=[];
       let target:ReturnType<typeof kitTarget>;
-      let editVersion=-1, editable=new Map<string,IniSource>();
+      let editVersion=-1, editable=new Map<string,IniSource>(),canStartDeck=false,canEditHifr=false;
       let serial=0, sources = new Map<string,IniSource>();
       const lodSetting="seapowerIni.entityPreview.checkLods";
       let knownAssets:string[] = [];
@@ -603,8 +609,20 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           target=parsed ? destination : undefined;
           resolvedParts=scene.parts;
           editVersion=documentVersion;
+          let taxi:ReturnType<typeof taxiLayout>,taxiError:string;
+          canStartDeck=!!parsed && !scene.flightDeck && !parsed.modifiers.length &&
+            /\/(land_units|vessels)\//i.test(document.uri.path) && !parsed.sections.some(s=>/^flightdeck$/i.test(s.name));
+          canEditHifr=!!parsed&&!parsed.modifiers.length&&!parsed.sections.some(s=>/^flightdeck$/i.test(s.name))&&/\/aircraft\//i.test(document.uri.path)&&
+            parsed.sections.some(s=>/^hifr$/i.test(s.name));
+          if (parsed && (canStartDeck||canEditHifr||parsed.sections.some(s=>/^flightdeck$/i.test(s.name)))) {
+            try {
+              taxi=taxiLayout(parsed)??(canStartDeck?emptyDeck():undefined);
+              if(taxi&&canEditHifr)taxi.helicopter=true;
+            }
+            catch (error) {taxiError=error.message;}
+          }
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,
-            shots:views,editable:[...editable.keys()]})) stagedSources.delete(version);
+            taxi,taxiError,shots:views,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
           if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",version,message:error.message});
         }
@@ -626,9 +644,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       let loadoutIds:string[]=[];
       const previewId=String(++nextPreview);
-      let sequence=0;
-      let reply: (message:{id:number;error?:string;result?:unknown})=>void;
       const ready=()=>panel.visible && !timer && renderedVersion===serial && editVersion===document.version;
+      const queries=previewQueries(panel.webview,()=>serial,ready);
       if(!fitPage) live.set(previewId,{
         info:()=>({file:vscode.workspace.asRelativePath(document.uri,true),visible:panel.visible,
           ready:ready(),entity,loadout,loadouts:loadoutIds}),
@@ -645,27 +662,12 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             }
             return {loadout,ready:ready()};
           }
-          if(reply) throw Error("Another preview request is running.");
-          const version=serial,id=++sequence;
-          return new Promise((resolve,reject)=>{
-            const fail=(error:string)=>reply?.({id,error});
-            const timeout=setTimeout(()=>fail("Preview timed out."),15000);
-            reply=message=>{
-              if(message.id!==id) return;
-              clearTimeout(timeout);
-              reply=undefined;
-              if(message.error) reject(Error(message.error));
-              else if(version!==serial || !ready()) reject(Error("Preview changed. Retry."));
-              else resolve(message.result);
-            };
-            void panel.webview.postMessage({type:"previewQuery",action,version,id})
-              .then(ok=>{if(!ok) fail("Preview is hidden.");},()=>fail("Preview closed."));
-          });
+          return queries.run(action);
         }
       });
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(async message => {
-        if(message.type==="previewResult") {reply?.(message);return;}
+        if(message.type==="previewResult") {queries.receive(message);return;}
         if (!fitPage && message.type==="openUnitCard") {
           void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
           return;
@@ -675,6 +677,24 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           return;
         }
         if (fitPage && !["entityRendered","openEntityPart","ready","selectEntity"].includes(message.type)) return;
+        if (message.type==="applyTaxi") {
+          try {
+            if (!panel.active || !ready() || message.version!==serial || document.isClosed ||
+                shotPlan.standalone || referenceLocked(document.uri) || message.layout?.newDeck && !canStartDeck && !canEditHifr)
+              throw Error("Preview changed. Close the flight deck editor and reopen it on the current INI.");
+            const layout=canEditHifr?{...emptyDeck(),hifr:message.layout.hifr}:message.layout;
+            const changes=taxiEdits(document.getText(),layout);
+            const edit=new vscode.WorkspaceEdit();
+            for (const c of changes)
+              edit.replace(document.uri,new vscode.Range(c.line,c.start,c.line,c.start+c.length),c.value);
+            if (changes.length) {
+              quickEdit=undefined;
+              if (!await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the taxiway changes.");
+            }
+            void panel.webview.postMessage({type:"taxiResult"});
+          } catch (error) {void panel.webview.postMessage({type:"taxiResult",error:error.message});}
+          return;
+        }
         if (message.type==="kitBrowse") {
           void vscode.commands.executeCommand("seapower-ini.openMeshBrowser");return;
         }
@@ -867,7 +887,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       });
       panel.onDidDispose(()=>{
         live.delete(previewId);
-        reply?.({id:sequence,error:"Preview closed."});
+        queries.dispose();
         search?.cancel();search?.dispose();previews.cancel();previews.dispose();
         placement?.cancel();placement?.dispose();
         lodChanges.dispose();kitSubscription?.dispose();

@@ -62,6 +62,7 @@ export function exportRows(nodes: ModelNode[], tags?: MeshTags, rules?: unknown)
 }
 
 /** Export all scene roots, including single-part models. INI section names must be unique. */
+export const exportRoot="/!export-scene";
 export function planExport(model: string, roots: ModelNode[], enabled: ReadonlySet<ExportCategory>,
     overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = [], precision?: number, preferences:ExportPreferences = {}) {
   const reserved = new Set(flatten(roots).map(n => n.name.toLowerCase()));
@@ -104,18 +105,19 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
     }
     const role = !selected || variant || choice === "Primary mesh" ? "Skip" : category === "Collider" ? "Collider" : "Submodel";
     roles[node.path] = role;
-    let name = node.name;
+    const label=node.name.startsWith("-") ? "Part_"+node.name : node.name;
+    let name = label;
     if (role !== "Skip") {
       count++;
       if (used.has(name.toLowerCase())) {
         let i = 2;
-        do { name = node.name + "_" + i++; } while (reserved.has(name.toLowerCase()) || used.has(name.toLowerCase()));
+        do { name = label + "_" + i++; } while (reserved.has(name.toLowerCase()) || used.has(name.toLowerCase()));
       }
       used.add(name.toLowerCase());
     }
     return {...node, name, mesh:category === "Helper" ? "" : reference, children:node.children.map(prepare)};
   }
-  const scene: ModelNode = {name:"VisibleParent", mesh:"", path:"/!export-scene", id:"", position:[0,0,0], children:roots.map(prepare)};
+  const scene: ModelNode = {name:"VisibleParent", mesh:"", path:exportRoot, id:"", position:[0,0,0], children:roots.map(prepare)};
   const lod = Array.from({length:levels}, (_, i) => distances[i] ?? (i + 1) * 0.5);
   if (lod.some((v,i) => !Number.isFinite(v) || v <= (lod[i-1] ?? 0))) throw Error("LOD distances must be positive and increase with each level.");
   const hitboxes = enabled.has("Collider") ? primitives : [];
@@ -126,7 +128,9 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
   if (original !== undefined) renames.clear();
   const after = original === undefined ? undefined : generate(original, model, scene, roles, variants, precision, preferences);
   const primary = modelFields.get("ResourcesMesh"), wreck = modelFields.get("ResourcesDamagedMesh");
-  const note = primary && wreck && wreck.toLowerCase() !== primary.toLowerCase() + "_d" ?
+  let note = primary && wreck && wreck.toLowerCase() !== primary.toLowerCase() + "_d" ?
     "Sea Power looks for " + primary + "_d as the primary damage mesh." : "";
+  if (/\.obj$/i.test(model) && new Set(roots.map(n=>n.name)).size<roots.length)
+    note=[note,"Repeated OBJ names share geometry in the game preview. Rename the objects to keep their meshes separate."].filter(Boolean).join(" ");
   return {count, text, after, note, renames};
 }

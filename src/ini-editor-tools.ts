@@ -16,7 +16,7 @@ export function signature(doc: Doc, uri: string, pos: Position, catalog): Signat
   const entry = doc.entries.find(e => e.line === pos.line);
   if (!entry?.section || pos.character <= doc.lines[pos.line].indexOf("=")) return null;
   const raw = doc.lines[pos.line].slice(entry.valueStart, pos.character);
-  if (/[#;]|\/\//.test(raw)) return null;
+  if (/#|(?<!:)\/\//.test(raw)) return null;
   const key = entry.name.toLowerCase(), section = sectionGroup(entry.section.name);
   const rule = valueRule(family(uri, doc), entry.section.name, entry.name, catalog,entry.section);
   let fields: string[], separator = ",", prefix = raw;

@@ -1,0 +1,144 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {mkdtemp,mkdir,rm} from "node:fs/promises";
+import {tmpdir} from "node:os";
+import {join} from "node:path";
+import {pathToFileURL} from "node:url";
+import {Catalog} from "../src/catalog";
+import {parse} from "../src/ini";
+import {ScenarioMaps} from "../src/scenario-maps";
+import {autoLayers,backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest,syncAutoLayers,type PoiLayer} from "../src/scenario-poi";
+import {editScenario,starter} from "../src/scenario";
+import {playable} from "../src/scenario-drawing";
+import {groupedTree} from "../src/grouped-tree";
+
+test("map selection isolates replacements, extends vanilla and respects scenario background counts",async t=>{
+  const base=await mkdtemp(join(tmpdir(),"sp-map-"));
+  t.after(()=>rm(base,{recursive:true,force:true}));
+  const uri=(file:string)=>pathToFileURL(file).href;
+  const earth=join(base,"earth"),mod=join(base,"ports"),custom=join(base,"world");
+  await mkdir(join(custom,"elevation"),{recursive:true});
+  const index=new Catalog(),docs=new Map<string,ReturnType<typeof parse>>();
+  function add(dir:string,rel:string,text:string) {
+    const full=join(dir,rel);
+    const file={full,rel,uri:uri(full),source:dir===earth?"Vanilla":"Workspace"};
+    const doc=parse(text);
+    docs.set(file.uri,doc);index.add(file,doc);
+    return file.uri;
+  }
+  add(earth,"config.ini","[MissionEditor]\nNumberOfBackgroundAirportFiles=1\nBackgroundAirportFile1_Path=\\campaigns\\airports.ini");
+  add(earth,"campaigns/airports.ini","[ABC]\n;Airport name\nLocation=50,2");
+  add(earth,"campaigns/ports.ini","[Old port]\nLocation=4,2");
+  const extension=add(mod,"campaigns/new.ini","#!extend campaigns/airports.ini\n[More]\nLocation=30,40");
+  add(mod,"campaigns/ports.ini","[Updated]\nLocation=5,2");
+  add(custom,"_info.ini","[Replaces]\nTerrainData=elevation");
+  add(custom,"editor.ini","#!extend config.ini\n[MissionEditor]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini");
+  add(custom,"campaigns/_South.ini","[Bay]\nShowAs=Port,Airport\nLocation=10,11,0");
+  const maps=new ScenarioMaps([{dir:earth,source:"Vanilla"}],index.mapFiles,async f=>docs.get(f.uri));
+  const data=await maps.map(extension);
+  assert.equal(data.terrain,uri(earth));
+  assert.deepEqual(data.layers.flatMap(l=>l.points.map(p=>p.title)),["Airport name","More","Updated"]);
+  const mission=uri(join(mod,"missions","test.ini"));
+  const empty=await maps.map(mission,undefined,undefined,[]);
+  assert.ok(!empty.layers.some(l=>l.enabled));
+  const layer=empty.layers.find(l=>l.uri===extension);
+  const source="[Mission]\n";
+  const text=editScenario(source,backgroundChanges(parse(source),layer,true));
+  assert.match(text,/LoadBackgroundData=True/);
+  assert.match(text,/BackgroundAirportFile1_Path=\\campaigns\\airports.ini/);
+  const reload=await maps.map(mission,undefined,undefined,backgroundSettings(text));
+  assert.deepEqual(reload.layers.filter(l=>l.enabled).map(l=>l.file),["campaigns/airports.ini","campaigns/new.ini"]);
+  const buffers=new Map([[extension,"#!extend campaigns/airports.ini\n[More]\nLocation=33,40"]]);
+  const changed=await maps.map(extension,undefined,undefined,backgroundSettings("[BackgroundData]\nNumberOfBackgroundAirportFiles=0\nNumberOfBackgroundPortFiles=0"),buffers);
+  assert.equal(changed.layers.find(l=>l.uri===extension).points[0].lat,33);
+  assert.ok(!changed.layers.some(l=>l.enabled));
+  const world=await maps.map(uri(join(custom,"missions","a.ini")));
+  assert.equal(world.custom,true);
+  assert.equal(world.terrain,uri(custom));
+  assert.equal(world.layers.length,1);
+  assert.equal(world.layers[0].enabled,true);
+  assert.deepEqual(world.layers[0].points[0].kinds,["Airport","Port"]);
+  assert.equal((await maps.map(extension,uri(custom))).source,uri(custom));
+  assert.equal((await maps.map(uri(join(base,"copy.ini")),undefined,undefined,backgroundSettings(
+    "[BackgroundData]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini"))).source,uri(custom));
+});
+
+test("Auto uses the playable area and effective points, and turning it off keeps the generated list",()=>{
+  function layer(file:string,lat:number,lon:number,kind:PoiLayer["kind"],target=file):PoiLayer {
+    return {file,uri:file,vanilla:target===file,target,kind,enabled:false,points:[{name:"ID",title:"ID",lat,lon,kinds:[kind]}]};
+  }
+  const layers=[
+    layer("campaigns/airports.ini",5,2,"Airport"),
+    layer("new.ini",30,40,"Airport","campaigns/airports.ini"),
+    layer("campaigns/ports.ini",5,2,"Port"),
+    layer("campaigns/map_labels.ini",30,40,"Label")
+  ];
+  const waiting=syncAutoLayers(starter,layers,true);
+  assert.ok(autoLayers(parse(waiting)));
+  assert.equal(syncAutoLayers(waiting,layers,false),starter);
+  const area=(text:string,lat:number,lon:number)=>editScenario(text,playable({lat,lon},80,30,1));
+  const airport=syncAutoLayers(area(waiting,30,40),layers);
+  assert.match(airport,/LoadBackgroundData=True/);
+  assert.match(airport,/NumberOfBackgroundAirportFiles=1/);
+  assert.match(airport,/BackgroundAirportFile1_Path=\\campaigns\\airports.ini/);
+  assert.doesNotMatch(airport,/BackgroundPortFile|new\.ini/);
+  assert.equal(syncAutoLayers(airport,layers),airport);
+  const port=syncAutoLayers(area(airport,5,2),layers);
+  assert.match(port,/NumberOfBackgroundAirportFiles=0/);
+  assert.match(port,/BackgroundPortFile1_Path=\\campaigns\\ports.ini/);
+  const manual=syncAutoLayers(port,layers,false);
+  assert.ok(!autoLayers(parse(manual)));
+  assert.match(manual,/BackgroundPortFile1_Path/);
+  assert.equal(syncAutoLayers(area(manual,0,0),layers),area(manual,0,0));
+  assert.match(syncAutoLayers(area(port,0,0),layers),/LoadBackgroundData=False/);
+  assert.doesNotMatch(port,/BackgroundAirportFile1_Path|map_labels/);
+  assert.doesNotMatch(airport,/map_labels/);
+  const missing=airport+"\nNumberOfBackgroundPortFiles=1\nBackgroundPortFile1_Path=missing.ini\n";
+  const another=syncAutoLayers(area(missing,5,2),layers);
+  assert.match(another,/BackgroundPortFile1_Path=missing.ini/);
+  assert.match(another,/BackgroundPortFile2_Path=\\campaigns\\ports.ini/);
+});
+
+test("layer edits keep numbered settings together and disabling loading preserves the selection",()=>{
+  const files=["a","b","c"].map(name=>({file:name+".ini",target:name+".ini",kind:"Port" as const}));
+  let text="[Mission]\r\n[Environment]\r\nLoadBackgroundData=False\r\n[BackgroundData]\r\nNumberOfBackgroundPortFiles=2\r\n"+
+    "BackgroundPortFile1_Path=\\A.ini\r\nBackgroundPortFile1_DefaultGroupFile=first\r\n"+
+    "BackgroundPortFile2_Path=\\b.ini # keep\r\nBackgroundPortFile2_DefaultGroupFile=second\r\nOther=7\r\n";
+  const toggle=(index:number,on:boolean)=>text=editScenario(text,backgroundChanges(parse(text),files[index],on));
+  toggle(2,true);
+  assert.match(text,/NumberOfBackgroundPortFiles=3/);
+  assert.match(text,/LoadBackgroundData=True/);
+  assert.equal(editScenario(text,[loadBackground(false)]),text.replace("=True","=False"));
+  toggle(0,false);
+  assert.match(text,/BackgroundPortFile1_Path=\\b.ini # keep\r\nBackgroundPortFile1_DefaultGroupFile=second/);
+  assert.match(text,/BackgroundPortFile2_Path=\\c.ini/);
+  toggle(2,false);
+  toggle(1,false);
+  assert.match(text,/LoadBackgroundData=False/);
+  assert.match(text,/NumberOfBackgroundPortFiles=0\r\nOther=7\r\n/);
+  assert.doesNotMatch(text,/BackgroundPortFile\d/);
+});
+
+test("layer prefixes branch only when shared and preserve the full file identity",()=>{
+  const rows=["us_cities_atlantic","us_cities_gulf","us_ports_atlantic","asia_ports"].map(name=>({name}));
+  const tree=groupedTree(rows);
+  assert.deepEqual(tree.map(n=>"path" in n?n.label:n.display),["us","cities","atlantic","gulf","ports_atlantic","asia_ports"]);
+  assert.deepEqual(tree.flatMap(n=>"item" in n?[n.item]:[]),rows);
+});
+
+test("POI edits preserve extension directives, line endings and unrelated fields",()=>{
+  const text="#!extend campaigns/airports.ini\r\n\r\n[Base]\r\nLocation=1,2,3 # keep\r\nNation=UK\r\n";
+  assert.ok(isPoiFile("test.ini",text));
+  assert.ok(!isPoiFile("campaigns/mission.ini","[Mission]\nLocation=1,2\nNation=UK"));
+  const moved=editPois(text,[{section:"Base",key:"Location",value:"45,-10,3"}]);
+  assert.equal(moved,text.replace("1,2,3","45,-10,3"));
+  assert.equal(editPois(text,[],"Base","New"),text.replace("[Base]","[New]"));
+  const added=editPois(text,[{section:"New",key:"Location",value:"2,1"}]);
+  assert.equal(pointOfInterest(parse(added).sections[1],"Airport").lat,2);
+  assert.ok(!editPois(added,[],"New").includes("[New]"));
+  assert.equal(editPois(text,{section:"Base",source:"[Base]\nLocation=2,3"}),"#!extend campaigns/airports.ini\r\n\r\n[Base]\r\nLocation=2,3\r\n");
+  assert.throws(()=>editPois(added,[],"Base","new"));
+  assert.throws(()=>editPois(text,[{section:"Base",key:"Location",value:"91,0"}]));
+  assert.throws(()=>editPois(text.replace("extend","copy"),[],"Base"));
+  assert.throws(()=>editPois(text+"[BASE]\nLocation=1,2",[],"Base"));
+});

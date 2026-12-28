@@ -1,3 +1,10 @@
+import {ScenarioMaps} from "./scenario-maps";
+import {uniquePresets} from "./scenario-presets";
+import {campaignProblems} from "./campaign-problems";
+import {campaignUnits} from "./campaign-units";
+import {variableUses,type VariableFile} from "./campaign-variables";
+import type {CampaignRequest} from "./campaign-events";
+import {campaignEventFiles,campaignPreviews,unitInfo} from "./scenario-index";
 import {moveMainMesh} from "./main-mesh";
 import {meshReuse,reuseCode} from "./mesh-reuse";
 import {colliderActions,replaceCollider,replaceKind} from "./collider-diagnostics";
@@ -22,7 +29,7 @@ import type { EntityChunk, EntityProgress } from "./entity-model";
 import { PreviewCache } from "./preview-cache";
 import { TextDocument } from "vscode-languageserver-textdocument";
 import * as path from "node:path";
-import {stat,realpath} from "node:fs/promises";
+import {readFile,stat,realpath} from "node:fs/promises";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import type { PublishDiagnosticsParams } from "vscode-languageserver";
 import { unityColors, unityColorPresentation, unityPropertyDiagnostics } from "./material-properties";
@@ -42,6 +49,7 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
+import {equipmentBatch,launchWings} from "./scenario-systems";
 import { field, isSilhouetteArea, parse } from "./ini";
 import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
@@ -56,11 +64,13 @@ import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, paintTexture, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
 import {manualDefaults} from "./game-settings";
-import {unitCard} from "./unit-card";
+import {iconKeys} from "./scenario-symbols";
+import {artwork,unitCard,unitProfile} from "./unit-card";
 import { iniFolds, objFolds } from "./folding";
 import { SymbolNavigation } from "./symbol-navigation";
 import { formatIni, materialColors, presentColor, selectionRanges, signature } from "./ini-editor-tools";
-import { completions, documentLinks, exact, inspect, location, source, symbols } from "./features";
+import {campaignStarter,missionLink} from "./campaign";
+import { completions, diagnostics, documentLinks, exact, inspect, location, source, symbols } from "./features";
 import {MissingEntries,defaultMissingEntries,type MissingSettings} from "./missing-entries";
 import {formValues,type FormValueRequest} from "./ini-form-values";
 import {formSuggestions} from "./ini-form";
@@ -75,14 +85,16 @@ const stock = new StockAssets();
 connection.onShutdown(async () => {stock.close();await catalogCache?.save();});
 process.on('exit', () => stock.close());
 const meshes = new MeshFiles(uri => openModels.get(uriKey(uri)));
-const materials = new Materials(uri => {
+function openIni(uri:string) {
   for (const [key, doc] of parsed) if (uriKey(key) === uriKey(uri)) return doc;
-},stock);
+}
+const materials = new Materials(openIni,stock);
 let catalog = new Catalog(), options, folders;
 let indexes:Awaited<ReturnType<typeof analysisIndexes>>={full:catalog,checked:catalog,excludes:()=>false};
 const documentGames = new Set<string>();
 let catalogCache:CatalogCache;
 let building;
+let watchContent=false;
 const changes=new CatalogChanges();
 let missing=defaultMissingEntries;
 let versionedEdits = false;
@@ -120,6 +132,72 @@ function cancelGeometryCheck(uri:string) {
   clearTimeout(geometryPending.get(uri));
   geometryPending.delete(uri);
 }
+connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],pageFiles,dirtyInis=[]}:CampaignRequest,token)=>{
+  await building;
+  const index=catalog,cancelled=()=>token.isCancellationRequested||index!==catalog;
+  const variableFiles:VariableFile[]=[];
+  const loaded=new Map<string,ReturnType<typeof parse>>();
+  const dirty=new Map(dirtyInis.map(([path,text])=>[uriKey(path),parse(text)]));
+  const missions=await campaignPreviews(index,uri,files,async file=>dirty.get(uriKey(file.uri))??materials.readIni(file),cancelled,
+    (file,uri,doc)=>{
+      loaded.set(uri,doc);
+      variableFiles.push({file,uri,...variableUses(doc)});
+    });
+  const file=index.filesByUri.get(uriKey(uri));
+  const campaign=dirty.get(uriKey(uri))??openIni(uri)??(file&&await materials.readIni(file));
+  const checked=indexes.checked;
+  const problems=campaign&&!cancelled()&&(!file||!indexes.excludes(file.full))?
+    await campaignProblems(campaign,uri,checked,async f=>loaded.get(f.uri)??materials.readIni(f),
+      (doc,src)=>diagnostics(doc,checked,src,missing,index,options.exportPrecision),cancelled):[];
+  const fleet=campaign&&!cancelled()?campaignUnits(campaign,
+    new Map(variableFiles.map(f=>[f.file,loaded.get(f.uri)])),variableFiles,unitInfo(index)):undefined;
+  return {missions,variableFiles,problems,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
+});
+let maps:ScenarioMaps;
+connection.onRequest("seapower/scenarioMap",async ({uri,source,terrain,background,buffers})=>{
+  await building;
+  return maps?.map(uri,source,terrain,background,new Map(buffers));
+});
+connection.onRequest("seapower/scenarioTerrain",async grid=>{
+  await building;
+  const reader=await maps?.reader(grid.terrain);
+  if(grid.points)return reader?.heights(grid.points).catch(()=>undefined);
+  return (grid.step?reader?.detail(grid):reader?.patch(grid))?.catch(()=>undefined);
+});
+// These small NTDS masks are optional. Their archive lookup must not block unit names.
+connection.onRequest("seapower/scenarioIcons",async()=>{
+  await building;
+  const index=catalog;
+  const file=index.preferred(index.paths.get("ui/minimap.ini")??[])[0]?.file;
+  const ini=file&&await materials.readIni(file);
+  const ntds=ini?.sections.find(s=>/^ntds$/i.test(s.name));
+  const custom=/^false$/i.test(field(ntds,"usespriteatlas")?.value);
+  const result:Record<string,string>={};
+  await Promise.all(iconKeys.map(async key=>{
+    const resource=custom&&field(ntds,key.replace("_",""))?.value;
+    const png=await artwork(resource||"ui/minimap/minimap_icons/"+key,index,materials,stock).catch(()=>undefined);
+    if(png)result[key]=png;
+  }));
+  return result;
+});
+connection.onRequest("seapower/scenarioUnitSource",async({name,source}:{name:string;source:string})=>{
+  await building;
+  const refs=catalog.units.get(name.toLowerCase())??[];
+  return refs.find(({file})=>file.source+" / "+file.rel===source)?.file.uri;
+});
+connection.onRequest("seapower/scenarioEquipmentBatch",async({text,sections}:{text:string;sections:string[]})=>{
+  await building;
+  return equipmentBatch(parse(text),sections,catalog,materials);
+});
+connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}={})=>{
+  await building;
+  const units=unitInfo(catalog,locale,await stock.starterLists().catch(()=>undefined));
+  const fields=[...catalog.sections].flatMap(([group,schemas])=>{
+    const schema=schemas.get("mission");
+    return schema ? [[group,[...schema.keys.values()].map(k=>k.name)]] : [];
+  });
+  return {units,fields:Object.fromEntries(fields),presets:uniquePresets(catalog.presets)};
+});
 connection.onRequest("seapower/indexReady",async()=>{await building;return true;});
 connection.onRequest("seapower/iniDiagnostics",async ({textDocument})=>{
   await building;
@@ -159,13 +237,53 @@ async function publish(uri:string) {
   geometryPending.set(uri,timer);
 }
 
+// Revisit only files which had workspace diagnostics. Use the disk snapshot
+// and yield between files so edits and newer index generations can interrupt.
+async function recheckScanned(revision:number) {
+  if (!scanned.size || revision!==scanRevision) return;
+  const index=indexes,reader=new Materials(()=>undefined),models=new MeshFiles();
+  for (const [key,previous] of scanned) {
+    if (revision!==scanRevision) return;
+    const {uri}=previous,file=fileURLToPath(uri);
+    const text=index.excludes(file) ? undefined : await readFile(file,"utf8").catch(()=>undefined);
+    const diagnostics=text===undefined ? [] : /\.mat$/i.test(file) ? unityPropertyDiagnostics(text)
+      : await checkIni(parse(text),uri,index,missing,models,stock,options.exportPrecision,reader);
+    if (revision!==scanRevision) return;
+    if (scanned.get(key)!==previous) continue;
+    if (!diagnostics.length) scanned.delete(key);
+    else {
+      scanned.set(key,{uri,diagnostics});
+      if (!documents.all().some(d=>uriKey(d.uri)===key)) connection.sendDiagnostics({uri,diagnostics});
+    }
+  }
+}
+
 function refresh(paths?:string[]) {
+  // Scan results can depend on any indexed file, even when their own INI
+  // is untouched. Never restore a snapshot from a previous catalog on close.
+  scanRevision++;
+  if (scanned.size) {
+    const opened=new Set(documents.all().map(doc=>uriKey(doc.uri)));
+    for (const [key,result] of scanned) {
+      if (result.diagnostics.length && !opened.has(key)) connection.sendDiagnostics({uri:result.uri,diagnostics:[]});
+      result.diagnostics=[];
+    }
+    // Vanilla analysis uses an isolated catalog, separate from the workspace.
+    if (lastScanScope!==false) scanned.clear();
+  }
   changes.add(paths);
   if (!building) building = (async () => {
     let summary;
     do {
       catalogCache.useChanges(changes.take());
-      const content = await roots(options, folders, [...documentGames]);
+      // Register before walking the catalog so a file arriving during a build
+      // queues another pass. Include containers even before a mod exists.
+      const parents=watchContent ? new Set<string>() : undefined;
+      const content = await roots(options, folders, [...documentGames],parents);
+      if (parents) {
+        for (const root of content) parents.add(root.dir);
+        void connection.sendNotification("seapower/contentRoots",[...parents]);
+      }
       const local=folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
       // Additional search roots such as Assets/Resources may be junctions outside the project.
       if (options.pullDiagnostics) {
@@ -182,14 +300,18 @@ function refresh(paths?:string[]) {
       if (changes.pending) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
       if (stock.directory !== directory) { stock.close(); stock.directory = directory; }
+      maps=new ScenarioMaps(content,nextIndexes.full.mapFiles,file=>materials.readIni(file));
       catalogCache.scheduleSave();
       indexes=nextIndexes;
+      void recheckScanned(scanRevision).catch(error=>connection.console.warn(String(error)));
       const next=catalog=indexes.full;
       invalidateNavigation();
       documents.all().forEach(doc=>void publish(doc.uri));
       const total = [...next.counts.values()].reduce((sum, count) => sum + count, 0);
       summary = "Indexed " + total + " INIs and " + next.units.size + " unit IDs.";
       if (next.skipped) summary += " Skipped " + next.skipped + " unreadable files.";
+      const {pending,failed}=meshes.previewCache.resources.verification;
+      if (pending || failed) connection.console.info("Preview verification: "+pending+" queued, "+failed+" failed since startup.");
       connection.console.info(summary);
     } while (!summary);
     return summary;
@@ -220,6 +342,7 @@ connection.onInitialize(params => {
   canRefreshHints = !!params.capabilities.workspace?.inlayHint?.refreshSupport;
   versionedEdits = !!params.capabilities.workspace?.workspaceEdit?.documentChanges;
   options = params.initializationOptions || {};
+  watchContent=options.watchContent===true;
   missing=new MissingEntries(options.missingEntries);
   catalogCache=new CatalogCache(options.previewCacheDirectory);
   meshes.previewCache = new PreviewCache(options.previewCacheDirectory,options.previewCache);
@@ -265,6 +388,8 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
   const lines=new Set(context.diagnostics.filter(d=>d.code===reuseCode).map(d=>d.range.start.line));
   if (reuseOnly) lines.add(range.start.line);
   const version=document.version, index=indexes;
+  const wings=context.diagnostics.some(d=>d.code==="scenario-operations"&&/^\s*AllowedUnits\s*=/i.test(doc.lines[d.range.start.line]))?
+    await launchWings(doc,index.checked,materials):undefined;
   const excluded=textDocument.uri.startsWith("file:") && index.excludes(fileURLToPath(textDocument.uri));
   const reuse=lines.size && !excluded && !replaceOnly ?
     reuseActions(document,doc,await meshReuse(doc,index.checked,meshes,stock),lines,versionedEdits) : [];
@@ -280,9 +405,17 @@ connection.onCodeAction(async ({ textDocument, context, range }) => {
     if (d.code!=="missing-reference") return true;
     const from=document.offsetAt(d.range.start),to=document.offsetAt(d.range.end);
     return start===end ? from<=start && start<=to : from<end && start<to;
-  }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits));
+  }).flatMap(diagnostic => diagnosticFixes(document,doc,indexes.checked,diagnostic,versionedEdits,wings));
   if (move && !actions.some(a=>a.title===move.title)) actions.push(move);
-  return [...reuse,...(replacement ? [replacement] : []),...review,...actions];
+  // Missing counts can share a section header and offer the same bulk action.
+  const offered=new Set<string>();
+  const unique=actions.filter(action=>{
+    if(!action.edit)return true;
+    const key=JSON.stringify([action.title,action.edit]);
+    if(offered.has(key))return false;
+    offered.add(key);return true;
+  });
+  return [...reuse,...(replacement ? [replacement] : []),...review,...unique];
 });
 connection.onInitialized(() => {
   if (formatterRegistrations) void connection.client.register(formatterRegistrations).catch(error=>connection.console.error(String(error)));
@@ -292,6 +425,7 @@ connection.onNotification("seapower/missingEntries",(settings:MissingSettings)=>
   options.missingEntries=settings;
   missing=new MissingEntries(settings);
   parsed.forEach((_,uri)=>publish(uri));
+  if (lastScanScope!==undefined) void scan(lastScanScope).catch(error=>connection.console.warn(String(error)));
 });
 let kitCatalog:Catalog,kitAssets:KitAssets,kitInherited:KitTemplates;
 function ensureKitAssets(index:Catalog) {
@@ -565,13 +699,18 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const reader=request.render ? materials.forPreview(watch,meshes.previewCache,!!request.progressToken) : materials;
   const {sourceText,sourceUri,paint,...choices} = await selectEntity(request,catalog,reader);
   if (!sourceText) {
+    if (request.scenarioPreview) return;
     if (!request.render) return {...choices,modelSources:[]};
     if (selecting && !token.isCancellationRequested)
       await connection.sendProgress(progress,request.progressToken,{kind:"choices",choices:{...choices,modelSources:[]}});
     throw Error("Missing model definition for "+choices.entities.find(e=>e.id === choices.entity)?.label);
   }
-  const doc = await entityDocument(sourceText,sourceUri,catalog,reader);
-  const target=request.render && kitTarget(doc,sourceUri,request.uri);
+  if(token.isCancellationRequested)return;
+  const copies=request.scenarioPreview==="picture"?[]:undefined;
+  const doc = await entityDocument(sourceText,sourceUri,catalog,reader,undefined,copies);
+  if(token.isCancellationRequested)return;
+  if(copies&&request.shotUnit)return unitProfile(request.shotUnit.toLowerCase(),choices.appearance||request.appearance,copies,catalog,materials,stock);
+  const target=request.render && !request.scenarioPreview && kitTarget(doc,sourceUri,request.uri);
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
@@ -591,7 +730,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
       await connection.sendProgress(progress,request.progressToken,reusePreviewAsset(chunk,known));
     });
     await stage?.("Reading model hierarchy…");
-    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,undefined,undefined,request.checkLods,stage);
+    const scene = await entityAssets(doc,sourceUri,catalog,meshes,reader,stock,paint,sources,abort.signal,send || undefined,watch,request.scenarioPreview==="model"?"scenario":undefined,undefined,request.checkLods,stage);
     scene.warnings.push(...loadoutWarnings);
     return send ? {...scene,kitTarget:target,geometry:[],textures:[],dependencies:[...dependencies]} : scene;
   }
@@ -601,9 +740,6 @@ connection.onRequest("seapower/rebuild", params => {
   if (params) {
     if (JSON.stringify(options.imports)!==JSON.stringify(params.options.imports) || JSON.stringify(folders.map(f=>f.uri))!==JSON.stringify(params.folders.map(f=>f.uri))) {
       lastScanScope = undefined;
-      scanRevision++;
-      for (const {uri} of scanned.values()) if (!documents.get(uri)) connection.sendDiagnostics({uri,diagnostics:[]});
-      scanned.clear();
     }
     options = params.options; folders = params.folders; missing=new MissingEntries(options.missingEntries);
   }
@@ -626,7 +762,7 @@ let lastScanScope: boolean | undefined;
 connection.onNotification("seapower/exportPrecision", (precision: number) => {
   options.exportPrecision = precision;
   parsed.forEach((_,uri) => void publish(uri));
-  if (lastScanScope !== undefined) void scan(lastScanScope);
+  if (lastScanScope !== undefined) void scan(lastScanScope).catch(error=>connection.console.warn(String(error)));
 });
 connection.onRequest("seapower/analyze", ({vanilla}: {vanilla: boolean}, token) => scan(vanilla, token));
 async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) {
@@ -653,6 +789,15 @@ documents.onDidOpen(({document}) => {
   void discoverDocumentGame(document.uri)?.catch(error=>connection.console.error(String(error)));
 });
 documents.onDidSave(({document}) => scanned.delete(uriKey(document.uri)));
+// Unsaved mission edits can change the outcome of an open campaign.
+function refreshCampaigns(changed:string) {
+  if(!changed.startsWith("file:"))return;
+  const filename=path.basename(fileURLToPath(changed)).toLowerCase();
+  for(const [uri,doc] of parsed) {
+    if(uri!==changed&&/\/campaign\.ini$/i.test(uri)&&doc.entries.some(k=>
+        /^missionfile$/i.test(k.name)&&path.posix.basename(normalize(k.value))===filename))void publish(uri);
+  }
+}
 function refreshObjUsers(key:string) {
   for (const [uri,doc] of parsed) {
     const models=doc.sections.find(s=>/^models$/i.test(s.name));
@@ -671,6 +816,7 @@ documents.onDidChangeContent(({ document }) => {
     return;
   }
   parsed.set(document.uri, parse(document.getText()));
+  refreshCampaigns(document.uri);
   invalidateNavigation();
   publish(document.uri);
 });
@@ -683,6 +829,7 @@ documents.onDidClose(({ document }) => {
     return;
   }
   parsed.delete(document.uri);
+  refreshCampaigns(document.uri);
   invalidateNavigation();
   connection.sendDiagnostics({ uri: document.uri, diagnostics: scanned.get(uriKey(document.uri))?.diagnostics || [] });
 });
@@ -780,6 +927,9 @@ async function completeAt(uri:string,doc:ReturnType<typeof parse>,position:{line
   return completions(info, position);
 }
 connection.onCompletion(async (p,token)=>{
+  const doc=parsed.get(p.textDocument.uri);
+  const starter=doc && campaignStarter(p.textDocument.uri,doc);
+  if (starter) return [starter];
   await building;
   const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
   try {return await completeAt(p.textDocument.uri,parsed.get(p.textDocument.uri),p.position,stop.signal);}
@@ -895,7 +1045,7 @@ connection.onHover(async (p,token) => {
   const emitter=(overKey || overValue) && /^particles$/i.test(entry.section?.name) ? particleField(entry.name) : undefined;
   if (overKey && !emitter) return propertyDetails(doc,uri,entry,catalog);
   let header=emitter ? entry.section : doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
-  if (overValue && (isSystemAssociation(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
+  if (overValue && (isSystemAssociation(entry.name) || missionLink.test(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
       /^submodels$/i.test(entry.section?.name))) {
     await building;
     const target=symbolsIndex().at(uri,p.position)?.ref;

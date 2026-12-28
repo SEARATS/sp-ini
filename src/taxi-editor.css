@@ -1,0 +1,137 @@
+body.taxi-mode > :not(canvas,#taxi) { visibility:hidden }
+#taxi {
+  --width:min(360px,max(224px,46vw),70vw);
+  --surface:var(--vscode-sideBar-background,var(--vscode-editor-background));
+  --border:var(--vscode-panel-border,var(--line));
+  --divider:var(--vscode-sideBarSectionHeader-border,var(--border));
+  --accent:var(--vscode-panelTitle-activeBorder,var(--focus));
+  position:fixed; inset:0; z-index:30; color:var(--vscode-foreground);
+}
+#taxi canvas { width:calc(100% - var(--width)); height:100%; outline:none; touch-action:none }
+#taxi .taxi-panel {
+  container-type:inline-size;
+  position:absolute; inset:0 0 0 auto; width:var(--width);
+  display:flex; flex-direction:column; background:var(--surface);
+  border-left:1px solid var(--border);
+}
+#taxi header,#taxi footer,#taxi .taxi-bar,#taxi .taxi-flags {
+  display:flex; align-items:center; justify-content:space-between; gap:6px; flex-shrink:0;
+}
+#taxi header { padding:5px 10px 3px 14px }
+#taxi header strong,#taxi h3 {
+  text-transform:uppercase; font-size:11px; line-height:16px; letter-spacing:.4px;
+}
+#taxi header strong { font-weight:500 }
+#taxi footer { border-top:1px solid var(--border); padding:9px 12px; color:var(--muted); flex-wrap:wrap }
+#taxi footer span { font-size:12px }
+#taxi .taxi-body { padding:5px 12px 14px; overflow:auto; min-height:0; flex:1; scrollbar-width:thin }
+#taxi .taxi-bar,#taxi .taxi-tip {
+  position:absolute; left:10px; max-width:calc(100% - var(--width) - 34px); padding:5px;
+  border:1px solid var(--border); background:var(--surface); border-radius:4px;
+}
+#taxi .taxi-bar { top:10px; flex-wrap:wrap; justify-content:flex-start; gap:3px }
+#taxi .taxi-tip { bottom:10px; font-size:12px; pointer-events:none; padding:6px 9px }
+
+/* Keep the model viewer's fixed control height and icon margins out of the inspector. */
+#taxi button {
+  height:auto; min-height:26px; max-width:100%; box-sizing:border-box;
+  color:inherit; background:transparent; border:1px solid transparent;
+  border-radius:var(--control-radius); padding:3px 7px;
+  font:inherit; line-height:1.4; text-align:left; overflow-wrap:anywhere;
+}
+#taxi button i.codicon { margin:0; vertical-align:middle }
+#taxi button:not(:disabled):hover { background:var(--hover) }
+#taxi button:disabled { opacity:.48; cursor:default }
+#taxi :is(button,select,input,summary,[role=tabpanel]):focus-visible { outline:1px solid var(--focus); outline-offset:-1px }
+#taxi #apply-taxi,#taxi .taxi-body .deck-primary,#taxi .taxi-bar button[aria-pressed=true] {
+  color:var(--vscode-button-foreground); background:var(--vscode-button-background);
+  border-color:var(--vscode-button-border,transparent); padding-inline:10px;
+}
+#taxi #apply-taxi:enabled:hover,#taxi .taxi-body .deck-primary:hover { background:var(--vscode-button-hoverBackground) }
+#taxi .taxi-body > button,#taxi details > button { margin:3px 4px 3px 0; color:var(--vscode-textLink-foreground) }
+#taxi .taxi-bar button:has(i) { padding:3px 5px }
+#taxi .taxi-bar #undo-taxi { margin-left:3px }
+#taxi [role=alert]:not(:empty) { padding:8px 12px; color:var(--vscode-errorForeground); overflow-wrap:anywhere }
+
+/* Give the title strip its own row. A narrow split editor gets icon tabs. */
+#taxi nav { flex:none; display:flex; padding:0 7px; border-bottom:1px solid var(--border) }
+#taxi nav button {
+  flex:1 0 auto; display:flex; align-items:center; justify-content:center; gap:5px;
+  min-height:35px; padding:6px 4px; font-size:13px;
+  border:0; border-radius:0; position:relative;
+  white-space:nowrap; color:var(--vscode-panelTitle-inactiveForeground,var(--muted));
+}
+#taxi nav button[aria-selected=true],#taxi nav button:hover { color:var(--vscode-panelTitle-activeForeground,var(--text)) }
+#taxi nav button[aria-selected=true]::after {
+  content:""; position:absolute; bottom:0; inset-inline:5px; height:2px; background:var(--accent);
+}
+#taxi nav button i.codicon { display:none }
+@container (max-width:395px) {
+  #taxi nav { padding:0 2px }
+  #taxi nav button { flex:1 1 0; padding-inline:2px; min-width:26px }
+  #taxi nav button i.codicon { display:block }
+  #taxi nav button span { display:none }
+}
+@container (min-width:238px) and (max-width:395px) {
+  #taxi nav button[aria-selected=true] { flex:1 0 auto }
+  #taxi nav button[aria-selected=true] span { display:block }
+}
+#taxi h3 { margin:14px 0 7px; color:var(--vscode-sideBarSectionHeader-foreground,var(--text)) }
+#taxi .taxi-body p { line-height:1.5; margin:8px 0 }
+#taxi .taxi-body > label:not(.deck-check) {
+  display:grid; grid-template-columns:clamp(60px,26cqi,94px) minmax(0,1fr); gap:8px;
+  align-items:center; margin:7px 0; line-height:1.3; overflow-wrap:anywhere;
+}
+#taxi select,#taxi input:not([type=checkbox],[type=range]) {
+  box-sizing:border-box; display:block; min-width:0; width:100%; height:auto;
+  min-height:26px; padding:3px 6px; font:inherit; line-height:1.35;
+  border:1px solid var(--input-border); border-radius:var(--control-radius);
+  color:var(--vscode-input-foreground); background:var(--vscode-input-background);
+}
+#taxi select {
+  color:var(--vscode-dropdown-foreground); background:var(--vscode-dropdown-background);
+  border-color:var(--vscode-dropdown-border,var(--input-border)); text-overflow:ellipsis;
+}
+#taxi input[type=range] { width:100%; accent-color:var(--focus) }
+#taxi .taxi-xyz { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:7px; margin:8px 0 }
+#taxi .taxi-xyz label { display:grid; align-content:end; gap:3px; color:var(--muted); font-size:12px }
+#taxi .taxi-xyz input[type=number] { font-variant-numeric:tabular-nums; appearance:textfield; padding-inline:4px }
+#taxi .taxi-xyz input::-webkit-inner-spin-button { appearance:none }
+#taxi .taxi-flags { margin:10px 0; flex-wrap:wrap; justify-content:flex-start; gap:6px 14px }
+#taxi .taxi-flags label,#taxi .deck-check { display:flex; align-items:center; gap:6px; margin-block:4px; cursor:pointer }
+#taxi .taxi-list {
+  position:relative; overflow:auto; max-height:30vh; margin:5px 0;
+  border:1px solid var(--border); scrollbar-width:thin; background:var(--vscode-editor-background);
+}
+#taxi .taxi-link,#taxi .taxi-list button { width:100%; display:block; border:0; border-radius:0; padding:4px 8px }
+#taxi .taxi-list button { font-size:12px; white-space:pre-wrap; font-variant-numeric:tabular-nums }
+#taxi .taxi-list button.deck-point {
+  display:grid; grid-template-columns:2em repeat(3,minmax(0,1fr)); gap:5px; align-items:center; text-align:right;
+}
+#taxi .deck-point span { white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
+#taxi .deck-point span:first-child { text-align:left; opacity:.75 }
+#taxi .taxi-list button:enabled:hover { background:var(--vscode-list-hoverBackground) }
+#taxi .taxi-list button[aria-pressed=true],#taxi .taxi-list button[aria-pressed=true]:hover {
+  background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground);
+}
+#taxi details { border-top:1px solid var(--divider); margin-top:6px }
+#taxi details summary {
+  display:flex; gap:5px; align-items:center; cursor:pointer;
+  min-height:28px; padding:2px 0; font-weight:600; list-style:none;
+}
+#taxi details summary::before { content:"\eab6"; font:16px codicon; transform:none }
+#taxi details[open] summary::before { content:"\eab4" }
+#taxi details summary:hover { background:var(--vscode-list-hoverBackground) }
+#taxi details > select { margin:5px 0 }
+#taxi .deck-row { display:flex; gap:5px; align-items:center; margin:7px 0 }
+#taxi .deck-row label { flex:1; min-width:0; overflow-wrap:anywhere }
+#taxi .deck-row label > :is(input:not([type=checkbox]),select) { margin-top:4px }
+#taxi .deck-choices { display:flex; flex-wrap:wrap; gap:4px; margin-top:5px }
+#taxi .deck-choices button { background:var(--vscode-input-background); border-color:var(--input-border); color:var(--vscode-input-foreground) }
+#taxi .deck-choices button[aria-pressed=true] { background:var(--selected); border-color:var(--selected-line,var(--focus)); color:var(--selected-text) }
+#taxi .deck-row button.codicon { font:15px codicon; align-self:flex-end; color:var(--muted); padding:3px; min-width:24px }
+@container (max-width:265px) {
+  #taxi .taxi-body > label:not(.deck-check) { grid-template-columns:1fr; gap:3px }
+  #taxi .taxi-xyz { gap:4px }
+  #taxi .taxi-tip { display:none }
+}

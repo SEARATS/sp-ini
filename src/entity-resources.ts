@@ -5,7 +5,7 @@ import { Catalog,type CatalogFile } from "./catalog";
 import { findBlender } from "./blend-export";
 import { entityParts } from "./entity-model";
 import type { parse } from "./ini";
-import {modelResources,resourceFiles,type ModelResource} from "./model-resources";
+import {cutoutResource,modelResources,resourceFiles,type ModelResource} from "./model-resources";
 
 const formats = [".fbx",".obj",".blend"];
 interface SourceFile {uri:string; rel:string; full:string; source:string}
@@ -20,7 +20,7 @@ export async function siblingModels(anchor: CatalogFile) {
   }));
 }
 
-export async function entityResourceSources(doc: ReturnType<typeof parse>, uri:string, catalog:Catalog, overrides:Record<string,string> = {}, blenderPath?:string) {
+export async function entityResourceSources(doc: ReturnType<typeof parse>, _uri:string, catalog:Catalog, overrides:Record<string,string> = {}, blenderPath?:string) {
   const models = doc.sections.find(s=>/^models$/i.test(s.name));
   const groups = new Map<string,SourceFile[]>(), choices:ModelSourceChoice[] = [];
   let blender: string | undefined, needsBlender = false;
@@ -28,6 +28,8 @@ export async function entityResourceSources(doc: ReturnType<typeof parse>, uri:s
   if (models) for (const {mesh,part} of entityParts(doc,new Set())) {
     if (!mesh || part.primitive || /^dummy$/i.test(mesh.value)) continue;
     for (const resource of modelResources(mesh.section,models)) targets.set(resource.key,resource);
+    const cutter=!part.collider && cutoutResource(mesh.section);
+    if (cutter) targets.set(cutter.key,cutter);
   }
   for (const resource of targets.values()) {
     const refs=resourceFiles(catalog,resource);

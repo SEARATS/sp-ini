@@ -509,6 +509,21 @@ test("referenced colliders use their owners' colors and replace markers only whi
   assert.ok(widgets.get("object:weaponsystem1").layers.isEnabled(previewLayer.widget));
 });
 
+test("scenario previews select mod overrides and inline appearances without a mission declaration",async()=>{
+  const catalog=new Catalog(),docs=new Map();
+  catalog.sourceRanks=new Map([["Workspace",0],["Vanilla",1]]);
+  for(const source of ["Vanilla","Workspace"]) {
+    const rel="vessels/demo.ini",uri="file:///"+source+"/"+rel;
+    const doc=parse("[General]\nUnitType=Vessel\n[Models]\nResourcesMesh="+source+"\n[Variant1]\n[Variant2]\nLiveryTexture=custom");
+    catalog.add({uri,rel,source},doc);docs.set(uri,doc);
+  }
+  const scene=await selectEntity({uri:"file:///missions/demo.ini",text:"",shotUnit:"demo",appearance:"Variant2",scenarioPreview:"model"},
+    catalog,new Materials(uri=>docs.get(uri)));
+  assert.match(scene.sourceText,/ResourcesMesh=Workspace/);
+  assert.equal(scene.appearance,"Variant2");
+  assert.equal(paintTexture(scene.paint,"models",true),"custom");
+});
+
 test("entity picker resolves each scenario declaration and its own squadron or variant", async () => {
   const catalog = new Catalog(), docs = new Map();
   function add(rel: string,text: string) {

@@ -28,7 +28,7 @@ test("section and property buttons preserve unrelated source, duplicate entries 
   assert.equal(apply(source,{kind:"removeSection",line:1}),"; note\r\n"+source.slice(source.indexOf("#!repeat")));
   assert.equal(apply(source,{kind:"removeProperty",line:3}),source.replace("Role=CVS\r\n",""));
   assert.equal(edit("",{kind:"addSection",line:-1,name:"AI"}),"[AI]\n");
-  assert.equal(edit("[AI]\nRole=   ; note",{kind:"editProperty",line:1,name:"Role",value:"CVS"}),"[AI]\nRole=CVS   ; note");
+  assert.equal(edit("[AI]\nRole=   # note",{kind:"editProperty",line:1,name:"Role",value:"CVS"}),"[AI]\nRole=CVS   # note");
   assert.throws(()=>edit("[AI]",{kind:"addProperty",line:0,name:"Role",value:"CVS\n[Other]"}));
   assert.throws(()=>edit("[AI]\nRole=CVS",{kind:"addProperty",line:0,name:"role",value:"ASW"}),/already exists/);
   assert.deepEqual(formSections(parse("Key=value\n[AI]\n[AI]")).map(s=>s.line),[-1,1,2]);
@@ -108,6 +108,7 @@ test("omission fixes target the correct header and round-trip through the form e
   assert.equal(edit(source,{...property,kind:"addProperty",value:"Minor"}),source+"\nArmorType=Minor");
 });
 test("the add picker suggests missing keys for the section and file family, case-insensitively",()=>{
+  assert.throws(()=>edit("[Hull]",{kind:"addSection",line:0,name:"hUll"}),/already exists/);
   const catalog=new Catalog();
   for (const [rel,extra] of [["vessels/base.ini","ASW_Capability=8"],["aircraft/base.ini","AirOnly=1"]]) {
     catalog.add({uri:"file:///"+rel,rel,source:"Vanilla"},parse("[AI]\nRadar_Capability=TBD\n"+extra+"\n[FlightDeck]\nLaunchDelay=1"));

@@ -1,3 +1,6 @@
+import {unitChoices} from "./scenario-choices";
+import {campaignDiagnostics,campaignFiles,missionId,missionLink,missionSuggestions} from "./campaign";
+import {campaignKeys,campaignSections} from "./campaign-fields";
 import {bearingRanges} from "./system-arcs";
 import {rootScaleCode} from "./main-mesh";
 import { exportPrecision } from "./export-precision";
@@ -5,12 +8,16 @@ import { CompletionItemKind, DiagnosticSeverity, Range, SymbolKind } from "vscod
 import { family, normalize, submodelNames } from "./catalog";
 import { misplacedKey, placementCode } from "./section-placement";
 import {deckZoneTypes} from "./entity-model";
-import { directives, isPlacementField, sectionDetail, sectionGroup, unitSection } from "./ini";
+import { field, directives, isPlacementField, sectionDetail, sectionGroup, unitKind, activeText } from "./ini";
 import { materialProperties } from "./material-properties";
 import { detachedMounts, submodelOrder } from "./submodel-order";
+import {scenarioChecks} from "./scenario-diagnostics";
+import type {Wing} from "./scenario-placement";
+import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { placementBounds } from "./placement-bounds";
 import { vesselLocalization } from "./vessel-localization";
+import {missionProperties,missionSuggestions as scenarioSuggestions,optionLabel,recoveryPoints} from "./scenario-fields";
 import { choices, expected, ignoredStepComponents, validValue, valueRule } from "./values";
 import { tokens, referenceContext, domainFor, reference } from "./references";
 import {defaultMissingEntries, type MissingEntries} from "./missing-entries";
@@ -19,7 +26,7 @@ import { iniCategories } from "./ini-categories";
 import type { DocumentSymbol } from "vscode-languageserver";
 
 const span = (line, start, end) => Range.create(line, start, line, end);
-const location = ref => ({ uri: ref.file.uri, range: span(ref.line, ref.start, ref.start + ref.name.length) });
+const location = ref => ({ uri: ref.file.uri, range: span(ref.line, ref.start, ref.start + (ref.targetName ?? ref.name).length) });
 const source = ref => ref.file.source + " · " + ref.file.rel;
 const asSection = (section, uri) => ({ ...section, file: { uri, source: "Document", rel: section.name } });
 function closeSpelling(a, b) {
@@ -33,7 +40,7 @@ function closeSpelling(a, b) {
 }
 
 function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
-  const raw = doc.lines[pos.line] || "";
+  let raw = doc.lines[pos.line] || "";
   const before = raw.slice(0, pos.character);
   const section = doc.sections.findLast(s => s.line <= pos.line);
   const group = family(uri, doc);
@@ -49,10 +56,12 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     const start = from + (raw.slice(from, pos.character).match(/^\s*/)[0].length);
     return result(CompletionItemKind.File, start, next < 0 ? raw.trimEnd().length : next, [...catalog.paths.values()].flat());
   }
-  if (/(?:;|#|(?<!:)\/\/)/.test(before)) return;
+  if (activeText(before)!==before) return;
+  raw=activeText(raw);
   if (before.trimStart().startsWith("[")) {
     let schemas = [...catalog.sections.values()].map(groups => groups.get(group)).filter(Boolean);
-    if (!schemas.length) schemas = [...catalog.sections.values()].map(groups => groups.values().next().value);
+    if (group==="linear campaign") schemas=[...campaignSections(doc),...schemas.filter(s=>!missionId.test(s.name))];
+    else if (!schemas.length) schemas = [...catalog.sections.values()].map(groups => groups.values().next().value);
     const modSections=catalog.dllMods.sections(group);
     const active=modSections.filter(s=>catalog.dllMods.enabled(s.profile));
     const hidden=new Set(modSections.filter(s=>!catalog.dllMods.enabled(s.profile)).map(s=>s.name.toLowerCase()));
@@ -66,7 +75,10 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     const schemas = catalog.schemas(section.name, group);
     const modKeys=catalog.dllMods.keys(group,section,before.trim()),active=modKeys.filter(k=>catalog.dllMods.enabled(k.profile));
     const hidden=new Set(modKeys.filter(k=>!catalog.dllMods.enabled(k.profile)).map(k=>k.name.toLowerCase()));
-    const keys=[...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
+    const defaults=group==="linear campaign" ? [...campaignKeys(section.name)?.values() ?? []] :
+      group==="mission"?missionProperties(section).map(name=>({name})):
+      group==="vessels"&&/^WeaponSystem\d+$/i.test(section.name)?["EarlyLoad","AirReadyTrainPosition","AirReadyElevationAngles"].map(name=>({name})):[];
+    const keys=[...defaults,...active,...schemas.flatMap(s=>[...s.keys.values()]).filter(k=>!hidden.has(k.name.toLowerCase()) || k.stock)];
     const priority=missing ? [...missing.check(group,doc)].filter(issue=>issue.fix.kind==="addProperty" &&
       issue.section.name.toLowerCase()===section.name.toLowerCase()).map(({fix,severity})=>({
         name:fix.name,detail:"Missing in ["+section.name+"]",sortText:"0"+severity+fix.name.toLowerCase()
@@ -75,9 +87,24 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
       [...priority,...keys], equals < 0 ? "=" : "");
   }
   const key = raw.slice(0, equals).trim().toLowerCase();
-  const kind = unitSection.exec(section.name)?.[1].toLowerCase();
+  const kind = unitKind(section);
   const start = equals + 1 + before.slice(equals + 1).match(/^\s*/)[0].length;
-  const end = equals + 1 + raw.slice(equals + 1).split(/;|#|(?<!:)\/\//, 1)[0].trimEnd().length;
+  const end = equals + 1 + raw.slice(equals + 1).trimEnd().length;
+  if (group==="linear campaign") {
+    if (missionId.test(section.name) && missionLink.test(key)) {
+      const refs=missionSuggestions(doc,uri,section,key,raw,start,end,pos.character);
+      return result(CompletionItemKind.Reference,refs.start,refs.end,refs.items);
+    }
+    const files=campaignFiles(uri,catalog,section.name,key);
+    if (files) {
+      // A manually supplied path can also point into another campaign.
+      const token=raw.slice(start,end).trim();
+      const entry=doc.entries.find(e=>e.line===pos.line);
+      if (entry && token && !files.some(f=>normalize(f.name)===normalize(token)))
+        for (const ref of reference(entry,token,referenceContext(doc,uri,catalog)).refs) files.push({...ref,name:token});
+      return result(CompletionItemKind.File,start,end,files);
+    }
+  }
   if (/^deckzone[1-9]\d*$/i.test(section.name) && /^(secondarytypes|secondrytypes)$/.test(key)) {
     const valueStart=Math.max(equals+1,raw.lastIndexOf(",",pos.character-1)+1);
     const nextComma=raw.indexOf(",",pos.character);
@@ -88,6 +115,22 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     return result(CompletionItemKind.EnumMember,tokenStart,valueEnd,
       deckZoneTypes.filter(t=>!used.has(t.toLowerCase())).map(name=>({name,detail:"Secondary deck zone type"})));
   }
+  if(group==="mission") {
+    if(key==="loadoutvariant"&&(kind==="aircraft"||kind==="helicopter")) {
+      const type=field(section,"type")?.value;
+      const loads=catalog.loadouts.choices(type);
+      if(loads.length)return result(CompletionItemKind.EnumMember,start,end,
+        loads.map(name=>({name,detail:type+" loadout"})));
+    }
+    const suggestions=scenarioSuggestions(doc,section,key);
+    if(suggestions.length) {
+      const list=/_unittype$/i.test(key);
+      const from=list?Math.max(start,raw.lastIndexOf(",",pos.character-1)+1):start;
+      const comma=list?raw.indexOf(",",pos.character):-1;
+      return result(CompletionItemKind.EnumMember,from,comma<0?end:comma,
+        suggestions.map(name=>({name,detail:optionLabel(section,key,name)})));
+    }
+  }
   const rule = valueRule(group, section.name, key, catalog,section);
   const options = rule && choices(rule.type);
   if (options?.length) return result(CompletionItemKind.EnumMember, start, end,
@@ -97,7 +140,7 @@ function inspect(doc, uri, pos, catalog, missing?:MissingEntries) {
     return result(CompletionItemKind.Reference, start, end, units);
   }
   if (key === "homebase" && kind) return result(CompletionItemKind.Reference, start, end,
-    doc.sections.filter(s => unitSection.test(s.name)).map(s => asSection(s, uri)));
+    doc.sections.filter(s => unitKind(s)).map(s => asSection(s, uri)));
   const entry = doc.entries.find(e => e.line === pos.line);
   if (!entry) return;
   const token = tokens(entry.value, entry.valueStart).find(t => t.start <= pos.character && pos.character <= t.end);
@@ -133,7 +176,7 @@ function exact(context) {
   return context.items.filter(ref => normalize(ref.name) === token);
 }
 
-function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog, precision?: number) {
+function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allImports=catalog, precision?: number,wings?:Record<string,Wing[]>) {
   const places = exportPrecision(precision);
   const result = doc.issues.map(({ line, message }) => ({
     range: span(line, 0, doc.lines[line].length), severity: DiagnosticSeverity.Warning, source: "Sea Power INI", code: "syntax", message
@@ -150,6 +193,14 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
     range:span(parent.line,parent.valueStart,parent.valueStart+parent.value.length),
     message:"["+parent.section.name+"] will not inherit rotation from ["+mount+"]. To make it follow the mount, set Parent="+mount+" and convert Position and Rotation to mount-local coordinates."
   });
+  if (group==="linear campaign") result.push(...campaignDiagnostics(doc));
+  if(group==="mission")for(const {key,message,hint,offset,length} of affectedUnitIssues(doc)) {
+    const start=length?key.valueStart+offset:key.start;
+    result.push({code:hint?"unused-affected-units":"trigger-affected-units",source:"Sea Power INI",
+      severity:hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning,message,
+      range:span(key.line,start,start+(length||key.name.length))});
+  }
+  if(group==="mission")for(const {issue} of scenarioChecks(doc,wings))result.push(issue);
   result.push(...countDiagnostics(doc, group));
   result.push(...placementBounds(doc, group));
   result.push(...vesselLocalization(doc,catalog,uri));
@@ -224,6 +275,15 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
         key.start, key.valueStart+key.value.length);
       continue;
     }
+    if(/^(vessels|aircraft)$/.test(group)&&/^hifr$/i.test(key.section?.name??"")){
+      const name=key.name.toLowerCase();
+      if(name==="maxseastate"&&Number.isInteger(+key.value)&&(+key.value<0||+key.value>6))
+        report("hifr-limit",DiagnosticSeverity.Warning,"Sea Power clamps MaxSeaState to 0 through 6.");
+      if(name==="rate"&&Number.isFinite(+key.value)&&(+key.value<.1||+key.value>10))
+        report("hifr-limit",DiagnosticSeverity.Warning,"Sea Power clamps Rate to 0.1 through 10.");
+      if(group==="vessels"&&name==="enabled"&&/^true$/i.test(key.value)&&!field(key.section,"helicopters")?.value.split(",").some(v=>v.trim()))
+        report("hifr-allowlist",DiagnosticSeverity.Warning,"Add helicopter IDs to Helicopters. An empty list permits no refuelling.");
+    }
     const rule = valueRule(group, key.section?.name, key.name, catalog,key.section);
     const numeric = rule ? /^(?:number|integer|count|latitude|longitude|vector[234])$/.test(rule.type)
       : isPlacementField(key.name) || /^scale$/i.test(key.name);
@@ -246,7 +306,23 @@ function diagnostics(doc, catalog, uri = "", missing=defaultMissingEntries, allI
       if (count < 0) report("negative-count", DiagnosticSeverity.Error, key.name + " must be zero or greater.");
       else if (count > 2147483647) report("count-overflow", DiagnosticSeverity.Error, key.name + " exceeds the largest integer Sea Power can read (2147483647).");
     }
-    const kind = unitSection.exec(key.section?.name || "")?.[1].toLowerCase();
+    const kind = unitKind(key.section);
+    if(group==="mission"&&(kind==="aircraft"||kind==="helicopter")&&/^type$/i.test(key.name)&&/[,|]/.test(key.value)&&!key.repeated){
+      // Syntax errors are reported by the scenario checks. Resolve each tuple
+      // against its own mod-aware aircraft definition.
+      let alternatives:ReturnType<typeof unitChoices>=[];
+      try{alternatives=unitChoices(key.value);}catch{}
+      for(const choice of alternatives)if(choice.loadout&&catalog?.loadouts.invalid(key.section,choice.loadout,choice.type))
+        report("mission-loadout",DiagnosticSeverity.Warning,choice.type+" does not list '"+choice.loadout+"' in AvailableLoadouts.");
+    }
+    if (group==="mission" && (kind==="aircraft"||kind==="helicopter") && /^loadoutvariant$/i.test(key.name) && !key.repeated) {
+      const invalid=catalog?.loadouts.invalid(key.section,key.value);
+      if(invalid)report("mission-loadout",DiagnosticSeverity.Warning,invalid.type+" does not list '"+key.value+"' in AvailableLoadouts.");
+    }
+    if (group==="mission" && kind && /^recoverypoint$/i.test(key.name) && key.value &&
+        !doc.modifiers.length && doc.sections.some(s=>/^GameplayAnchors$/i.test(s.name)) &&
+        !recoveryPoints(doc,key.section).some(anchor=>anchor.name.toLowerCase()===key.value.toLowerCase()))
+      report("missing-reference",DiagnosticSeverity.Information,"No registered aircraft recovery point named '"+key.value+"' is available to this side.");
     if (kind && /^type$/i.test(key.name) && allImports?.units.size && /^[\w.-]+$/.test(key.value)) {
       const units = catalog.units.get(key.value.toLowerCase());
       if (!units) report("unknown-unit", DiagnosticSeverity.Information, "Unit ID '" + key.value + "' was not found in the indexed content folders.");

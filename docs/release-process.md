@@ -46,6 +46,14 @@ The release index includes seven vanilla tab lists and 2D card BlurHashes. The b
 
 Run `pnpm exec tsx scripts/bench-preview-blur.ts` after a local bake to measure uncached 16×16 decoding over every texture path. It compares the optimized output with the reference decoder byte for byte, reports median and p95 timings, and times color adjustment separately from raw decoding. Index I/O, GPU uploads and full texture loads are outside the timed region.
 
+## Standalone Windows editor
+
+The tag build and manual **Build editor releases** runs package the same VSIX and SP Theme as the Workshop editor. The portable ZIP and installer have stable filenames for the README links. Keep both in the release assets. Remove the README’s “next release” note when cutting the first release with these downloads.
+
+For a local build, initialize `external/sp-cli`, build the stock reader and run `pnpm run package`, then run `./scripts/package-windows-editor.ps1` in PowerShell 7.3 or newer. The script verifies a pinned Inno Setup package in a temporary folder. Pass `-Compiler` with the path to ISCC.exe to use an existing compiler.
+
+Extract the ZIP into a new writable folder. Check that VSCodium starts with SP Theme and recognizes INIs. Test a per-user install, upgrade and uninstall. Confirm your settings survive and the Start menu shortcut disappears on uninstall. Include both downloads in the release scan.
+
 ## Extension registries
 
 Set the GitHub Actions repository variables `PUBLISH_MARKETPLACE` and `PUBLISH_OPEN_VSX` independently to `true` to enable each registry. Manual runs never publish.

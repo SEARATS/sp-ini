@@ -1,3 +1,5 @@
+import {missionOptions,missionRule} from "./scenario-fields";
+import {campaignOptions,campaignKeys} from "./campaign-fields";
 import fields from "./unit-fields.json";
 import { sectionGroup } from "./ini";
 
@@ -11,6 +13,16 @@ for (const [family, sections] of Object.entries(fields))
     for (const [type, keys] of Object.entries(types)) register(family, section, type, keys);
 
 register("shared", "General", "number", ["Length", "Beam", "CompartmentsHeight", "FrontalArea", "SideArea", "BottomArea", "Volume"]);
+register("shared","HIFR","boolean",["Enabled"]);
+register("shared","HIFR","vector3",["Connection","Pickup","Station"]);
+register("shared","HIFR","number",["Rate"]);
+register("shared","HIFR","integer",["MaxSeaState"]);
+register("shared","Measured","number",["FrontalArea","SideArea","BottomArea","Volume"]);
+register("shared","WeaponSystem1","boolean",["EarlyLoad"]);
+register("shared","WeaponSystem1","number",["AirReadyTrainPosition","AirReadyElevationAngles"]);
+register("shared","FlightDeck","boolean",["HasAircraftHangar","TransientHelipadOnly","HelipadCanRefuel","HelipadCanRearm","AllowDeckParkLoadoutChanges"]);
+register("shared","TaxiPoint1","boolean",["IsParking"]);
+register("shared","TaxiPoint1","integer",["ParkingElevator"]);
 register("shared", "SensorData", "count", ["BladesCount"]);
 register("shared", "FlightDeck", "count", ["NumberOfDeckZones", "NumberOfElevators", "NumberOfLaunchPoints", "NumberOfRecoveryPoints", "NumberOfTaxiPaths", "NumberOfTaxiPoints"]);
 register("shared", "DeckZone1", "count", ["NumberOfPoints"]);
@@ -27,7 +39,7 @@ const armor = ["None", "Minor", "Moderate", "Heavy"];
 const boolean = ["True", "False"];
 const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
 const isNumber = text => decimal.test(text.trim()) && Number.isFinite(Number(text));
-const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActive"] : type === "armor" ? armor : type === "boolean" ? boolean : [];
+const choices = type => type === "stabilizationMode" ? ["FlightOps","SystemActive"] : type === "armor" ? armor : type === "boolean" ? boolean : campaignOptions[type] ?? missionOptions[type] ?? [];
 
 // Count adjacent transpositions as one typo. The length check bounds the table by the enum label.
 function typoDistance(input:string, label:string) {
@@ -73,6 +85,15 @@ function scalarType(value) {
 function valueRule(group, section, key, catalog, owner?:import("./ini").IniSection) {
   if (!section) return;
   const name = key.toLowerCase(), id = sectionGroup(section) + "/" + name;
+  if (group==="linear campaign") {
+    const kind=campaignKeys(section)?.get(name)?.type;
+    if (!kind || kind==="text" || kind==="path") return;
+    return {type:kind};
+  }
+  if(group==="mission") {
+    const type=missionRule(section,key);
+    if(type)return {type};
+  }
   const unit = unitFamilies.has(group);
   if (unit && name === "armortype" && /^(general|controlsystem|mainpowersystem|.*system\d+|.*magazine.*)$/i.test(section))
     return { type: "armor" };
@@ -116,6 +137,8 @@ function* ignoredStepComponents(value: string) {
 }
 
 function validValue(type, value) {
+  if ((type==="campaignGeneration"||type==="missionScenarioType"||type==="missionMapTheme") && !value) return true;
+  if (campaignOptions[type]) return campaignOptions[type].includes(value);
   const options = choices(type);
   if (options.length) return options.some(option => option.toLowerCase() === value.toLowerCase());
   if (type.startsWith("vector")) return scalarType(value) === type;
@@ -131,5 +154,5 @@ function validValue(type, value) {
   return true;
 }
 
-const expected = type => descriptions[type] || type.slice(-1) + " comma-separated numbers";
+const expected = type => descriptions[type] || campaignOptions[type]?.join(", ") || missionOptions[type]?.join(", ") || type.slice(-1) + " comma-separated numbers";
 export { ignoredStepComponents, scalarType, valueRule, validValue, choices, expected };

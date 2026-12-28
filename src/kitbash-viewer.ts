@@ -191,7 +191,17 @@ function showThumbnail(img:HTMLImageElement,id:string,image?:string) {
     setCardImage(img,image);
     img.dataset.textured=String(paintedThumbs.get(id)===true);
   }
-  if (!image || paintedThumbs.has(id)) bar?.remove();
+  const error=queue.paintErrors.get(id);
+  if (error && bar) {
+    bar.setAttribute("role","status");
+    bar.setAttribute("aria-label","Textures unavailable");
+    bar.title=error+" · Refresh library to retry";
+    bar.removeAttribute("aria-valuenow");
+    bar.removeAttribute("aria-valuetext");
+    bar.style.removeProperty("--loaded");
+    bar.querySelector(".load-ring")?.remove();
+    bar.querySelector(".load-label").textContent="Textures unavailable";
+  } else if (!image || paintedThumbs.has(id)) bar?.remove();
   else if (bar) {
     const previous=estimates.get(id);
     if (previous) showEstimate(bar,previous);

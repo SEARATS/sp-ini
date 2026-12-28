@@ -1,0 +1,68 @@
+# Mission logic
+
+[Manual](../manual.md) · [Reference](reference.md)
+
+## Make a timed message
+
+1. In a test mission, choose **+** beside **Triggers**. Name the new trigger `Harbor report`. Make sure it is active at the start.
+2. Under **Conditions**, expand the initial `Condition1`. It starts as a 60-second **Time** check. Change the value to 150 seconds and use the pencil to rename it `Delay`. If starting with an empty trigger, use **New condition** to add the time check.
+3. Under **When**, check that `Delay` is the first condition. Add it with **Use existing condition** if necessary. Apply the trigger.
+4. Click **+** beside **Messages**. Choose the language, the trigger you just created and the receiving side. Select **Popup**. Keep the suggested unique message key. Enter a title, body and button text, then **Create message**.
+5. Expand **Messages** and select the message. Inspect **Formatted preview** and follow **Used by** back to its trigger. Open **Logic → Timeline** and check the timer at +00:02:30. Test the popup in game on the receiving side.
+
+The following excerpt illustrates the link. Match the actual trigger number, side and language in your file. The language value is a single line with literal `\n` separators.
+
+```ini
+[Trigger1]
+Name=Harbor report
+Condition_Delay_Type=Time
+Condition_Delay_Time=150
+ConditionsCompleted=<Delay>
+Action_Taskforce1_Message=Side0Trigger1Message
+
+[Language_en]
+Side0Trigger1Message=Title=HARBOR REPORT\nBody=Traffic is entering the channel.\nButtonText=Close\nPopupStyle=Notification
+```
+
+Use **Naval** for routing fields such as From, To, subject and precedence. **Classic** uses a caption, text and buttons separated by pipes. **Unattached** creates text without scheduling it. Check the receiving side on the action even when the message key contains a side number.
+
+## Build an expression
+
+A condition defines a test. **When** combines tests. **Actions** run when the expression succeeds. Adding another reference under **When** reuses a test. **New condition** creates a new definition.
+
+- Collapse a condition to read its type and a short value. Expand it to edit the type, select units or use the relevant time, area, threshold, variable or trigger controls. Rename with the pencil and check the updated expression.
+- Use **New group** for a nested expression. Choose the joining operator, then add or drag conditions into the group. Reorder them by dragging. The existing-condition menu prioritizes less frequently used tests.
+- For example, `(<Entered> OR <Detected>) AND NOT <Lost>` requires at least one of the first two events and excludes a loss. Compare that with `<Entered> OR (<Detected> AND NOT <Lost>)`, which can still pass on entry after a loss.
+- **Text mode** shows the entire trigger section. Check `ConditionsCompleted` and the `Condition_Name_…` keys together. Use this mode for unfamiliar expressions, then switch back and confirm the grouping.
+
+![Moving a condition between groups in the When editor](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/trigger-editing.gif)
+
+## Choose the right target
+
+| Intended effect | What to set |
+| --- | --- |
+| Enable a flight | Add a unit action, choose **Affected units** and set the enabled status. Check its initial state under the unit's **Status**. |
+| Enable a second trigger | Use **Enable Triggers** and choose trigger IDs. If the same trigger also enables a flight, only the unit action uses **Affected units**. |
+| Change orders | Select the affected unit or matching condition as supported. Review its route, waypoint orders and speed. Check launch tasks against the base's ready aircraft. |
+| Record an outcome | Set the variable and its value, or use the arithmetic operation and amount. Check campaign defaults and later reads. |
+| Display information | Attach a message to the trigger and choose the side. A message key without an action cannot schedule itself. |
+
+Shared unit targets apply to the unit actions in the trigger. If different actions need different lists, separate them. For conditional spawning, rearming or repair, open the unit's **Variable conditions**. Use All to require each test or Any for alternatives. Verify the comparison and the variable type. Check initial status separately from spawn eligibility.
+
+## Connect an objective to the result
+
+In **Add → Unit**, change **Item** to **Objective** and choose a side. Use a unique ID such as `HarborVisited` with letters, digits and underscores. Edit its player-facing `Objective_HarborVisited` text in the language section. Inspect the score, outcome and objective category under the side’s objectives.
+
+Create a trigger with a **Units In The Area** condition. Choose the player ship, mark the area and check the required unit count. Attach the objective completion action to the same ID. Test by entering the area and by staying outside. A completed objective and the overall mission result are separate checks. Verify the result against the campaign’s minimum result if this mission is part of a branch.
+
+## Trace and test the sequence
+
+Open **Logic**. Select a trigger, inspect incoming and outgoing links and follow the affected units. Drag a connector to a target or use **Review link**. Review the proposed connection or disconnection before applying. **Auto arrange** lays out the graph. **Save layout** records node positions in `[EditorLogicLayout]`.
+
+Use **Timeline** to compare elapsed time with mission time. Jump to [Playback](traffic.md#preview-orders) to see where the units would be. A timer gated by another condition or activation can fire later or never fire. Test once with the criteria met and once with a required unit missing.
+
+Review **Problems** for broken targets, numbering, counts, initial courses and other mission checks. Use **Ctrl+.** on the relevant INI line. When offered, **Set all scenario counts from sections** updates counts and **Face all initial courses** changes headings. Review deliberate headings before applying the latter. When duplicating or deleting triggers, inspect the proposed reference changes and any remaining message or variable links.
+
+---
+
+[Next · Linear campaigns](campaigns.md)

@@ -60,13 +60,13 @@ function world(text:string,obj:string,id="two") {
 }
 for (const flag of ["",", CORRECT_OBJ_ORIENTATION"]) test("compensates position, rotation and scale through a transformed parent "+flag,async ()=>{
   const input=ini.replace("test.obj","test.obj"+flag).replace("[One]","[One]\r\nRotation=12,45,17\r\nScale=1,2,1.5")
-    +"\r\nParent=One\r\nPosition=2,-3,5 ; keep\r\nRotation=15,27,-22\r\nScale=1.2,0.9,3";
+    +"\r\nParent=One\r\nPosition=2,-3,5 # keep\r\nRotation=15,27,-22\r\nScale=1.2,0.9,3";
   const obj=model(moved);
   const {apply,analysis}=await check(input,obj);
   assert.equal(analysis.findings[0]?.group.reason,"Compensated transform");
   const result=apply("Reuse");
   assert.ok(result.includes("  Mesh = PanelA  // retain me\r\nMaterial=custom"));
-  assert.ok(result.includes(" ; keep\r\n"));
+  assert.ok(result.includes(" # keep\r\n"));
   assert.doesNotMatch(result,/(?<!\r)\n/);
   const before=world(input,obj),after=world(result,obj);
   before.forEach((v,i)=>assert.ok(v.distanceTo(after[i])<0.00001));

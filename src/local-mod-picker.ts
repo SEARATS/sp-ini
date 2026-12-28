@@ -27,7 +27,9 @@ export function registerLocalMods(context:vscode.ExtensionContext,settings:()=>S
     const browse=async(title:string)=>(await vscode.window.showOpenDialog({title,canSelectFolders:true,
       canSelectFiles:false,canSelectMany:false,openLabel:"Select folder"}))?.[0]?.fsPath;
     const messages=web.onDidReceiveMessage(async message=>{
-      if (busy || current!==panel) return;
+      if (current!==panel) return;
+      if (message.type==="manual") return vscode.commands.executeCommand("seapower-ini.openManual");
+      if (busy) return;
       busy=true;
       try {
         if (message.type==="start" || message.type==="refresh") {
@@ -77,7 +79,9 @@ export function registerLocalMods(context:vscode.ExtensionContext,settings:()=>S
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src ${web.cspSource}; font-src ${web.cspSource}; style-src ${web.cspSource}; script-src 'nonce-${nonce}'">
     <link rel="stylesheet" href="${asset("codicon.css")}"><link rel="stylesheet" href="${asset("local-mod-viewer.css")}"></head>
     <body><main>
-    <header><img src="${asset("icon.png")}" alt="" width="36" height="36"><strong>Sea Power INI</strong></header>
+    <header><img src="${asset("icon.png")}" alt="" width="36" height="36"><strong>Sea Power INI</strong>
+      <button id="manual"><i class="codicon codicon-book"></i>Manual</button>
+    </header>
     <section id="library"${creating ? " hidden" : ""}>
       <div class="line"><h1>Local mods</h1><button id="browse"><i class="codicon codicon-folder-opened"></i>Open folder…</button></div>
       <div class="line"><input id="search" aria-label="Search local mods" type="search" placeholder="Search local mods">

@@ -41,7 +41,7 @@ test("suppressing one missing property leaves its siblings actionable and first 
   assert.equal(edit.start,parsed.lines[edit.line].length);
   parsed.lines[edit.line]+=edit.text;
   const doc=parse(parsed.lines.join("\r\n"));
-  assert.equal(doc.lines[2],"#BottomArea= ; sp-ini-ignore missing-common-property");
+  assert.equal(doc.lines[2],"#BottomArea= # sp-ini-ignore missing-common-property");
   const problems=[...rules.check("vessels",doc)].map(d=>d.message);
   assert.ok(!problems.includes("Missing BottomArea in [General]."));
   assert.ok(problems.includes("Missing FrontalArea in [General]."));

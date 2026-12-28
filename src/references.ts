@@ -1,8 +1,9 @@
 import { posix as path } from "node:path";
-import { field, isColliderBinding, isColliderDeclaration, tokens, unitSection } from "./ini";
-import { normalize, submodelNames, uriKey, type IndexedRef } from "./catalog";
+import { field, isColliderBinding, isColliderDeclaration, tokens, unitKind } from "./ini";
+import {campaignFolder,campaignPath,missionId,missionLink} from "./campaign";
+import { family, normalize, submodelNames, uriKey, type IndexedRef } from "./catalog";
 
-const explicitFile = /\.(?:ini|png|jpe?g|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|json|txt)$/i;
+const explicitFile = /\.(?:ini|png|jpe?g|webp|gif|bmp|tga|dds|obj|mtl|fbx|prefab|mat|wav|ogg|xml|xaml|json|txt)$/i;
 const unitDirs = { aircraft: "aircraft", helicopter: "aircraft", vessel: "vessels", submarine: "vessels", landunit: "land_units", biologic: "biologic" };
 
 export function materialFolder(section,models) {
@@ -49,7 +50,8 @@ function referenceContext(doc, uri, catalog) {
   const rootMesh = doc.sections.find(s => /^models$/i.test(s.name))?.keys.find(k => /^resourcesmesh$/i.test(k.name));
   const deckTemplate=doc.sections.some(s=>/^(?:LaunchPoint|RecoveryPoint|Elevator|TaxiPoint).*\{/i.test(s.name));
   const defaultAppearance=doc.sections.find(s=>/^default$/i.test(s.name));
-  return { catalog, folder, materialRoot:materialFolder(undefined,doc.sections.find(s=>/^models$/i.test(s.name))), resources, defaultAppearance, locals, meshColliders, parts: submodelNames(doc), rootMesh, uri, inheritedParts, inheritedDeck, colliderNames, inheritedColliders,
+  const campaign=(/campaign\.ini$/i.test(uri) || bases.length>0) && family(uri,doc)==="linear campaign" ? campaignFolder(uri,catalog) : undefined;
+  return { catalog, folder, campaign, materialRoot:materialFolder(undefined,doc.sections.find(s=>/^models$/i.test(s.name))), resources, defaultAppearance, locals, meshColliders, parts: submodelNames(doc), rootMesh, uri, inheritedParts, inheritedDeck, colliderNames, inheritedColliders,
     flightDeck:doc.sections.find(s=>/^flightdeck$/i.test(s.name)),
     launches:launchCount && !bases.length && !deckTemplate ? launches : undefined, deckTemplate, inherited: !!bases.length };
 }
@@ -75,15 +77,19 @@ function domainFor(section, key) {
   if (/^ammunition\d*$/i.test(key)) return "ammunition";
   if (/^animationfile_?\d+$/i.test(key)) return "animations";
   if (/^opticalview$/i.test(name) && /^(views|default|defaultview)$/i.test(key)) return "optical_views";
-  const unit = unitSection.exec(name);
+  const unit = unitKind(section);
   if (unit && /^(variantreference|squadronreference)$/i.test(key)) {
     const id = section.keys.find(k => /^type$/i.test(k.name))?.value.toLowerCase();
-    if (id) return unitDirs[unit[1].toLowerCase()] + "/" + id + (/^variant/i.test(key) ? "_variants" : "_squadrons");
+    if (id) return unitDirs[unit] + "/" + id + (/^variant/i.test(key) ? "_variants" : "_squadrons");
   }
 }
 
 function reference(entry, token, ctx) {
   const key = entry.name, value = normalize(token);
+  if (ctx.campaign && missionId.test(entry.section?.name) && missionLink.test(key)) {
+    const refs=ctx.locals.get("mission"+value) ?? [];
+    return {refs,missing:!ctx.inherited && !/[{}]/.test(token) && "No [Mission"+token+"] in this campaign."};
+  }
   if (/^taxipath\d+$/i.test(entry.section?.name) && /^(from|to)$/i.test(key)) {
     const target=/^(elevator|launchpoint|recoverypoint|taxipoint)([1-9]\d*)$/i.exec(value);
     const refs=target ? ctx.locals.get(value) ?? ctx.inheritedDeck.filter(r=>r.name.toLowerCase()===value) : [];
@@ -121,8 +127,8 @@ function reference(entry, token, ctx) {
       || /^(box|sphere)$/i.test(token))) return {refs:[]};
     return {refs:ctx.locals.get(value) ?? ctx.inheritedColliders.filter(r=>r.name.toLowerCase()===value)};
   }
-  const unit = unitSection.exec(entry.section?.name || "");
-  if (unit && /^type$/i.test(key)) return { refs: (ctx.catalog.units.get(value) || []).filter(ref => ref.kinds.includes(unit[1].toLowerCase())) };
+  const unit = unitKind(entry.section);
+  if (unit && /^type$/i.test(key)) return { refs: (ctx.catalog.units.get(value) || []).filter(ref => ref.kinds.includes(unit)) };
   const modelRoot = /^(resourcesroot|rootmesh)$/i.test(key);
   if (modelRoot && entry.value?.split(",").slice(1).some(flag=>flag.trim()===token)) return {refs:[]};
   const material = /^(resourcesmaterial|material)$/i.test(key);
@@ -131,7 +137,7 @@ function reference(entry, token, ctx) {
   const folderKey = slot ? "resources"+slot+"folder" : material ? "resourcesmaterialfolder" : modelRoot ? "resourcesmeshfolder" : "";
   const folder = field(entry.section,folderKey)?.value ?? (slot ? field(ctx.defaultAppearance,folderKey)?.value : material ? ctx.materialRoot ?? ctx.resources : ctx.resources);
   if (explicitFile.test(value)) {
-    const candidates = slot && folder ? [] : [path.join(ctx.folder, value), path.normalize(value)];
+    const candidates = ctx.campaign ? [campaignPath(value,ctx.campaign)] : slot && folder ? [] : [path.join(ctx.folder, value), path.normalize(value)];
     if (folder) candidates.unshift(path.join(normalize(folder), value));
     const refs = ctx.catalog.ordered(candidates.flatMap(candidate=>ctx.catalog.paths.get(candidate) || ctx.catalog.assets.get(candidate) || []));
     if (refs.length) return { refs };

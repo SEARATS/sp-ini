@@ -22,15 +22,45 @@ function sectionGroup(name) {
 }
 
 export interface IniSource { uri: string; line: number; header: string; detail?: string; property?:{name:string; headerLine:number} }
-export interface IniSection { name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource; ignoredProperties?: Set<string> }
+export interface IniSection { unitKind?:string; name: string; line: number; start: number; keys: IniEntry[]; comment?: string; source?: IniSource; ignoredProperties?: Set<string> }
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean; source?:IniSource }
 
-export const field = (section: IniSection | undefined, name: string) => section?.keys.find(k => k.name.toLowerCase() === name);
+export function activeText(line:string) {
+  if (/^\s*;/.test(line)) return "";
+  // Recognize suppressions written by older extension versions.
+  if (line.includes(";") && line.includes("sp-ini-ignore")) line=line.replace(ignoreSuffix,"");
+  // Ribbon definitions use pipe-separated hex colors. A following # still starts a comment.
+  const colors=line.includes("#")&&/^\s*StripeColors\s*=\s*#[\da-f]{6}(?:[\da-f]{2})?(?:\s*\|\s*#[\da-f]{6}(?:[\da-f]{2})?)*/i.exec(line);
+  const prefix=colors?colors[0]:"";
+  return prefix+line.slice(prefix.length).split(/#|(?<!:)\/\//,1)[0];
+}
+export const unitKind=(s?:IniSection)=>s?.unitKind ?? unitSection.exec(s?.name ?? "")?.[1].toLowerCase();
+
+// Large tables can have thousands of rows. Keep first-match semantics and let
+// the index expire with the parsed array. Small sections need no allocation.
+const fields=new WeakMap<IniEntry[],{length:number;byName:Map<string,IniEntry>}>();
+export function field(section:IniSection | undefined,name:string) {
+  const keys=section?.keys;
+  if (!keys || !name) return;
+  if (keys.length<64) return keys.find(k=>k.name.toLowerCase()===name);
+  let index=fields.get(keys);
+  if (index?.length!==keys.length) {
+    const byName=new Map<string,IniEntry>();
+    for (const k of keys) {
+      const key=k.name.toLowerCase();
+      if (!byName.has(key)) byName.set(key,k);
+    }
+    fields.set(keys,index={length:keys.length,byName});
+  }
+  return index.byName.get(name);
+}
 export function isSilhouetteArea(section:string | undefined,key:string) {
   return /^general$/i.test(section ?? "") && /^(frontalarea|sidearea|bottomarea)$/i.test(key);
 }
 
 export function sectionDetail(section:IniSection) {
+  if (/^mission\d+$/i.test(section.name)) return field(section,"name_en")?.value ||
+    section.keys.find(k=>/^name_/i.test(k.name))?.value || section.comment || field(section,"missionfile")?.value;
   const label=field(section,"systemname")?.value || section.comment;
   if (label || !/^taxipath\d+$/i.test(section.name)) return label;
   const from=field(section,"from")?.value, to=field(section,"to")?.value;
@@ -41,6 +71,9 @@ export function isPlacementField(name:string) {
   return /^(?:mount|attachmentpoint|spawn|despawn|(?:helicopter)?ride|local|mesh|collider)?(?:position|rotation)(?:offset)?$/i.test(name);
 }
 
+export const colliderLists = ["Collider","MeshCollider"].map(item=>({
+  count:"NumberOf"+item+"s",item,keys:new RegExp("^"+item+"([1-9]\\d*)$","i"),defaultCount:0
+}));
 export function isColliderDeclaration(entry:IniEntry) {
   return /^colliders$/i.test(entry.section?.name ?? "") && /^(?:mesh)?collider\d+$/i.test(entry.name);
 }
@@ -71,7 +104,7 @@ function parse(text: string) {
       }
       continue;
     }
-    const content = value.split(/;|#|(?<!:)\/\//, 1)[0].trimEnd();
+    const content = activeText(value).trimEnd();
     if (!content) {
       if (section && value.startsWith("#") && ignoredRules(value).includes("missing-common-property")) {
         const key=/^#\s*([^#;=]+?)\s*=/.exec(value)?.[1];
@@ -103,6 +136,14 @@ function parse(text: string) {
     section?.keys.push(entry);
   }
   if (repeat !== undefined) issues.push({ line: repeat, message: "Missing #!end." });
+  const sides=sections.find(s=>/^sides$/i.test(s.name));
+  if (sides) {
+    const names=new Set(sides.keys.filter(k=>/^side\d+$/i.test(k.name)).map(k=>k.value.split("|")[0].trim().toLowerCase()));
+    for (const s of sections) {
+      const unit=/^(.+?)(vessel|submarine|aircraft|helicopter|landunit|biologic)\d+$/i.exec(s.name);
+      if (unit && names.has(unit[1].toLowerCase())) s.unitKind=unit[2].toLowerCase();
+    }
+  }
   return { lines, sections, entries, modifiers, issues };
 }
 

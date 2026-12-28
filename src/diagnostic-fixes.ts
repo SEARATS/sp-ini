@@ -2,6 +2,7 @@ import {moveMainMesh,rootScaleCode} from "./main-mesh";
 import { CodeActionKind, Range, TextEdit, type CodeAction, type Diagnostic } from "vscode-languageserver/node";
 import type { TextDocument } from "vscode-languageserver-textdocument";
 import { family, type Catalog } from "./catalog";
+import {affectedUnitIssues} from "./trigger-units";
 import { countDiagnostics } from "./count-diagnostics";
 import { field, type IniEntry, type parse } from "./ini";
 import { ignoredRules } from "./ini-edits";
@@ -12,15 +13,17 @@ import {modelResourcePath} from "./model-resource-path";
 import {posix as path} from "node:path";
 import {submodelOrder} from "./submodel-order";
 import {deckPointFixes} from "./deck-point-fixes";
+import {scenarioRepairs} from "./scenario-diagnostics";
+import type {Wing} from "./scenario-placement";
 
-export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof parse>,catalog:Catalog,issue:Diagnostic,versioned:boolean):CodeAction[] {
+export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof parse>,catalog:Catalog,issue:Diagnostic,versioned:boolean,wings?:Record<string,Wing[]>):CodeAction[] {
   if (issue.source!=="Sea Power INI") return [];
   if (issue.code===placementCode) {
     const move=moveMisplacedKey(document,doc,issue,versioned);
     return move ? [move] : [];
   }
   const line=issue.range.start.line,key=doc.entries.find(e=>e.line===line);
-  if (!key?.section || key.repeated || ignoredRules(doc.lines[line]).includes(String(issue.code))) return [];
+  if (ignoredRules(doc.lines[line]).includes(String(issue.code))) return [];
   if (issue.code===rootScaleCode) {
     const action=moveMainMesh(document,doc,line,versioned,issue);
     return action ? [action] : [];
@@ -32,6 +35,12 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
       edit:versioned ? {documentChanges:[{textDocument:id,edits}]} : {changes:{[id.uri]:edits}}});
   }
   const group=family(document.uri,doc);
+  if(group==="mission"&&["scenario-count","scenario-operations","scenario-bounds","count-too-small","count-too-large"].includes(String(issue.code))){
+    const eol=document.getText().match(/\r\n|\r|\n/)?.[0]??"\n";
+    for(const {title,edits} of scenarioRepairs(doc,issue,eol,wings))offer(title,edits,issue.code!=="scenario-operations"&&actions.length===0);
+    if(actions.length||!key)return actions;
+  }
+  if(!key?.section||key.repeated)return [];
   const replaceValue=(value:string,preferred=false)=>offer("Set "+key.name+" to "+value,
     TextEdit.replace(Range.create(line,key.valueStart,line,key.valueStart+key.value.length),value),preferred);
   switch(issue.code) {
@@ -91,8 +100,19 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
         offer("Set "+key.name+" to "+file+".obj",TextEdit.insert({line,character:key.valueStart+file.length},".obj"),true);
       break;
     }
+    case "mission-loadout": {
+      if(group==="mission"&&/^loadoutvariant$/i.test(key.name)) {
+        const invalid=catalog.loadouts.invalid(key.section,key.value);
+        for(const name of invalid?.names??[])replaceValue(name);
+      }
+      break;
+    }
     case "missing-reference":
       for (const fix of deckPointFixes(document,doc,catalog,key,issue)) offer(fix.title,fix.edits);
+      break;
+    case "unused-affected-units":
+      if(group==="mission"&&affectedUnitIssues(doc).some(i=>i.key===key&&i.hint))
+        offer("Comment out unused affected units",TextEdit.insert({line,character:key.start},"; "));
       break;
     case "duplicate-key":
     case "conflicting-duplicate-key": {

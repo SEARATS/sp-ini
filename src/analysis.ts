@@ -1,8 +1,11 @@
+import {campaignProblems} from "./campaign-problems";
+import {launchWings} from "./scenario-systems";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
-import { buildCatalog, Catalog, excluded,family,submodelNames } from "./catalog";
+import {excludedDirectory} from "./content-files";
+import { buildCatalog, Catalog, family,submodelNames } from "./catalog";
 import {entityDocument,readEntityDefinition} from "./entity-selection";
 import {Materials} from "./materials";
 import {sensorAxes} from "./sensor-arcs";
@@ -107,7 +110,13 @@ export async function checkGeometry(doc:ReturnType<typeof parse>,uri:string,inde
 
 export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,
     stock?:StockAssets,precision?:number,materials=new Materials(()=>undefined),geometry:"include"|"defer"="include") {
-  const result=diagnostics(doc,index.checked,uri,missing,index.full,precision);
+  const group=family(uri,doc);
+  const wings=group==="mission"&&!doc.modifiers.length?await launchWings(doc,index.checked,materials):undefined;
+  const result=diagnostics(doc,index.checked,uri,missing,index.full,precision,wings);
+  if(group==="linear campaign") {
+    const problems=await campaignProblems(doc,uri,index.checked,file=>materials.readIni(file));
+    result.push(...problems.map(p=>p.issue));
+  }
   result.push(...await searchArcDiagnostics(doc,uri,index.checked,materials));
   const packed=stock?.directory && !index.excludes(path.join(stock.directory,"StreamingAssets","original")) ? stock : undefined;
   const loose=await looseObjDiagnostics(doc,index.checked,meshes,packed);
@@ -138,7 +147,7 @@ async function* analysisFiles(directory: string,excludes:(dir:string)=>boolean):
   for (const entry of entries.sort((a,b) => a.name.localeCompare(b.name))) {
     const file = path.join(directory, entry.name);
     if (entry.isFile() && /\.(ini|mat)$/i.test(entry.name)) yield file;
-    else if (entry.isDirectory() && !entry.name.startsWith(".") && !excluded.has(entry.name)) yield* analysisFiles(file,excludes);
+    else if (entry.isDirectory() && !excludedDirectory(entry.name,file)) yield* analysisFiles(file,excludes);
   }
 }
 
@@ -177,7 +186,15 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
         if (isMaterial) materials++;
         const issues = isMaterial ? unityPropertyDiagnostics(text) : await checkIni(parse(text),pathToFileURL(file).href,index,missing,meshes,stock,settings.exportPrecision,resolver);
         for (const issue of issues) totals[issue.severity]++;
-        if (issues.length) report(file, issues);
+        // Keep totals exact. Batch analysis of vanilla reference tables can
+        // otherwise emit tens of thousands of identical hints for one file.
+        const precision=vanilla && issues.filter(d=>d.code==="export-precision");
+        if (precision && precision.length>1) {
+          report(file,[...issues.filter(d=>d.code!=="export-precision"),{
+            ...precision[0],code:"export-precision-summary",
+            message:precision.length+" values exceed export precision. Open this file to inspect individual values."
+          }]);
+        } else if (issues.length) report(file, issues);
       }
     }
   } finally { if (!stockReader) stock.close(); }

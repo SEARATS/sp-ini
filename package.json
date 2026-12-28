@@ -2,7 +2,7 @@
   "name": "seapower-ini",
   "displayName": "Sea Power INI",
   "description": "Autocomplete, error checking and Go to Definition for Sea Power INI files.",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "icon": "dist/icon.png",
   "publisher": "searats",
   "private": true,
@@ -38,6 +38,9 @@
         ],
         "filenamePatterns": [
           "**/Sea Power_Data/StreamingAssets/**/*.ini",
+          "**/campaigns/*/*.ini",
+          "**/unit_roster_descriptions_*.ini",
+          "**/campaigns/*/missions/**/*.ini",
           "**/workshop/content/1286220/**/*.ini"
         ],
         "firstLine": "^\\s*#!(?:extend|prepend|alias|copy)\\b",
@@ -78,6 +81,18 @@
       }
     },
     "customEditors": [
+      {
+        "viewType": "seapower-ini.eventPage",
+        "displayName": "Sea Power Event Editor",
+        "selector": [{"filenamePattern":"*.xml"},{"filenamePattern":"*.xaml"}],
+        "priority": "option"
+      },
+      {
+        "viewType": "seapower-ini.campaign",
+        "displayName": "Sea Power Campaign Editor",
+        "selector": [{"filenamePattern": "campaign.ini"}],
+        "priority": "option"
+      },
       {
         "viewType": "seapower-ini.obj",
         "displayName": "OBJ Preview",
@@ -129,6 +144,12 @@
       }
     ],
     "commands": [
+      {"command":"seapower-ini.openPois","title":"Open Points of Interest…","category":"Sea Power INI"},
+      {"command":"seapower-ini.openManual","title":"Open Manual","category":"Sea Power INI","icon":"$(book)"},
+      {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI"},
+      {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI"},
+      {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},
+      {"command":"seapower-ini.openCampaign","title":"Open Campaign Editor","category":"Sea Power INI","icon":"$(type-hierarchy)"},
       {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
       {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
       { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
@@ -309,6 +330,13 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "seapower-ini.openManual",
+          "when": "editorLangId == seapower-ini || activeCustomEditorId =~ /^seapower-ini[.]/ || activeWebviewPanelId =~ /^seapower-ini[.]/",
+          "group": "seapower@99"
+        },
+        {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && activeCustomEditorId != seapower-ini.eventPage","group":"navigation@1"},
+        {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && activeCustomEditorId != seapower-ini.campaign","group":"navigation@1"},
         { "command": "seapower-ini.codeMods", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@2" },
         { "command": "seapower-ini.missingRules", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@3" },
         { "command": "seapower-ini.adjustImports", "when": "activeEditor == workbench.editor.settings2 && workspaceFolderCount > 0", "group": "navigation" },
@@ -329,6 +357,8 @@
         }
       ],
       "explorer/context": [
+        {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && !explorerResourceIsFolder","group":"navigation@1"},
+        {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && !explorerResourceIsFolder","group":"navigation@1"},
         {"command":"seapower-ini.bakeScreenshots","when":"isWindows && !remoteName && resourceScheme == file && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i && !explorerResourceIsFolder"},
         { "command": "seapower-ini.exportReferencedBlendMeshes", "when": "!explorerResourceIsFolder && resourceScheme == file && resourceExtname =~ /[.]blend$/i", "group": "seapower@0" },
@@ -374,6 +404,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i"},
         { "command": "seapower-ini.replaceCollider", "when": "seapowerIni.hasColliderFit && !editorReadonly" },
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i"},
         {"command":"seapower-ini.findSimilarMesh","when":"false"},
@@ -468,6 +499,14 @@
     "configuration": {
       "title": "Sea Power INI",
       "properties": {
+        "seapowerIni.campaignLanguage": {
+          "type": "string",
+          "enum": ["en", "cn", "fr", "de", "ja", "ko", "ru", "es", "vn"],
+          "enumItemLabels": ["English", "Chinese", "French", "German", "Japanese", "Korean", "Russian", "Spanish", "Vietnamese"],
+          "default": "en",
+          "scope": "resource",
+          "description": "Language to display and edit in linear campaigns. Missing translations fall back to English or another available language. Edits target only the selected language."
+        },
         "seapowerIni.syncSettingsWithGame": {
           "type": "boolean",
           "default": false,
@@ -2183,6 +2222,7 @@
   "devDependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
     "@resvg/resvg-js": "2.6.2",
+    "@types/d3-geo": "^3.1.1",
     "@types/node": "^22.20.5",
     "@types/pngjs": "^6.0.5",
     "@types/three": "0.183.1",
@@ -2190,18 +2230,22 @@
     "@vscode/codicons": "0.0.36",
     "@vscode/vsce": "4.1.1",
     "blurhash": "2.0.5",
+    "d3-geo": "3.1.1",
     "diff": "8.0.2",
     "esbuild": "0.28.2",
     "jpeg-js": "0.4.4",
+    "marked": "18.3.0",
     "ovsx": "1.5.0",
     "pngjs": "7.0.0",
     "three": "0.187.0",
     "three-mesh-bvh": "0.9.8",
+    "topojson-client": "3.1.0",
     "tsx": "4.20.6",
     "typescript": "5.9.3",
     "vscode-languageclient": "9.0.1",
     "vscode-languageserver": "9.0.1",
     "vscode-languageserver-textdocument": "1.0.12",
+    "world-atlas": "2.0.2",
     "yaml": "^2.9.1",
     "zod": "^4.6.7"
   }

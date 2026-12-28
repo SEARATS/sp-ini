@@ -18,10 +18,12 @@ Type=Hardpoint
 Station1=1,2,3
 Station1Parent=Pylon
 Station1Rotation=0,20,0
-PairPositions=0,1,0|0,-1,0
-PairRotations=0,0,5|0,0,-5
+PairPositions=0,1,0||0,-1,0
+PairRotations=0,0,5|0,0,80|0,0,-5
 [WeaponSystem1Pair]
 Station1=DateBased_Store|Pair
+Station2=
+Station3=|Pair
 [WeaponSystem1Ferry]
 SubModelsToHide=Pylon`;
   const catalog={paths:new Map([["ammunition/tank.ini",[{file:{uri:"file:///tank.ini"}}]]]),ordered:r=>r};

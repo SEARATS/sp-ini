@@ -9,7 +9,7 @@ import { SymbolNavigation } from "../src/symbol-navigation";
 import { unityColors, unityColorPresentation } from "../src/material-properties";
 
 test("formatting preserves comments, blank lines, directives and the value's internal spacing", () => {
-  const doc = parse("#!extend vessels/test.ini\r\n[AI]\r\n  Role  =  Carrier, CVS   # note\r\nKey   =   ; empty");
+  const doc = parse("#!extend vessels/test.ini\r\n[AI]\r\n  Role  =  Carrier, CVS   # note\r\nKey   =   # empty");
   assert.deepEqual(formatIni(doc), [
     { range: Range.create(2, 6, 2, 11), newText: "=" }, { range: Range.create(3, 3, 3, 10), newText: "= " }]);
   assert.deepEqual(formatIni(doc, Range.create(2, 0, 3, 0)), formatIni(doc).slice(0, 1));
@@ -27,7 +27,7 @@ test("signatures track waypoint tuple and animation step fields", () => {
 });
 
 test("color picker expands short hex and retains alpha and the game's escape convention", () => {
-  const doc = parse("[Properties]\n_Tint=Color,{*}F008 ; red\n_Other=Color,white\n_Value=Float,1\n[Unused]\n_Tint=Color,{*}000");
+  const doc = parse("[Properties]\n_Tint=Color,{*}F008 # red\n_Other=Color,white\n_Value=Float,1\n[Unused]\n_Tint=Color,{*}000");
   const colors = materialColors(doc);
   assert.equal(colors.length, 2);
   const { color, range } = colors[0];

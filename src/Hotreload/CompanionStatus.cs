@@ -28,7 +28,7 @@ internal sealed class CompanionStatus
     {
         batch.Clear();
         messages.Clear();
-        foreach (var path in paths.Take(64))
+        foreach (var path in paths)
         {
             try { batch[path] = new DateTimeOffset(File.GetLastWriteTimeUtc(path)).ToUnixTimeMilliseconds(); }
             catch (IOException) { }
@@ -68,7 +68,8 @@ internal sealed class CompanionStatus
     {
         recent.RemoveAll(item => batch.ContainsKey(item.path));
         long completed = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        foreach (var pair in batch)
+        // Bound the published history only after matching errors against the entire batch.
+        foreach (var pair in batch.OrderBy(pair => messages.ContainsKey(pair.Key)))
             recent.Add(new Receipt {path = pair.Key, modified = pair.Value, completed = completed,
                 outcome = outcome, message = message.Substring(0, Math.Min(message.Length, 500)),
                 errors = messages.TryGetValue(pair.Key, out var list) ? list.ToArray() : Array.Empty<string>()});

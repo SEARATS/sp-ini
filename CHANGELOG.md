@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+## 1.2.0 - 2026-12-28
+- Edit carrier and airbase flight decks in Visual Preview. Move takeoff points, lay out straight or curved taxiways and inspect every route together.
+- Preview CutOutMesh edits on hulls and submodels.
+- Build scenarios on the map. Drag to place units and orient formations, edit equipment and ranges, and convert legacy coordinates to GeoPosition.
+- Generate editable civilian traffic from trade routes, fishing areas and air corridors, or import historical ship tracks. Scrub through a preview of default orders and formation movement.
+- Edit triggers, conditions, actions and messages visually. Trace trigger connections and apply quick fixes from the Problems panel.
+- Track campaign units across missions, manage rosters and edit shared variables. Check branches for unreachable entries, retry requirements and invalid loadouts.
+- Preview campaign reinforcement waves, costs and delivery rules. Edit refits, mission rewards and other Sea Power beta settings.
+- Support beta scenario maps, weighted unit choices and helicopter refuelling.
+- Open the searchable manual beside your work in VS Code or VSCodium. Run **Sea Power INI: Open Manual** or choose **Manual** in Sea Power Projects. Try the heading dial and variable conditions without editing a mission. The text and controls work offline. Images load from GitHub.
+- View points of interest within scenario bounds. Open a layer to edit locations on the same chart, extend vanilla airports and ports, or switch to replacement terrain such as Strangereal.
+- Start a story page from a vanilla event’s actual layout and reference its installed artwork. Edit the new XML in your campaign without changing the original.
+- Get VSCodium, Sea Power INI and SP Theme together in a portable Windows x64 ZIP or a per-user installer.
+- Open the Campaign Editor from `campaign.ini` to trace branching missions and events, edit prerequisites and create mission, story page and newspaper entries.
+- Author linear campaigns with mission and event completions, Ctrl+click navigation between entries and checks for broken branches, missing files and incorrect mission counts.
+- Refresh reference diagnostics and Visual Preview when meshes, materials, textures or INIs change outside the workspace, including installed mods and Workshop dependencies.
+
 ## 1.1.0 - 2026-12-18
 
 - Keep copied launchers, guns and radars attached to their moving mounts. A hint flags detached kitbash parts without editing your INI.

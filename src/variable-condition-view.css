@@ -1,0 +1,32 @@
+.variable-checks,.action-conditions{min-width:0}
+.variable-checks{container-type:inline-size}
+.variable-checks [hidden]{display:none}
+.variable-checks>.condition-row{display:grid;gap:6px;padding:0;margin-top:5px}
+.variable-checks>.condition-row :is(input,select){grid-column:1/-1}
+.action-conditions .variable-checks+.variable-checks{margin-top:9px}
+.check-tools{display:flex;gap:5px;align-items:center;flex-wrap:wrap;margin-bottom:4px}
+.check-tools>span:first-child{font-weight:500}
+.check-tools .check-count{margin-right:auto}
+.check-count:not(:empty){background:var(--vscode-badge-background,#444);color:var(--vscode-badge-foreground,#eee);font-size:11px;min-width:16px;text-align:center;border-radius:8px;padding:0 3px}
+.check-tools>select{width:auto;max-width:100%;padding:3px 4px}
+.variable-checks .check-add,.check-warning button{display:flex;align-items:center;gap:4px;font-size:12px;padding:4px;color:var(--vscode-textLink-foreground,#75beff)}
+.variable-checks textarea{font:var(--vscode-editor-font-size,13px) var(--vscode-editor-font-family,monospace);resize:vertical}
+.check-warning:not(:empty){display:block;color:var(--vscode-editorWarning-foreground,#cca700);font-size:12px;margin-top:5px}
+.unlock-actions{display:flex;align-items:center;gap:6px}
+.unlock-rule{border:0;padding:0;margin:4px 0;background:var(--vscode-editor-background,#1f1f1f);border-radius:3px}
+.unlock-rule summary{display:flex;align-items:center;cursor:pointer;background:none;border:0;text-transform:none;font:inherit;padding:6px;gap:6px}
+.unlock-rule summary:hover{background:var(--vscode-list-hoverBackground,#ffffff09)}
+.unlock-rule summary span{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.unlock-rule summary span:first-child{font-weight:500;min-width:0}
+.unlock-rule summary span+span{margin-left:auto;color:var(--vscode-debugTokenExpression-value,var(--vscode-foreground,#ccc));max-width:50%;flex-shrink:0}
+.unlock-rule[open] summary span+span{display:none}
+.unlock-fields{padding:0 8px 7px;display:grid;gap:6px}
+.unlock-rule .unlock-fields label{display:grid;grid-template-columns:6.2em minmax(0,1fr);align-items:center;gap:6px;color:var(--vscode-descriptionForeground,#aaa);font-size:12px}
+.unlock-rule .unlock-fields label:has([hidden]){display:none}
+.unlock-fields :is(select,input){font-size:var(--vscode-font-size,13px);text-overflow:ellipsis}
+.unlock-actions .codicon-trash{margin-left:auto;color:var(--vscode-descriptionForeground,#aaa);font-size:15px}
+.unlock-actions .codicon-trash:hover{color:var(--vscode-errorForeground,#f88)}
+.variable-checks .unlock-fields label,.variable-checks .unlock-fields :is(select,input){margin:0;min-width:0}
+.variable-checks .unlock-rule summary::before{content:"\eab6";font:14px codicon}
+.variable-checks .unlock-rule[open] summary::before{transform:rotate(90deg)}
+.variable-checks .unlock-rule summary::-webkit-details-marker{display:none}

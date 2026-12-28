@@ -1,5 +1,5 @@
 import { DiagnosticSeverity, Range, type Diagnostic } from "vscode-languageserver/node";
-import { type IniEntry, type parse } from "./ini";
+import { colliderLists, type IniEntry, type parse } from "./ini";
 import { validValue } from "./values";
 
 interface IndexedList {
@@ -9,9 +9,6 @@ interface IndexedList {
   defaultCount?: number;
 }
 
-const colliders: IndexedList[] = ["Collider", "MeshCollider"].map(item => ({
-  count: "NumberOf" + item + "s", item, keys: new RegExp("^" + item + "([1-9]\\d*)$", "i"), defaultCount: 0
-}));
 const submodels: IndexedList = {count:"NumberOfSubModels", item:"SubModel", keys:/^submodel([1-9]\d*)$/i, defaultCount:0};
 const animations: IndexedList = {count:"NumberOfAnimations", item:"Animation", keys:/^animation([1-9]\d*)$/i};
 const sequences: IndexedList = {count:"NumberOfSequencesToPlay", item:"Sequence", keys:/^sequence([1-9]\d*)$/i, defaultCount:1};
@@ -37,9 +34,9 @@ function compareList(keys: IniEntry[], list: IndexedList, partial: boolean, item
   }
   const indices = [...indexed.keys()].sort((a,b) => a-b);
   const issues: Diagnostic[] = [];
-  function warn(entry: CountField, code: string, message: string) {
+  function warn(entry: CountField, code: string, message: string, severity: DiagnosticSeverity = DiagnosticSeverity.Warning) {
     issues.push({range:Range.create(entry.line, entry.valueStart, entry.line, entry.valueStart + entry.value.length),
-      severity:DiagnosticSeverity.Warning, source:"Sea Power INI", code, message,
+      severity, source:"Sea Power INI", code, message,
       ...(key && !partial && indices.every((value,i)=>value===i+1) ? {data:{count:indices.length}} : {})});
   }
   const declared = key ? key.name + "=" + key.value : list.count + " defaults to " + count;
@@ -53,7 +50,14 @@ function compareList(keys: IniEntry[], list: IndexedList, partial: boolean, item
       if (index !== missing) break;
       missing++;
     }
-    if (missing <= count) warn(key, "count-too-large", declared + ", but " + list.item + missing + " has no definition.");
+    if (missing <= count) {
+      // The linear campaign loader skips absent sections. Only a trailing
+      // overcount is harmless here. A gap can still break numbered references.
+      if (list.count === "NumberOfMissions" && indices.length > 0 && missing === indices.length + 1) {
+        warn(key, "count-too-large", declared + ", but the last entry is Mission" + indices.length +
+          ". Sea Power skips the missing trailing sections.", DiagnosticSeverity.Hint);
+      } else warn(key, "count-too-large", declared + ", but " + list.item + missing + " has no definition.");
+    }
   }
   return issues;
 }
@@ -70,7 +74,10 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
   const issues: Diagnostic[] = [];
   for (const [name, keys] of sections) {
     if (keys.some(k => k.repeated || k.name.includes("{"))) continue;
-    if (name === "flightdeck") {
+    if (group==="linear campaign" && name==="missions" && !partial && !doc.modifiers.length) {
+      const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
+      issues.push(...compareList(keys,{count:"NumberOfMissions",item:"Mission",keys:/^mission([1-9]\d*)$/i},false,headers));
+    } else if (name === "flightdeck") {
       const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       for (const list of deckLists) {
         if (headers.some(h=>h.name.includes("{") && h.name.toLowerCase().startsWith(list.item.toLowerCase()))) continue;
@@ -78,7 +85,7 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
       }
     } else if (/^deckzone\d+$/.test(name)) issues.push(...compareList(keys,zonePoints,partial));
     else if (name === "colliders") {
-      for (const list of colliders) issues.push(...compareList(keys, list, partial));
+      for (const list of colliderLists) issues.push(...compareList(keys, list, partial));
     } else if (name === "models" && (group === "ammunition" || !sections.has("submodels"))) {
       const list = group === "biologic" ? {...submodels, defaultCount:1} : submodels;
       issues.push(...compareList(keys, list, partial));

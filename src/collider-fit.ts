@@ -196,7 +196,12 @@ export function colliderFit(positions:ArrayLike<number>):ColliderFit|undefined {
 // Both the draft and the editor action must undo the viewer's X reflection.
 export function primitiveFields(p:PrimitiveFit) {
   const format=(v:number[])=>v.map(x=>Number(x.toPrecision(9))).join(",");
-  const e=new Euler().setFromQuaternion(p.rotation,"YXZ");
+  // Three switches to a singular solution early, dropping roll on long,
+  // nearly vertical boxes. Use both axes until the roll is truly ambiguous.
+  const matrix=new Matrix4().makeRotationFromQuaternion(p.rotation),m=matrix.elements;
+  const cosPitch=Math.hypot(m[1],m[5]);
+  const e=cosPitch<1e-10 ? new Euler().setFromRotationMatrix(matrix,"YXZ")
+    : new Euler(Math.atan2(-m[9],cosPitch),Math.atan2(m[8],m[10]),Math.atan2(m[1],m[5]),"YXZ");
   return {Collider:p.type,Position:format([-p.center.x,p.center.y,p.center.z]),
     Rotation:format([e.x,-e.y,-e.z].map(n=>n*180/Math.PI)),Scale:format(p.size.toArray())};
 }

@@ -66,10 +66,10 @@ test("box and sphere tags fit referenced OBJ vertices independently of the mesh 
   assert.match(skipped,/NumberOfColliders=2/);
   assert.doesNotMatch(skipped,/\[Submodels\]|MeshCollider1=/);
   assert.equal(exportRigScene(skipped,new Map()).parts.filter(p=>p.primitive).length,2);
-  const target = "[Colliders]\r\nNumberOfColliders=1 ; authored\r\nCollider1=col_Part_box\r\n[col_Part_box]\r\nCollider=Sphere\r\n";
+  const target = "[Colliders]\r\nNumberOfColliders=1 # authored\r\nCollider1=col_Part_box\r\n[col_Part_box]\r\nCollider=Sphere\r\n";
   const combined = run("Collider",target).after;
   assert.match(combined,/NumberOfMeshColliders=1/);
-  assert.match(combined,/NumberOfColliders=3 ; authored/);
+  assert.match(combined,/NumberOfColliders=3 # authored/);
   assert.match(combined,/Collider2=col_Part_box_2/);
   assert.equal(run("Collider",combined).after,combined);
   assert.equal(run("Skip",combined,[]).after,target);
