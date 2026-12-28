@@ -74,8 +74,31 @@ function polygon(points:Point[],area:Area){
   return Math.abs(size)>2?ring.map(p=>geo(area,p)):[];
 }
 
+type Crossing=Passage&{nm:number};
+
+// Ports beyond the boundary often share the entire playable section. Compare
+// both channels at INI precision. A one-way route has no interchangeable return.
+function consolidate(routes:Crossing[]){
+  const line=(points:Point[])=>points.map(p=>p.lat.toFixed(6)+","+p.lon.toFixed(6)).join(";");
+  const groups=new Map<string,Crossing&{aliases:string[]}>();
+  const name=(r:Crossing)=>r.from+" → "+r.to;
+  const counts=new Map<string,number>();
+  for(const r of routes)counts.set(name(r),(counts.get(name(r))??0)+1);
+  routes.forEach((r,i)=>{
+    const out=line(r.points),back=line(r.reverse??r.points.slice().reverse());
+    const key=back&&back<out?back+"|"+out:out+"|"+back;
+    // Keep the original source names so saved groups still match the picker.
+    const label=counts.get(name(r))>1?name(r)+" ("+Math.round(r.nm)+" NM · "+(i+1)+")":name(r);
+    const shared=groups.get(key);
+    if(!shared){groups.set(key,{...r,aliases:[label]});return;}
+    shared.aliases.push(label);
+    shared.types=[...new Set([...shared.types,...r.types])];
+  });
+  return [...groups.values()];
+}
+
 export function suggestions(data:Shipping,area:Area){
-  const routes:(Passage&{nm:number})[]=[];
+  const routes:Crossing[]=[];
   for(const r of data.routes){
     const outbound=crossings(r.points,area),inbound=crossings(r.reverse??[],area);
     for(const leg of outbound){
@@ -90,5 +113,5 @@ export function suggestions(data:Shipping,area:Area){
     for(const leg of inbound)routes.push({...r,...leg,from:r.to,to:r.from,reverse:[]});
   }
   const zones=data.zones.map(z=>({...z,points:polygon(z.points,area)})).filter(z=>z.points.length>=3);
-  return {routes:routes.sort((a,b)=>b.nm-a.nm),zones};
+  return {routes:consolidate(routes.sort((a,b)=>b.nm-a.nm)),zones};
 }

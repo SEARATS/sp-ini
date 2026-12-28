@@ -258,6 +258,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   canvas.addEventListener("pointercancel",release);
   window.addEventListener("keydown",e=>{
     if(!active)return;
+    if(e.key==="Escape"&&(e.target as HTMLElement)?.closest?.(".traffic-sources details[open] .traffic-picker"))return;
     if(e.key==="Escape"&&(e.target as HTMLElement)?.closest?.(".add-search")){
       const search=active.body.querySelector<HTMLInputElement>(".add-search input");
       if(search?.value){

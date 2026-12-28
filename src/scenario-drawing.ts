@@ -6,14 +6,16 @@ import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenari
 export const aisTraffic="NOAA / AIS";
 export const trafficKinds=["Trade route",aisTraffic,"Air corridor","Fishing area","Port anchorage","Biological area","Aircraft area","Spawn area"];
 export const spawnShapes=["Circle","Custom shape","Square","Oval","Mission bounds"] as const;
+export const spawnMovements=["Wander","Random turns","Hold course","Search pattern","Spiral"] as const;
+export const searchMovement=(mode:string)=>mode==="Search pattern"||mode==="Spiral";
 export type SpawnShape=typeof spawnShapes[number];
 export const centeredShape=(shape:string)=>shape==="Circle"||shape==="Square"||shape==="Oval";
 export function trafficShape(kind:string){
   if(kind==="Trade route"||kind==="Air corridor"||kind===aisTraffic)return "route";
   return kind==="Spawn area"||kind==="Spawn circle"?"spawn":"area";
 }
-export type SpawnOptions={shape?:SpawnShape;heightNm?:number;course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
-  repeats:boolean;randomVariant:boolean;fuel:boolean;movement:"Wander"|"Random turns"|"Hold course"};
+export type SpawnOptions={shape?:SpawnShape;placement?:"Random"|"Grid";heightNm?:number;course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
+  repeats:boolean;randomVariant:boolean;fuel:boolean;movement:typeof spawnMovements[number]};
 export type Traffic={spawn?:SpawnOptions;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
   direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean;maxAltitude?:number;loop?:boolean};
 
@@ -39,7 +41,73 @@ export function spawnOutline(shape:SpawnShape,points:Point[],width:number,height
   if(shape==="Oval")return Array.from({length:65},(_,i)=>offsetPoint(points[0],width/2*Math.cos(i*Math.PI/32),height/2*Math.sin(i*Math.PI/32)));
   return points.length>2?[...points,points[0]]:points;
 }
+const advance=(state:number)=>(Math.imul(state,1664525)+1013904223)>>>0;
+const turnLimits=(spread:number)=>({legs:4,angle:45,min:Math.max(.5,spread/3),max:Math.max(1,spread)});
+// These paths are examples only. Sea Power rolls RandomTurns at mission load.
+// Keep the preview RNG separate so showing a track never moves another unit.
+export function coursePreview(u:Spawn,mode:SpawnOptions["movement"],spread:number,seed:number){
+  const speed=+u.fields.Telegraph;
+  if(!speed)return [];
+  let course=+u.fields.Heading+(speed<0?180:0),point=u.point;
+  if(mode==="Hold course")return [destination(point,10,course)];
+  if(mode!=="Random turns")return [];
+  const random=()=>(seed=advance(seed))/4294967296;
+  const {legs,angle,min,max}=turnLimits(spread);
+  return Array.from({length:legs},()=>{
+    course+=(2*random()-1)*angle;
+    return point=destination(point,min+(max-min)*random(),course);
+  });
+}
+
+function searchPath(start:Point,bearing:number,radius:number,spiral:boolean){
+  if(spiral)return Array.from({length:24},(_,i)=>destination(start,radius*(i+1)/24,bearing+i*30));
+  // Lengths 1,1,2,2,...,6,6 reach at most three spacings on either axis.
+  const spacing=radius/(3*Math.SQRT2);
+  let x=0,y=0;
+  return Array.from({length:12},(_,i)=>{
+    const angle=(bearing+i*90)*rad,length=spacing*(1+Math.floor(i/2));
+    x+=Math.sin(angle)*length;y+=Math.cos(angle)*length;
+    return offsetPoint(start,x,y);
+  });
+}
+
 export const waterAttempts=16;
+type XY={x:number;y:number};
+function inside(polygon:XY[],x:number,y:number){
+  let hit=false;
+  for(let i=0,j=polygon.length-1;i<polygon.length;j=i++){
+    const a=polygon[i],b=polygon[j];
+    if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)hit=!hit;
+  }
+  return hit;
+}
+
+// Sample cell centers, clipping the grid to the same outline as the chart.
+// A retry uses a finer grid, leaving all successful initial slots untouched.
+function gridSites(polygon:XY[],left:number,bottom:number,w:number,h:number,count:number){
+  if(!(w>0&&h>0))throw Error("Draw a larger spawn area.");
+  let cols=Math.max(1,Math.min(count,Math.round(Math.sqrt(count*w/h))));
+  let rows=Math.ceil(count/cols);
+  for(let attempt=0;attempt<8;attempt++){
+    const dx=w/cols,dy=h/rows,sites:XY[]=[];
+    for(let j=0;j<rows;j++){
+      const y=bottom+(j+.5)*dy;
+      for(let i=0;i<cols;i++){
+        const x=left+(i+.5)*dx;
+        if(inside(polygon,x,y))sites.push({x,y});
+      }
+    }
+    if(sites.length>=count){
+      const initial=Array.from({length:count},(_,i)=>sites[Math.floor((i+.5)*sites.length/count)]);
+      return {initial,dx,dy};
+    }
+    if(cols*rows>count*32)break;
+    if(dx>=dy)cols=Math.max(cols+1,Math.ceil(cols*1.25));
+    else rows=Math.max(rows+1,Math.ceil(rows*1.25));
+  }
+  throw Error("Cannot fit the grid. Try a larger area or fewer units.");
+}
+
 export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=false):Spawn[] {
   const {kind,points,count,types,altitude,spread}=o;
   const shape=trafficShape(kind),line=shape==="route",spec=shape==="spawn"?o.spawn:undefined;
@@ -50,38 +118,57 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
   if(!Number.isInteger(count)||count<1||count>500)throw Error("Choose 1–500 units.");
   if(points.length<(line?2:centered?1:3))throw Error(line?"Draw at least two points.":centered?"Choose a center.":"Draw at least three corners.");
   let state=o.seed>>>0;
-  const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
+  const random=()=>(state=advance(state))/4294967296;
   const start=points[0];
   const circuit=kind==="Fishing area"||(!legacyLoops&&kind==="Biological area");
-  const polygon=points.map(p=>{const {range,bearing}=measure(start,p);return {x:range*Math.sin(bearing*rad),y:range*Math.cos(bearing*rad)};});
+  const search=searchMovement(spec?.movement),gridded=spec?.placement==="Grid";
+  const boundary=gridded&&centered?spawnOutline(region,points,spread,spec.heightNm):points;
+  const polygon=boundary.map(p=>{const {range,bearing}=measure(start,p);return {x:range*Math.sin(bearing*rad),y:range*Math.cos(bearing*rad)};});
   const xs=polygon.map(p=>p.x),ys=polygon.map(p=>p.y);
   const low=Math.min(...xs),left=Math.min(...ys),w=Math.max(...xs)-low,h=Math.max(...ys)-left;
+  const grid=gridded?gridSites(polygon,low,left,w,h,count):undefined;
+  // On curved edges a legal grid center can sit almost on the boundary.
+  // Reserve half a cell for that unit's track, regardless of movement mode.
+  if(grid&&centered&&region!=="Square"){
+    const outer=Math.max(...grid.initial.map(p=>Math.hypot(2*p.x/w,2*p.y/h)));
+    const scale=1/Math.max(1,outer+Math.min(grid.dx,grid.dy)/Math.min(w,h));
+    for(const p of grid.initial){p.x*=scale;p.y*=scale;}
+    grid.dx*=scale;grid.dy*=scale;
+  }
   let clearance=0;
+  function areaPoint(x:number,y:number){
+    if(circuit||search){
+      // An inscribed circle keeps every leg inside even a concave area.
+      clearance=grid?Math.min(grid.dx,grid.dy)*.46:legacyLoops?3:12;
+      for(let i=0;i<polygon.length;i++){
+        const a=polygon[i],b=polygon[(i+1)%polygon.length],u=b.x-a.x,v=b.y-a.y;
+        const t=Math.max(0,Math.min(1,((x-a.x)*u+(y-a.y)*v)/(u*u+v*v||1)));
+        clearance=Math.min(clearance,Math.hypot(x-a.x-t*u,y-a.y-t*v)*(legacyLoops ? .7 : .9));
+      }
+    }
+    return offsetPoint(start,x,y);
+  }
+  function gridPoint(i:number,attempt:number){
+    if(!attempt)return areaPoint(grid.initial[i].x,grid.initial[i].y);
+    // Each retry gets a distinct offset within a different cell.
+    const cell=grid.initial[(i+Math.ceil(attempt*count/waterAttempts))%count];
+    const sub=(attempt*7)%16;
+    const x=cell.x+((sub%4)-1.5)*grid.dx/4,y=cell.y+(Math.floor(sub/4)-1.5)*grid.dy/4;
+    return inside(polygon,x,y)?areaPoint(x,y):areaPoint(grid.initial[i].x,grid.initial[i].y);
+  }
   function sample() {
     if(centered){
-      if(region==="Square")return offsetPoint(start,(random()-.5)*spread,(random()-.5)*spread);
-      const r=Math.sqrt(random()),angle=random()*360;
+      // Leave space around the start for the outer legs of the search.
+      const scale=search ? .6 : 1;
+      if(search)clearance=.38*(region==="Circle"?spread:Math.min(spread,region==="Oval"?spec.heightNm:spread)/2);
+      if(region==="Square")return offsetPoint(start,(random()-.5)*spread*scale,(random()-.5)*spread*scale);
+      const r=Math.sqrt(random())*scale,angle=random()*360;
       if(region==="Oval")return offsetPoint(start,r*spread/2*Math.cos(angle*rad),r*spec.heightNm/2*Math.sin(angle*rad));
       return destination(start,r*spread,angle);
     }
     for(let attempt=0;attempt<1000;attempt++) {
       const x=low+random()*w,y=left+random()*h;
-      let inside=false;
-      for(let i=0;i<polygon.length;i++){
-        const a=polygon[i],b=polygon[(i+1)%polygon.length];
-        if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)inside=!inside;
-      }
-      if(!inside)continue;
-      if(circuit){
-        // An inscribed circle keeps every leg inside even a concave area.
-        clearance=legacyLoops?3:12;
-        for(let i=0;i<polygon.length;i++){
-          const a=polygon[i],b=polygon[(i+1)%polygon.length],u=b.x-a.x,v=b.y-a.y;
-          const t=Math.max(0,Math.min(1,((x-a.x)*u+(y-a.y)*v)/(u*u+v*v||1)));
-          clearance=Math.min(clearance,Math.hypot(x-a.x-t*u,y-a.y-t*v)*(legacyLoops ? .7 : .9));
-        }
-      }
-      return destination(start,Math.hypot(x,y),Math.atan2(x,y)/rad);
+      if(inside(polygon,x,y))return areaPoint(x,y);
     }
     throw Error("Draw a larger, non-crossing area.");
   }
@@ -95,7 +182,8 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
       spec.course<0||spec.course>360||spec.endCourse<0||spec.endCourse>360||spec.chance<0||spec.chance>100||
       !Number.isInteger(spec.topSpeed)||spec.topSpeed<o.speed||spec.topSpeed>5||o.speed<(air?2:-1)||spec.topHeight<altitude||
       spec.topHeight>70000||altitude< -35000||o.unitKind==="Submarine"&&spec.topHeight>0||
-      !["Wander","Random turns","Hold course"].includes(spec.movement))throw Error("Check speed, course, height and spawn limits.");
+      spec.placement!==undefined&&!["Random","Grid"].includes(spec.placement)||
+      !spawnMovements.includes(spec.movement))throw Error("Check speed, course, height and spawn limits.");
   }
   const offset=random();
   const both=!o.direction||o.direction==="Both";
@@ -128,7 +216,7 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
         }else path.push(...track.slice(0,-1).reverse(),...track.slice(1,leg+1));
       }
     } else {
-      point=sample();
+      point=grid?gridPoint(i,attempt):sample();
       if(circuit&&o.wander!==false){
         const bearing=random()*360;
         const n=legacyLoops?4:8;
@@ -145,7 +233,11 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
       fields.Telegraph=String(o.speed+Math.floor(random()*(spec.topSpeed-o.speed+1)));
       if(spec.chance<100)fields.SpawnChance=format(spec.chance/100);
       if(air&&spec.fuel)fields.UnlimitedFuel="True";
-      if(spec.movement==="Random turns")fields.Waypoints="RandomTurns,4,-45/45,"+format(Math.max(.5,spread/3))+"/"+format(Math.max(1,spread))+",current";
+      if(spec.movement==="Random turns"){
+        const {legs,angle,min,max}=turnLimits(spread);
+        fields.Waypoints="RandomTurns,"+legs+",-"+angle+"/"+angle+","+format(min)+"/"+format(max)+",current";
+      }
+      if(search){path=searchPath(point,bearing,clearance,spec.movement==="Spiral");loop=false;}
     }
     if(path.length)fields.Waypoints=path.map(p=>"geo,"+geo(p)+","+height).concat(loop?["Loop"]:[]).join("|");
     return {type,kind:o.unitKind,point,height:String(height),fields,reference:spec&&spec.randomVariant?"Random":undefined};

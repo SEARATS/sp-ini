@@ -1,7 +1,7 @@
 import type {FishingZone} from "./scenario-shipping";
 import {parse} from "./ini";
 import {editScenario,find,get,geo,kinds,mapCenter,placement,route,sides,unitPattern,valid,type Change,type Point,type Scenario} from "./scenario";
-import {aisTraffic,generateTraffic,trafficKinds,trafficShape,waterAttempts,type Traffic} from "./scenario-drawing";
+import {aisTraffic,generateTraffic,searchMovement,trafficKinds,trafficShape,waterAttempts,type Traffic} from "./scenario-drawing";
 import {measure,spawnBatch,type Spawn} from "./scenario-placement";
 import {deletionPlan} from "./scenario-remove";
 
@@ -80,7 +80,7 @@ export async function waterPlacement(recipe:Recipe,heights:(points:Point[])=>Pro
     for(const key of pending){
       const u=units.get(key);
       samples.push({key,point:{lat:+u.point.lat.toFixed(6),lon:+u.point.lon.toFixed(6)}});
-      if(key.startsWith("f")||recipe.kind==="Fishing area"||recipe.kind==="Biological area"){
+      if(key.startsWith("f")||recipe.kind==="Fishing area"||recipe.kind==="Biological area"||searchMovement(recipe.spawn?.movement)){
         for(const wp of route(u.fields.Waypoints||""))if(wp.point)samples.push({key,point:wp.point});
       }
     }
