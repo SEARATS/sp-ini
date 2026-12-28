@@ -90,6 +90,17 @@ export function formations(doc:Scenario) {
     return {key,name:tail[index]||key.name,shape:tail[index+1],tail,ids:list.split(",").map(x=>x.trim())};
   })??[];
 }
+// Reusing a preset can give several formations the same name. Only number their UI labels.
+export function formationChoices(doc:Scenario) {
+  const fleets=formations(doc),counts=new Map<string,number>();
+  for(const {name} of fleets)counts.set(name,(counts.get(name)??0)+1);
+  const seen=new Map<string,number>();
+  return fleets.map(fleet=>{
+    const {name}=fleet,index=(seen.get(name)??0)+1;
+    seen.set(name,index);
+    return {...fleet,label:counts.get(name)>1?name+" · "+index:name};
+  });
+}
 export function fleetFromUnits(doc:Scenario,ids:string[],name:string,shape="Loose"):Fleet {
   const origin=mapCenter(doc);
   let leader:Point,course:number;

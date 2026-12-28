@@ -1,6 +1,6 @@
 import {action,addSearch,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
-import {transferMembers,formationType,rad,historical,singleShip,stationLayout,deploy,resolveLabel,spawnBatch,formations,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
+import {transferMembers,formationType,rad,historical,singleShip,stationLayout,deploy,resolveLabel,spawnBatch,formationChoices,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
 export function groupTool(t:Tool) {
   const search=addSearch(t.body,"Find group");
@@ -141,12 +141,12 @@ export function groupTool(t:Tool) {
   refresh();
 }
 
-function membership(t:Tool,fleets:ReturnType<typeof formations>){
+function membership(t:Tool,fleets:ReturnType<typeof formationChoices>){
   if(!t.ids.length||t.locked)return;
   const type=formationType(t.ids[0]);
   if(t.ids.some(id=>formationType(id)!==type))return;
   const options:[string,string][]=fleets.filter(g=>g.ids.every(id=>formationType(id)===type)&&
-    t.ids.some(id=>!g.ids.includes(id))).map(g=>[g.key.name,g.name+" · "+g.ids.length]);
+    t.ids.some(id=>!g.ids.includes(id))).map(g=>[g.key.name,g.label+" ("+g.ids.length+")"]);
   if(t.ids.length>1)options.push(["new","New formation"]);
   if(fleets.some(g=>g.ids.some(id=>t.ids.includes(id))))options.push(["","Detach from formation"]);
   if(!options.length)return;
@@ -237,8 +237,9 @@ function setStation(m:Member,range:number,bearing:number,course:number,reference
 }
 
 export function stationsTool(t:Tool) {
-  const fleets=formations(t.doc),selected=fleets.find(g=>g.ids.includes(t.selected));
-  const options:[string,string][]=fleets.map(g=>[g.key.name,g.name+" · "+g.ids.length]);
+  const current=t.selected?.toLowerCase();
+  const fleets=formationChoices(t.doc),selected=fleets.find(g=>g.ids.some(id=>id.toLowerCase()===current));
+  const options:[string,string][]=fleets.map(g=>[g.key.name,g.label+" ("+g.ids.length+")"]);
   if(t.ids.length>1)options.unshift(["selection","Selected units · "+t.ids.length]);
   membership(t,fleets);
   if(!options.length){el("small",t.body,"Shift-click or Shift-drag on the chart to select units.");return;}
