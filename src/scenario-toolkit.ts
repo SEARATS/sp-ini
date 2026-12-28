@@ -8,6 +8,8 @@ import {directionDial,type DialOptions} from "./scenario-direction";
 
 export type Edit=Change[]|{trigger:import("./scenario-triggers").TriggerEdit}|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
 export interface Tool {
+  messageKey?:string;
+  canLeave?:()=>boolean;
   playback?:import("./scenario-playback-view").Playback;
   playFrom?:(time:number,id:string)=>void;
   graphPositions:Record<number,{x:number;y:number}>;
