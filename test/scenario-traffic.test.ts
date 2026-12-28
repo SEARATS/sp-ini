@@ -99,6 +99,24 @@ test("expanding squares fit the grid and preserve an explicit leg count and spac
   assert.throws(()=>trafficUnits(recipe),/search legs/);
 });
 
+test("weighted fishing preserves starting slots and keeps the mix through editing and water retries",()=>{
+  const points=[{lat:0,lon:0},{lat:0,lon:.5},{lat:.5,lon:.5},{lat:.5,lon:0}];
+  const recipe:Recipe={name:"Fleet",side:"Neutral",kind:"Fishing area",unitKind:"Vessel",speed:1,altitude:0,
+    routes:[{enabled:true,points,count:10,types:["trawler","seiner"],seed:17,spread:0}]};
+  const before=trafficUnits(recipe);
+  recipe.fishingWeights={Loop:3,"Trawl passes":2,"Expanding square":1,Spiral:2,Stationary:2};
+  const saved=trafficBatches(parse(editTraffic(mission,{recipe}))).get("t1").recipe;
+  const next=trafficUnits(saved);
+  const legs=(u:ReturnType<typeof before.get>)=>u.fields.Waypoints?.split("|").length??0;
+  assert.deepEqual([...next.values()].map(legs).sort((a,b)=>a-b),[0,0,9,9,9,9,9,13,25,25]);
+  for(const [key,u] of next){
+    assert.deepEqual(u.point,before.get(key).point);assert.equal(u.type,before.get(key).type);
+    if(!legs(u))assert.equal(u.fields.Telegraph,"0");
+  }
+  assert.deepEqual([...trafficUnits({...saved,retries:{r0m1:1}}).values()].map(legs),[...next.values()].map(legs));
+  assert.throws(()=>trafficUnits({...saved,fishingWeights:{}}),/positive fishing weight/);
+});
+
 test("airport suggestions stay out of port lanes and preserve route-specific loops and aircraft heights",()=>{
   const net=shipping([file("airports.ini","[AAA]\nLocation=0,-2\nDestinations={BBB,1,civ_}\n[BBB]\nLocation=0,2")]);
   assert.equal(net.routes.length,0);

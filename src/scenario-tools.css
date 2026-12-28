@@ -122,6 +122,9 @@ aside>.form[hidden]{display:none}
 .traffic-routes .tool-row.editing{background:var(--vscode-list-activeSelectionBackground,#063d61);color:var(--vscode-list-activeSelectionForeground,white)}
 .traffic-routes button{display:block;flex:1;min-width:0;text-align:left;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;padding:3px;font-size:13px}
 .traffic-routes .editing small{color:inherit}
+.fishing-mix>div{display:grid;grid-template-columns:1fr 5em 3em;gap:5px 10px;align-items:center;margin-bottom:6px}
+.fishing-mix label{display:grid;grid-template-columns:subgrid;grid-column:span 2;align-items:center}
+.fishing-mix input,.fishing-mix span,.fishing-mix div small:not(:first-child){text-align:right}
 .tool-check small{margin-left:auto;text-align:right;white-space:nowrap}
 .message-sample{white-space:pre-wrap;overflow-wrap:anywhere;background:var(--vscode-editor-background,#202020);padding:10px;line-height:1.45}
 .logic-toolbar{flex-wrap:wrap}
