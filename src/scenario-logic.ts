@@ -105,7 +105,7 @@ export function scenarioMessages(doc:Scenario){
   for(const lang of languages)for(const entry of lang.keys){
     const id=entry.name.toLowerCase();
     if(result.has(id))continue;
-    const formatted=/^(?:Title|From|Body)=/i.test(entry.value)||/^[^|]*\|[^|]*\|/.test(entry.value);
+    const formatted=/^(?:Title|Header|From|Body|PopupStyle|MessageRole)\s*=/i.test(entry.value)||/^[^|]*\|[^|]*\|/.test(entry.value);
     if(keys.has(id)||(!/^MapSymbol_/i.test(entry.name)&&(id.includes("message")||formatted)))result.set(id,entry.name);
   }
   for(const [id,name] of keys)if(!result.has(id))result.set(id,name);
@@ -116,12 +116,15 @@ export function scenarioMessages(doc:Scenario){
 // inside a message body are ordinary text.
 export function parseMessage(text:string){
   const fields=new Map<string,string>();
-  if(/^(?:title|body|from|to|subj|precedence|classification|template)=/i.test(text)){
-    const chunks=text.split(/^(title|body|buttontext|popupstyle|messagerole|from|to|info|subj|precedence|classification|template)=/gim);
+  const chunks=text.split(/^[ \t]*(header|title|body|buttontext|popupstyle|messagerole|from|to|info|subj|precedence|classification|template)[ \t]*=/gim);
+  if(chunks.length>1&&!chunks[0].trim()){
     for(let i=1;i<chunks.length;i+=2)fields.set(chunks[i].toLowerCase(),chunks[i+1].replace(/\r?\n$/,""));
   }else if(text.includes("|")){
-    const [title,body,...buttons]=text.split("|");
-    fields.set("title",title);fields.set("body",body);fields.set("buttontext",buttons.join("|"));
+    const [title,body,button,style,role]=text.split("|");
+    fields.set("title",title);fields.set("body",body);
+    if(button!==undefined)fields.set("buttontext",button.split(",")[0]);
+    if(style)fields.set("popupstyle",style.replace(/^PopupStyle=/i,""));
+    if(role)fields.set("messagerole",role.replace(/^MessageRole=/i,""));
   }else fields.set("body",text);
   return fields;
 }
