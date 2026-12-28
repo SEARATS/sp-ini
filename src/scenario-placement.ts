@@ -2,7 +2,7 @@
 // scenario-groups.json contains the factual roster records from null's groups library.
 import groups from "./scenario-groups.json";
 import {parse,type IniSection} from "./ini";
-import {createItem,editRoute,find,format,get,kinds,mapCenter,moved,placement,position,route,shiftedSpawn,unitPattern,valid,wrap,type Change,type Point,type Scenario} from "./scenario";
+import {createItem,editRoute,find,format,get,kinds,mapCenter,moved,oldKey,placement,position,route,shiftedSpawn,unitPattern,valid,wrap,type Change,type Point,type Scenario} from "./scenario";
 import type {UnitInfo} from "./scenario-details";
 
 export const rad=Math.PI/180,earth=6378/1.852;
@@ -23,8 +23,8 @@ export function circle(center:Point,radius:number) {
   return Array.from({length:97},(_,i)=>destination(center,radius,i*360/96));
 }
 export type Wing={type:string;squadron?:string;count:number};
-export type Member={type:string;hull?:string;reference?:string;kind?:string;airWing?:Wing[]|string;range?:number;bearing?:number;altitude?:string;loadout?:string};
-export type Fleet={name:string;shape?:string;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;fictional?:boolean;location?:Point;area?:string};
+export type Member={type:string;hull?:string;reference?:string;kind?:string;airWing?:Wing[]|string;range?:number;bearing?:number;altitude?:string;loadout?:string;facing?:number};
+export type Fleet={name:string;shape?:string;spacing?:number;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;fictional?:boolean;location?:Point;area?:string;sources?:string[];inferred?:boolean};
 export const historical:Fleet[]=groups;
 export const singleShip=(g:Fleet)=>g.units.length===1&&/^(Vessel|Submarine)$/i.test(g.units[0].kind??"Vessel");
 export function resolveLabel(info:UnitInfo,token:string) {
@@ -87,7 +87,7 @@ export function spawnBatch(doc:Scenario,side:string,units:Spawn[],formation?:{na
 export function formations(doc:Scenario) {
   return find(doc,"Mission")?.keys.filter(k=>/_Formation\d+$/i.test(k.name)).map(key=>{
     const [list,...tail]=key.value.split("|"),index=/^(Local|FollowLeader)$/i.test(tail[0])?1:0;
-    return {key,name:tail[index]||key.name,shape:tail[index+1],tail,ids:list.split(",").map(x=>x.trim())};
+    return {key,name:tail[index]||key.name,shape:tail[index+1],spacing:Number(tail[index+2]),tail,ids:list.split(",").map(x=>x.trim())};
   })??[];
 }
 // Reusing a preset can give several formations the same name. Only number their UI labels.
@@ -101,21 +101,27 @@ export function formationChoices(doc:Scenario) {
     return {...fleet,label:counts.get(name)>1?name+" · "+index:name};
   });
 }
-export function fleetFromUnits(doc:Scenario,ids:string[],name:string,shape="Loose"):Fleet {
+export function fleetFromUnits(doc:Scenario,ids:string[],name:string,shape="Loose",allowMissingPositions=false):Fleet {
   const origin=mapCenter(doc);
   let leader:Point,course:number;
-  const units=ids.map(id=>{
-    const s=find(doc,id),p=s&&placement(s,origin)?.point;
-    if(!p)throw Error("Cannot resolve "+id);
-    if(!leader){leader=p;course=Number(get(s,"Heading"))||0;}
-    const {range,bearing}=measure(leader,p);
-    const kind=unitPattern.exec(id)[2],reference=get(s,"VariantReference")||get(s,"SquadronReference");
-    return {type:get(s,"Type"),kind,reference,range,bearing:heading(bearing-course),altitude:p.height,loadout:get(s,"LoadoutVariant"),
+  const units=ids.map((id,i)=>{
+    const s=find(doc,id);
+    let p=s&&placement(s,origin)?.point;
+    if(!p&&allowMissingPositions&&leader&&get(s,"PositionRelativeTo")?.toLowerCase()===ids[0].toLowerCase()){
+      const key=s.keys.find(k=>oldKey.test(k.name));
+      if(key)p=position(key.value,leader,true,/km$/i.test(key.name));
+    }
+    if(!s||!p&&!allowMissingPositions)throw Error("Cannot resolve "+id);
+    if(!i){leader=p;course=Number(get(s,"Heading"))||0;}
+    const offset=leader&&p&&measure(leader,p);
+    const kind=kinds.find(k=>k.toLowerCase()===unitPattern.exec(id)[2].toLowerCase()),reference=get(s,"VariantReference")||get(s,"SquadronReference");
+    return {type:get(s,"Type"),kind,reference,range:offset?.range,bearing:offset&&heading(offset.bearing-course),altitude:p?.height,loadout:get(s,"LoadoutVariant"),
       airWing:/^true$/i.test(get(s,"CustomAirGroup"))?readWing(s):undefined};
   });
   return {name,shape,units};
 }
 function stationOffset(shape:string,i:number,count:number,spacing:number) {
+  if(shape==="Vic")return {range:spacing*Math.ceil(i/2),bearing:i%2?135:225};
   const range=i===0?0:shape==="Circle"?spacing:spacing*i;
   const bearing=shape==="Circle"?(i-1)*360/Math.max(1,count-1):shape==="LineAbreast"?90:180;
   return {range,bearing};
@@ -136,7 +142,7 @@ export function stationLayout(units:Member[],shape:string,spacing:number) {
 export function deploy(group:Fleet,center:Point,course:number,spacing:number,catalog:Map<string,UnitInfo>):Spawn[] {
   return group.units.map((member,i)=>{
     const {kind="Vessel",type,airWing}=member;
-    const fields:Record<string,string>={Heading:format(heading(course))};
+    const fields:Record<string,string>={Heading:format(heading(course+(member.facing??0)))};
     const preset=stationOffset(group.shape,i,group.units.length,spacing);
     const dist=member.range??preset.range,angle=member.bearing??preset.bearing;
     if(member.loadout)fields.LoadoutVariant=member.loadout;

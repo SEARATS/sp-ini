@@ -4,27 +4,35 @@ import {transferMembers,formationType,rad,historical,singleShip,stationLayout,de
 
 export function groupTool(t:Tool) {
   const search=addSearch(t.body,"Find group");
-  const nation=pick(t.body,"Navy",["All","US","USSR","Saved"]);
+  const filters=row(t.body);
+  const nation=pick(filters,"Library",["All","US","USSR","Saved","Scenarios","Campaigns"]);
+  const domain=pick(filters,"Units",["All","Ships","Aircraft","Ground"]);
   const flags=row(t.body);flags.classList.add("fleet-filters");
   // A group explicitly opened from a campaign roster must remain selectable.
   const singles=toggle(flags,"Hide single ships",!t.roster||!singleShip(t.roster));
   const fictional=toggle(flags,"Hide fictional groups");
-  fictional.parentElement.title="Hide presets marked fictional in Stations or with Fictional=True in groups.ini.";
+  fictional.parentElement.title="Hide scenario and campaign groups and presets marked fictional.";
   const list=el("select",t.body,"","fleet-list");list.size=5;list.ariaLabel="Formation presets";
   const details=el("div",t.body,"","tool-stack");
   const library=row(t.body);
   action(library,"Import groups.ini",()=>t.request({type:"groups",import:true}),"","folder-opened");
-  const groups=()=>[...t.roster?[t.roster]:[],...t.groups,...historical];
+  const groups=()=>[...t.roster?[t.roster]:[],...t.groups,...historical,...t.presets??[]];
+  const campaign=(path:string)=>/\bcampaigns[\\/]/i.test(path);
+  const category=(m:Member)=>m.kind==="LandUnit"?"Ground":m.kind==="Aircraft"||m.kind==="Helicopter"?"Aircraft":"Ships";
   let current:Fleet;
   function refresh(){
     list.replaceChildren();
     let choice=-1;
     groups().forEach((g,i)=>{
       if((singles.checked&&singleShip(g))||(fictional.checked&&g.fictional))return;
-      if(nation.value==="Saved"?!t.groups.includes(g):nation.value!=="All"&&nation.value!==g.nation)return;
-      if(![g.name,g.area,g.date,...g.units.flatMap(u=>[u.hull,u.type,t.catalog.get(u.type?.toLowerCase())?.title])].join(" ").toLowerCase().includes(search.value.trim().toLowerCase()))return;
+      if(domain.value!=="All"&&!g.units.some(m=>category(m)===domain.value))return;
+      if(nation.value==="Campaigns"||nation.value==="Scenarios"){
+        if(!g.sources?.some(path=>campaign(path)===(nation.value==="Campaigns")))return;
+      }else if(nation.value==="Saved"?!t.groups.includes(g):nation.value!=="All"&&nation.value!==g.nation)return;
+      if(![g.name,g.area,g.date,...g.sources??[],...g.units.flatMap(u=>[u.hull,u.type,t.catalog.get(u.type?.toLowerCase())?.title])].join(" ").toLowerCase().includes(search.value.trim().toLowerCase()))return;
       if(g===current)choice=list.options.length;
-      list.add(new Option([g.date?.slice(0,4),g.name,g.fictional?"Fictional":""].filter(Boolean).join(" · "),String(i)));
+      const source=g.sources?.[0]?.split(/[\\/]/).pop().replace(/\.ini$/i,"");
+      list.add(new Option([g.date?.slice(0,4),g.name,source,g.inferred?"Inferred":g.fictional?"Fictional":""].filter(Boolean).join(" · "),String(i)));
     });
     // Keep the edited name, spacing and member choices when the preset still matches.
     if(choice>=0){list.selectedIndex=choice;return;}
@@ -32,7 +40,7 @@ export function groupTool(t:Tool) {
     select();
   }
   function select() {
-    details.replaceChildren();t.dots=[];t.lines=[];t.pick=undefined;t.drag=undefined;t.status("");t.draw();
+    details.replaceChildren();t.dots=[];t.lines=[];t.pick=undefined;t.aim=undefined;t.status("");t.draw();
     current=list.selectedIndex<0?undefined:groups()[+list.value];
     if(!current){el("small",details,"No groups match these filters.");return;}
     const g:Fleet=structuredClone(current);
@@ -43,31 +51,55 @@ export function groupTool(t:Tool) {
     const params=row(details);
     const side=pick(params,"Side",sides(t.doc),get(find(t.doc,"Mission"),"PlayerTaskforce"));
     const saved=g.units.some(m=>m.range!==undefined&&m.bearing!==undefined);
-    const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Loose"],saved||!g.shape||g.shape==="Custom"?"Loose":g.shape);
+    const shape=pick(params,"Pattern",["LineAstern","LineAbreast","Circle","Vic","Loose"],saved||!g.shape||g.shape==="Custom"?"Loose":g.shape);
     const values=row(details);
-    const {field:course}=angleInput(values,"Heading °",0,.1);
-    const spacing=numeric(values,"Spacing NM",1.5,.1,500,.1);
+    const {field:course,set:setCourse}=angleInput(values,"Heading °",0,.1);
+    const spacing=numeric(values,"Spacing NM",g.spacing??1.5,.1,500,.01);
     let included:Member[]=[],units:Member[]=[];
     const label=(i:number)=>String(g.units.indexOf(included[i])+1);
-    if(g.location)el("small",details,g.area||"Approximate original position");
+    if(g.sources?.length){
+      const info=el("details",details);
+      el("summary",info,(g.inferred?"Inferred site":"Mission formation")+" · "+g.units.length+" units");
+      for(const source of g.sources)el("small",info,source);
+      if(g.inferred)el("small",info,"Nearby ground objects on the same side, within 2 NM of the first unit.");
+    }else if(g.location)el("small",details,g.area||"Approximate original position");
     if(g.unverified&&!g.fictional)el("small",details,"Historical details unverified.","tool-warning");
-    if(g.missing?.length)el("small",details,"Omitted in the original group · "+g.missing.join(", "),"tool-warning");
+    if(g.missing?.length)el("small",details,"Missing in the original group · "+g.missing.join(", "),"tool-warning");
     const hint=el("small",details),members=el("div",details,"","tool-stack");
     let batch:Spawn[]=[];
     const skip=new Set<Member>();
+    const project=(point:Tool["point"],angle:number)=>deploy({...g,shape:shape.value,units},point,angle,number(spacing),t.catalog);
+    function plot(ships:Spawn[]){
+      t.dots=ships.map((u,i)=>({p:u.point,label:label(i),course:Number(u.fields.Heading)}));
+      t.lines=ships.slice(1).map(u=>({points:[ships[0].point,u.point]}));
+      t.draw();
+    }
     function preview(){
       t.guard(()=>{
-        batch=[];t.dots=[];t.lines=[];t.draw();
+        batch=[];
         hint.textContent="";
-        if(!units.length||units.some(m=>!m.reference||!t.catalog.has(m.type.toLowerCase())))throw Error("Choose a replacement or skip unresolved entries.");
-        batch=deploy({...g,shape:shape.value,units},t.point,number(course),number(spacing),t.catalog);
-        t.dots=batch.map((u,i)=>({p:u.point,label:label(i)}));
-        t.lines=batch.slice(1).map(u=>({points:[batch[0].point,u.point]}));
-        hint.textContent=batch.length+" units · "+geo(t.point)+" · click the chart to place the leader.";
-        t.draw();
+        try{
+          if(!units.length||units.some(m=>!m.reference||!t.catalog.has(m.type.toLowerCase())))throw Error("Choose a replacement or skip unresolved entries.");
+          batch=project(t.point,number(course));
+          hint.textContent=batch.length+" units · "+geo(t.point)+" · Click to position the leader or drag to set heading.";
+        }finally{plot(batch);}
       });
     }
-    t.pick=p=>{t.point=p;preview();};
+    // Keep the previous placement until release so a cancelled drag is reversible.
+    let initialCourse:number;
+    t.aim=(p,angle)=>{
+      if(!batch.length)return;
+      initialCourse??=number(course);
+      setCourse(angle??initialCourse);
+      if(!p)initialCourse=undefined;
+      plot(p?project(p,number(course)):batch);
+    };
+    t.pick=(p,angle)=>{
+      t.point=p;
+      if(angle!==undefined)setCourse(angle);
+      initialCourse=undefined;
+      preview();
+    };
     function layout(){
       const preserve=saved&&shape.value==="Loose";
       spacing.parentElement.hidden=preserve;
@@ -99,7 +131,7 @@ export function groupTool(t:Tool) {
         const type=input(edit,"Unit ID",m.type);
         type.onchange=()=>{m.type=type.value.trim();m.reference=undefined;rows();};
         if(u){
-          m.reference=resolveLabel(u,m.reference||m.hull)||(!m.hull&&!m.reference?"Default":undefined);
+          m.reference=resolveLabel(u,m.reference||m.hull)||(g.sources&&m.reference)||(!m.hull&&!m.reference?"Default":undefined);
           const opts=Object.entries(u.variants??{}).map(([id,v])=>[id.replace(/^./,c=>c.toUpperCase()),v] as [string,string]);
           const variant=pick(edit,"Variant",[[ "","Select variant…" ],"Default",...opts],m.reference??"");
           variant.onchange=()=>{m.reference=variant.value;updateTitle(u.variants?.[variant.value.toLowerCase()]||u.title||m.type);layout();};
@@ -132,7 +164,8 @@ export function groupTool(t:Tool) {
     if(g.location)action(controls,"Original area",()=>{t.point=g.location;preview();t.map.fit(batch.map(u=>u.point));t.draw();});
     rows();
   }
-  search.oninput=nation.onchange=singles.onchange=fictional.onchange=refresh;list.onchange=select;
+  search.oninput=nation.onchange=domain.onchange=singles.onchange=fictional.onchange=refresh;list.onchange=select;
+  t.catalogLoaded=refresh;
   t.library=groups=>{t.groups=groups;refresh();};
   refresh();
 }

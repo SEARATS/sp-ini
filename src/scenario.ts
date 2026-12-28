@@ -33,7 +33,7 @@ export function position(value:string,origin?:Point,relative=false,km=false):Pos
   const v=value?.split(",").map(s=>s.trim());
   if (!v || (v.length!==3 && (relative || v.length!==2))) return;
   const height=v[relative?1:2] ?? "0";
-  if (!height || (!Number.isFinite(number(height)) && !/^(?:grounded|shallow|deep|verydeep|low|p|periscope|abovelayer|belowlayer|surface)$/i.test(height))) return;
+  if (!height || (!Number.isFinite(number(height)) && !/^(?:grounded|shallow|deep|verydeep|low|p|periscope|abovelayer|belowlayer|surface|current)$/i.test(height))) return;
   const p={lat:number(v[0]),lon:number(v[1]),height};
   if (relative) {
     if (!origin) return;

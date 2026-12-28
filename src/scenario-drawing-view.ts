@@ -7,7 +7,7 @@ import type {FishingZone,Shipping} from "./scenario-shipping";
 import {measure,destination,heading,rad,type Spawn} from "./scenario-placement";
 import {find,get,mapCenter,sides,geo,placement,type Point,route,unitPattern} from "./scenario";
 import {parse,type IniSection} from "./ini";
-import {aisTraffic,trafficKinds,trafficShape,spawnShapes,spawnMovements,defaultSearchLegs,maxSearchLegs,coursePreview,centeredShape,spawnOutline,type SpawnShape,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
+import {aisTraffic,trafficKinds,trafficShape,spawnShapes,spawnMovements,defaultSearchLegs,maxSearchLegs,coursePreview,centeredShape,spawnOutline,type SpawnShape,sketch,playable,preservePositions,suggestedArea,fitPlayArea,graphic} from "./scenario-drawing";
 import {scenarioBounds} from "./scenario-bounds";
 import {fishingPatterns,fishingMix,type FishingWeights} from "./scenario-drawing";
 import {symbolColors} from "./scenario-symbols";
@@ -725,31 +725,36 @@ export function symbolTool(t:Tool) {
     const result=graphic(t.doc,kind.value,points,name.value,side.value,color.value);t.commit(result.changes,result.section);
   });
 }
+export function projectedArea(edits:ReturnType<typeof playable>){
+  return scenarioBounds(parse("[Environment]\n"+edits.map(c=>c.key+"="+c.value).join("\n")));
+}
 export function boundsTool(t:Tool) {
-  const env=find(t.doc,"Environment");let center=mapCenter(t.doc)??t.point;
+  const env=find(t.doc,"Environment"),origin=mapCenter(t.doc);
   const pole={lat:Number(get(env,"LambertAxisLatitude")),lon:Number(get(env,"LambertAxisLongitude"))};
   const original=scenarioBounds(t.doc);
+  const suggestion=original?undefined:suggestedArea(t.doc);
+  let center=suggestion?.center??origin??t.point;
+  if(suggestion)el("small",t.body,"Suggested play area · Apply to save these bounds in the mission.");
   const length=(+get(env,"LambertParallel2")-45)*180;
-  const fields=row(t.body),edge=numeric(fields,"Edge NM",length>=1&&length<=5000?+length.toFixed(3):original?Math.round(original.limit/926):100,1,5000,.001);
-  const {field:angle,set:setAngle}=angleInput(fields,"Rotation °",+measure(center,pole).bearing.toFixed(3)||0,.001);
-  const margin=numeric(t.body,"Margin NM",Number(get(env,"LambertMarginNm")??1),0,500,.001);
+  const fields=row(t.body),edge=numeric(fields,"Edge NM",suggestion?.edge??(length>=1&&length<=5000?+length.toFixed(3):original?Math.round(original.limit/926):100),1,5000,.001);
+  const {field:angle,set:setAngle}=angleInput(fields,"Rotation °",original?+measure(center,pole).bearing.toFixed(3)||0:0,.001);
+  const margin=numeric(t.body,"Margin NM",original?Number(get(env,"LambertMarginNm")??1):1,0,500,.001);
   const readout=el("p",t.body);
-  const units=t.doc.sections.filter(s=>unitPattern.test(s.name)).map(s=>placement(s,mapCenter(t.doc))?.point).filter(Boolean);
-  function changes(){
-    const edits=playable(center,number(edge),number(angle),number(margin));
-    previewArea(t.doc,edits);return edits;
-  }
+  const units=t.doc.sections.filter(s=>unitPattern.test(s.name)).map(s=>placement(s,origin)?.point).filter(Boolean);
+  const edits=()=>playable(center,number(edge),number(angle),number(margin));
+  const reset=action(t.body,"Keep existing center",()=>t.guard(()=>{center=origin;preview();}),"tool-link","discard");
   function show(b:ReturnType<typeof scenarioBounds>) {
     if(!b)throw Error("Check the play area settings.");
     t.lines=[{points:b.outline}];
     t.dots=[...b.corners.map(p=>({p})),{p:center,label:"Center"}];
     readout.textContent=geo(center)+" · "+units.filter(p=>!b.contains(p)).length+" units outside";
+    reset.hidden=!needsShift();
+    apply.lastChild.textContent=apply.title=apply.ariaLabel=needsShift()?"Recenter and preserve positions":original?"Update play area":"Apply play area";
     t.draw();
   }
   function preview(){
     // Only the projection keys are needed while dragging, even for large missions.
-    const edits=playable(center,number(edge),number(angle),number(margin));
-    show(scenarioBounds(parse("[Environment]\n"+edits.map(c=>c.key+"="+c.value).join("\n"))));
+    show(projectedArea(edits()));
   }
   t.pick=p=>{center=p;preview();};
   t.drag=(p,i,lockRotation)=>{
@@ -769,6 +774,10 @@ export function boundsTool(t:Tool) {
     preview();if(t.lines[0])t.map.fit(t.lines[0].points);t.draw();
   }),"","screen-full");
   el("small",t.body,"Drag any corner to resize and rotate. Hold Shift to keep the rotation. Click the map to move the center.");
-  applyButton(t,"Update play area",()=>t.commit(changes(),"Environment"));
+  const needsShift=()=>origin&&measure(origin,center).range>1e-8;
+  const apply=applyButton(t,"Apply play area",()=>{
+    if(!env)throw Error("Add an Environment section first.");
+    t.commit([...edits(),...preservePositions(t.doc,center)],"Environment");
+  });
   if(original)show(original);else preview();
 }

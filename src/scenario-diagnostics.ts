@@ -4,6 +4,8 @@ import {ignoredRules} from "./ini-edits";
 import {find,type Change,type Scenario} from "./scenario";
 import {countFixes,faceCourse,missionIssues,type Repair} from "./scenario-operations";
 import type {Wing} from "./scenario-placement";
+import {scenarioBounds} from "./scenario-bounds";
+import {suggestedArea,playable} from "./scenario-drawing";
 
 export function scenarioChecks(doc:Scenario,wings?:Record<string,Wing[]>){
   const checks:{issue:Diagnostic;repair?:Repair}[]=[];
@@ -15,6 +17,13 @@ export function scenarioChecks(doc:Scenario,wings?:Record<string,Wing[]>){
     const range=Range.create(line,start,line,start+(entry?.value.length??section.name.length));
     const severity=hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning;
     checks.push({issue:{range,message,code,severity,source:"Sea Power INI"},repair});
+  }
+  const env=find(doc,"Environment");
+  // Tutorial video entries and generated campaign templates have no map.
+  if(env&&!scenarioBounds(doc)){
+    const area=suggestedArea(doc);
+    add(env,"LambertExtent","Missing or incomplete scenario bounds. Set the play area in the scenario editor.",
+      "scenario-bounds",false,area&&{title:"Use suggested play area ("+area.edge+" NM)",changes:playable(area.center,area.edge,0,1)});
   }
   const {fixes,warnings}=countFixes(doc);
   for(const {section,key,message} of warnings)add(section,key,message,"scenario-numbering");
@@ -46,8 +55,8 @@ export function scenarioRepairs(doc:Scenario,issue:Diagnostic,eol:string,wings?:
       return !ignoredRules(doc.lines[entry?.line??s.line]).includes("scenario-operations");
     });
     if(changes.length>1)repairs.push({title:"Face all initial courses ("+changes.length+")",changes});
-  }else if(issue.code!=="scenario-operations"){
-    const changes=checks.flatMap(c=>c.issue.code==="scenario-operations"?[]:c.repair?.changes??[]);
+  }else if(issue.code!=="scenario-operations"&&issue.code!=="scenario-bounds"){
+    const changes=checks.flatMap(c=>c.issue.code==="scenario-operations"||c.issue.code==="scenario-bounds"?[]:c.repair?.changes??[]);
     if(changes.length>1)repairs.push({title:"Set all scenario counts from sections ("+changes.length+")",changes});
   }
   return repairs.flatMap(({title,changes})=>{

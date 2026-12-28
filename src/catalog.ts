@@ -1,5 +1,6 @@
 import {steering,telegraphKnots} from "./scenario-speeds";
 import {MissionLoadouts} from "./mission-loadouts";
+import {missionPresets} from "./scenario-presets";
 import {excluded,excludedDirectory,contentFile} from "./content-files";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
@@ -73,6 +74,7 @@ function getOrCreate(map, key, make) {
 
 class Catalog {
   readonly loadouts=new MissionLoadouts();
+  readonly presets:ReturnType<typeof missionPresets>=[];
   readonly vanillaUsage = new VanillaUsage();
   readonly dllMods:DllMods;
   constructor(settings?:DllSettings) { this.dllMods=new DllMods(settings); }
@@ -145,6 +147,8 @@ class Catalog {
     } else for (const part of donorMeshes(file,doc)) this.kitParts.set(part.id,part);
     if (/_(variants|squadrons)\.ini$/i.test(file.rel)) this.kitNations.set(uriKey(file.uri),donorNations(doc));
     const group = family(file.rel, doc);
+    if(group==="mission"&&doc.sections.some(s=>/^mission$/i.test(s.name)))
+      this.presets.push(...missionPresets(doc,file.source+" / "+file.rel));
     if (file.source === "Vanilla") this.vanillaUsage.add(group, doc);
     const words = new Set<string>();
     for (const entry of doc.entries) for (const field of entry.value.split(/[,|]/)) {

@@ -1,4 +1,5 @@
 import {ScenarioMaps} from "./scenario-maps";
+import {uniquePresets} from "./scenario-presets";
 import {campaignProblems} from "./campaign-problems";
 import {campaignUnits} from "./campaign-units";
 import {variableUses,type VariableFile} from "./campaign-variables";
@@ -48,7 +49,7 @@ import { colliderType, type MeshTags } from "./mesh-names";
 import { readMeshTags } from "./mesh-sidecar";
 import { Materials, imageMarkdown, resize } from "./materials";
 import { colliderSection, primitiveHover } from "./colliders";
-import {equipment,equipmentBatch,launchWings} from "./scenario-systems";
+import {equipmentBatch,launchWings} from "./scenario-systems";
 import { field, isSilhouetteArea, parse } from "./ini";
 import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
@@ -188,10 +189,6 @@ connection.onRequest("seapower/scenarioEquipmentBatch",async({text,sections}:{te
   await building;
   return equipmentBatch(parse(text),sections,catalog,materials);
 });
-connection.onRequest("seapower/scenarioEquipment",async({text,section}:{text:string;section:string})=>{
-  await building;
-  return equipment(parse(text),section,catalog,materials);
-});
 connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}={})=>{
   await building;
   const units=unitInfo(catalog,locale,await stock.starterLists().catch(()=>undefined));
@@ -199,7 +196,7 @@ connection.onRequest("seapower/scenarioCatalog",async({locale}:{locale?:string}=
     const schema=schemas.get("mission");
     return schema ? [[group,[...schema.keys.values()].map(k=>k.name)]] : [];
   });
-  return {units,fields:Object.fromEntries(fields)};
+  return {units,fields:Object.fromEntries(fields),presets:uniquePresets(catalog.presets)};
 });
 connection.onRequest("seapower/indexReady",async()=>{await building;return true;});
 connection.onRequest("seapower/iniDiagnostics",async ({textDocument})=>{

@@ -54,6 +54,9 @@ test("mission quick fixes use live section counts, station geometry and the laun
     return TextDocument.applyEdits(document,action.edit.changes[uri]);
   }
   const fixed=apply("Set all scenario counts");
+  assert.doesNotMatch(fixed,/LambertExtent/);
+  assert.ok(issues.some(d=>d.code==="scenario-bounds"&&d.severity===2));
+  assert.match(apply("Use suggested play area"),/LambertExtent=/);
   assert.match(fixed,/NumberOfTriggers=1 ; leave\r\n/);
   assert.match(fixed,/NumberOfTaskforce1Vessels=2\r\n/);
   assert.match(fixed,/Taskforce1_NumberOfFormations=1\r\n/);

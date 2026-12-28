@@ -1,6 +1,6 @@
 // Inspired by null's spawn circles and playable-area tool. Traffic is generated
 // from editor-only paths, never by deleting or repurposing mission sections.
-import {createItem,find,format,geo,get,wrap,type Point,type Scenario,type Change} from "./scenario";
+import {createItem,find,format,geo,get,wrap,mapCenter,oldKey,unitPattern,placement,moved,route,shiftedSpawn,type Point,type Scenario,type Change} from "./scenario";
 import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenario-placement";
 
 export const aisTraffic="NOAA / AIS";
@@ -324,11 +324,11 @@ export function playable(center:Point,edge:number,rotation:number,margin:number)
     LambertExtent:rho(45)-rho(45+edge/(2*earth*rad))+margin/earth,LambertMarginNm:margin};
   return Object.entries(values).map(([key,v])=>({section:"Environment",key,value:String(+v.toPrecision(15))}));
 }
-export function fitPlayArea(points:Point[],rotation:number) {
+export function fitPlayArea(points:Point[],rotation:number,fixed?:Point) {
   if(!points.length)throw Error("No positions to fit.");
   const lon=points[0].lon;
   const mid=(ns:number[])=>(Math.min(...ns)+Math.max(...ns))/2;
-  const center={lon:wrap(lon+mid(points.map(p=>wrap(p.lon-lon)))),lat:mid(points.map(p=>p.lat))};
+  const center=fixed??{lon:wrap(lon+mid(points.map(p=>wrap(p.lon-lon)))),lat:mid(points.map(p=>p.lat))};
   let half=0;
   for(const p of points){
     const {range,bearing}=measure(center,p),a=rad*(bearing-rotation);
@@ -359,12 +359,52 @@ export function sketch(kind:string,points:Point[]) {
   if(points.length>=3&&/area|anchorage|polygon/i.test(kind))return [...points,points[0]];
   return points;
 }
-export function previewArea(doc:Scenario,changes:Change[]){
-  const env=find(doc,"Environment");
-  if(!env)throw Error("Add an Environment section first.");
-  if(changes.some(c=>/^MapCenter/.test(c.key)&&Number(c.value)!==Number(get(env,c.key)))&&doc.entries.some(k=>
-    /^(RelativePositionIn|RandomSpawnCenter)/i.test(k.name)||(/(Waypoints|PositionNM)$/i.test(k.name)&&/(^|\|)\s*[+-]?\d/.test(k.value))))
-    throw Error("This map contains relative positions. Keep the existing center to avoid moving them.");
+const relativeField=({name,value}:{name:string;value:string})=>oldKey.test(name)||
+  (/^RandomSpawnCenter$|(?:Waypoints|PositionNM)$/i.test(name)&&/(^|\|)\s*[+-]?[\d.]+\s*,/.test(value));
+
+// A suggestion is only editor state. Preserve the original origin when legacy
+// coordinates depend on it, so accepting the suggestion needs no migration.
+export function suggestedArea(doc:Scenario){
+  const origin=mapCenter(doc),relative=doc.entries.some(relativeField);
+  if(!find(doc,"Environment")||relative&&!origin)return;
+  const points:Point[]=[];
+  for(const s of doc.sections){
+    const p=unitPattern.test(s.name)&&placement(s,origin)?.point;
+    if(p)points.push(p);
+    for(const k of s.keys)if(/(?:Waypoints|PositionNM)$/i.test(k.name))
+      for(const wp of route(k.value,origin))if(wp.point)points.push(wp.point);
+  }
+  const {center,edge}=points.length?fitPlayArea(points,0,relative?origin:undefined):{center:origin,edge:100};
+  if(!center||Math.abs(center.lat)>89)return;
+  return {center,edge:Math.min(5000,Math.max(10,edge))};
+}
+
+export function preservePositions(doc:Scenario,center:Point):Change[]{
+  const origin=mapCenter(doc),changes:Change[]=[];
+  if(origin&&Math.abs(origin.lat-center.lat)<1e-10&&Math.abs(wrap(origin.lon-center.lon))<1e-10)return changes;
+  for(const s of doc.sections)for(const k of s.keys){
+    if(!relativeField(k))continue;
+    const error=()=>Error("Cannot safely recenter ["+s.name+"] "+k.name+". Check its coordinates or keep the existing center.");
+    if(!origin)throw error();
+    if(oldKey.test(k.name)){
+      if(get(s,"PositionRelativeTo"))continue;
+      const loc=placement(s,origin);
+      if(!loc?.legacy||!unitPattern.test(s.name))throw error();
+      changes.push(moved(s,origin,loc.point));
+    }else if(/^RandomSpawnCenter$/i.test(k.name)){
+      // RandomSpawnCenter remains an offset. Unit-ID anchors are already independent.
+      changes.push({section:s.name,key:k.name,value:shiftedSpawn(k.value,center,origin)});
+    }else{
+      const parts=k.value.split("|");
+      for(const {index,point,suffix} of route(k.value,origin)){
+        if(!/^\s*[+-]?[\d.]+\s*,/.test(parts[index]))continue;
+        if(!point)throw error();
+        parts[index]="geo,"+geo(point)+","+point.height+suffix;
+      }
+      changes.push({section:s.name,key:k.name,value:parts.join("|")});
+    }
+  }
+  return changes;
 }
 export function offsetPoints(from:Point,to:Point,p:Point) {
   const {range,bearing}=measure(from,p);

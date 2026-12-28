@@ -1,5 +1,5 @@
 import {element,button,select} from "./list-controls";
-import {comparisons,variableTerm} from "./variable-checks";
+import {comparisons,comparisonValue,variableTerm} from "./variable-checks";
 
 let names:HTMLDataListElement;
 export function setVariableNames(values:Iterable<string>) {
@@ -82,42 +82,62 @@ export function variableControls(row:HTMLElement,term:Term,locked:boolean,update
   row.append(variable,compare,arg);
 }
 
-type RecordValue=(value:string)=>void;
-export function conditionList(key:string,title:string,value:string,locked:boolean,save:RecordValue) {
+// Shared by scenario actions, campaign settings and campaign unlock groups.
+export function variableRule(raw:string,index:number,locked:boolean,changed:(value:string)=>void) {
+  const item=element("details","","unlock-rule"),summary=element("summary");
+  const name=element("span"),result=element("span"),fields=element("div","","unlock-fields");
+  summary.append(name,result);item.append(summary,fields);
+  function describe(value:string) {
+    item.dataset.term=value;
+    const term=variableTerm(value);
+    name.textContent=term?.name||value||"New condition";
+    result.textContent=term?comparisonValue(term.check,term.value):"";
+    summary.title=(name.textContent+" "+result.textContent).trim();
+  }
+  describe(raw);
+  conditionRow(fields,raw,index,locked,value=>{
+    describe(value);changed(value);
+  });
+  const labels=fields.children.length===1?["Custom rule"]:["Variable","Comparison","Value"];
+  Array.from(fields.children).forEach((control,i)=>{
+    const label=element("label",labels[i]);
+    control.replaceWith(label);label.append(control);
+  });
+  const actions=element("div","","unlock-actions");
+  if(!locked)fields.append(actions);
+  return {item,actions};
+}
+
+export function conditionList(key:string,title:string,value:string,locked:boolean,save:(value:string)=>void) {
   const root=element("div","","variable-checks wide"),head=element("div","","check-tools");
   const label=element("span",title),count=element("span","","check-count");
   const rows=element("div","","check-rows");
   root.setAttribute("role","group");root.ariaLabel=title;
   function identify(id:string) { root.dataset.key=label.title=id; }
   identify(key);
-  const items=value?value.split("|"):[];
-  const current=()=>items.join("|");
-  const sync=()=>save(current());
-  const add=button("Add condition",()=>{
-    items.push("");render();
-    rows.lastElementChild.querySelector<HTMLElement>("select,input").focus();
-  });
+  const current=()=>Array.from(rows.children,row=>(row as HTMLElement).dataset.term).join("|");
+  function sync(){save(current());}
+  function update(){count.textContent=rows.childElementCount?String(rows.childElementCount):"";}
+  function append(raw:string,open=false){
+    const {item,actions}=variableRule(raw,rows.childElementCount,locked,sync);
+    if(!locked)actions.append(button("Remove condition",()=>{
+      const next=item.nextElementSibling??item.previousElementSibling;
+      item.remove();update();sync();
+      (next?.querySelector("summary")??add).focus({preventScroll:true});
+    },"trash"));
+    rows.append(item);
+    item.open=open;
+    if(open)item.querySelector<HTMLElement>("select,input").focus();
+    update();
+  }
+  const add=button("Add condition",()=>append("",true));
+  add.prepend(element("span","","codicon codicon-add"));
   add.ariaLabel=add.title="Add condition to "+title;
   add.className="check-add";
   head.append(label,count);
-  if(!locked)head.append(add);
   root.append(head,rows);
-  function render() {
-    count.textContent=items.length?String(items.length):"";
-    rows.replaceChildren();rows.hidden=!items.length;
-    if(rows.hidden)return;
-    items.forEach((item,i)=>{
-      const row=element("div","","condition-row");
-      conditionRow(row,item,i,locked,next=>{items[i]=next;sync();});
-      if(!locked)row.append(button("Remove condition "+(i+1),()=>{
-        items.splice(i,1);sync();render();
-        const next=rows.children[Math.min(i,items.length-1)]?.querySelector<HTMLElement>("select,input");
-        (next??add).focus({preventScroll:true});
-      },"trash"));
-      rows.append(row);
-    });
-  }
-  render();
+  if(!locked)root.append(add);
+  if(value)for(const raw of value.split("|"))append(raw);
   return {root,label,current,identify};
 }
 
