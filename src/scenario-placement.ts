@@ -177,7 +177,7 @@ export function moveUnits(doc:Scenario,targets:Map<string,Point>,routes:boolean,
   return changes;
 }
 
-function stationChange(doc:Scenario,id:string,leader:Point,member:Point):Change|undefined {
+export function stationChange(doc:Scenario,id:string,leader:Point,member:Point):Change|undefined {
   const station=get(find(doc,id),"StationPosition");
   if(!station)return;
   if(!leader||!member)throw Error("Cannot resolve the station for "+id);

@@ -1,7 +1,7 @@
 // The five connection types and unit status workflow are inspired by null's
 // trigger graph. The INI expression stays authoritative, including nested NOTs.
 import {launchQueue,routeId} from "./scenario-operations";
-import {find,get,unitPattern,type Scenario,type Change} from "./scenario";
+import {find,get,sides,unitPattern,type Scenario,type Change} from "./scenario";
 import {triggerClauses,triggerExpression,type Clause} from "./trigger-logic";
 import type {IniSection} from "./ini";
 import {removeCondition} from "./scenario-text";
@@ -100,6 +100,9 @@ export function messageFields(s:IniSection) {
 }
 export function attachMessage(doc:Scenario,trigger:string,action:string,key:string,language:string,value:string):Change[] {
   if(!/^[\w.-]+$/.test(key)||!value.trim()||get(find(doc,language),key)!==undefined)throw Error("Use a new message key and enter text.");
+  const message={section:language,key,value};
+  if(!trigger)return [message];
+  if(!triggers(doc).some(s=>s.name===trigger)||!sides(doc).some(side=>action==="Action_"+side+"_Message"))throw Error("Choose an existing trigger and side.");
   if(get(find(doc,trigger),action))throw Error("This trigger already has a message on that side.");
-  return [{section:language,key,value},{section:trigger,key:action,value:key}];
+  return [message,{section:trigger,key:action,value:key}];
 }

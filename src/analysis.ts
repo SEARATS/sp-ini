@@ -1,4 +1,5 @@
 import {campaignProblems} from "./campaign-problems";
+import {launchWings} from "./scenario-systems";
 import type {CatalogCache} from "./catalog-cache";
 import * as fs from "node:fs/promises";
 import * as path from "node:path";
@@ -109,8 +110,10 @@ export async function checkGeometry(doc:ReturnType<typeof parse>,uri:string,inde
 
 export async function checkIni(doc:ReturnType<typeof parse>,uri:string,index:Indexes,missing:MissingEntries,meshes:MeshFiles,
     stock?:StockAssets,precision?:number,materials=new Materials(()=>undefined),geometry:"include"|"defer"="include") {
-  const result=diagnostics(doc,index.checked,uri,missing,index.full,precision);
-  if(family(uri,doc)==="linear campaign") {
+  const group=family(uri,doc);
+  const wings=group==="mission"&&!doc.modifiers.length?await launchWings(doc,index.checked,materials):undefined;
+  const result=diagnostics(doc,index.checked,uri,missing,index.full,precision,wings);
+  if(group==="linear campaign") {
     const problems=await campaignProblems(doc,uri,index.checked,file=>materials.readIni(file));
     result.push(...problems.map(p=>p.issue));
   }
