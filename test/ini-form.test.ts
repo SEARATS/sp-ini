@@ -28,7 +28,7 @@ test("section and property buttons preserve unrelated source, duplicate entries 
   assert.equal(apply(source,{kind:"removeSection",line:1}),"; note\r\n"+source.slice(source.indexOf("#!repeat")));
   assert.equal(apply(source,{kind:"removeProperty",line:3}),source.replace("Role=CVS\r\n",""));
   assert.equal(edit("",{kind:"addSection",line:-1,name:"AI"}),"[AI]\n");
-  assert.equal(edit("[AI]\nRole=   ; note",{kind:"editProperty",line:1,name:"Role",value:"CVS"}),"[AI]\nRole=CVS   ; note");
+  assert.equal(edit("[AI]\nRole=   # note",{kind:"editProperty",line:1,name:"Role",value:"CVS"}),"[AI]\nRole=CVS   # note");
   assert.throws(()=>edit("[AI]",{kind:"addProperty",line:0,name:"Role",value:"CVS\n[Other]"}));
   assert.throws(()=>edit("[AI]\nRole=CVS",{kind:"addProperty",line:0,name:"role",value:"ASW"}),/already exists/);
   assert.deepEqual(formSections(parse("Key=value\n[AI]\n[AI]")).map(s=>s.line),[-1,1,2]);

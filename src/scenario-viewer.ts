@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {scenarioDocument,mapItem,mapError} from "./scenario-content";
 import "./direction-dial.css";
 import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
@@ -26,7 +27,7 @@ import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "./scenario-lists";
 import {contextMenu} from "./scenario-menu";
-import {conditionTypes,conditionField,conditionValue,pretty,requiredScenarioField} from "./scenario-fields";
+import {mapColor,missionProperties,conditionTypes,conditionField,conditionValue,pretty,requiredScenarioField} from "./scenario-fields";
 import {picker,propertyControl,properties,directionKey} from "./scenario-properties";
 import {unitList,defaultAppearance,type UnitEntry} from "./scenario-unit-list";
 import {deploymentFocus} from "./scenario-focus";
@@ -35,10 +36,10 @@ import {scenarioBounds,type Bounds} from "./scenario-bounds";
 import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
 import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from "./scenario-details";
-import {parse,sectionGroup,type IniSection} from "./ini";
+import {sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {chartRuler} from "./scenario-ruler";
-import {copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {scenarioUnit,copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;addMode?:typeof addModes[number]["label"];center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
@@ -71,8 +72,8 @@ const previews=new UnitPreviews(message=>api.postMessage(message));
 window.addEventListener("pagehide",()=>previews.dispose());
 const hover=editorHover(()=>previews.hide("hover"));
 let names:Map<string,UnitInfo>|undefined;
-const infoFor=(s:IniSection)=>names?.get(get(s,"Type")?.toLowerCase());
-const labelFor=(s:IniSection)=>layer?s.name:!names&&unitPattern.test(s.name) ? get(s,"Type")||s.name : scenarioLabel(doc,s,infoFor(s));
+const infoFor=(s:IniSection)=>names?.get(scenarioUnit(s)?.shotUnit.toLowerCase());
+const labelFor=(s:IniSection)=>layer?s.name:!names&&unitPattern.test(s.name) ? scenarioUnit(s)?.shotUnit||s.name : scenarioLabel(doc,s,infoFor(s));
 const visualFor=(slot:"hover"|"inspector"|"catalog",s:IniSection,entry?:UnitEntry,appearance?:string)=>{
   const pose=s&&placement(s,origin),lockedPosition=/^true$/i.test(get(s,"LockPosition"));
   const active=slot==="inspector"&&editing;
@@ -535,6 +536,7 @@ function outline() {
   }
   const groups=new Map<string,IniSection[]>();
   for(const s of doc.sections) {
+    if(!layer&&/^(MapContent|MapSave)$/i.test(s.name))continue;
     const unit=!layer&&unitPattern.exec(s.name);
     const category=layer?poiKindsFor(s,layer.kind).join(" + "):unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
       /^(CivilianRoute|PatrolZone)|_WeaponSystem/i.test(s.name)?"Operations":
@@ -1508,11 +1510,11 @@ function inspect(keep=false) {
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
     else {inspect(true);paintMap();}},"discard");
   const box=el("div",panel,"","scroll form");
-  sectionMode(heading,box,original);
+  if(!mapItem(original))sectionMode(heading,box,original);
   if(!layer&&unitPattern.test(section))bench.unitTabs(panel,box,openTool);
   if(editing&&preview)viewport.append(preview);
   else viewport.querySelector(".unit-visual")?.remove();
-  if(textMode)return;
+  if(textMode&&!mapItem(original))return;
   if(trigger)box.classList.add("trigger");
   const unit=unitPattern.test(section);
   if(!layer&&/^Mission$/i.test(section))missionSummary(box);
@@ -1848,13 +1850,13 @@ function inspect(keep=false) {
     if(!locked)triggerForm(s,named?conditions:undefined,box);
   }
   if(!locked) {
-    const known=catalog.fields[sectionGroup(section)]??[];
+    const known=mapItem(s)?[]:catalog.fields[sectionGroup(section)]??[];
     const extra=el(trigger?"details":"div",box,"","extra");
     el(trigger?"summary":"strong",extra,"Add property");
-    const more=unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading"]:[];
+    const more=mapItem(s)?["Color","BorderWidth","LineStyle","FillStyle","FillOpacity","VisibleIn","Bearing","LabelKey","LockPosition",...(symbolKind(s)?["Domain","Side"]:["AllowedUnitTypes","NameKey"])]:unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading"]:[];
     const managed=(key:string)=>trigger&&/^action_units$/i.test(key)||unit&&/^disabled$/i.test(key);
     const managedHint=unit?"Use Start enabled under Status.":"Select affected units under Actions after adding a unit action.";
-    const key=input(extra,"","Property",[...new Set([...known,...more])].filter(k=>get(s,k)===undefined&&!managed(k)));
+    const key=input(extra,"","Property",[...new Set([...known,...more,...missionProperties(s)])].filter(k=>get(s,k)===undefined&&!managed(k)));
     const container=el("div",extra);
     let readValue:()=>string;
     const refresh=()=>{
@@ -1869,7 +1871,7 @@ function inspect(keep=false) {
         const flag=el("input",el("label",container,pretty(field)));
         flag.type="checkbox";flag.ariaLabel=field;
         readValue=()=>flag.checked?"True":"False";
-      } else if(listField(section,field)||directionKey.test(field)) {
+      } else if(listField(section,field)||directionKey.test(field)||/^Side\d+MapColor(Night)?$/i.test(field)) {
         let value="";
         const update=(next:string)=>{value=next;};
         if(listField(section,field)?.mode==="formation")formationForm(container,field,"",update);
@@ -2010,7 +2012,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     pending=false;
     if(data.error)notice.textContent=data.error;
     if(!conflict && data.version===version && data.locked===locked)return;
-    const next=parse(data.text),before=find(doc,selected),after=find(next,selected);
+    const next=scenarioDocument(data.text),before=find(doc,selected),after=find(next,selected);
     const changed=!after || next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
       (sectionDraft!==undefined&&sectionSource(doc,before)!==sectionSource(next,after))||
       [...drafts.keys()].some(k=>{
@@ -2031,7 +2033,14 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
   endAim();
-  pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;marquee.hidden=true;
+  pending=false;version=data.version;doc=scenarioDocument(data.text);origin=mapCenter(doc);
+  const sidesSection=find(doc,"Sides");
+  map.sideColors.clear();
+  for(const k of sidesSection?.keys??[])if(/^Side\d+$/i.test(k.name)){
+    const color=mapColor(get(sidesSection,k.name+"MapColorNight"))||mapColor(get(sidesSection,k.name+"MapColor"));
+    if(color)map.sideColors.set(k.value.split("|")[0].trim().toLowerCase(),color);
+  }
+  drag=undefined;marquee.hidden=true;
   indexUnitGroups();
   const shared=savedLayout(doc),signature=JSON.stringify([shared,doc.sections.filter(s=>/^Trigger\d+$/i.test(s.name)).map(s=>s.name)]);
   if(initial?Object.keys(shared).length:layoutSource!==signature)graphPositions=shared;
@@ -2043,7 +2052,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   setVariableNames(scenarioVariables(doc.sections));
   bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
-  locked=data.locked||(layer?!editableLayer(doc):!!doc.modifiers.length||!mission);
+  locked=data.locked||!!mapError(doc)?.startsWith("Unsupported")||(layer?!editableLayer(doc):!!doc.modifiers.length||!mission);
   const suggestion=!bounds&&!layer&&mission?suggestedArea(doc):undefined;
   ghost=suggestion?projectedArea(playable(suggestion.center,suggestion.edge,0,1)):undefined;
   for(const button of cornerButtons)button.title=(ghost?"Suggested play area":"Play area")+" · Click to edit or drag to resize and rotate. Shift keeps the rotation.";
@@ -2052,7 +2061,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   if(changedVersion||data.applied||data.error)pendingPlacement=undefined;
   overlays.update(bounds,doc,!!layer,locked);
   title.textContent=layer?.filename||get(find(doc,"Language_en"),"Name")||"Scenario";
-  notice.textContent=data.error||(layer?editableLayer(doc)?"":"Edit this layer's directives in source.":!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
+  notice.textContent=data.error||mapError(doc)||(layer?editableLayer(doc)?"":"Edit this layer's directives in source.":!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");
   const {changes,skipped,reasons:causes}=conversions(doc);
   reasons=causes;
   updateAddButtons();save.disabled=locked;

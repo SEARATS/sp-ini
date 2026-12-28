@@ -38,6 +38,15 @@ export function sectionDetails(doc:Doc,s:IniSection,hasPreview=false) {
     });
     return [sectionHeading(s)+" · "+list.length+" listed",...rows].join("\n");
   }
+  if(/^measured$/i.test(s.name)){
+    const general=doc.sections.find(t=>/^general$/i.test(t.name));
+    const rows=["FrontalArea","SideArea","BottomArea","Volume"].flatMap(key=>{
+      const baked=field(s,key.toLowerCase())?.value,override=field(general,key.toLowerCase())?.value;
+      if(Number(override)>0)return [code(key+"="+override)+" from [General]"+(Number(baked)>0?" (measured "+code(baked)+")":"")];
+      return Number(baked)>0?[code(key+"="+baked)+" from [Measured]"]:[];
+    });
+    return [sectionHeading(s),...rows].join("  \n");
+  }
   const keys=s.keys,heading=sectionHeading(s);
   const taxi=/^taxipath\d+$/i.test(s.name);
   const endpoints=new Set(taxi ? sectionDetail(s)?.toLowerCase().match(/[\w]+/g) : []);

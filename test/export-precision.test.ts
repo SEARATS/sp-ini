@@ -33,7 +33,7 @@ test("rounded box and sphere enclose geometry after their center moves", () => {
 });
 
 test("precision hints cover individual numeric tokens and follow the selected precision", () => {
-  const doc = parse("[Part]\nPosition=1, 2.3456, -3.45678 ; 4.56789\nMesh=4.56789\nMaterial=4.56789.png");
+  const doc = parse("[Part]\nPosition=1, 2.3456, -3.45678 # 4.56789\nMesh=4.56789\nMaterial=4.56789.png");
   const hints = (places:number) => diagnostics(doc,new Catalog(),"",undefined,undefined,places)
     .filter(d=>d.code==="export-precision").map(d=>doc.lines[d.range.start.line].slice(d.range.start.character,d.range.end.character));
   assert.deepEqual(hints(4),["-3.45678"]);

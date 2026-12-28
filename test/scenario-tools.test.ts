@@ -153,7 +153,7 @@ test("affected units follow trigger actions and diagnostics highlight only the b
   const unused=check("Action_VariableSet=Present,True\n"+units,false);
   assert.equal(unused[0].code,"unused-affected-units");
   assert.equal(unused[0].severity,4);
-  const text=mission+"\n[Trigger1]\nAction_VariableSet=Present,True\n"+units+" ; original";
+  const text=mission+"\n[Trigger1]\nAction_VariableSet=Present,True\n"+units+" # original";
   const document=TextDocument.create(uri,"seapower-ini",1,text);
   const [fix]=diagnosticFixes(document,parse(text),catalog,unused[0],false);
   assert.equal(TextDocument.applyEdits(document,fix.edit.changes[uri]),text.replace(units,"; "+units));

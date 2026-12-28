@@ -26,10 +26,13 @@ export interface IniSection { unitKind?:string; name: string; line: number; star
 export interface IniEntry { name: string; value: string; valueStart: number; line: number; start: number; section?: IniSection; repeated: boolean; source?:IniSource }
 
 export function activeText(line:string) {
+  if (/^\s*;/.test(line)) return "";
+  // Recognize suppressions written by older extension versions.
+  if (line.includes(";") && line.includes("sp-ini-ignore")) line=line.replace(ignoreSuffix,"");
   // Ribbon definitions use pipe-separated hex colors. A following # still starts a comment.
   const colors=line.includes("#")&&/^\s*StripeColors\s*=\s*#[\da-f]{6}(?:[\da-f]{2})?(?:\s*\|\s*#[\da-f]{6}(?:[\da-f]{2})?)*/i.exec(line);
   const prefix=colors?colors[0]:"";
-  return prefix+line.slice(prefix.length).split(/;|#|(?<!:)\/\//,1)[0];
+  return prefix+line.slice(prefix.length).split(/#|(?<!:)\/\//,1)[0];
 }
 export const unitKind=(s?:IniSection)=>s?.unitKind ?? unitSection.exec(s?.name ?? "")?.[1].toLowerCase();
 

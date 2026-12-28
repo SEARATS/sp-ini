@@ -1,6 +1,7 @@
 import {DiagnosticSeverity,Range,TextEdit,type Diagnostic} from "vscode-languageserver/node";
 import {field,type IniSection} from "./ini";
 import {ignoredRules} from "./ini-edits";
+import {contentProblem,usesContent} from "./scenario-content";
 import {find,type Change,type Scenario} from "./scenario";
 import {countFixes,faceCourse,missionIssues,type Repair} from "./scenario-operations";
 import type {Wing} from "./scenario-placement";
@@ -17,6 +18,14 @@ export function scenarioChecks(doc:Scenario,wings?:Record<string,Wing[]>){
     const range=Range.create(line,start,line,start+(entry?.value.length??section.name.length));
     const severity=hint?DiagnosticSeverity.Hint:DiagnosticSeverity.Warning;
     checks.push({issue:{range,message,code,severity,source:"Sea Power INI"},repair});
+  }
+  if(usesContent(doc)){
+    const problem=contentProblem(doc),format=find(doc,"File"),map=find(doc,"MapContent");
+    if(problem)add(map??format??find(doc,"MapSave"),map?"Data":"FormatVersion",problem,"scenario-map-content");
+    for(const key of ["MapSymbols","Zones"]){
+      const legacy=find(doc,key);
+      if(legacy)add(legacy,"","The beta ignores ["+key+"] in this map format. Edit the active MapContent layer.","scenario-legacy-map");
+    }
   }
   const env=find(doc,"Environment");
   // Tutorial video entries and generated campaign templates have no map.

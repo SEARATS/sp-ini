@@ -1,3 +1,4 @@
+import {scenarioUnit} from "./scenario";
 import { posix as path } from "node:path";
 import { Catalog, normalize, uriKey } from "./catalog";
 import { Materials } from "./materials";
@@ -59,7 +60,8 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
   const entity = entities.find(e=>e.id === request.entity) || entities[0];
   const declaration = entries.find(s=>s.name === entity.id);
   const kind = declaration && unitKind(declaration);
-  const unit = field(declaration,"type")?.value || baseName;
+  const choice=scenarioUnit(declaration);
+  const unit = choice?.shotUnit || baseName;
   function sibling(fileUri: string, name: string) {
     const current = catalog.filesByUri.get(uriKey(fileUri));
     const rel = path.join(path.dirname(current?.rel || "."),name);
@@ -87,7 +89,7 @@ export async function selectEntity(request: PreviewRequest, catalog: Catalog, ma
   });
   const shotAppearance=request.shotVariant===undefined ? undefined :
     options.filter(s=>!/^default$/i.test(s.name))[request.shotVariant]?.name;
-  const wanted = request.appearance || shotAppearance || field(declaration,"squadronreference")?.value || field(declaration,"variantreference")?.value;
+  const wanted = request.appearance || shotAppearance || choice?.appearance;
   const selected = options.find(s=>s.name.toLowerCase() === wanted?.toLowerCase()) ||
     (companion && options.find(s=>!/^default$/i.test(s.name))) || options[0];
   return {entities,entity:entity.id,appearances,appearance:selected?.name,sourceUri,

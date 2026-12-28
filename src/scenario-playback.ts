@@ -1,3 +1,4 @@
+import {scenarioUnit} from "./scenario";
 import {formationTracks} from "./scenario-steering";
 import type {IniSection} from "./ini";
 import type {UnitInfo} from "./scenario-details";
@@ -123,7 +124,7 @@ export function simulation(doc:Scenario,catalog:Map<string,UnitInfo>){
   for(const s of doc.sections)if(unitPattern.test(s.name)){
     const point=placement(s,origin)?.point;
     if(!point){unplaced++;continue;}
-    const kind=unitPattern.exec(s.name)[2],info=catalog.get(get(s,"Type")?.toLowerCase());
+    const kind=unitPattern.exec(s.name)[2],info=catalog.get(scenarioUnit(s)?.shotUnit.toLowerCase());
     const raw=get(s,"Waypoints"),initial=setting(get(s,"Telegraph"));
     const start:State={point,course:heading(Number(get(s,"Heading"))||0),enabled:!yes(get(s,"Disabled")),
       setting:initial??(raw?3:0),path:path(raw,origin),next:0};

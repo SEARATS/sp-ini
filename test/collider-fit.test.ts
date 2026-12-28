@@ -165,16 +165,16 @@ async function replacement(text:string,shape:BoxGeometry|SphereGeometry=new BoxG
 }
 
 const registered=["[Models]","ResourcesRoot=packed","ResourcesMesh=Main","[Colliders]",
-  "NumberOfMeshColliders=3 ; keep","MeshCollider1=Front"," MeshCollider2 = Cabin // center",
+  "NumberOfMeshColliders=3 # keep","MeshCollider1=Front"," MeshCollider2 = Cabin // center",
   "MeshCollider3=Rear # aft","NumberOfColliders=1","Collider1=Seat","[Cabin]",
-  "Collider=Cube // shape","Rotation=12,34,56 ; ignored on mesh","[Detail]","Collider=Cabin"].join("\r\n");
+  "Collider=Cube // shape","Rotation=12,34,56 # ignored on mesh","[Detail]","Collider=Cabin"].join("\r\n");
 test("one versioned replacement moves the registration and preserves comments, references and CRLF",async()=>{
   const result=await replacement(registered);
   assert.equal(result,["[Models]","ResourcesRoot=packed","ResourcesMesh=Main","[Colliders]",
-    "NumberOfMeshColliders=2 ; keep","MeshCollider1=Front","MeshCollider2=Rear # aft",
+    "NumberOfMeshColliders=2 # keep","MeshCollider1=Front","MeshCollider2=Rear # aft",
     "NumberOfColliders=2","Collider1=Seat"," Collider2 = Cabin // center","[Cabin]",
     "Collider=Box // shape","Position=3,5,7","Scale=2,4,6","Layer=Default",
-    "Rotation=0,0,0 ; ignored on mesh","[Detail]","Collider=Cabin"].join("\r\n"));
+    "Rotation=0,0,0 # ignored on mesh","[Detail]","Collider=Cabin"].join("\r\n"));
 });
 
 test("a sphere can create the primitive list and leave zero mesh entries",async()=>{

@@ -1,7 +1,7 @@
 import type {IniSection} from "./ini";
 import {get,position,unitPattern} from "./scenario";
 
-export const symbolKinds=["UnitIcon","ThreatArrow","Label","Circle","Rectangle","Oval","Line","Polygon"];
+export const symbolKinds=["UnitIcon","ThreatArrow","Label","Circle","Rectangle","Oval","Line","Polygon","Marker"];
 export const domains=["Surface","Submarine","Air","Helicopter","Land","SAM","AAA","Installation","Airbase","MobileUnit","Radar"];
 export const iconSides=["Friendly","Hostile","Neutral","Unknown"];
 const colors={red:"#ff827b",blue:"#69c4ff",green:"#7cdeb0",white:"#f4f6fa",yellow:"#ffd15f",orange:"#ffab61"};
@@ -26,7 +26,7 @@ function sideFor(name:string,player:string,enemy:string):Side {
 }
 export function symbolColor(s:IniSection,side:Side,border=false):string {
   const key=(border&&get(s,"BorderColor"))||get(s,"Color");
-  return colors[key?.toLowerCase()]||(/^#[\da-f]{6}$/i.test(key)?key:sides[side]);
+  return colors[key?.toLowerCase()]||(/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(key)?key:sides[side]);
 }
 export function iconKey(s:IniSection,side:Side,classification?:string) {
   return domainKey(unitPattern.exec(s.name)?.[2]||get(s,"Domain")||"surface",side,classification);
@@ -178,16 +178,16 @@ export function drawRegion(c:Context,s:IniSection,kind:string,zoom:number,side:S
     const gradient=c.createRadialGradient(0,0,0,0,0,r);
     gradient.addColorStop(0,fill);gradient.addColorStop(1,"transparent");c.fillStyle=gradient;
   }
-  if(style==="pluspattern"||style==="grid"||style==="xpattern"||style?.startsWith("crosshatch")) {
+  if(["plus","pluspattern","grid","cross","xpattern","hatchleft","hatchright"].includes(style)||style?.startsWith("crosshatch")) {
     const tile=document.createElement("canvas");tile.width=tile.height=12;
     const g=tile.getContext("2d");g.strokeStyle=fill;g.lineWidth=1.5;
     g.beginPath();
     if(style==="grid") {g.moveTo(0,6);g.lineTo(12,6);g.moveTo(6,0);g.lineTo(6,12);}
-    else if(style==="xpattern") {g.moveTo(3,3);g.lineTo(9,9);g.moveTo(3,9);g.lineTo(9,3);}
-    else if(style==="pluspattern") {g.moveTo(3,6);g.lineTo(9,6);g.moveTo(6,3);g.lineTo(6,9);}
+    else if(style==="xpattern"||style==="cross") {g.moveTo(3,3);g.lineTo(9,9);g.moveTo(3,9);g.lineTo(9,3);}
+    else if(style==="pluspattern"||style==="plus") {g.moveTo(3,6);g.lineTo(9,6);g.moveTo(6,3);g.lineTo(6,9);}
     else {
-      if(style!=="crosshatchleft"){g.moveTo(0,12);g.lineTo(12,0);}
-      if(style!=="crosshatchright"){g.moveTo(0,0);g.lineTo(12,12);}
+      if(style!=="crosshatchleft"&&style!=="hatchleft"){g.moveTo(0,12);g.lineTo(12,0);}
+      if(style!=="crosshatchright"&&style!=="hatchright"){g.moveTo(0,0);g.lineTo(12,12);}
     }
     g.stroke();c.fillStyle=c.createPattern(tile,"repeat");
   }

@@ -13,6 +13,16 @@ for (const [family, sections] of Object.entries(fields))
     for (const [type, keys] of Object.entries(types)) register(family, section, type, keys);
 
 register("shared", "General", "number", ["Length", "Beam", "CompartmentsHeight", "FrontalArea", "SideArea", "BottomArea", "Volume"]);
+register("shared","HIFR","boolean",["Enabled"]);
+register("shared","HIFR","vector3",["Connection","Pickup","Station"]);
+register("shared","HIFR","number",["Rate"]);
+register("shared","HIFR","integer",["MaxSeaState"]);
+register("shared","Measured","number",["FrontalArea","SideArea","BottomArea","Volume"]);
+register("shared","WeaponSystem1","boolean",["EarlyLoad"]);
+register("shared","WeaponSystem1","number",["AirReadyTrainPosition","AirReadyElevationAngles"]);
+register("shared","FlightDeck","boolean",["HasAircraftHangar","TransientHelipadOnly","HelipadCanRefuel","HelipadCanRearm","AllowDeckParkLoadoutChanges"]);
+register("shared","TaxiPoint1","boolean",["IsParking"]);
+register("shared","TaxiPoint1","integer",["ParkingElevator"]);
 register("shared", "SensorData", "count", ["BladesCount"]);
 register("shared", "FlightDeck", "count", ["NumberOfDeckZones", "NumberOfElevators", "NumberOfLaunchPoints", "NumberOfRecoveryPoints", "NumberOfTaxiPaths", "NumberOfTaxiPoints"]);
 register("shared", "DeckZone1", "count", ["NumberOfPoints"]);
@@ -127,7 +137,7 @@ function* ignoredStepComponents(value: string) {
 }
 
 function validValue(type, value) {
-  if (type==="campaignGeneration" && !value) return true;
+  if ((type==="campaignGeneration"||type==="missionScenarioType"||type==="missionMapTheme") && !value) return true;
   if (campaignOptions[type]) return campaignOptions[type].includes(value);
   const options = choices(type);
   if (options.length) return options.some(option => option.toLowerCase() === value.toLowerCase());

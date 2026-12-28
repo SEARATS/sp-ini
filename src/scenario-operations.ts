@@ -1,5 +1,8 @@
 // Adapted from null's heading, route queue and consistency tools. Keep the
 // checks shared between the map inspector and the language server.
+import {mapColor} from "./scenario-fields";
+import {unitChoices} from "./scenario-choices";
+import {usesContent} from "./scenario-content";
 import {find,get,unitPattern,kinds,sides,placement,mapCenter,route,wrap,editScenario,type Scenario,type Change} from "./scenario";
 import {formations,measure,readWing,stationChange,type Wing} from "./scenario-placement";
 import {parse,type IniSection,type IniEntry} from "./ini";
@@ -109,6 +112,7 @@ export function countFixes(doc:Scenario){
   }
   for(const s of doc.sections)if(unitPattern.test(s.name))count(s,"FlightDeck_ReadyUpTasks","FlightDeck_ReadyUpTask",s.keys.map(k=>k.name));
   for(const [id,kind] of [["Zones","Zone"],["MapSymbols","Symbol"],["GameplayAnchors","Anchor"]]){
+    if(id!=="GameplayAnchors"&&usesContent(doc))continue;
     const registry=find(doc,id);
     if(registry)count(registry,"NumberOf"+kind+"s",kind,registry.keys.map(k=>k.name));
   }
@@ -124,6 +128,22 @@ export function missionIssues(doc:Scenario,wings:Record<string,Wing[]>={}){
     const key=s?.keys.find(k=>k.name.toLowerCase()===name.toLowerCase());
     if(key)issues.push({key,message,hint,repair});
   }
+  for(const s of doc.sections)if(unitPattern.test(s.name)){
+    const type=get(s,"Type");
+    if(type&&/[,|]/.test(type)){
+      try{unitChoices(type);}catch(e){report(s,"Type",e.message);}
+    }
+    if(/(Aircraft|Helicopter)\d+$/i.test(s.name))for(const key of ["OnboardFuelState","CargoFuelState"]){
+      const value=get(s,key);
+      if(value!==undefined&&(!/^\d+$/.test(value)||+value>100))report(s,key,"Fuel must be a percentage from 0 to 100.");
+    }
+  }
+  const env=find(doc,"Environment");
+  if(Number(get(env,"FogAmount"))>0&&!get(env,"Weather")?.split(",").some(w=>/^fog$/i.test(w.trim())))
+    report(env,"FogAmount","Add Fog to Weather to use this amount.",true);
+  const sideList=find(doc,"Sides");
+  for(const k of sideList?.keys??[])if(/^Side\d+MapColor(Night)?$/i.test(k.name)&&k.value&&!mapColor(k.value))
+    report(sideList,k.name,"Enter six hexadecimal digits or three RGB bytes separated by commas.");
   const courses=courseTargets(doc),off=new Set<string>(),origin=mapCenter(doc);
   for(const s of doc.sections)if(/^Trigger\d+$/i.test(s.name)&&/^false$/i.test(get(s,"Action_SetEnabledStatus")))
     for(const id of members(s,"Action_Units"))off.add(id.toLowerCase());

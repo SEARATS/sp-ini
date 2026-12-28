@@ -1,8 +1,10 @@
+import {unitChoices,percentages,choiceText,type UnitChoice} from "./scenario-choices";
+import {usesContent,contentZones,mapItem} from "./scenario-content";
 import {conditionList} from "./variable-condition-view";
 import {listField,orderedList} from "./scenario-lists";
 import type {IniSection} from "./ini";
-import {missionSuggestions,optionLabel,pretty,recoveryPoints,windDirections} from "./scenario-fields";
-import {find,get,kinds,unitPattern,type Scenario} from "./scenario";
+import {mapColor,missionSuggestions,optionLabel,pretty,recoveryPoints,windDirections} from "./scenario-fields";
+import {scenarioUnit,find,get,kinds,unitPattern,type Scenario} from "./scenario";
 import {symbolKind,symbolKinds,domains,iconSides,symbolColors} from "./scenario-symbols";
 import type {UnitInfo} from "./scenario-details";
 import {directionDial} from "./scenario-direction";
@@ -25,17 +27,21 @@ export function properties(data:Data,s:IniSection,key:string) {
   };
   const sameSide=()=>units().filter(t=>t.name!==s.name&&unitPattern.exec(t.name)[1].toLowerCase()===unit?.[1].toLowerCase());
   if(unit&&/^(Type|DynamicGenerationAllowedTypes)$/i.test(key))return types(catalog,unit[2]);
+  if(/^DynamicGenerationSpawnZone$/i.test(key)&&usesContent(doc)){
+    try{return contentZones(doc).map(value=>({value,label:value}));}catch{return [];}
+  }
   if(/^DynamicGenerationSpawnZone$/i.test(key))return (find(doc,"Zones")?.keys??[])
     .filter(k=>/^Zone\d+$/i.test(k.name)).map(k=>({value:k.value,label:k.value}));
   if(/^AllowedUnits$/i.test(key))return types(catalog,get(s,"UnitType")||"Vessel");
   if(unit&&/^recoverypoint$/i.test(key)) {
     return [{value:"",label:"Automatic"},...recoveryPoints(doc,s).map(ref),
-      ...sameSide().filter(t=>catalog.some(u=>u.flightDeck&&u.name.toLowerCase()===get(t,"Type")?.toLowerCase()))
+      ...sameSide().filter(t=>catalog.some(u=>u.flightDeck&&u.name.toLowerCase()===scenarioUnit(t)?.shotUnit.toLowerCase()))
         .map(t=>({value:"HomeBase:"+t.name,label:"Home base · "+label(t)}))];
   }
   if(unit&&/^homebase$/i.test(key))return [{value:"",label:"None"},...sameSide().map(ref)];
   if(unit&&/^(?:loadoutvariant|(?:variant|squadron)reference)$/i.test(key)) {
-    const info=catalog.find(u=>u.name.toLowerCase()===get(s,"Type")?.toLowerCase());
+    const type=scenarioUnit(s)?.shotUnit.toLowerCase();
+    const info=catalog.find(u=>u.name.toLowerCase()===type);
     if(/^loadoutvariant$/i.test(key))return (info?.loadouts??[]).map(value=>({value,label:value}));
     return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(/^variant/i.test(key)?"variant":"squadron"))
       .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
@@ -48,6 +54,13 @@ export function properties(data:Data,s:IniSection,key:string) {
   let options=missionSuggestions(doc,s,key);
   if(/^VisibleIn$/i.test(key))options=["CampaignMap","BriefingMap","Mission","None"];
   if(/^AllowedUnitTypes$/i.test(key))options=["Vessel","Submarine","Helicopter","Aircraft","Land"];
+  if(mapItem(s)){
+    if(key==="FillStyle")options=["Solid","RadialGradient","HatchLeft","HatchRight","Crosshatch","Plus","Grid","Cross"];
+    if(key==="VisibleIn")options=["Campaign","Briefing","Mission","All","None"];
+    if(key==="AllowedUnitTypes")options=["Vessels","Submarines","Helicopters","Aircraft","LandUnits","All","None"];
+    if(key==="Type")options=["Deployment","Patrol","Spawn"];
+    if(key==="Shape")options=["Rectangle","Oval","Circle","Polygon"];
+  }
   if(/^Weather$/i.test(key))options=["Thunderstorm","Rain","Snow","Fog"];
   if(/^SpawnDifficulty$/i.test(key))options=["Easy","Moderate","Difficult"];
   if(symbolKind(s)) {
@@ -85,6 +98,67 @@ export function picker(parent:HTMLElement,title:string,options:Option[],value:st
   list.onchange=()=>{value=list.value;change(value);};
   return list;
 }
+function choiceEditor(parent:HTMLElement,data:Data,s:IniSection,value:string,locked:boolean,change:(v:string)=>void){
+  const kind=unitPattern.exec(s.name)[2],air=/aircraft|helicopter/i.test(kind);
+  const options=types(data.catalog,kind);
+  const box=add(parent,"div");box.className="unit-choices";
+  let rows:UnitChoice[];
+  try{rows=unitChoices(value);}catch{
+    const raw=add(box,"input");raw.value=value;raw.disabled=locked;raw.ariaLabel="Unit choices";
+    raw.oninput=()=>change(raw.value);return;
+  }
+  let simple=!value.includes("|")&&!rows[0].variants;
+  function save(){
+    change(simple?rows.map(r=>r.type).join(","):choiceText(rows));
+    const odds=percentages(rows);
+    box.querySelectorAll("output").forEach((n,i)=>n.value=odds[i]+"%");
+  }
+  function render(){
+    box.replaceChildren();
+    const single=simple&&rows.length===1;
+    if(!single)add(box,"small",simple?"Equal chance. Uses the shared variant and loadout.":"Alternatives override the shared variant and loadout. Preview uses the highest weight.");
+    const odds=percentages(rows);
+    rows.forEach((r,i)=>{
+      const card=add(box,"div");
+      picker(card,"Unit type",options,r.type,v=>{r.type=v;save();if(!single)render();},locked);
+      if(single)return;
+      const grid=add(card,"div");grid.className="choice-fields";
+      function control(label:string,value:string,set:(v:string)=>void,numeric=false){
+        const input=add(add(grid,"label",label),"input");
+        if(numeric){input.type="number";input.step=label==="Weight"?"any":"1";input.min=label==="Weight"?"0":"1";}
+        input.disabled=locked;input.value=value;input.onchange=()=>{if(input.reportValidity()){set(input.value.trim());save();}};
+        return input;
+      }
+      if(!simple){
+        control(air?"Squadrons":"Variants",r.variants,v=>r.variants=v).title="Separate alternatives with /";
+        const loads=data.catalog.find(u=>u.name.toLowerCase()===r.type.toLowerCase())?.loadouts;
+        if(loads?.length)picker(add(grid,"label","Loadout"),"Loadout",
+          [...new Set(["Default",...loads])].map(value=>({value,label:value})),r.loadout,v=>{r.loadout=v;save();},locked,false);
+        else control("Loadout",r.loadout,v=>r.loadout=v);
+        control("Weight",String(r.weight),v=>r.weight=+v,true).required=true;
+        if(air||r.count!==undefined)control("Flight count",String(r.count??""),v=>r.count=v?+v:undefined,true).max="12";
+      }
+      add(grid,"output",odds[i]+"%");
+      if(!locked) add(grid,"button",rows.length>1?"Remove":"Use fixed type").onclick=()=>{
+        if(rows.length>1)rows.splice(i,1);else simple=true;
+        save();render();
+      };
+    });
+    if(!locked)add(box,"button",simple&&!single?"Set weights":"+ Add alternative").onclick=()=>{
+      if(simple){
+        for(const r of rows){
+          r.variants=get(s,air?"SquadronReference":"VariantReference")||"Default";
+          r.loadout=get(s,"LoadoutVariant")||"Default";
+        }
+        simple=false;
+        if(!single){save();render();return;}
+      }
+      rows.push({...rows.at(-1),weight:1});save();render();
+    };
+  }
+  render();
+}
+
 function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean,separator:string) {
   const selected=new Map(value.split(separator).map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
   const all=new Map(options.map(o=>[o.value.toLowerCase(),o]));
@@ -100,9 +174,10 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
     const input=add(label,"input");input.type="checkbox";input.value=item.value;input.checked=selected.has(id);input.disabled=locked;
     label.append(item.label);
     input.onchange=()=>{
-      if(input.checked&&/^VisibleIn$/i.test(key)) {
-        if(id==="none")selected.clear();else selected.delete("none");
-        for(const box of choices.querySelectorAll("input"))if(box!==input&&(id==="none"||box.value.toLowerCase()==="none"))box.checked=false;
+      if(input.checked&&/^(VisibleIn|AllowedUnitTypes)$/i.test(key)) {
+        if(id==="none"||id==="all")selected.clear();
+        else {selected.delete("none");selected.delete("all");}
+        for(const box of choices.querySelectorAll("input"))if(box!==input&&!selected.has(box.value.toLowerCase()))box.checked=false;
       }
       if(input.checked)selected.set(id,item.value);else selected.delete(id);
       refresh();change([...selected.values()].join(separator));
@@ -136,6 +211,17 @@ function directionPair(parent:HTMLElement,key:string,value:string,locked:boolean
 }
 
 export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,section:IniSection,key:string,value:string,locked:boolean,change:(v:string)=>void,apply:()=>void) {
+  if(/^sides$/i.test(section.name)&&/^Side\d+MapColor(Night)?$/i.test(key)){
+    const swatch=add(row,"input");swatch.ariaLabel=key;swatch.type="color";swatch.disabled=locked;
+    const raw=add(parent,"input");raw.value=value;raw.disabled=locked;raw.placeholder="RRGGBB or R,G,B";
+    swatch.value=mapColor(value)||"#ffffff";
+    raw.oninput=()=>{const color=mapColor(raw.value);if(color){swatch.value=color;change(raw.value);}};
+    swatch.oninput=()=>{raw.value=swatch.value.slice(1).toUpperCase();change(raw.value);};
+    return;
+  }
+  if(/^type$/i.test(key)&&unitPattern.test(section.name)&&value){
+    choiceEditor(parent,data,section,value,locked,change);return;
+  }
   const field=listField(section.name,key);
   if(field?.mode==="conditions") {
     parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change).root);
@@ -166,6 +252,9 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
   const edit=long?add(parent,"textarea"):add(parent,"input");
   if(edit instanceof HTMLInputElement&&/_(minimumunits|damagethresholdpercent|arearadiusnm|time)$/i.test(key)) {
     edit.type="number";edit.min="0";edit.step=/minimumunits$/i.test(key)?"1":"any";if(/percent$/i.test(key))edit.max="100";
+  }
+  if(edit instanceof HTMLInputElement&&/^(Onboard|Cargo)FuelState$/i.test(key)){
+    edit.type="number";edit.min="0";edit.max="100";edit.step="1";edit.placeholder="100";
   }
   edit.value=value;edit.ariaLabel=key;edit.readOnly=locked;
   if(edit instanceof HTMLInputElement&&directionKey.test(key)&&!value.includes(","))directionDial(parent,edit);

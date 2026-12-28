@@ -1,5 +1,5 @@
 import {el,action,row,input,pick,numeric,number,applyButton,toggle,type Tool} from "./scenario-toolkit";
-import {find,get,placement,mapCenter,unitPattern,type Change,type Scenario} from "./scenario";
+import {scenarioUnit,find,get,placement,mapCenter,unitPattern,type Change,type Scenario} from "./scenario";
 import {circle} from "./scenario-placement";
 import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment} from "./scenario-equipment";
 import {members} from "./scenario-operations";
@@ -91,14 +91,14 @@ export function equipmentTool(t:Tool){
 }
 
 function equipmentFor(t:Tool,body:HTMLElement,s:IniSection,data:Equipment){
-    const info=t.catalog.get(get(s,"Type")?.toLowerCase());
+    const unit=scenarioUnit(s),info=t.catalog.get(unit?.shotUnit.toLowerCase());
     const source=el("details",body);
-    el("summary",source,["Definition",info?.source?.split(" / ")[0]||"Unresolved",get(find(t.doc,"Environment"),"Date")?.split(",")[0],get(s,"LoadoutVariant")||"Default"].filter(Boolean).join(" · "));
+    el("summary",source,["Definition",info?.source?.split(" / ")[0]||"Unresolved",get(find(t.doc,"Environment"),"Date")?.split(",")[0],unit?.loadout||"Default"].filter(Boolean).join(" · "));
     if(info?.source)for(const ref of [info.source,...info.alternatives??[]]){
       action(source,(ref===info.source?"Open source · ":"Overridden · ")+ref,
         ()=>t.request({type:"unitSource",name:info.name,source:ref}),"tool-link","go-to-file");
     }
-    else el("p",source,get(s,"Type"));
+    else el("p",source,unit?.shotUnit||get(s,"Type"));
     const tasks=readyTasks(s);
     if(data.wing.length||tasks.length||info?.flightDeck) {
       const box=el("details",body);box.open=tasks.length>0;

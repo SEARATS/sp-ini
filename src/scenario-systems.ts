@@ -3,13 +3,13 @@
 import type {Catalog} from "./catalog";
 import type {Materials} from "./materials";
 import {readEntityDefinition,selectEntity} from "./entity-selection";
-import {find,get,unitPattern,type Scenario} from "./scenario";
+import {scenarioUnit,find,get,unitPattern,type Scenario} from "./scenario";
 import {readWing} from "./scenario-placement";
 import {carried,type Equipment,type Ring} from "./scenario-equipment";
 import {routeId} from "./scenario-operations";
 
 async function platform(doc:Scenario,id:string,catalog:Catalog,materials:Materials) {
-  const unit=find(doc,id),type=get(unit,"Type"),appearance=get(unit,"VariantReference")||get(unit,"SquadronReference");
+  const unit=find(doc,id),{shotUnit:type,appearance}=scenarioUnit(unit)??{};
   const file=catalog.preferred(catalog.units.get(type?.toLowerCase())??[])[0]?.file;
   if(!file)throw Error("No indexed definition for "+type);
   const definition=await readEntityDefinition(file,catalog,materials);
@@ -39,7 +39,7 @@ export async function launchWings(doc:Scenario,catalog:Catalog,materials:Materia
 export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials:Materials):Promise<Equipment> {
   const {unit,definition,wing}=await platform(doc,id,catalog,materials);
   const year=Number(get(find(doc,"Environment"),"Date")?.split(",")[0]);
-  const load=get(unit,"LoadoutVariant")||"Default",systems=find(definition,"WeaponSystems");
+  const load=scenarioUnit(unit)?.loadout||"Default",systems=find(definition,"WeaponSystems");
   const rings=new Map<string,Ring>(),stores:Equipment["stores"]=[],magazines=new Set<string>();
   const ammo=new Set<string>();
   function resolve(value:string) {

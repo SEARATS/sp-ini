@@ -1,3 +1,5 @@
+import {contentChanges,nextMapId,usesContent} from "./scenario-content";
+import {unitChoices} from "./scenario-choices";
 import {oppositeKey} from "./variable-checks";
 import {field,parse,type IniSection} from "./ini";
 
@@ -13,6 +15,13 @@ export function scenarioUnit(s?:IniSection) {
   if(!s||!unitPattern.test(s.name))return;
   const shotUnit=get(s,"Type");
   if(!shotUnit)return;
+  if(/[,|]/.test(shotUnit)){
+    try{
+      const main=unitChoices(shotUnit).reduce((a,b)=>a.weight>=b.weight?a:b);
+      return {shotUnit:main.type,appearance:main.variants?.split("/")[0]??(get(s,"SquadronReference")||get(s,"VariantReference")),
+        loadout:main.loadout??get(s,"LoadoutVariant")};
+    }catch{return;}
+  }
   return {shotUnit,appearance:get(s,"SquadronReference")||get(s,"VariantReference"),loadout:get(s,"LoadoutVariant")};
 }
 export const wrap=(lon:number)=>((lon+180)%360+360)%360-180;
@@ -145,7 +154,8 @@ export function scenarioDraftChanges(s:IniSection,drafts:ReadonlyMap<string,stri
 export function editScenario(text:string,changes:Change[]) {
   const doc=parse(text);
   if(!find(doc,"Mission"))throw Error("Edit this file in the text editor.");
-  return editIniSections(text,doc,changes);
+  for(const c of changes)if(unitPattern.test(c.section)&&/^type$/i.test(c.key)&&c.value&&/[,|]/.test(c.value))unitChoices(c.value);
+  return editIniSections(text,doc,contentChanges(doc,changes));
 }
 
 function backgroundRenumber(section:string,key:string,rename:string) {
@@ -196,7 +206,7 @@ export function editIniSections(text:string,doc:Scenario,changes:Change[],allowI
   return lines.join("");
 }
 
-export const starter='[Language_en]\nName=New scenario\nDescription=\n\n[File]\nFormatVersion=1.0.0\n\n'+
+export const starter='[Language_en]\nName=New scenario\nDescription=\n\n[File]\nFormatVersion=2.0.0\n\n'+
   '[Environment]\nDate=1982,4,25\nTime=12,0\nConvertTimeToLocal=True\nSeaState=3\nClouds=Scattered\nWindDirection=N\nMapCenterLatitude=-54\nMapCenterLongitude=-36.6\n\n'+
   '[Mission]\nDifficulty=2\nPlayerTaskforce=Taskforce1\nEnemyTaskforce=Taskforce2\nNeutralTaskforce=Neutral\nNumberOfTriggers=0\n\n'+
   '[Sides]\nSide1=Taskforce1\nSide2=Taskforce2\nSide3=Neutral|Civilian\n\n[Relations]\nTaskforce1,Taskforce2=Hostile\nTaskforce1,Neutral=Neutral\nTaskforce2,Neutral=Neutral\n';
@@ -237,7 +247,7 @@ export function createItem(doc:Scenario,kind:string,side:string,name:string,p:Po
       AreaPoints:"-0.1,-0.1,0|-0.1,0.1,0|0.1,0.1,0|0.1,-0.1,0",AttachedUnits:"",AttachedAirbases:"",PatrolAltitudeFeet:"10000"});
   } else if(["Zone","Symbol","Anchor"].includes(kind)) {
     const registry={Zone:"Zones",Symbol:"MapSymbols",Anchor:"GameplayAnchors"}[kind];
-    const key=kind+next("NumberOf"+kind+"s",registry);
+    const key=kind+(kind!=="Anchor"&&usesContent(doc)?nextMapId(doc,kind):next("NumberOf"+kind+"s",registry));
     section=kind==="Symbol"?"MapSymbol_"+key:key;
     if(get(find(doc,registry),key)!==undefined) throw Error(key+" already registered.");
     put(registry,{[key]:section});

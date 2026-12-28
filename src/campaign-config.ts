@@ -1,3 +1,4 @@
+import {rewardTerm} from "./variable-checks";
 import {activeText,parse} from "./ini";
 import {readSection} from "./ini-section";
 import {campaignOptions} from "./campaign-fields";
@@ -11,6 +12,7 @@ const configGroups={
   "Rosters and files":{section:force,keys:"RosterFile TheaterOrbatFile FormationsFile AirbasesFile PortsFile CommanderSettingsFile CampaignLocalizationFile"},
   "OPFOR":{section:dynamic,keys:"Taskforce2RosterFile"},
   "Years and acquisition":{section:force,keys:"MaxUnitYear MaxLoadoutYear UnitAcquisitionRules DefaultUnitAcquisitionRule BasicShipLoadoutVariants InitialUnlockedLoadouts"},
+  "Reinforcement waves":{section:force,keys:"ShowDifficultyInWaves WavesAutoEquipLoadout WavesAutoEquipLoadoutAfterMissions FormationsFileSetting"},
   "Points and crew":{section:force,keys:"StartingPoints PointCap CompletionPointRewardMultiplier CSARPointModifier UnitDecommissionPointReturnModifier UnitDismissPointReturnModifier CrewSkillInitial CrewSkillThresholds DynamicGenerationFormationMultiplier"},
   "Repairs":{section:force,keys:"RepairMode RepairDays RepairPointsCost RepairCostModifier RepairTimeMultiplier RepairIncludesRearm DamageToAllowRepair DamageToDisallowRepair"},
   "Victory":{section:force,keys:"VictoryByVariableAND VictoryEvent"},
@@ -26,8 +28,9 @@ export const missionGroups={
   "Force limits":[..."MinTaskForces MaxTaskForces MinVessels MaxVessels MinSubmarines MaxSubmarines MinHelicopter MaxHelicopter".split(" "),...forceKeys("MaxUnits MinFilledReplacementSlots")],
   "Unit restrictions":forceKeys("AllowedRosterUnits AllowedVesselTypes RequiredUnitType ReplacementSlotAllowedVesselTypes DeploymentZoneRestrictions"),
   "Support and air operations":forceKeys("Rearm Repair RearmByVariableAND RearmByVariableOR AirTaskingAvailable AirbaseSection AirbasePrepAvailable AirbasePrepReadySlots AirbasePrepInProgressSlots ShipPrepReadyAircraft ShipPrepInProgressAircraft"),
-  "Reinforcements":"CampaignForcePresets DynamicGenerationPersistent HistoricalReinforcementsToReserve HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter".split(" "),
-  "Completion and rewards":["SingleAttempt","ExpiresAfterMissionComplete","OnCompleteForceOpen",...forceKeys("CompletionPoints CompletionCapPoints CompletionRewardedUnits LoadoutsToUnlock LoadoutYearReward FinalMission CommanderIncreaseRank RibbonAwards RibbonAwardRules")]
+  "Reinforcements":"CampaignForcePresets CampaignForcePresetsPoints DynamicGenerationPersistent HistoricalReinforcementsToReserve HistoricalReinforcementsOnMissionOpen HistoricalReinforcementsAfter AirbaseReinforcementsAfter".split(" "),
+  "Completion services":"AutoRearmOnMissionComplete AutoRearmOnMissionCompleteByVariableAND AutoRearmOnMissionCompleteByVariableOR CampaignCompletionRepair CampaignCompletionRepairByVariableAND CampaignCompletionRepairByVariableOR CampaignCompletionRestoreAirGroup CampaignCompletionRestoreAirGroupByVariableAND CampaignCompletionRestoreAirGroupByVariableOR TaskForceModeCompletionRestoreHistoricalAirgroupByVariableAND".split(" "),
+  "Completion and rewards":["RewardPointsByVariable","RewardCapByVariable","SingleAttempt","ExpiresAfterMissionComplete","OnCompleteForceOpen",...forceKeys("CompletionPoints CompletionCapPoints CompletionRewardedUnits LoadoutsToUnlock LoadoutYearReward FinalMission CommanderIncreaseRank RibbonAwards RibbonAwardRules")]
 };
 export const flightKey=/^TaskForceMode(Air|Helicopter)TaskingFlight([1-9]|[12]\d|3[0-2])(_AllowedUnitTypes)?$/i;
 
@@ -117,7 +120,7 @@ export function configGroupsFor(doc:Scenario) {
 
 const numeric=/^(?:(?:Min|Max)(?:Vessels|TaskForces|Submarines|Helicopter|UnitYear|LoadoutYear)$|ExpiresAfterMissionComplete$|OnCompleteForceOpen$|Difficulty$|Length$|NewTaskForceNameStartIndex|PointCap|StartingPoints|VictoryEvent|TaskForceMode(?:Completion(Cap)?Points|LoadoutYearReward|MinFilledReplacementSlots|MaxUnits|CommanderIncreaseRank|AirbasePrep(InProgress|Ready)Slots|ShipPrep(InProgress|Ready)Aircraft)$)/i;
 const decimal=/Modifier$|Multiplier$/i;
-const toggle=/^(SingleAttempt|DynamicGenerationPersistent|HistoricalReinforcementsToReserve|HideCompletedMissionNodes|Enable\w+|UseReserveTaskForce|TaskForceRequireFlagship|ForceFlagshipMustSurvive|RepairIncludesRearm|PurchaseLoadouts|ShipIncludesAirwing|EditableInCampaign|DisplayAsToggle|TaskForceMode(ShowDeploymentPanel|Rearm|Repair|FinalMission|IncludesTaskForce|EnableTaskForceBuilder|DeploymentZoneRestrictions|IncludesAirwing|IncludesSubmarine|DeploymentOptions|AirTaskingAvailable|AirbasePrepAvailable|RequireEntireTaskForce))$/i;
+const toggle=/^(AutoRearmOnMissionComplete|CampaignCompletionRepair|CampaignCompletionRestoreAirGroup|ShowDifficultyInWaves|HistoricalReinforcementsOnMissionOpen|SingleAttempt|DynamicGenerationPersistent|HistoricalReinforcementsToReserve|HideCompletedMissionNodes|Enable\w+|UseReserveTaskForce|TaskForceRequireFlagship|ForceFlagshipMustSurvive|RepairIncludesRearm|PurchaseLoadouts|ShipIncludesAirwing|EditableInCampaign|DisplayAsToggle|TaskForceMode(ShowDeploymentPanel|Rearm|Repair|FinalMission|IncludesTaskForce|EnableTaskForceBuilder|DeploymentZoneRestrictions|IncludesAirwing|IncludesSubmarine|DeploymentOptions|AirTaskingAvailable|AirbasePrepAvailable|RequireEntireTaskForce))$/i;
 const choices:Record<string,string[]>={
   TaskForceModeDefaultDisposition:campaignOptions.campaignDisposition,TaskForceModeMissionGenerationType:campaignOptions.campaignGeneration,
   DisplayFormat:["Legacy","MapView"],UnitAcquisitionRules:["points","waves","points|waves","waves|points"],
@@ -156,6 +159,12 @@ export function configure(doc:Scenario,action:ConfigAction,eol:string) {
         throw Error(key+" needs a role ID and a positive whole slot count.");
     }
     if(value) {
+      if(/^Reward(Points|Cap)ByVariable$/.test(key))for(const term of value.split("|")) {
+        if(!rewardTerm(term).valid)
+          throw Error(key+" needs a condition and a positive whole reward per row.");
+      }
+      if(key==="WavesAutoEquipLoadoutAfterMissions"&&value.split(",").some(v=>!/^\d+$/.test(v.trim())||+v<1||+v>2147483647))
+        throw Error("Enter positive mission numbers to change the wave loadout.");
       if(Array.isArray(type)&&!type.some(v=>v.toLowerCase()===value.toLowerCase()))throw Error("Invalid "+key+".");
       if(type==="threat"&&!/^(False|True,[1-5?])$/.test(value))throw Error("Choose a threat level from 1 to 5 or unknown.");
       if(type==="integer"&&(!/^\d+$/.test(value)||Number(value)>2147483647))throw Error(key+" needs a nonnegative whole number.");

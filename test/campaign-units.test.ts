@@ -37,7 +37,7 @@ Condition_Loss_Type=UnitDestroyed
 Condition_Loss_Units=Taskforce2Vessel1
 ConditionsCompleted=NOT <Loss>
 Action_VariableSet=Success,True`;
-const second="[Mission]\r\nPlayerTaskforce=Taskforce2\r\nEnemyTaskforce=Taskforce1\r\nNumberOfTaskforce2Vessels=0 ; reserved\r\n";
+const second="[Mission]\r\nPlayerTaskforce=Taskforce2\r\nEnemyTaskforce=Taskforce1\r\nNumberOfTaskforce2Vessels=0 # reserved\r\n";
 function load(one=first,two=second,three=second) {
   const files=new Map([["one.ini",parse(one)],["two.ini",parse(two)],["three.ini",parse(three)],
     ["roster.ini",parse("[SurfacePersistent_Escorts]\nescort=Variant1,Variant2\n[SubmarinesPersistent_SS]\nsub=Variant1")]]);
@@ -53,7 +53,7 @@ test("import through three missions, record losses, then pin a dynamic slot to o
   const {source,target}=unitEdits(fleet,change,first,second);
   assert.match(source,/NumberOfTriggers=2/);
   assert.match(source,/Condition_Destroyed_Units=Taskforce2Vessel1/);
-  assert.match(target,/NumberOfTaskforce2Vessels=1 ; reserved\r\n/);
+  assert.match(target,/NumberOfTaskforce2Vessels=1 # reserved\r\n/);
   assert.match(target,/GeoPosition=12,-20,0/);
   assert.doesNotMatch(target,/Waypoints|Success|(?<!\r)\n/);
   const updated=load(source,target),slot=updated.missions[1].ships[0];
@@ -73,7 +73,7 @@ test("import through three missions, record losses, then pin a dynamic slot to o
 
 test("convert existing appearances in place, preserve spawn rules and avoid duplicate tracking",()=>{
   const mission=(condition:string)=>second.replace("Vessels=0","Vessels=1")+
-    "[Taskforce2Vessel1]\r\nType=escort\r\nVariantReference=Variant2\r\nWaypoints=4,5,0\r\n"+condition+" ; authored\r\n";
+    "[Taskforce2Vessel1]\r\nType=escort\r\nVariantReference=Variant2\r\nWaypoints=4,5,0\r\n"+condition+" # authored\r\n";
   const two=mission("SpawnByVariableAND=PortOpen,IsTrue"),three=mission("SpawnByVariableOR=Night,IsFalse");
   const docs=new Map([["one.ini",first],["two.ini",two],["three.ini",three]]);
   const persist:PersistUnit={mode:"persist",from:1,section:change.section,loss:"SwiftLost",createLoss:true,pin:true,
@@ -81,8 +81,8 @@ test("convert existing appearances in place, preserve spawn rules and avoid dupl
   const edits=persistenceEdits(load(first,two,three),persist,docs);
   assert.equal(edits.size,3);
   assert.doesNotMatch(edits.get("one.ini"),/SpawnByVariable/);
-  assert.match(edits.get("two.ini"),/SpawnByVariableAND=PortOpen,IsTrue\|SwiftLost,IsFalse ; authored/);
-  assert.match(edits.get("three.ini"),/SpawnByVariableAND=Night,IsFalse\|SwiftLost,IsFalse ; authored/);
+  assert.match(edits.get("two.ini"),/SpawnByVariableAND=PortOpen,IsTrue\|SwiftLost,IsFalse # authored/);
+  assert.match(edits.get("three.ini"),/SpawnByVariableAND=Night,IsFalse\|SwiftLost,IsFalse # authored/);
   for(const text of edits.values()) {
     assert.match(text,/NumberOfTaskforce2Vessels=1/);
     assert.match(text,/Waypoints=/);
@@ -109,7 +109,7 @@ test("OPFOR losses follow exact roster variants, independently of formations, ot
     "[Taskforce3Vessel1]","Type=escort","VariantReference=Variant1",
     "[Taskforce2LandUnit1]","Type=base","VariantReference=Variant1"
   ].join("\n");
-  const roster="[SurfacePersistent_Red]\nescort=Variant2|patrol ; role\n[SurfaceReusable_Red]\nescort=Variant1,Variant4|patrol\n[SurfaceMajorFlagships_Red]\nflagship=Default";
+  const roster="[SurfacePersistent_Red]\nescort=Variant2|patrol # role\n[SurfaceReusable_Red]\nescort=Variant1,Variant4|patrol\n[SurfaceMajorFlagships_Red]\nflagship=Default";
   const scan=(body:string)=>{
     const files=new Map([["one.ini",parse(mission)],["two.ini",parse(second)],["roster.ini",parse(body)]]);
     return campaignUnits(campaign,files,[]);

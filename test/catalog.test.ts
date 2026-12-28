@@ -23,7 +23,7 @@ test("indexes stock and mod definitions, including extensions and overlapping un
   const uri = "file:///missions/demo.ini";
   const custom=parse("[Sides]\nSide1=Argentina|ARG\n[ArgentinaVessel1]\nType=shared");
   assert.equal(exact(inspect(custom,uri,{line:3,character:6},catalog))[0].file.rel,"vessels/shared.ini");
-  for (const marker of ["//","#",";"]) {
+  for (const marker of ["//","#"]) {
     const line="Uni  "+marker+" Disabled=2",pos={line:1,character:3};
     const context=inspect(parse("[General]\n"+line),"file:///vessels/shared.ini",pos,catalog);
     const items=completions(context,pos);

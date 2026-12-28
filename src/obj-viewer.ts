@@ -1566,10 +1566,10 @@ window.addEventListener("message", ({ data }) => {
       report(!!applied);
       if (applied && data.version===streamVersion) {
         taxiData=data.taxi;
-        taxiButton.textContent=taxiData?.newDeck?"Add flight deck":"Edit flight deck";
+        taxiButton.textContent=taxiData?.helicopter||taxiData?.newDeck&&taxiData.hifr?"Edit refuelling":taxiData?.newDeck?"Add flight deck":"Edit flight deck";
         taxiButton.hidden=!data.taxi && !data.taxiError;
         taxiButton.disabled=!data.taxi;
-        taxiButton.title=data.taxiError || "Edit taxiways, takeoff and landing points, elevators, zones and flight deck settings";
+        taxiButton.title=data.taxiError || (taxiData?.helicopter?"Edit the helicopter refuelling connection":"Edit taxiways, refuelling points, deck operations and zones");
         editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
         shots.update(data.shots,model.position);
       }

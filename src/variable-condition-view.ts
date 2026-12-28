@@ -1,5 +1,5 @@
 import {element,button,select} from "./list-controls";
-import {comparisons,comparisonValue,variableTerm} from "./variable-checks";
+import {comparisons,comparisonValue,variableTerm,rewardTerm} from "./variable-checks";
 
 let names:HTMLDataListElement;
 export function setVariableNames(values:Iterable<string>) {
@@ -119,7 +119,23 @@ export function conditionList(key:string,title:string,value:string,locked:boolea
   function sync(){save(current());}
   function update(){count.textContent=rows.childElementCount?String(rows.childElementCount):"";}
   function append(raw:string,open=false){
-    const {item,actions}=variableRule(raw,rows.childElementCount,locked,sync);
+    const reward=/^Reward(Points|Cap)ByVariable$/.exec(key)?.[1];
+    const parsed=reward&&rewardTerm(raw);
+    let rule=parsed?parsed.condition:raw;
+    const {item,actions}=variableRule(rule,rows.childElementCount,locked,value=>{rule=value;commit();});
+    function commit(){item.dataset.term=reward?rule+","+amount.value:rule;sync();}
+    const amount=element("input");
+    if(reward) {
+      const label=element("label","Reward "+reward.toLowerCase());
+      amount.type="number";amount.min="1";amount.max="2147483647";amount.required=true;amount.disabled=locked;
+      amount.value=raw?parsed.amount:"1";
+      label.append(amount);item.querySelector(".unlock-fields").append(label);
+      const total=element("span");
+      item.querySelector("summary").append(total);
+      const reflect=()=>total.textContent="+"+amount.value;
+      amount.oninput=()=>{reflect();commit();};
+      reflect();item.dataset.term=raw;
+    }
     if(!locked)actions.append(button("Remove condition",()=>{
       const next=item.nextElementSibling??item.previousElementSibling;
       item.remove();update();sync();
@@ -148,7 +164,7 @@ export function actionConditions(action:string,base:string,all:string|undefined,
   const root=element("div","","action-conditions wide"),hint=element("small","","check-warning");
   const and=base+"AND",or=base+"OR";
   root.dataset.key=and+" "+or;
-  const scenario=!base.startsWith("TaskForceMode");
+  const scenario=/^(Spawn|Rearm|Repair)ByVariable$/i.test(base);
   const present=(v:string)=>scenario?v!==undefined:!!v;
   const both=present(all)&&present(any);
   function reflect() {

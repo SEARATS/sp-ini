@@ -1,3 +1,4 @@
+import {rewardTerm} from "./variable-checks";
 import {isScalar,parseDocument} from "yaml";
 import {pageElements} from "./event-xml";
 import {field,parse,type IniEntry} from "./ini";
@@ -94,10 +95,16 @@ export function variableUses(doc:Doc,campaign=false) {
       if(!value || !/variable|^(unlockconditions|oncompleteaction)json$/i.test(key))continue;
       const gate=/^(.+?)ByVariable(AND|OR)$/i.exec(key);
       const action=/^(?:Action_|Campaign)Variable(Set|Add)(?:_\d+)?$/i.exec(key);
-      if(gate||action) {
+      const reward=/^Reward(Points|Cap)ByVariable$/i.exec(key);
+      if(gate||action||reward) {
         for(const term of value.matchAll(/[^|]+/g)) {
           const [name,...args]=term[0].split(","),start=valueStart+term.index;
-          if(gate) {
+          if(reward) {
+            const {valid,amount}=rewardTerm(term[0]);
+            if(!valid){partial=true;continue;}
+            args.pop();
+            add(name,"Read",comparison(args.shift()?.trim(),args.join(",").trim()),"Reward "+reward[1]+" +"+amount,line,start);
+          } else if(gate) {
             const snapshot=/^unlock$/i.test(gate[1])&&field(s,"unlockvariablesmission")?.value;
             const label=gate[1].replace(/^TaskForceMode/i,"")+" "+gate[2].toUpperCase()+(snapshot?" · from #"+snapshot:"");
             add(name,"Read",comparison(args.shift()?.trim(),args.join(",").trim()),label,line,start);

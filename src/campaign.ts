@@ -1,3 +1,4 @@
+import {rewardTerm} from "./variable-checks";
 import {posix as path} from "node:path";
 import {CompletionItemKind,InsertTextFormat,DiagnosticSeverity,Range,type Diagnostic} from "vscode-languageserver/node";
 import {normalize,uriKey,type Catalog,type IndexedRef} from "./catalog";
@@ -121,6 +122,15 @@ export function campaignDiagnostics(doc:Doc):Diagnostic[] {
         range:Range.create(battle.line,battle.valueStart,battle.line,battle.valueStart+battle.value.length)});
     if (type==="FreeEvent" && !section.keys.some(k=>/^filepath_\w+$/i.test(k.name) && k.value))
       warn(section,"campaign-file","A FreeEvent needs a localized page such as FilePath_en.");
+    for(const k of section.keys)if(/^Reward(Points|Cap)ByVariable$/i.test(k.name)&&k.value){
+      let start=k.valueStart;
+      for(const term of k.value.split("|")){
+        if(!rewardTerm(term).valid)issues.push({source:"Sea Power INI",severity:DiagnosticSeverity.Warning,code:"campaign-reward",
+          message:"This reward will be skipped. Enter a variable condition followed by a positive whole amount.",
+          range:Range.create(k.line,start,k.line,start+term.length)});
+        start+=term.length+1;
+      }
+    }
     const parents=field(section,"parents");
     if (parents?.value && !/^[1-9]\d*(\s*,\s*[1-9]\d*)*$/.test(parents.value))
       issues.push({source:"Sea Power INI",severity:DiagnosticSeverity.Warning,code:"campaign-parents",

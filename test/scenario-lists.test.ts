@@ -96,7 +96,7 @@ test("When add choices rank references across groups with unused conditions firs
 });
 
 test("variable conditions switch modes in place, preserve other checks, and remove empty keys",()=>{
-  const source="[Mission]\r\n[Taskforce2LandUnit5]\r\nspawnByVariableOR = Resupplied|GunLost,IsFalse ; authored\r\n"+
+  const source="[Mission]\r\n[Taskforce2LandUnit5]\r\nspawnByVariableOR = Resupplied|GunLost,IsFalse # authored\r\n"+
     "RepairByVariableAND=MayRepair,IsTrue\r\n[CampaignVariables]\r\nStores=2\r\n[Trigger1]\r\nAction_VariableSet=Win,True";
   const doc=parse(source),unit=doc.sections[1];
   assert.deepEqual([...scenarioVariables(doc.sections)],["Resupplied","GunLost","MayRepair","Stores","Win"]);
@@ -108,7 +108,7 @@ test("variable conditions switch modes in place, preserve other checks, and remo
     ["spawnByVariableOR",""],["SpawnByVariableAND","Stores,NumberGreaterThan,1|GunLost,IsFalse"]
   ])));
   assert.equal(next,source.replace("spawnByVariableOR = Resupplied","SpawnByVariableAND = Stores,NumberGreaterThan,1"));
-  const both=next.replace(" ; authored"," ; authored\r\nSpawnByVariableOR=Win");
+  const both=next.replace(" # authored"," # authored\r\nSpawnByVariableOR=Win");
   const cleared=editScenario(both,scenarioDraftChanges(parse(both).sections[1],new Map([["SpawnByVariableAND",""]])));
   assert.doesNotMatch(cleared,/SpawnByVariableAND/i);
   assert.match(cleared,/SpawnByVariableOR=Win/);

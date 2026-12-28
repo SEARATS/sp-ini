@@ -1,3 +1,4 @@
+import {field as entry} from "./ini";
 import {ignoredRules} from "./ini-edits";
 import type {IniSection,parse} from "./ini";
 import {inheritsEntries,unitType} from "./vanilla-usage";
@@ -61,7 +62,8 @@ export class MissingEntries {
         if (rule.level && !ignoredRules(doc.lines[anchor.line]).includes("missing-common-section"))
           yield {section:anchor,fix:{kind:"addSection" as const,line:-1,name:rule.name},code:"missing-common-section",level:rule.level,severity:levels[rule.level],message:`Missing [${rule.name}].`};
       } else {
-        for (const [key,field] of rule.fields) if (!local.keys.has(key))
+        for (const [key,field] of rule.fields) if (!local.keys.has(key)&&
+          !(id==="general"&&/^(frontalarea|sidearea|bottomarea|volume)$/.test(key)&&Number(entry(present.get("measured")?.section,key)?.value)>0))
           yield {section:local.section,fix:{kind:"addProperty" as const,line:local.section.line,name:field.name,value:""},code:"missing-common-property",level:field.level,severity:levels[field.level],message:`Missing ${field.name} in [${local.section.name}].`};
       }
     }

@@ -18,7 +18,7 @@ import {meshDiagnostics} from "../src/mesh-diagnostics";
 const uri="file:///land_units/test.ini", catalog=new Catalog(), meshes=new MeshFiles();
 const native="ground objects/wp_b-13_shore_gun/wp_b-13_shore_gun", correct="ground objects/wp_radars/wp_radars_trailers";
 const text=["[Models]","ResourcesFolder=ground objects/wp_b-13_shore_gun/","ResourcesRoot=wp_b-13_shore_gun","ResourcesMesh=Dummy",
-  "[Submodels]","Truck=Truck","[Truck]","ResourcesMeshFolder=ground objects/wp_car_ural/ ; donor folder",
+  "[Submodels]","Truck=Truck","[Truck]","ResourcesMeshFolder=ground objects/wp_car_ural/ # donor folder",
   "RootMesh=wp_car_ural","Mesh=wp_ural"].join("\r\n");
 
 async function geometry(source:string,stock:StockAssets) {
@@ -45,7 +45,7 @@ test("unresolved packed mesh stays invisible and its two-field fix uses the real
   assert.equal(issue.code,"missing-prefab-mesh");
   const [fix]=diagnosticFixes(document,doc,catalog,issue,false);
   const fixed=TextDocument.applyEdits(document,fix.edit.changes[uri]);
-  assert.ok(fixed.includes("ResourcesMeshFolder=ground objects/wp_radars/ ; donor folder\r\nRootMesh=wp_radars_trailers\r\nMesh=wp_ural"));
+  assert.ok(fixed.includes("ResourcesMeshFolder=ground objects/wp_radars/ # donor folder\r\nRootMesh=wp_radars_trailers\r\nMesh=wp_ural"));
   assert.equal(await geometry(fixed,stock),0);
   assert.deepEqual(await meshDiagnostics(parse(fixed),catalog,meshes,stock),[]);
   assert.deepEqual(await meshDiagnostics(parse(text+" ; sp-ini-ignore missing-prefab-mesh"),catalog,meshes,stock),[]);
@@ -79,7 +79,7 @@ test("missing loose mesh offers each loadable donor in the checked roots and fix
   const checked=new Catalog(), models=new MeshFiles();
   await buildCatalog(roots,undefined,{index:checked,excludes:file=>file.startsWith(roots[2].dir)});
   const source="[Models]\r\nResourcesFolder=ships/\r\nResourcesRoot=Hull.obj\r\nResourcesMesh=Hull\r\n"+
-    "[Submodels]\r\nSubmodel1=Hatch\r\n[Hatch]\r\nMesh=Door ; hinge\r\nMaterial=hatch";
+    "[Submodels]\r\nSubmodel1=Hatch\r\n[Hatch]\r\nMesh=Door # hinge\r\nMaterial=hatch";
   // A lower-priority Hull.obj containing Door must not hide the error or be offered as a fix.
   const diagnose=(s:string)=>meshDiagnostics(parse(s),checked,models);
   const [issue]=await diagnose(source);
@@ -96,11 +96,11 @@ test("missing loose mesh offers each loadable donor in the checked roots and fix
     assert.deepEqual(await diagnose(fixed),[]);
   }
   const duplicate=source.replace("Hull.obj","Older.obj").replace("ResourcesMesh=Hull","ResourcesMesh=Dummy")
-    .replace("Mesh=Door ; hinge","Mesh=Door ; hinge\nResourcesMeshFolder=donors/\nRootMesh=Kit.obj");
+    .replace("Mesh=Door # hinge","Mesh=Door # hinge\nResourcesMeshFolder=donors/\nRootMesh=Kit.obj");
   const collision=await diagnose(duplicate);
   assert.deepEqual(collision.map(d=>d.code),["shadowed-obj-mesh"]);
   assert.match(collision[0].message,/Older.obj.*Kit.obj/);
-  assert.deepEqual(await diagnose(duplicate.replace("; hinge","; sp-ini-ignore shadowed-obj-mesh")),[]);
+  assert.deepEqual(await diagnose(duplicate.replace("# hinge","# sp-ini-ignore shadowed-obj-mesh")),[]);
   assert.deepEqual(await diagnose(duplicate.replace("donors/","ships/").replace("Kit.obj","Older.obj")),[]);
   await put(0,"ships/Older.obj",triangle("Renamed"));
   assert.deepEqual(await diagnose(duplicate),[]);
@@ -126,8 +126,8 @@ test("INI and kitbash assemblies retain packed scale and respect local INI overr
 });
 
 test("moving the registration fixes preview parenting and keeps INI sections and annotations intact",()=>{
-  const source=["[Models]","ResourcesMesh=Dummy","[Submodels]","A=Base_Plate ; plate",
-    "B=Base_rotator ; pivot","[Base_rotator]","Position=0,0,0.02","[Base_Plate]","Parent=Base_rotator","Position=0,0.011,0.015"].join("\r\n");
+  const source=["[Models]","ResourcesMesh=Dummy","[Submodels]","A=Base_Plate # plate",
+    "B=Base_rotator # pivot","[Base_rotator]","Position=0,0,0.02","[Base_Plate]","Parent=Base_rotator","Position=0,0.011,0.015"].join("\r\n");
   const doc=parse(source), parent=(ini:typeof doc)=>entityParts(ini,new Set()).find(d=>d.part.id==="base_plate").part.parent;
   assert.equal(parent(doc),"models");
   const document=TextDocument.create(uri,"ini",1,source);
@@ -136,7 +136,7 @@ test("moving the registration fixes preview parenting and keeps INI sections and
   assert.equal(issue.range.start.line,8);
   const [fix]=diagnosticFixes(document,doc,catalog,issue,false);
   const fixed=TextDocument.applyEdits(document,fix.edit.changes[uri]);
-  assert.equal(fixed,source.replace("A=Base_Plate ; plate\r\nB=Base_rotator ; pivot","B=Base_rotator ; pivot\r\nA=Base_Plate ; plate"));
+  assert.equal(fixed,source.replace("A=Base_Plate # plate\r\nB=Base_rotator # pivot","B=Base_rotator # pivot\r\nA=Base_Plate # plate"));
   assert.equal(parent(parse(fixed)),"base_rotator");
   assert.deepEqual(issues(parse(fixed)),[]);
 });
