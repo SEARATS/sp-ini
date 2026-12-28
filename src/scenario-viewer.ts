@@ -4,7 +4,7 @@ import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
 import {generated,trafficBatches} from "./scenario-traffic";
 import {savedLayout} from "./scenario-logic";
-import {workbench,toolNames,addModes,type AddMode,type View} from "./scenario-workbench";
+import {workbench,addModes,type AddMode,type View} from "./scenario-workbench";
 import {addSearch,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
 import {formationChoices,moveUnits,type Fleet} from "./scenario-placement";
@@ -161,12 +161,6 @@ function updateAddButtons(){
     addButtons[0].ariaLabel=addButtons[0].title="Add location";
   }
 }
-const extras=button(header,"Tools",()=>{
-  if(!doc||pending||unapplied())return;
-  const rect=extras.getBoundingClientRect();
-  menu.show(new MouseEvent("contextmenu",{clientX:rect.left,clientY:rect.bottom}),"Scenario tools",
-    toolNames.map(name=>({title:name,run:()=>openTool(name)})));
-},"tools");
 const logic=button(header,"Logic",()=>openTool("Trigger graph"),"git-merge");
 const playback=button(header,"Playback",()=>openTool("Playback"),"history");
 playback.title="Preview orders on the chart without editing the mission";
@@ -486,6 +480,12 @@ function outline() {
   hover.hide();
   const scroll=tree.scrollTop;tree.replaceChildren();unitRows.clear();
   const q=searchable(search.value.trim());
+  const showMessages=!layer&&(!group.selectedIndex||group.value==="Mission")&&(!q||"messages".includes(q));
+  if(showMessages){
+    const messages=el("div",tree,"","message-entry");
+    button(messages,"Messages",()=>openTool("Messages"),"comment-discussion");
+    if(!locked)button(messages,"New message",()=>openTool("New message"),"add",false);
+  }
   const groups=new Map<string,IniSection[]>();
   for(const s of doc.sections) {
     const unit=!layer&&unitPattern.exec(s.name);
@@ -555,7 +555,7 @@ function outline() {
     }
     for(const {count,size} of folders.values())count.textContent=String(size);
   }
-  if(!groups.size)el("p",tree,"No matches");
+  if(!groups.size&&!showMessages)el("p",tree,"No matches");
   tree.scrollTop=scroll;remember();
 }
 const collapsed=new Set<string>(saved?.collapsed??["Translations","Weapons"]);
@@ -1396,7 +1396,6 @@ function inspect(keep=false) {
     },f=>{try{f();}catch(e){notice.textContent=e.message;}});
   }
   if(routeId.test(section))orderEquipment(get(s,"SpawnFrom"),launchPanel(box,s,doc));
-  if(/^Mission$/i.test(section))button(box,"Mission checks",()=>openTool("Mission checks"),"checklist");
   if(unit) {
     if(trafficMember(s))button(box,"Edit generated traffic",()=>openTool("Traffic"),"edit");
     const groupCourse=courseTargets(doc).get(section);
@@ -1828,7 +1827,7 @@ window.addEventListener("message",({data})=>{
   if (!doc&&data.layer) {
     showPoi.lastChild.textContent="Other POIs";
     layer=data.layer;
-    extras.hidden=logic.hidden=playback.hidden=true;
+    logic.hidden=playback.hidden=true;
     play.hidden=true;search.placeholder="Find a location";
     group.replaceChildren(...["All locations",...poiKinds,"Airport + Port"].map(name=>new Option(name,name)));
     canvas.ariaLabel="Points of interest. Drag a location to move it.";

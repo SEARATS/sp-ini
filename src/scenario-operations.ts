@@ -1,7 +1,7 @@
 // Adapted from null's heading, route queue and consistency tools. Keep the
 // checks shared between the map inspector and the language server.
 import {find,get,unitPattern,kinds,sides,placement,mapCenter,route,wrap,editScenario,type Scenario,type Change} from "./scenario";
-import {formations,measure,readWing,type Wing} from "./scenario-placement";
+import {formations,measure,readWing,stationChange,type Wing} from "./scenario-placement";
 import {parse,type IniSection,type IniEntry} from "./ini";
 
 export const routeId=/^(CivilianRoute|AirRoute)\d+$/i;
@@ -70,21 +70,38 @@ export function editWithCourse(text:string,changes:Change[]){
 }
 
 export function countFixes(doc:Scenario){
-  const mission=find(doc,"Mission"),fixes:Change[]=[],gaps:string[]=[];
-  if(!mission)return {fixes,gaps};
+  const mission=find(doc,"Mission"),fixes:Change[]=[],gaps:string[]=[],warnings:{section:IniSection;key:string;message:string}[]=[];
+  if(!mission||doc.modifiers.length)return {fixes,gaps,warnings};
+  if(doc.sections.filter(s=>/^mission$/i.test(s.name)).length>1){
+    warnings.push({section:mission,key:"",message:"Multiple [Mission] sections. Resolve the duplicates before checking counts."});
+    return {fixes,gaps,warnings};
+  }
   function count(s:IniSection,key:string,prefix:string,names:string[]){
+    if(s.keys.some(k=>k.repeated||k.name.includes("{"))||names.some(n=>n.includes("{")&&n.toLowerCase().startsWith(prefix.toLowerCase())))return;
     const ids=names.flatMap(name=>{
       const suffix=name.slice(prefix.length);
       return name.toLowerCase().startsWith(prefix.toLowerCase())&&/^\d+$/.test(suffix)?[+suffix]:[];
     }).sort((a,b)=>a-b);
     const raw=get(s,key);
     if(!ids.length&&raw===undefined)return;
-    if(ids.some((n,i)=>n!==i+1)){gaps.push(prefix);return;}
-    if(raw!==String(ids.length))fixes.push({section:s.name,key,value:String(ids.length)});
+    const gap=ids.findIndex((n,i)=>n!==i+1);
+    if(gap>=0){
+      gaps.push(prefix);
+      const problem=ids[gap]>gap+1?"Missing "+prefix+(gap+1):"Repeated or invalid "+prefix+ids[gap];
+      warnings.push({section:s,key,message:problem+". Check numbering before updating "+key+"."});
+      return;
+    }
+    if(!raw||Number(raw)!==ids.length)fixes.push({section:s.name,key,value:String(ids.length)});
   }
   const names=doc.sections.map(s=>s.name);
   for(const kind of ["Trigger","CivilianRoute","PatrolZone"])count(mission,"NumberOf"+kind+"s",kind,names);
-  for(const side of sides(doc)){
+  const teams=new Map(sides(doc).map(side=>[side.toLowerCase(),side]));
+  for(const k of mission.keys){
+    const side=/^(Taskforce\d+|Blue|Red|Neutral)_(?:NumberOfFormations|Formation\d+)$/i.exec(k.name)?.[1];
+    if(side)teams.set(side.toLowerCase(),side);
+  }
+  for(const side of teams.values()){
+    if(!/^[\w.-]+$/.test(side))continue;
     for(const kind of kinds)count(mission,"NumberOf"+side+kind+(kind==="Aircraft"?"":"s"),side+kind,names);
     count(mission,side+"_NumberOfFormations",side+"_Formation",mission.keys.map(k=>k.name));
   }
@@ -93,16 +110,17 @@ export function countFixes(doc:Scenario){
     const registry=find(doc,id);
     if(registry)count(registry,"NumberOf"+kind+"s",kind,registry.keys.map(k=>k.name));
   }
-  return {fixes,gaps};
+  return {fixes,gaps,warnings};
 }
 
-export type Issue={key:IniEntry;message:string;hint:boolean};
+export type Repair={title:string;changes:Change[]};
+export type Issue={key:IniEntry;message:string;hint:boolean;repair?:Repair};
 export function missionIssues(doc:Scenario,wings:Record<string,Wing[]>={}){
   const issues:Issue[]=[];
   if(!find(doc,"Mission"))return issues;
-  function report(s:IniSection,name:string,message:string,hint=false){
+  function report(s:IniSection,name:string,message:string,hint=false,repair?:Repair){
     const key=s?.keys.find(k=>k.name.toLowerCase()===name.toLowerCase());
-    if(key)issues.push({key,message,hint});
+    if(key)issues.push({key,message,hint,repair});
   }
   const courses=courseTargets(doc),off=new Set<string>(),origin=mapCenter(doc);
   for(const s of doc.sections)if(/^Trigger\d+$/i.test(s.name)&&/^false$/i.test(get(s,"Action_SetEnabledStatus")))
@@ -112,25 +130,31 @@ export function missionIssues(doc:Scenario,wings:Record<string,Wing[]>={}){
     if(unit){
       const base=get(s,"HomeBase"),owner=unitPattern.exec(base)?.[1];
       if(owner&&owner.toLowerCase()!==unit[1].toLowerCase()&&find(doc,base))
-        report(s,"HomeBase",base+" belongs to a different side.");
+        report(s,"HomeBase",base+" belongs to a different side.",false,
+          {title:"Clear opposing home base "+base,changes:[{section:s.name,key:"HomeBase",value:""}]});
       const angle=courses.get(s.name);
       if(angle!==undefined&&Math.abs(wrap(Number(get(s,"Heading"))-angle))>20)
-        report(s,"Heading","Heading differs from the initial course of "+angle+"° by over 20°.",true);
+        report(s,"Heading","Heading differs from the initial course of "+angle+"° by over 20°.",true,
+          /^true$/i.test(get(s,"LockPosition"))?undefined:{title:"Face initial course ("+angle+"°)",changes:[{section:s.name,key:"Heading",value:String(angle)}]});
     }
     if(/^Trigger\d+$/i.test(s.name)&&/^true$/i.test(get(s,"Action_SetEnabledStatus"))){
       const already=members(s,"Action_Units").filter(id=>{
         const u=find(doc,id);
-        return u&&!off.has(id.toLowerCase())&&!/^true$/i.test(get(u,"Disabled"))&&!u.keys.some(k=>/^SpawnByVariable/i.test(k.name));
+        return u&&unitPattern.test(u.name)&&!off.has(id.toLowerCase())&&!/^true$/i.test(get(u,"Disabled"))&&!u.keys.some(k=>/^SpawnByVariable/i.test(k.name));
       });
-      if(already.length)report(s,"Action_SetEnabledStatus","No deactivation found for "+already.join(", ")+". Check whether these units start active.",true);
+      if(already.length)report(s,"Action_SetEnabledStatus","No deactivation found for "+already.join(", ")+". Check whether these units start active.",true,
+        {title:"Start disabled: "+already.join(", "),changes:already.map(section=>({section,key:"Disabled",value:"True"}))});
     }
     if(routeId.test(s.name)){
       const id=get(s,"SpawnFrom"),base=id&&find(doc,id);
       if(!base)continue;
       const wing=/^true$/i.test(get(base,"CustomAirGroup"))?readWing(base):wings[base.name];
       if(!wing?.length||!/^(aircraft|helicopter)$/i.test(get(s,"UnitType")))continue;
-      for(const type of members(s,"AllowedUnits"))if(!wing.some(w=>w.count>0&&w.type.toLowerCase()===type.toLowerCase()))
-        report(s,"AllowedUnits",base.name+" has no "+type+" in its air group.");
+      const allowed=members(s,"AllowedUnits");
+      const available=allowed.filter(type=>wing.some(w=>w.count>0&&w.type.toLowerCase()===type.toLowerCase()));
+      for(const type of allowed)if(!available.includes(type))
+        report(s,"AllowedUnits",base.name+" has no "+type+" in its air group.",false,
+          available.length?{title:"Remove "+type+" from allowed units",changes:[{section:s.name,key:"AllowedUnits",value:allowed.filter(v=>v!==type).join(",")}]}:undefined);
     }
   }
   for(const {ids} of formations(doc)){
@@ -142,18 +166,19 @@ export function missionIssues(doc:Scenario,wings:Record<string,Wing[]>={}){
       const b=placement(s,origin)?.point;
       if(!b)continue;
       const [r,x,z]=station.split(","),q=measure(a,b);
+      const repair=()=>({title:"Match station to starting position relative to "+leader.name,changes:[stationChange(doc,s.name,a,b)]});
       if(!/^rangebearing$/i.test(r)){
         // Legacy station offsets are world units, not nautical miles.
-        if([r,x,z].every(n=>n?.trim()&&Number.isFinite(+n))){
+        if(station.split(",").length===3&&[r,x,z].every(n=>n?.trim()&&Number.isFinite(+n))){
           const scale=1653.5697936324739;
           if(Math.hypot(wrap(b.lon-a.lon)*scale-Number(r),(b.lat-a.lat)*scale-Number(z))>scale/60)
-            report(s,"StationPosition","Station differs from the starting offset relative to "+leader.name+" by over a mile.",true);
+            report(s,"StationPosition","Station differs from the starting offset relative to "+leader.name+" by over a mile.",true,repair());
         }
         continue;
       }
-      if(!Number.isFinite(+x + +z)||+x<0)report(s,"StationPosition","Check station range and bearing.");
+      if(!x?.trim()||!z?.trim()||!Number.isFinite(+x + +z)||+x<0)report(s,"StationPosition","Check station range and bearing.",false,/^rangebearing,/i.test(station)?repair():undefined);
       else if(Math.abs(+x-q.range)>.5||q.range>.5&&Math.abs(wrap(+z-q.bearing))>10)
-        report(s,"StationPosition","Station differs from the starting position relative to "+leader.name+".",true);
+        report(s,"StationPosition","Station differs from the starting position relative to "+leader.name+".",true,repair());
     }
   }
   return issues;
