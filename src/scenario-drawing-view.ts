@@ -7,7 +7,7 @@ import type {FishingZone,Shipping} from "./scenario-shipping";
 import {measure,destination,heading,rad,type Spawn} from "./scenario-placement";
 import {find,get,mapCenter,sides,geo,placement,type Point,route,unitPattern} from "./scenario";
 import {parse,type IniSection} from "./ini";
-import {aisTraffic,trafficKinds,trafficShape,spawnShapes,spawnMovements,coursePreview,centeredShape,spawnOutline,type SpawnShape,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
+import {aisTraffic,trafficKinds,trafficShape,spawnShapes,spawnMovements,defaultSearchLegs,maxSearchLegs,coursePreview,centeredShape,spawnOutline,type SpawnShape,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
 import {scenarioBounds} from "./scenario-bounds";
 import {symbolColors} from "./scenario-symbols";
 
@@ -57,29 +57,17 @@ export function trafficTool(t:Tool){
   let lanes:Lane[]=[],active=0;
   const groupRoutes=el("div",paths,"","tool-stack traffic-section");
   const sources=el("div",groupRoutes,"","tool-stack traffic-sources");
-  const sourceBar=row(sources);
-  const available=el("details",sourceBar),availableTitle=el("summary",available);
-  const picker=el("div",available,"","traffic-picker");
-  const filter=input(picker,"Find a port","","search");
-  const options=el("div",picker,"","traffic-options scroll");
-  action(sourceBar,"Draw custom route",()=>t.guard(()=>{
-    available.open=false;
-    if(!points.length){drawMode(true);preview();}
-    else addRoute(customRoute([]));
-  }),"tool-link","edit");
-  available.ontoggle=()=>{if(available.open)filter.focus();};
-  available.onkeydown=e=>{
-    if(e.key==="Escape"&&available.open){
-      e.stopPropagation();available.open=false;availableTitle.focus();
-    }
-  };
-  available.addEventListener("focusout",e=>{if(!available.contains(e.relatedTarget as Node))available.open=false;});
   const ais=aisPicker(t,sources,addRoute,preview);
   const sourceLine=row(paths),template=pick(sourceLine,"Path",[]);
-  const copy=pick(sources,"Copy a unit’s route",[]);
   const routeBar=row(groupRoutes);
-  const routeTitle=el("strong",routeBar,"Routes in group");
+  const routeTitle=el("strong",routeBar,"Routes");
+  const drawRoute=action(routeBar,"Draw custom route",()=>t.guard(()=>{
+    if(!points.length){drawMode(true);preview();}
+    else addRoute(customRoute([]));
+    chosen.scrollTop=0;
+  }),"tool-link","edit");
   const chosen=el("div",groupRoutes,"","traffic-routes scroll");
+  const copy=pick(groupRoutes,"Copy a unit’s route",[]);
   copy.onchange=()=>t.guard(()=>{
     const section=find(t.doc,copy.value);
     if(!section)return;
@@ -108,6 +96,11 @@ export function trafficTool(t:Tool){
   const unit=pick(shapeRow,"Unit type",["Vessel","Aircraft","Biologic","Helicopter","Submarine"]);
   const layout=pick(spawnRow,"Placement",["Random","Grid"]);
   const movement=pick(spawnRow,"Movement",[...spawnMovements]);
+  const searchRow=row(t.body);
+  const legs=numeric(searchRow,"Legs",defaultSearchLegs,1,maxSearchLegs);
+  const spacing=numeric(searchRow,"Leg spacing NM",1,.001,500);
+  spacing.step="any";spacing.placeholder="Auto";
+  spacing.title="Length of the first two legs. Each pair adds one spacing. Clear to fit automatically.";
   const movementHint=el("small",t.body);
   const sizes=row(t.body),count=numeric(sizes,"Count",8,1,500),seed=numeric(sizes,"Seed",17,0,999999);
   const width=numeric(sizes,"Spread NM",1,0,500,.1),limits=row(t.body),alt=numeric(limits,"Height ft",0,-35000,70000),speed=numeric(limits,"Telegraph",2,-1,5);
@@ -195,12 +188,9 @@ export function trafficTool(t:Tool){
     template.replaceChildren(new Option("Draw on chart",""));
     const group=(name:string)=>{const g=el("optgroup",template);g.label=name;return g;};
     if(source)template.add(new Option(source,"saved"));
-    ais.box.hidden=!importing;
-    sourceBar.hidden=importing;
-    available.hidden=!routes.length;
-    filter.parentElement.firstChild.textContent=filter.ariaLabel=air?"Find an airport":"Find a port";
+    sources.hidden=ais.box.hidden=!importing;
+    drawRoute.hidden=importing;
     copy.parentElement.firstChild.textContent=copy.ariaLabel=air?"Copy an aircraft route":"Copy a unit’s route";
-    renderPorts();
     if(findTraffic.value)findTraffic.dispatchEvent(new Event("input"));
     if(fishing&&zones.length){
       const grounds=group("Fishing zones");
@@ -231,7 +221,8 @@ export function trafficTool(t:Tool){
     description.textContent=zones.length+" fishing zones"+
       (area.estimated?" · estimated area "+Math.round(area.limit/926)+" NM across":" · within mission bounds");
   }
-  function portName(r:typeof routes[number],query="",label=r.aliases[0]){
+  function portName(r:typeof routes[number],query=""){
+    const label=r.aliases[0];
     if(r.aliases.length===1)return label;
     const term=query.trim().toLowerCase();
     const match=term&&r.aliases.find(s=>s.toLowerCase().includes(term));
@@ -247,24 +238,6 @@ export function trafficTool(t:Tool){
     addRoute({source:r.aliases[0],types:types.length?types:[...selected],enabled:true,points:r.points,reverse:r.reverse,
       direction:r.reverse&&!r.reverse.length?"Forward":"Both",count:8,spread:1,seed:nextSeed()},true);
   }
-  function renderPorts(){
-    options.replaceChildren();
-    const air=kind.value==="Air corridor";
-    const remaining=routes.filter(r=>!lanes.some(l=>r.aliases.includes(l.source)));
-    availableTitle.textContent=(air?"Airport corridors":"Port routes")+" ("+(routes.length-remaining.length)+"/"+routes.length+")";
-    availableTitle.title=(routes.length-remaining.length)+" of "+routes.length+" routes in this group";
-    filter.parentElement.hidden=!remaining.length;
-    const query=filter.value.trim().toLowerCase();
-    for(const r of remaining){
-      const label=portName(r,query);
-      if(!label.toLowerCase().includes(query))continue;
-      const add=action(options,label,()=>t.guard(()=>selectPort(r)),"","add");
-      add.title=r.aliases.join("\n");
-      el("small",add,Math.round(r.nm)+" NM");
-    }
-    if(!options.childElementCount)el("small",options,!remaining.length?"All routes are in the group.":air?"No matching airports.":"No matching ports.");
-  }
-  filter.oninput=renderPorts;
   function useLane(i:number){
     // Abandoning an unstarted drawing must not leave an invisible empty route.
     if(i!==active&&canCancelRoute())lanes.pop();
@@ -304,34 +277,57 @@ export function trafficTool(t:Tool){
     if(index>=500)throw Error("Choose at most 500 routes.");
     if(!empty&&points.length<2)throw Error("Finish the current route before adding another.");
     lanes[index]={...path,loop:true};
-    available.open=false;filter.value="";
     useLane(index);
     if(path.points.length&&!fromPorts)fit.click();
-    if(chosen.lastElementChild)chosen.scrollTop=chosen.scrollHeight;
+    if(!fromPorts)chosen.scrollTop=0;
   }
   function canCancelRoute(){
     return lanes.length>1&&active===lanes.length-1&&!source&&points.length<2&&
       active>=(saved.get(batches.value)?.recipe?.routes.length??0);
   }
   function renderChosen(){
-    const empty=lanes.length===1&&!lanes[0].source&&!points.length;
-    const routed=trafficShape(kind.value)==="route";
-    chosen.hidden=!routed||empty;
-    routeTitle.textContent="Routes in group · "+(empty?0:lanes.length);
-    fit.hidden=routed&&empty;
+    fit.hidden=false;
+    if(groupRoutes.hidden)return;
+    const empty=lanes.length===1&&!lanes[0].source&&!points.length&&!t.pick;
+    const scroll=chosen.scrollTop;
     chosen.replaceChildren();
-    if(chosen.hidden)return;
-    lanes.forEach((l,i)=>{
+    // Display order is independent of saved lane indices and their unit slots.
+    // Suggestions acquire a slot only when checked or opened for editing.
+    let customCount=0;
+    function display(i:number,port?:typeof routes[number]){
+      const l=lanes[i],label=port?portName(port):l.source||"Custom route "+(++customCount);
       const entry=row(chosen);
+      if(!port)chosen.prepend(entry);
       entry.classList.toggle("editing",i===active);
-      const port=routes.find(r=>r.aliases.includes(l.source));
-      const label=port?portName(port,"",l.source):l.source||"Custom route "+(i+1);
-      const check=toggle(entry,"",l.enabled);check.ariaLabel="Enable "+label;
-      check.onchange=()=>setEnabled(i,check.checked);
-      const edit=action(entry,label,()=>{ais.box.open=false;useLane(i);});
+      const check=toggle(entry,"",!!l?.enabled);check.ariaLabel="Enable "+label;
+      const add=()=>t.guard(()=>selectPort(port));
+      check.onchange=()=>{
+        if(l)setEnabled(i,check.checked);
+        else {check.checked=false;add();}
+      };
+      const edit=action(entry,label,l?()=>{ais.box.open=false;useLane(i);}:add);
       edit.title=port?port.aliases.join("\n"):"Edit "+label;edit.ariaPressed=String(i===active);
-      el("small",entry,l.enabled?l.count+(kind.value==="Air corridor"?" aircraft":l.count===1?" ship":" ships"):"Off");
+      const off=port?Math.round(port.nm)+" NM":"Off";
+      el("small",entry,l?.enabled?l.count+(kind.value==="Air corridor"?" aircraft":l.count===1?" ship":" ships"):off);
+    }
+    const group=empty?[]:lanes;
+    const slots=routes.map(()=>[] as number[]);
+    const byName=new Map<string,number[]>();
+    routes.forEach((r,i)=>r.aliases.forEach(name=>byName.set(name,slots[i])));
+    group.forEach((l,i)=>{
+      const matches=byName.get(l.source);
+      if(matches)matches.push(i);
+      else display(i);
     });
+    routes.forEach((r,i)=>{
+      if(!slots[i].length)display(-1,r);
+      else for(const slot of slots[i])display(slot,r);
+    });
+    const enabled=group.filter(l=>l.enabled).length;
+    routeTitle.textContent="Routes · "+enabled+"/"+chosen.childElementCount;
+    chosen.hidden=!chosen.childElementCount;
+    fit.hidden=!enabled;
+    chosen.scrollTop=scroll;
   }
   t.refreshShipping=data=>{populate(data);preview();};
   function poolTypes(types:string[]){
@@ -360,7 +356,7 @@ export function trafficTool(t:Tool){
     if(s)points.push(...unitRoute(s));
     if(lanes[active]){lanes[active].ais=undefined;lanes[active].fromStart=false;lanes[active].enabled=true;}
     if(template.querySelector('option[value="saved"]'))template.querySelector('option[value="saved"]').remove();
-    preview();renderPorts();
+    preview();
   };
   const showDrawing=multiPoint(t,points,preview);
   const movePoint=t.drag;
@@ -455,6 +451,8 @@ export function trafficTool(t:Tool){
       types:[...selected],count:number(count),spread:number(width),seed:number(seed)};
     return {name:name.value.trim()||(lanes.length===1&&source)||kind.value+" "+(batches.value||saved.size+1),side:side.value,
       spawn:spawnBox.hidden?undefined:{shape:spawnShape,placement:layout.value as "Random"|"Grid",heightNm:spawnShape==="Oval"?number(ovalHeight):undefined,
+        searchLegs:searchRow.hidden?undefined:number(legs),
+        searchSpacingNm:searchRow.hidden||!spacing.value?undefined:number(spacing),
         course:number(course),endCourse:number(endCourse),topSpeed:number(topSpeed),
         topHeight:number(topHeight),chance:number(chance),movement:movement.value as Recipe["spawn"]["movement"],
         repeats:repeats.checked,randomVariant:randomVariant.checked,fuel:fuel.checked},
@@ -483,9 +481,11 @@ export function trafficTool(t:Tool){
     reroll.hidden=!points.length||cancelRoute;
     loop.parentElement.hidden=flow.hidden=trafficShape(kind.value)!=="route";
     showDrawing(!fixed()&&kind.value!==aisTraffic&&(flow.hidden||!!t.pick||points.length>0));
+    searchRow.hidden=spawnRow.hidden||movement.value!=="Search pattern";
     movementHint.textContent=movement.value==="Random turns"?"Sample turns only. Sea Power randomizes the path on load.":
       movement.value==="Hold course"?"Shows 10 NM along the course. No waypoints are added.":
-      movement.value==="Search pattern"?"Expanding square with 12 legs, starting on the selected course.":
+      movement.value==="Search pattern"?(spacing.value?"Fixed spacing can take the search outside the area.":
+        layout.value==="Grid"?"Expanding square sized to each grid cell.":"Expanding square sized to the available area."):
       movement.value==="Spiral"?"Two outward turns with 24 waypoints, starting on the selected course.":"";
     movementHint.hidden=spawnRow.hidden||!movementHint.textContent;
     direction.disabled=!!reverse&&!reverse.length;
@@ -503,7 +503,8 @@ export function trafficTool(t:Tool){
     handles();run.disabled=true;
     try{
       if(batch?.error)throw Error(batch.error);
-      const recipe=read();renderChosen();
+      const recipe=read();
+      if(!checked)renderChosen();
       const same=batch&&savedSettings===JSON.stringify(recipe);
       if(same&&!checked)retries=batch.recipe.retries;
       const unchanged=same&&JSON.stringify(retries)===JSON.stringify(batch.recipe.retries);
@@ -595,17 +596,17 @@ export function trafficTool(t:Tool){
       poolTypes(subset);
     }
   }
-  for(const f of [count,seed,width,ovalHeight,alt,speed,wander,loop,fishCount,direction,original,replace,topHeight,topSpeed,course,endCourse,chance,repeats,randomVariant,fuel,layout,movement])f.oninput=preview;
+  for(const f of [count,seed,width,ovalHeight,alt,speed,wander,loop,fishCount,direction,original,replace,topHeight,topSpeed,course,endCourse,chance,repeats,randomVariant,fuel,layout,movement,legs,spacing])f.oninput=preview;
   unit.onchange=()=>{
     const air=/Aircraft|Helicopter/.test(unit.value);
     alt.value=unit.value==="Aircraft"?"20000":air?"500":unit.value==="Submarine"?"-100":"0";
     speed.value=air?"3":"2";spawnSettings();reset();
   };
   civil.onchange=reset;search.oninput=refresh;
-  // Imported tracks have their own draft, separate from hand-drawn corridors.
+  // Areas can share an outline. Route types have independent lane collections.
   function drawingKey(type:string){
     if(type==="Spawn area")return centeredShape(spawnShape)?"center":spawnShape==="Custom shape"?"area":"bounds";
-    return type===aisTraffic?type:trafficShape(type);
+    return trafficShape(type)==="route"?type:trafficShape(type);
   }
   const drawing=()=>({points:points.slice(),reverse,source,editingBack,drawing:!!t.pick});
   const settingsDraft=()=>({lanes,active,fish,boats:fishCount.value,expanded:ais.box.open,
@@ -637,8 +638,8 @@ export function trafficTool(t:Tool){
     lanes=draft?.lanes??[];active=draft?.active??0;fish=draft?.fish;
     loop.checked=lanes[active]?.loop??true;
     fishCount.value=draft?.boats??"2";direction.value=draft?.direction??"Both";
-    available.open=false;ais.box.open=kind.value===aisTraffic&&(draft?.expanded??!batches.value);
-    filter.value="";preset(draft);preview();
+    ais.box.open=kind.value===aisTraffic&&(draft?.expanded??!batches.value);
+    chosen.scrollTop=0;preset(draft);preview();
   };
   batches.onchange=()=>{
     const selectedBatch=saved.get(batches.value),r=selectedBatch?.recipe;
@@ -646,6 +647,8 @@ export function trafficTool(t:Tool){
     shapeField.value=spawnShape=r?.spawn?.shape??"Circle";
     layout.value=r?.spawn?.placement??"Random";
     movement.value=r?.spawn?.movement??"Wander";
+    legs.value=String(r?.spawn?.searchLegs??defaultSearchLegs);
+    spacing.value=String(r?.spawn?.searchSpacingNm??"");
     ovalHeight.value=String(r?.spawn?.heightNm??6);
     savedSettings=undefined;
     name.value="";
