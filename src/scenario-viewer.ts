@@ -2,12 +2,12 @@ import "./scenario-viewer.css";
 import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
-import {generated,trafficBatches,type Batch} from "./scenario-traffic";
+import {generated,trafficBatches} from "./scenario-traffic";
 import {savedLayout} from "./scenario-logic";
 import {workbench,toolNames,addModes,type AddMode,type View} from "./scenario-workbench";
 import {addSearch,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
-import {moveUnits,type Fleet} from "./scenario-placement";
+import {formationChoices,moveUnits,type Fleet} from "./scenario-placement";
 import {offsetPoints} from "./scenario-drawing";
 import {Relief} from "./scenario-relief";
 import {editableLayer,pointOfInterest,poiKinds,poiKindsFor,type PoiKind} from "./scenario-poi";
@@ -285,7 +285,21 @@ let shipping:import("./scenario-shipping").Shipping;
 let graphPositions=saved?.graphPositions??{},layoutSource:string;
 const selection=new Set<string>();
 let documentText="",reopenTraffic=false;
-const trafficByUnit=new Map<string,Batch>();
+type OutlineGroup={id:string;name:string;tool:"Traffic"|"Stations"};
+const groupByUnit=new Map<string,OutlineGroup>();
+function indexUnitGroups(){
+  groupByUnit.clear();
+  if(layer)return;
+  for(const fleet of formationChoices(doc)){
+    const folder:OutlineGroup={id:"formation:"+fleet.key.name,name:fleet.label,tool:"Stations"};
+    for(const id of fleet.ids)groupByUnit.set(id.toLowerCase(),folder);
+  }
+  // Keep generated members together with their editable traffic recipe.
+  for(const batch of trafficBatches(doc).values()){
+    const folder:OutlineGroup={id:batch.id,name:batch.recipe?.name||batch.id,tool:"Traffic"};
+    for(const m of batch.members.values())groupByUnit.set(m.section.toLowerCase(),folder);
+  }
+}
 function openTool(name:View,where?:Point,roster?:Fleet){
   if(!doc||pending||unapplied()||layer)return;
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment")){
@@ -473,7 +487,7 @@ function outline() {
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(layer&&group.selectedIndex>0&&!category.includes(group.value))continue;
     if(!layer&&(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category)) continue;
-    if(q && ![s.name,labelFor(s),trafficByUnit.get(s.name)?.recipe?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
+    if(q && ![s.name,labelFor(s),groupByUnit.get(s.name.toLowerCase())?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
     const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
@@ -487,32 +501,37 @@ function outline() {
       }
     };
     const summary=el("summary",folder,name);el("small",summary,String(sections.length));
-    const folders=new Map<string,HTMLDetailsElement>();
+    const folders=new Map<string,{box:HTMLDetailsElement;count:HTMLElement;size:number}>();
     for(const s of sections) {
       const unit=!layer&&unitPattern.exec(s.name);
       const p=layer&&pointOfInterest(s,layer.kind,doc.lines);
       const label=p&&p.title!==s.name?s.name+" · "+p.title:/^Language_/i.test(s.name)?s.name:labelFor(s);
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
-      const batch=trafficByUnit.get(s.name);
+      const grouping=unit&&groupByUnit.get(s.name.toLowerCase());
       let parent=folder;
-      if(batch){
-        if(!folders.has(batch.id)){
-          const box=el("details",folder,"","traffic-group");
-          folders.set(batch.id,box);
-          box.open=!!q||!collapsed.has(batch.id);
+      if(grouping){
+        const {id,name:label,tool}=grouping;
+        if(!folders.has(id)){
+          const box=el("details",folder,"",tool==="Traffic"?"unit-group traffic-group":"unit-group formation-group");
+          box.open=!!q||!collapsed.has(id);
           box.ontoggle=()=>{
             if(!box.isConnected||q)return;
-            box.open?collapsed.delete(batch.id):collapsed.add(batch.id);
+            box.open?collapsed.delete(id):collapsed.add(id);
             remember();
           };
-          const header=el("summary",box),label=batch.recipe?.name||batch.id;
-          const edit=button(header,"Edit "+label,()=>{choose(s.name);openTool("Traffic");},"edit",false);
+          const header=el("summary",box);
+          const edit=button(header,"Edit "+label,()=>{
+            if(pending||unapplied())return;
+            selection.clear();choose(s.name);openTool(tool);
+          },"edit",false);
           edit.addEventListener("click",e=>e.preventDefault());
-          el("small",header,String(batch.members.size));
+          folders.set(id,{box,count:el("small",header),size:0});
           el("span",header,label).title=label;
         }
-        parent=folders.get(batch.id);
+        const nested=folders.get(id);
+        nested.size++;
+        parent=nested.box;
       }
       const b=button(parent,caption,()=>unit&&bench.playback?bench.playback.choose(s.name,true):choose(s.name,true),"",!unit);
       b.dataset.section=s.name;
@@ -527,6 +546,7 @@ function outline() {
       if(review.has(s.name))el("span",b,"","codicon codicon-warning");
       else if(legacy(s))el("span",b,"","codicon codicon-history");
     }
+    for(const {count,size} of folders.values())count.textContent=String(size);
   }
   if(!groups.size)el("p",tree,"No matches");
   tree.scrollTop=scroll;remember();
@@ -1822,10 +1842,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
   pending=false;version=data.version;doc=parse(data.text);origin=mapCenter(doc);drag=undefined;marquee.hidden=true;
-  trafficByUnit.clear();
-  if(!layer)for(const batch of trafficBatches(doc).values()){
-    for(const m of batch.members.values())trafficByUnit.set(m.section,batch);
-  }
+  indexUnitGroups();
   const shared=savedLayout(doc),signature=JSON.stringify([shared,doc.sections.filter(s=>/^Trigger\d+$/i.test(s.name)).map(s=>s.name)]);
   if(initial?Object.keys(shared).length:layoutSource!==signature)graphPositions=shared;
   layoutSource=signature;
@@ -1868,7 +1885,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   mode();outline();inspect(retain);draw();
   if(reopenTraffic&&(data.applied||data.error)){
     reopenTraffic=false;
-    if(data.applied&&trafficByUnit.has(selected)){
+    if(data.applied&&groupByUnit.get(selected?.toLowerCase())?.tool==="Traffic"){
       revealSelected();
       openTool("Traffic");
     }
