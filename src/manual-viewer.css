@@ -1,0 +1,63 @@
+*{box-sizing:border-box}
+body{margin:0;padding:0;height:100vh;display:flex;flex-direction:column;color:var(--vscode-foreground);background:var(--vscode-editor-background);font:var(--vscode-font-size)/1.55 var(--vscode-font-family);--edge:var(--vscode-panel-border);--subtle:var(--vscode-descriptionForeground);--focus:var(--vscode-focusBorder)}
+header,.actions,aside,button{display:flex;align-items:center;gap:6px}
+header{padding:7px 12px;border-bottom:1px solid var(--edge);background:var(--vscode-editorWidget-background);flex-wrap:wrap}
+button,input,select{color:inherit;font:inherit;border:1px solid transparent;border-radius:3px;background:transparent;min-height:27px}
+button,select{cursor:pointer}
+button:disabled{opacity:.4;cursor:default}
+header button{width:26px;justify-content:center}
+header button:enabled:hover{background:var(--vscode-toolbar-hoverBackground)}
+input,select{min-width:0;padding:2px 7px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border-color:var(--vscode-input-border,transparent)}
+header input{flex:1 1 155px}
+select{flex:1 1 170px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground)}
+:focus-visible{outline:1px solid var(--focus);outline-offset:1px}
+main{flex:1;min-height:0;overflow:auto;padding:0 max(clamp(16px,4vw,36px),calc((100% - 800px)/2)) 40px;overflow-wrap:anywhere;scroll-padding:18px}
+main:focus{outline:none}
+h1,h2,h3{font-weight:600;line-height:1.28}
+h1{font-size:1.65em;margin:1.1em 0 .55em}
+h2{font-size:1.3em;margin:1.7em 0 .6em}
+h3{font-size:1.1em;margin:1.4em 0 .45em}
+a{color:var(--vscode-textLink-foreground);text-decoration:none}
+a:hover{text-decoration:underline}
+p{margin:.8em 0}
+li{margin:.55em 0}
+ul,ol{padding-left:1.6em}
+hr{border:0;border-top:1px solid var(--edge);margin:2em 0 1em}
+img{display:block;max-width:100%;height:auto;margin:1em auto}
+pre,code{font-family:var(--vscode-editor-font-family);background:var(--vscode-textCodeBlock-background);border-radius:3px}
+code{padding:1px 3px;font-size:.96em}
+pre{overflow:auto;padding:12px}
+pre code{padding:0}
+.table{width:100%;overflow:auto}
+table{width:100%;border-collapse:collapse;font-size:.97em}
+th,td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--edge)}
+th{color:var(--subtle);font-weight:600}
+td:first-child{min-width:9em}
+td img{min-width:130px;margin:0}
+td:has(>a:only-child){min-width:10em}
+.actions{flex-wrap:wrap;margin:.7em 0 1.25em}
+.actions button{padding:4px 10px;color:var(--vscode-button-secondaryForeground);background:var(--vscode-button-secondaryBackground);border-color:var(--vscode-button-border,transparent)}
+.actions button:hover{background:var(--vscode-button-secondaryHoverBackground)}
+.actions button:first-child{background:var(--vscode-button-background);color:var(--vscode-button-foreground)}
+.actions button:first-child:hover{background:var(--vscode-button-hoverBackground)}
+.result{display:block;text-align:left;padding:10px 8px;width:100%;border-bottom:1px solid var(--edge);border-radius:0}
+.result:hover{background:var(--vscode-list-hoverBackground)}
+.result strong{color:var(--vscode-textLink-foreground)}
+.result span{display:block;color:var(--subtle);margin-top:3px}
+mark{color:inherit;background:var(--vscode-editor-findMatchHighlightBackground,#735e28)}
+nav a{display:block;padding:9px 8px;border-bottom:1px solid var(--edge);font-weight:600}
+nav a:hover{background:var(--vscode-list-hoverBackground);text-decoration:none}
+nav a span{display:block;font-weight:400;color:var(--subtle);font-size:.96em}
+aside{gap:16px;padding:14px;flex-wrap:wrap;border:1px solid var(--edge);border-left:3px solid var(--focus)}
+aside div:first-child{flex:1 1 180px}
+aside p{margin:.3em 0 0;color:var(--subtle)}
+aside label{display:grid;grid-template-columns:80px 52px;gap:2px 12px;align-items:center}
+aside input{grid-column:1}
+aside.rule{display:grid;grid-template-columns:minmax(0,1fr);gap:8px}
+.rule div{display:flex;gap:6px;flex-wrap:wrap}
+.rule div>*{flex:1 1 138px}
+.rule small{color:var(--subtle)}
+@media(max-width:465px){
+  header input{flex-basis:100%}
+  th,td{padding:6px 5px}
+}

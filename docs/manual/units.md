@@ -9,7 +9,7 @@ Open the unit INI and choose **Visual Preview**. Use the entity and variant sele
 ![A destroyer with its hierarchy, weapon coverage and collider inspection visible](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/ship-inspection.png)
 
 - Select a weapon system to inspect its position and firing arcs. Hover a part for identification. **Ctrl+click** opens its source section. **Shift+click** a collider to open the collider definition. Check parent orientation before changing an arc.
-- Follow a mesh, material or sensor from the text editor by hovering or opening the reference. The radar example uses the selected side's reaction time. [Game settings](../setup.md#game-settings-in-previews) explains how to read the scan markers.
+- Follow a mesh, material or sensor from the text editor by hovering or opening the reference. The radar example uses the selected side's reaction time. Gold markers show sample checks during rotation. Adjust [sensor hover settings](reference.md#sensor-hovers) or enable **Sync Settings With Game**.
 - On aircraft, compare the bare model and each **Loadout**. Check stores from the nose, side and underside. Under **Animations**, select multiple clips, enable **Finish together** and scrub through the whole motion. Check gear clearance and wing sweep between endpoints. [Aircraft examples](../gallery.md#aircraft)
 - Use **Flight** to inspect routes and recovery points on a carrier. [Edit flight deck](flight-decks.md) opens a separate plan view for authoring.
 - Turn on `seapowerIni.entityPreview.checkLods` for a lower-detail check. Inspect **Preview notes** for missing levels and large size changes. Disable the check when repeated refreshes are slow.
@@ -53,7 +53,7 @@ Open a material INI or Unity `.mat` in **Visual Preview** to inspect its propert
 
 Select an editable mesh with a supported local material assignment. Use the color picker or enter a six-digit hex value. **Apply to INI** creates or reuses a separate `tint_*.ini` and updates the selected assignment. The root model supports color changes only. Verify the new file and the assignment together. Other users of the original material retain their color.
 
-Supported stock materials keep references to their standalone textures. An unavailable picker can mean an embedded texture, unsupported shader, transformed texture or ambiguous path. [Material requirements](../setup.md#tint-a-part-in-visual-preview) lists the supported cases. For a local INI and MTL disagreement, select **Fix Material Mismatch…** and check which file the proposed change will update.
+Supported stock materials keep references to their standalone textures. An unavailable picker can mean an embedded texture, unsupported shader, transformed texture or ambiguous path. Check for a Marmoset Bumped Specular IBL material or its Self-Illumin variant. For a local INI and MTL disagreement, select **Fix Material Mismatch…** and check which file the proposed change will update.
 
 With Anchor Chain Expansion Pack support, the preview can display `CutOutMesh`. Compare the cutout against the hull and inspect collision separately. The source geometry remains intact. The mod that implements the effect must be present in game.
 

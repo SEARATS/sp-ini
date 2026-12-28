@@ -28,18 +28,18 @@ Check object scale and origin with one known dimension before generating a whole
 
 1. Open **Export INI Data…**. Start with a small branch. Toggle meshes, colliders and transform helpers, then assign object roles. Check automatic collider, damage and LOD tags. Name patterns are suggestions. A visual mesh can also have a fitted **Box collider** or **Sphere collider** tag.
 2. Expand **Rig preview**. Check shaded meshes, wireframe collisions and **Parent links**. Verify that rotating a mount would turn its children around the expected pivot.
-3. Inspect the planned INI. Confirm unique section names, attachment points, materials and list numbering. Role changes in this panel apply to this export. [Mesh flags and naming](../setup.md#mesh-flags) explains the defaults.
+3. Inspect the planned INI. Confirm unique section names, attachment points, materials and list numbering. Role changes in this panel apply to this export. Use **Tags** to adjust one mesh or change `seapowerIni.meshFlags` for recurring name patterns.
 4. Copy the output, open a new INI tab or target an existing file. For the existing file, review the diff and apply. Save after checking the generated references. Open **Visual Preview** from the target INI to test the actual result.
 
 ![Object roles, rig and proposed sections in Export INI Data](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/export-ini.png)
 
-For the smaller hierarchy generator, choose a parent and set each child to **Submodel**, **Collider** or **Skip**. File mode offers an undoable diff. Clipboard mode leaves numbering and insertion to you. The [command-line generator](../setup.md#generate-submodels-and-colliders) supports dry runs and a roles file.
+For the smaller hierarchy generator, choose a parent and set each child to **Submodel**, **Collider** or **Skip**. File mode offers an undoable diff. Clipboard mode leaves numbering and insertion to you.
 
 ## Diagnose a broken import
 
 - **Parts displaced twice** — compare baked OBJ positions with the INI offsets. For a hierarchy, check whether a transform was applied at both parent and child.
 - **Whole model missing** — check the root filename, resource folder and selected model source before changing individual mesh names.
-- **Geometry present but untextured** — set a distinctive missing-texture color. Compare the model material, MTL, INI and texture filenames. Inspect [missing textures](../setup.md#missing-textures).
+- **Geometry present but untextured** — set a distinctive missing-texture color. Compare the model material, MTL, INI and texture filenames. Open the material in **Visual Preview** and follow any missing texture warnings.
 - **Wrong collider chosen** — check the source object name, overrides and export role. Test a single branch before regenerating the whole model.
 
 ---

@@ -4,6 +4,7 @@ import {registerCampaignEditor} from "./campaign-editor";
 import {registerMcp} from "./mcp-provider";
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
+import {registerManual} from "./manual";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
@@ -213,6 +214,7 @@ function registerGamePreview(context:vscode.ExtensionContext) {
 }
 
 async function activate(context) {
+  registerManual(context);
   registerMcp(context);
   if (process.platform==="win32" && !vscode.env.remoteName) {
     registerGamePreview(context);

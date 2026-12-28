@@ -145,6 +145,7 @@
     ],
     "commands": [
       {"command":"seapower-ini.openPois","title":"Open Points of Interest…","category":"Sea Power INI"},
+      {"command":"seapower-ini.openManual","title":"Open Manual","category":"Sea Power INI","icon":"$(book)"},
       {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI"},
       {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI"},
       {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},
@@ -329,6 +330,11 @@
         }
       ],
       "editor/title": [
+        {
+          "command": "seapower-ini.openManual",
+          "when": "editorLangId == seapower-ini || activeCustomEditorId =~ /^seapower-ini[.]/ || activeWebviewPanelId =~ /^seapower-ini[.]/",
+          "group": "seapower@99"
+        },
         {"command":"seapower-ini.openEventPage","when":"resourcePath =~ /campaigns/i && resourceExtname =~ /^\\.xa?ml$/i && activeCustomEditorId != seapower-ini.eventPage","group":"navigation@1"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i && activeCustomEditorId != seapower-ini.campaign","group":"navigation@1"},
         { "command": "seapower-ini.codeMods", "when": "activeEditor == workbench.editor.settings2", "group": "navigation@2" },
@@ -2228,6 +2234,7 @@
     "diff": "8.0.2",
     "esbuild": "0.28.2",
     "jpeg-js": "0.4.4",
+    "marked": "18.3.0",
     "ovsx": "1.5.0",
     "pngjs": "7.0.0",
     "three": "0.187.0",

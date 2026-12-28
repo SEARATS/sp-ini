@@ -26,10 +26,11 @@ These are the usual Windows bindings. Editor keymaps can override them. Give the
 
 Search for the title under **Sea Power INI**. Some actions appear only in a context menu or for a compatible selection. The last column gives the exact command ID for keybindings. Two entry points for generating submodels share a title.
 
-### [Projects and language tools](editing.md)
+### [Projects and INI editing](editing.md)
 
 | Action | Use | Command ID |
 | --- | --- | --- |
+| Open Manual | Read and search this guide beside your work | `seapower-ini.openManual` |
 | Create Local Mod… | Create a mod folder and metadata | `seapower-ini.createLocalMod` |
 | Open Local Mod… | Open an existing mod root | `seapower-ini.openLocalMod` |
 | Adjust Imports | Manage source priority and access | `seapower-ini.adjustImports` |
@@ -93,7 +94,7 @@ Search for the title under **Sea Power INI**. Some actions appear only in a cont
 
 ## Settings
 
-Open Settings and search for `@ext:searats.seapower-ini`. For JSON use the exact keys below. Empty path strings generally mean automatic detection. The import, rule and code mod pages manage several older settings whose values are still honored. [Extension manifest](../../package.json) contains the full rule maps.
+Open Settings and search for `@ext:searats.seapower-ini`. For JSON use the exact keys below. Empty path strings generally mean automatic detection. The import, rule and code mod pages manage several older settings whose values are still honored. Open **Missing Entry Rules** to inspect the active rules for each unit type.
 
 ### Editor and integrations
 

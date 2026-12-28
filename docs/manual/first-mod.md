@@ -4,7 +4,7 @@
 
 ## Set up the editor
 
-1. Install **Sea Power INI** in VS Code or VSCodium from the [project links](../../README.md). For an offline extension package use **Extensions: Install from VSIX…**. If you have the all-in-one ZIP, extract the whole folder and run `VSCodium.exe`. The installer build adds a Start menu entry. The Workshop editor runs from its Workshop folder. Keep your projects elsewhere so updates leave them alone.
+1. Install **Sea Power INI** in VS Code or VSCodium using [Marketplace](https://marketplace.visualstudio.com/items?itemName=SEARATS.seapower-ini) or [Open VSX](https://open-vsx.org/extension/searats/seapower-ini). For an offline extension package use **Extensions: Install from VSIX…**. If you have the all-in-one ZIP, extract the whole folder and run `VSCodium.exe`. The installer build adds a Start menu entry. The Workshop editor runs from its Workshop folder. Keep your projects elsewhere so updates leave them alone.
 2. Open **Settings** with **Ctrl+,** and search for `@ext:searats.seapower-ini`. Leave **Game Directory** empty for Steam detection. For a custom location select the installation containing `Sea Power_Data`. The `original` directory is one level below `StreamingAssets` and holds useful reference INIs.
 3. Open the Command Palette with **Ctrl+Shift+P**. Run **Create Local Mod…**, choose the parent folder and enter a distinct name such as `Harbor Practice`. Check the destination before creating it. If you have Git, you can initialize a repository to track changes. Use **Open Local Mod…** to come back later.
 4. Open the mod root in Explorer. On Windows, the usual user folder is `%USERPROFILE%\AppData\LocalLow\Triassic Games\Sea Power\Mods`. The new mod has an `_info.ini`. Give it a useful description and save.
@@ -15,7 +15,7 @@ Name=Harbor Practice
 Description=A short navigation exercise with neutral shipping.
 ```
 
-If the status bar treats the file as plain text or generic INI, change its language mode to **Sea Power INI**. For a dedicated mod workspace use the [file association example](../setup.md#editor-setup). [SP Theme](../../sp-theme/README.md) is optional.
+If the status bar treats the file as plain text or generic INI, click the language name and choose **Sea Power INI**. To apply this to all INIs in this mod, run **Preferences: Open Workspace Settings (JSON)** and add `"files.associations": { "*.ini": "seapower-ini" }` inside the settings object. Merge the entry into any existing file associations. Use **Preferences: Color Theme** to select SP Theme if installed.
 
 **Using Steam Workshop?** Subscribe to the [INI Editor](https://steamcommunity.com/sharedfiles/filedetails/?id=3857779200) and its required items, including Keel. Enable them, then select **INI EDITOR** on the game’s main menu. The Workshop package includes the portable editor. Keep the mod you create in a separate local directory.
 

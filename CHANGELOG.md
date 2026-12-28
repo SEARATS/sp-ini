@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Open the searchable manual beside your work in VS Code or VSCodium. Run **Sea Power INI: Open Manual** or choose **Manual** in Sea Power Projects. Try the heading dial and variable conditions without editing a mission. The text and controls work offline. Images load from GitHub.
+
 - View points of interest within scenario bounds. Open a layer to edit locations on the same chart, extend vanilla airports and ports, or switch to replacement terrain such as Strangereal.
 
 - Start a story page from a vanilla event’s actual layout and reference its installed artwork. Edit the new XML in your campaign without changing the original.
