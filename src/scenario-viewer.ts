@@ -546,6 +546,7 @@ function outline() {
     groups.get(label).push(s);
   }
   const forces=layer?[]:sides(doc);
+  const neutral=(get(find(doc,"Mission"),"NeutralTaskforce")||"Neutral").toLowerCase();
   if(!layer&&!locked&&!q){
     const ensure=(name:string)=>{if(!groups.has(name))groups.set(name,[]);};
     if(!group.selectedIndex||group.value==="Units")forces.forEach(ensure);
@@ -553,7 +554,9 @@ function outline() {
   }
   for(const [name,sections] of groups) {
     const {folder,summary}=branch(name,sections.length);
-    if(!locked&&!layer&&(name==="Triggers"||forces.includes(name))){
+    if(!locked&&!layer&&name.toLowerCase()===neutral&&forces.includes(name)){
+      summary.prepend(button(summary,"Add traffic to "+name,()=>openTool("Traffic",map.center),"add",false));
+    }else if(!locked&&!layer&&(name==="Triggers"||forces.includes(name))){
       const trigger=name==="Triggers";
       const newItem=trigger?{kind:"Trigger"}:{kind:"Vessel",side:name};
       summary.prepend(button(summary,trigger?"New trigger":"Add unit to "+name,
