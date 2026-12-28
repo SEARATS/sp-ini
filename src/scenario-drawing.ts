@@ -4,6 +4,10 @@ import {createItem,find,format,geo,get,wrap,type Point,type Scenario,type Change
 import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenario-placement";
 
 export const trafficKinds=["Trade route","Air corridor","Fishing area","Port anchorage","Biological area","Aircraft area","Spawn circle"];
+export function trafficShape(kind:string){
+  if(kind==="Trade route"||kind==="Air corridor")return "route";
+  return kind==="Spawn circle"?"circle":"area";
+}
 export type SpawnOptions={course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
   repeats:boolean;randomVariant:boolean;fuel:boolean;movement:"Wander"|"Random turns"|"Hold course"};
 export type Traffic={spawn?:SpawnOptions;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
@@ -23,7 +27,7 @@ function lane(points:Point[],offset:number){
 }
 export function generateTraffic(o:Traffic):Spawn[] {
   const {kind,points,count,types,altitude,spread}=o;
-  const line=kind===trafficKinds[0]||kind===trafficKinds[1],disk=kind==="Spawn circle";
+  const shape=trafficShape(kind),line=shape==="route",disk=shape==="circle";
   if(!types.length)throw Error("Choose at least one unit type.");
   if(!Number.isInteger(count)||count<1||count>500)throw Error("Choose 1–500 units.");
   if(points.length<(line?2:disk?1:3))throw Error(line?"Draw at least two points.":disk?"Choose a center.":"Draw at least three corners.");

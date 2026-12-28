@@ -7,7 +7,7 @@ import type {FishingZone,Shipping} from "./scenario-shipping";
 import {measure,destination,heading} from "./scenario-placement";
 import {find,get,mapCenter,sides,geo,placement,type Point,route,unitPattern} from "./scenario";
 import {parse,type IniSection} from "./ini";
-import {trafficKinds,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
+import {trafficKinds,trafficShape,sketch,playable,previewArea,fitPlayArea,graphic} from "./scenario-drawing";
 import {scenarioBounds} from "./scenario-bounds";
 import {symbolColors} from "./scenario-symbols";
 
@@ -140,13 +140,12 @@ export function trafficTool(t:Tool){
       check.onchange=()=>{if(check.checked)selected.add(u.name);else selected.delete(u.name);preview();};
     }
   }
-  function all(on:boolean){
+  function selectShown(){
     for(const c of pool.querySelectorAll("input")){
-      c.checked=on;if(on)selected.add(c.value);else selected.delete(c.value);
+      c.checked=true;selected.add(c.value);
     }
-    preview();
   }
-  action(buttons,"All shown",()=>all(true));action(buttons,"Clear",()=>{selected.clear();refresh();preview();});
+  action(buttons,"All shown",()=>{selectShown();preview();});action(buttons,"Clear",()=>{selected.clear();refresh();preview();});
   const settings=el("details",t.body);el("summary",settings,"Group settings");
   const original=toggle(settings,"Show original units while editing");
   const replace=toggle(settings,"Replace manual edits to changed traffic fields");
@@ -399,7 +398,7 @@ export function trafficTool(t:Tool){
     clear.ariaLabel=clear.title=clear.textContent=cancelRoute?"Cancel route":"Clear drawing";
     clear.hidden=!cancelRoute&&!points.length;
     reroll.hidden=!points.length||cancelRoute;
-    flow.hidden=kind.selectedIndex>1;
+    flow.hidden=trafficShape(kind.value)!=="route";
     direction.disabled=!!reverse&&!reverse.length;
     lane.hidden=!reverse?.length;
     lane.lastChild.textContent=editingBack?"Edit outbound":"Edit return";
@@ -461,23 +460,29 @@ export function trafficTool(t:Tool){
     if(!selected.size&&!batches.value)reset();
     else refresh();
   };
-  const reset=()=>{category.value="All";selected.clear();search.value="";refresh();all(true);};
-  function preset(){
+  const reset=()=>{category.value="All";selected.clear();search.value="";refresh();selectShown();preview();};
+  function preset(draft?:ReturnType<typeof settingsDraft>){
     const air=/Air/.test(kind.value),spawn=kind.value==="Spawn circle";
     unit.parentElement.hidden=!spawn;
-    unit.value=air?"Aircraft":kind.value==="Biological area"?"Biologic":"Vessel";unit.disabled=!spawn;
-    alt.value=air?"20000":"0";speed.value=air?"3":"2";speed.min=air?"2":"-1";
-    speed.disabled=kind.value==="Port anchorage";width.value=spawn?"10":"1";
+    unit.value=draft?.unit??(air?"Aircraft":kind.value==="Biological area"?"Biologic":"Vessel");unit.disabled=!spawn;
+    alt.value=draft?.alt??(air?"20000":"0");speed.value=draft?.speed??(air?"3":"2");
+    speed.disabled=kind.value==="Port anchorage";width.value=draft?.width??(spawn?"10":"1");
     width.parentElement.firstChild.textContent=spawn?"Radius NM":"Width ± NM";
     width.title=spawn?"Spawn radius":"Maximum distance to either side of the route centerline";
     populate(t.shipping);
-    width.parentElement.hidden=!spawn&&kind.selectedIndex>1;
-    spawnSettings();wander.parentElement.hidden=spawn||kind.selectedIndex<2||speed.disabled;
-    civil.checked=!spawn;reset();
+    width.parentElement.hidden=trafficShape(kind.value)==="area";
+    spawnSettings();wander.parentElement.hidden=trafficShape(kind.value)!=="area"||speed.disabled;
+    civil.checked=draft?.civil??!spawn;
+    category.value="All";search.value="";selected.clear();
+    if(draft){
+      count.value=draft.count;seed.value=draft.seed;wander.checked=draft.wander;
+      draft.types.forEach(id=>selected.add(id));refresh();return;
+    }
+    refresh();selectShown();
     if(kind.value==="Trade route")poolTypes([...selected].filter(id=>!/^civ_(fv_|.*raft|.*pod)/.test(id)));
     if(kind.value==="Fishing area"||kind.value==="Port anchorage"){
       const subset=[...selected].filter(id=>kind.value==="Fishing area"?/fish|trawl|dhow/i.test(id):!/fish|raft|pod/i.test(id));
-      if(subset.length){selected.clear();subset.forEach(id=>selected.add(id));refresh();preview();}
+      poolTypes(subset);
     }
   }
   for(const f of [count,seed,width,alt,speed,wander,fishCount,direction,original,replace,topHeight,topSpeed,course,endCourse,chance,repeats,randomVariant,fuel,movement])f.oninput=preview;
@@ -487,15 +492,35 @@ export function trafficTool(t:Tool){
     speed.value=air?"3":"2";spawnSettings();reset();
   };
   civil.onchange=reset;search.oninput=refresh;
+  // Keep the editable outline separate from the generator. Only trade routes
+  // can own multiple lanes, AIS records or an extra fishing fleet.
+  const drawing=()=>({points:points.slice(),reverse,source,editingBack,drawing:!!t.pick});
+  const settingsDraft=()=>({lanes,active,fish,boats:fishCount.value,expanded:!sources.hidden,
+    types:[...selected],civil:civil.checked,unit:unit.value,count:count.value,seed:seed.value,
+    width:width.value,direction:direction.value,alt:alt.value,speed:speed.value,wander:wander.checked});
+  const drawings=new Map<string,ReturnType<typeof drawing>>();
+  const drafts=new Map<string,ReturnType<typeof settingsDraft>>();
+  let previous:string;
   kind.onchange=()=>{
-    points.length=0;source=reverse=fish=undefined;editingBack=false;direction.value="Both";
-    drawMode(!batches.value);
-    showSources(!batches.value);
+    if(previous){
+      drawings.set(trafficShape(previous),drawing());
+      drafts.set(previous,settingsDraft());
+    }
+    previous=kind.value;
+    const shape=drawings.get(trafficShape(kind.value)),draft=drafts.get(kind.value);
+    // multiPoint holds this array for the lifetime of the tool.
+    points.splice(0,points.length,...shape?.points??[]);
+    source=shape?.source;reverse=shape?.reverse;editingBack=shape?.editingBack??false;
+    lanes=draft?.lanes??[];active=draft?.active??0;fish=draft?.fish;
+    fishCount.value=draft?.boats??"2";direction.value=draft?.direction??"Both";
+    drawMode(shape?.drawing??!batches.value);
+    showSources(draft?.expanded??!batches.value);
     available.open=ais.box.open=false;
-    template.value="";lanes=[];active=0;filter.value="";preset();preview();
+    filter.value="";preset(draft);preview();
   };
   batches.onchange=()=>{
     const selectedBatch=saved.get(batches.value),r=selectedBatch?.recipe;
+    previous=undefined;drawings.clear();drafts.clear();
     savedSettings=undefined;
     name.value="";
     count.value="8";seed.value="17";wander.checked=true;
