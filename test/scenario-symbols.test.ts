@@ -1,16 +1,22 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
-import {affiliation,iconKey,symbolColor,symbolKind,duplicateAnchor,drawLine,drawRegion} from "../src/scenario-symbols";
+import {unitPattern} from "../src/scenario";
+import {affiliation,iconKey,symbolColor,symbolKind,duplicateAnchor,drawLine,drawRegion,placementIcon} from "../src/scenario-symbols";
 
 const section=(s:string)=>parse(s).sections[0];
 test("scenario units and briefing contacts choose the correct side and tactical symbol",()=>{
+  const mission=section("[Mission]\nPlayerTaskforce=Blue\nEnemyTaskforce=Red");
   for(const [name,expected] of [["BlueVessel1","friendly_surface"],["RedAircraft1","enemy_air"],
     ["RedSubmarine1","enemy_sub"],["BlueHelicopter1","helo"],["BlueLandUnit1","structure"],
     ["CivilianVessel1","neutral_surface"],["NeutralBiologic2","biologic"]]) {
     const s=section("["+name+"]\nType=demo");
-    assert.equal(iconKey(s,affiliation(s,"blue","red")),expected);
+    const side=affiliation(s,"blue","red");
+    assert.equal(iconKey(s,side),expected);
+    const [,team,kind]=unitPattern.exec(name);
+    assert.deepEqual(placementIcon(mission,team,kind),{key:expected,ink:symbolColor(s,side)});
   }
+  assert.equal(placementIcon(mission,"Red","Vessel","Patrol Submarine").key,"enemy_sub");
   const icon=section("[Intel]\nKind=UnitIcon\nSide=Hostile\nDomain=Submarine\nColor=Green\nBorderColor=White");
   const side=affiliation(icon,"Taskforce1","Taskforce2");
   assert.equal(symbolKind(icon),"uniticon");

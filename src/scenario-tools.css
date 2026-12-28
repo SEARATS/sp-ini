@@ -12,7 +12,8 @@ aside>.form[hidden]{display:none}
 .add-unit .roster-actions{flex-wrap:wrap}
 .unit-candidate:empty{display:none}
 .unit-candidate .unit-visual{height:clamp(100px,19vh,185px);margin:0}
-.viewport>.unit-cursor{position:absolute;left:0;top:0;width:108px;height:56px;pointer-events:none;opacity:.9;filter:drop-shadow(0 2px 3px #000b)}
+.viewport>.unit-cursor{position:absolute;left:-24px;top:-24px;width:48px;height:48px;pointer-events:none}
+.viewport>canvas.picking:has(+.unit-cursor:not([hidden])){cursor:none}
 .viewport>.unit-cursor[hidden]{display:none}
 .unit-count{margin-right:auto}
 .unit-catalog{flex:1 1 0;min-height:100px;border-block:1px solid var(--line)}

@@ -29,7 +29,8 @@ function thumbnails(list:HTMLElement,previews:UnitPreviews,map:Chart){
       }catch{ /* Keep the symbol for incompatible cached previews. */ }
     }
   }
-  function paint(target:HTMLCanvasElement,entry:UnitEntry,appearance=entry.roster?.reference||entry.reference||defaultAppearance(entry.kind)){
+  function paint(target:HTMLCanvasElement,entry:UnitEntry){
+    const appearance=entry.roster?.reference||entry.reference||defaultAppearance(entry.kind);
     const id=entry.info?.name||entry.id,key=id+"|"+appearance;
     if(!cache.has(key)){
       if(cache.size>=64)cache.delete(cache.keys().next().value);
@@ -46,9 +47,8 @@ function thumbnails(list:HTMLElement,previews:UnitPreviews,map:Chart){
         return tile;
       }));
     }
-    target.dataset.profile=key;
     return cache.get(key).then(tile=>{
-      if(tile&&target.dataset.profile===key){
+      if(tile&&target.isConnected){
         const ctx=target.getContext("2d");
         ctx.clearRect(0,0,192,100);ctx.drawImage(tile,0,0);
       }
@@ -73,10 +73,7 @@ function thumbnails(list:HTMLElement,previews:UnitPreviews,map:Chart){
     }
     drain();
   },{root:list,rootMargin:"80px"});
-  return {cursor(target:HTMLCanvasElement,entry:UnitEntry,appearance:string){
-    fallback(target,entry);
-    return paint(target,entry,appearance);
-  },watch(target:HTMLCanvasElement,entry:UnitEntry){
+  return {watch(target:HTMLCanvasElement,entry:UnitEntry){
     target.ariaHidden="true";rows.set(target,entry);observer.observe(target);
   },clear(){observer.disconnect();waiting.clear();},invalidate(){cache.clear();}};
 }
