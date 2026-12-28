@@ -128,14 +128,18 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(redraw)draw();
     return true;
   }
+  function removePage(name:View){
+    const page=pages.get(name);
+    if(!page)return;
+    page.dispose?.();page.cancelAis?.();page.playback?.dispose();page.body.remove();
+    pages.delete(name);
+  }
   function close(){
     if(!pages.size)return;
     if(active?.messageKey)main.querySelector("nav [data-message][aria-current]")?.removeAttribute("aria-current");
     if(family==="unit"){properties.hidden=false;inspector.select(0,properties);main.append(pane);}
-    for(const page of pages.values()){
-      page.cancelAis?.();page.playback?.dispose();page.body.remove();
-    }
-    pages.clear();family=undefined;switchFormation=undefined;
+    for(const name of pages.keys())removePage(name);
+    family=undefined;switchFormation=undefined;
     handle=-1;active=undefined;current=undefined;pane.hidden=true;
     canvas.classList.remove("picking");draw();
   }
@@ -183,8 +187,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     family=next;
     if(next==="unit"&&showTab(name))return;
     // A chart shortcut or roster import can explicitly replace one tab.
-    const old=pages.get(name);
-    old?.cancelAis?.();old?.body.remove();
+    removePage(name);
     pane.hidden=false;pane.classList.toggle("wide",name==="Trigger graph");
     pane.classList.toggle("message-pane",name==="Messages"||name==="New message");
     if(opts.messageKey)for(const entry of main.querySelectorAll<HTMLElement>("nav [data-message]"))
@@ -307,7 +310,15 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}
   },true);
-  return {open,close,canLeave,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
+  function placedUnit(tool:Tool,doc:Tool["doc"]){
+    if(current!=="Add unit"||active!==tool)return false;
+    // Other tools were built against the previous document and its section IDs.
+    for(const name of pages.keys())if(name!==current)removePage(name);
+    tool.doc=doc;
+    return true;
+  }
+  return {open,close,placedUnit,canLeave,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
+    get placingUnit(){return current==="Add unit"&&!!active.pick;},
     get messageKey(){return active?.messageKey;},
     get mapWidth(){return active?Math.min(canvas.clientWidth,pane.getBoundingClientRect().left-canvas.getBoundingClientRect().left):canvas.clientWidth;},
     get playback(){return active?.playback;},get hiddenUnits(){return active?.hiddenUnits;},get active(){return !!active;}};

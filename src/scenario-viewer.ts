@@ -26,7 +26,7 @@ import {formationInfo,formationUnits,listField,routeFields,splitList} from "./sc
 import {contextMenu} from "./scenario-menu";
 import {conditionTypes,conditionField,conditionValue,pretty,requiredScenarioField} from "./scenario-fields";
 import {picker,propertyControl,properties,directionKey} from "./scenario-properties";
-import {unitList,type UnitEntry} from "./scenario-unit-list";
+import {unitList,defaultAppearance,type UnitEntry} from "./scenario-unit-list";
 import {deploymentFocus} from "./scenario-focus";
 import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
 import {scenarioBounds,type Bounds} from "./scenario-bounds";
@@ -71,7 +71,7 @@ const hover=editorHover(()=>previews.hide("hover"));
 let names:Map<string,UnitInfo>|undefined;
 const infoFor=(s:IniSection)=>names?.get(get(s,"Type")?.toLowerCase());
 const labelFor=(s:IniSection)=>layer?s.name:!names&&unitPattern.test(s.name) ? get(s,"Type")||s.name : scenarioLabel(doc,s,infoFor(s));
-const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
+const visualFor=(slot:"hover"|"inspector"|"catalog",s:IniSection,entry?:UnitEntry,appearance?:string)=>{
   const pose=s&&placement(s,origin),lockedPosition=/^true$/i.test(get(s,"LockPosition"));
   const active=slot==="inspector"&&editing;
   const visual=previews.show(slot,s,version,{
@@ -85,8 +85,8 @@ const visualFor=(slot:"hover"|"inspector",s:IniSection)=>{
     tool:active?sceneTool:"view",space:axes.space,canTransform:!locked&&!lockedPosition,water:!active||water.checked,
     context:(e,p,name)=>name?unitMenu(e,find(doc,name)):groundMenu(e,p),
     hover:(e,p)=>elevationTip(e,p),leave:()=>{cursor=undefined;hover.hide();}
-  },active,infoFor(s)?.blur);
-  if(visual)visual.ariaLabel=labelFor(s)+" preview";
+  },active,entry?.info?.blur??infoFor(s)?.blur,entry?{shotUnit:entry.info?.name||entry.id,appearance}:undefined);
+  if(visual)visual.ariaLabel=(entry?.title||labelFor(s))+" preview";
   return visual;
 };
 function detailsFor(s:IniSection) {
@@ -220,6 +220,9 @@ routeLabel.append("Trigger routes");triggerRoutes.onchange=draw;
 routeLabel.title="Show orders from all triggers in amber. The selected trigger always shows its route.";
 const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit in the list to edit its location.";canvas.tabIndex=0;
 const map=new Chart(canvas);
+const unitCursor=el("canvas",viewport,"","unit-cursor");
+unitCursor.hidden=true;unitCursor.ariaHidden="true";
+let pendingPlacement:Tool;
 const cornerButtons=Array.from({length:4},(_,i)=>{
   const b=button(viewport,"Edit play area corner "+(i+1),()=>openTool("Play area"),undefined,false);
   b.className="bounds-corner";b.hidden=true;
@@ -350,7 +353,7 @@ function updateTools() {
 const hint=el("div",document.body,"","hint");
 function mode(action?:(p:Point)=>void,message="") {
   if(action&&editing){editing=false;inspect(true);}
-  addPoint=action;canvas.classList.toggle("picking",!!action);
+  addPoint=action;canvas.classList.toggle("picking",!!action||bench.placingUnit);
   hint.replaceChildren();el("span",hint,action ? message+"   ·   Esc to cancel" : locked?"Read only   ·   Edit a local copy to make changes":layer?"Drag a location to move it   ·   Right-click to add": "Drag to move   ·   Shift-drag to select units   ·   Scroll to zoom");
   if(editing&&!action) {
     const fixed=locked||/^true$/i.test(get(find(doc,selected),"LockPosition"));
@@ -584,6 +587,7 @@ function remember() {
 }
 function draw() {
   if(!doc) return;
+  if(!bench.placingUnit)unitCursor.hidden=true;
   cursor=undefined;hover.hide();
   if(bench.playback)hint.firstChild.textContent="Order preview · Click a unit to track · Drag to pan · Esc to exit";
   else if(hint.firstChild?.textContent.startsWith("Order preview"))mode();
@@ -745,11 +749,18 @@ canvas.onpointerdown=e=>{
   }
   canvas.setPointerCapture(e.pointerId);
 };
-canvas.onpointerleave=()=>{cursor=undefined;hover.hide();};
+canvas.onpointerleave=()=>{unitCursor.hidden=true;cursor=undefined;hover.hide();};
 canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
   coords.textContent=location?geo(location):"";
+  const placing=bench.placingUnit&&!!unitCursor.dataset.profile&&!measurement.active;
+  unitCursor.hidden=!placing||!location||e.pointerType==="touch";
+  if(placing){
+    const width=bench.mapWidth;
+    unitCursor.style.transform="translate("+(x+120>width?x-120:x+12)+"px,"+Math.max(0,Math.min(y-28,canvas.clientHeight-56))+"px)";
+    cursor=location;hover.hide();return;
+  }
   if(!drag&&measurement.move(e,location)){hover.hide();return;}
   if(bench.moving(location,e.shiftKey))return;
   if(!drag) {
@@ -965,11 +976,17 @@ function unitForm(t:Tool,location?:Point) {
   let useRoster=!!roster;
   const search=addSearch(t.body,"Find a unit by name or ID");
   const box=el("div",t.body,"","form add-unit");
+  const preview=el("div",box,"","unit-candidate");
   const params=el("div",box,"","tool-row");
   const kind=select(el("label",params,"Item","tool-field"),[...kinds,"Formation","Trigger","Objective","Side","CivilianRoute","PatrolZone","Zone","Symbol","Anchor"],"Item");
   const side=select(el("label",params,"Side","tool-field"),sides(doc),"Side");
   const row=el("div",box,"","row roster-actions");
-  const browser=unitList(box,search,kind,update);
+  const browser=unitList(box,search,kind,update,previews,map);
+  function resetPreview(){
+    previews.hide("catalog");preview.replaceChildren();
+    unitCursor.hidden=true;delete unitCursor.dataset.profile;
+  }
+  t.dispose=()=>{browser.pictures.clear();resetPreview();};
   row.append(browser.count);
   function load(role?:string){
     receiveRoster=(file,choices)=>{
@@ -1000,8 +1017,9 @@ function unitForm(t:Tool,location?:Point) {
     browser.filter();
     update();
   }
-  function update(entry?:UnitEntry) {
+  function update(entry?:UnitEntry,keepVariant?:string) {
     current=entry;
+    resetPreview();
     fields.replaceChildren();t.pick=undefined;t.status("");
     if(bench.current==="Add unit")canvas.classList.remove("picking");
     const unit=kinds.includes(kind.value),formation=kind.value==="Formation";
@@ -1012,9 +1030,15 @@ function unitForm(t:Tool,location?:Point) {
     const name=unit&&!manual?undefined:
       input(fields,"",unit?"Unit type":kind.value==="Objective"||kind.value==="Side"?"Identifier":"Name");
     let variant:HTMLSelectElement;
+    const reference=()=>choice?.reference||variant?.value||defaultAppearance(kind.value);
+    function showCandidate(){
+      const visual=visualFor("catalog",undefined,entry,reference());
+      if(visual)preview.replaceChildren(visual);
+      if(!location)void browser.pictures.cursor(unitCursor,entry,reference());
+    }
     if(entry){
       const selected=el("div",fields,"","row unit-selection");
-      const title=el("strong",selected,entry.reference?info.title||entry.id:entry.title);
+      const title=el("strong",selected,entry.reference?info?.title||entry.id:entry.title);
       title.title=entry.id;
       for(const source of [info?.source,...info?.alternatives??[]].filter(Boolean)){
         button(selected,(source===info.source?"Open source · ":"Overridden · ")+source,
@@ -1028,38 +1052,61 @@ function unitForm(t:Tool,location?:Point) {
         if(options.length){
           const initial=label+"1";
           if(!options.some(o=>o.value===initial))options.unshift({value:initial,label:label+" 1"});
-          variant=picker(fields,label,options,entry.reference||initial,()=>{},false,false);
+          variant=picker(fields,label,options,keepVariant||entry.reference||initial,showCandidate,false,false);
         }
       }else if(["Vessel","Submarine"].includes(kind.value)){
         const group=roster.choices.filter(o=>o.kind===choice.kind&&o.section===choice.section);
         if(group.length>1)button(fields,"Preview roster group",()=>openTool("Place group",location,
           {name:choice.section,units:group.map(o=>({type:o.unit,reference:o.reference,kind:o.kind}))}),"organization");
       }
+      showCandidate();
     }
     if(location)el("p",fields,"At "+geo(location));
     const members:string[]=[];
     if(formation)formationMembers(el("div",fields),side.value,members,()=>{});
     function submit(p:Point) {
       try {
-        const result=createItem(doc,kind.value,side.value,entry?.id??name?.value.trim(),p,members,choice?.reference??variant?.value);
-        t.commit(result.changes,result.section);
+        if(!t.body.isConnected||t.body.hidden)return;
+        const result=createItem(doc,kind.value,side.value,entry?.id??name?.value.trim(),p,members,unit?reference():undefined);
+        // Each click allocates a fresh section using the last acknowledged document.
+        toolOptions().commit(result.changes,result.section);
+        if(unit&&!location)pendingPlacement=t;
+        else bench.close();
       } catch(e) {t.status(e.message);}
     }
     const place=unit||["PatrolZone","Zone","Symbol","Anchor"].includes(kind.value);
     const actions=el("div",fields,"","row");
     const help=el("small",fields);
+    if(unit&&!manual&&!entry){
+      help.textContent=location?"Select a unit to add here.":"Select a unit to start placing it on the map.";
+      return;
+    }
+    if(entry&&!location){
+      t.pick=submit;
+      if(bench.current==="Add unit")canvas.classList.add("picking");
+      el("small",actions,"Click the map to place copies · Esc to finish");
+      button(actions,"Done",bench.close,"check").className="primary";
+      return;
+    }
     const add=button(actions,place&&!location?"Place on map":"Add "+kind.value,()=>{
       if(!place||location)return submit(location??map.center);
       t.pick=submit;canvas.classList.add("picking");
       help.textContent="Click the map to place "+kind.value+".";
     },"add");
-    add.className="primary";add.disabled=unit&&!manual&&!entry;
+    add.className="primary";
     button(actions,"Cancel",bench.close);
   }
   t.catalogLoaded=()=>{
+    browser.pictures.invalidate();
     browser.populate(t.catalog,useRoster?roster?.choices:undefined);
     browser.filter(current);
-    if(!kinds.includes(kind.value)||current)return;
+    if(current){
+      current.info=t.catalog.get(current.id.toLowerCase());
+      const ref=fields.querySelector("select")?.value;
+      update(current,ref);
+      return;
+    }
+    if(!kinds.includes(kind.value))return;
     const manual=fields.querySelector("input");
     if(manual?.value)return;
     update();
@@ -1776,7 +1823,7 @@ window.addEventListener("message",({data})=>{
     bench.receive({type:"shipping",shipping});
     if(value.terrain!==terrain||value.custom!==!!map.background.relief) {
       terrain=value.terrain;
-      previews.reset();
+      previews.reset(true);
       map.background.relief=value.custom?new Relief(value.overview,msg=>api.postMessage(msg)):undefined;
       map.background.invalidate();
       if(editing||panel.querySelector(".unit-visual"))visualFor("inspector",find(doc,selected));
@@ -1852,7 +1899,8 @@ window.addEventListener("message",({data})=>{
 });
 function receiveDocument(data:{version:number;text:string;locked:boolean;error?:string;focus?:string;applied?:boolean}) {
   if(data.version<(conflict?.version??version))return;
-  if(version!==data.version) {equipmentRequests.clear();bench.close();selection.clear();}
+  const changedVersion=version!==data.version;
+  if(changedVersion) {equipmentRequests.clear();selection.clear();}
   documentText=data.text;
   const keepDraft=hasDraft() && !data.applied;
   if(pending && !data.error && !data.applied && data.version===version)return;
@@ -1893,6 +1941,9 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   bounds=scenarioBounds(doc);
   const mission=find(doc,"Mission");
   locked=data.locked||(layer?!editableLayer(doc):!!doc.modifiers.length||!mission);
+  const keepPlacing=changedVersion&&pendingPlacement&&data.applied&&!locked&&bench.placedUnit(pendingPlacement,doc);
+  if(changedVersion&&!keepPlacing)bench.close();
+  if(changedVersion||data.applied||data.error)pendingPlacement=undefined;
   overlays.update(bounds,doc,!!layer,locked);
   title.textContent=layer?.filename||get(find(doc,"Language_en"),"Name")||"Scenario";
   notice.textContent=data.error||(layer?editableLayer(doc)?"":"Edit this layer's directives in source.":!mission?"No [Mission] section. Open a scenario INI.":doc.modifiers.length?"INI directives present. Use source to edit.":"");

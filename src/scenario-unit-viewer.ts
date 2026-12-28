@@ -5,7 +5,7 @@ import {TerrainSource} from "./scenario-landscape";
 import {drawCardPreview,type CardBlur} from "./preview-blur";
 import {scenarioUnit} from "./scenario";
 
-type Slot="hover"|"inspector";
+type Slot="hover"|"inspector"|"catalog";
 type Reply={ticket:number;kind:"picture";payload?:string}|{ticket:number;kind:"model";payload?:EntityScene};
 type Job={ticket:number;key:string;picture?:string;model?:EntityScene;finished?:boolean;release?:number};
 
@@ -35,7 +35,7 @@ class UnitView {
     this.image.alt="";
     this.hint.ariaHidden="true";
     this.root.append(this.hint,this.image,this.host,this.status,this.tools);
-    if(slot==="inspector") {
+    if(slot!=="hover") {
       for(const angle of ["Side","Top","Perspective"] as const) {
         const button=document.createElement("button");
         button.type="button";
@@ -112,7 +112,7 @@ class UnitView {
     this.ready=true;
     this.hint.hidden=this.image.hidden=this.status.hidden=true;
     this.host.classList.add("ready");
-    if(this.slot==="inspector")this.tools.hidden=false;
+    if(this.slot!=="hover")this.tools.hidden=false;
     else if(!matchMedia("(prefers-reduced-motion: reduce)").matches) {
       // A short reveal keeps long hulls broadside and leaves the GPU idle.
       const start=performance.now();
@@ -132,16 +132,27 @@ class UnitView {
 export class UnitPreviews {
   private sequence=0;
   private jobs=new Map<number,Job>();
+  private pictures=new Map<number,(payload?:string)=>void>();
   readonly terrain:TerrainSource;
   private views:Record<Slot,UnitView>;
   constructor(private send:(message:unknown)=>void) {
     this.terrain=new TerrainSource(send);
-    this.views={hover:new UnitView("hover",this.terrain),inspector:new UnitView("inspector",this.terrain)};
+    this.views={hover:new UnitView("hover",this.terrain),inspector:new UnitView("inspector",this.terrain),
+      catalog:new UnitView("catalog",this.terrain)};
   }
   get stage(){return this.views.inspector.stage;}
 
-  show(slot:Slot,s:IniSection,version:number,placement:Placement,editing:boolean,blur?:CardBlur) {
-    const unit=scenarioUnit(s);
+  thumbnail(catalogId:string,appearance:string){
+    const ticket=++this.sequence;
+    return new Promise<string|undefined>(resolve=>{
+      this.pictures.set(ticket,resolve);
+      this.send({type:"unitImage",ticket,catalogId,appearance,pictureOnly:true});
+    });
+  }
+
+  show(slot:Slot,s:IniSection,version:number,placement:Placement,editing:boolean,blur?:CardBlur,
+      candidate?:{shotUnit:string;appearance:string}) {
+    const unit=candidate??scenarioUnit(s);
     if(!unit) { this.hide(slot);return; }
     const key=JSON.stringify(unit);
     const view=this.views[slot];
@@ -150,12 +161,18 @@ export class UnitPreviews {
     if(!job) {
       job={ticket:++this.sequence,key};
       this.jobs.set(job.ticket,job);
-      this.send({type:"unitImage",ticket:job.ticket,version,section:s.name});
+      this.send({type:"unitImage",ticket:job.ticket,version,section:s?.name,catalogId:candidate?.shotUnit,appearance:candidate?.appearance});
     }
     clearTimeout(job.release);
     return view.show(job,placement,editing,blur);
   }
   receive(reply:Reply) {
+    const picture=this.pictures.get(reply.ticket);
+    if(picture){
+      this.pictures.delete(reply.ticket);
+      picture(typeof reply.payload==="string"?reply.payload:undefined);
+      return;
+    }
     const job=this.jobs.get(reply.ticket);
     if(!job)return;
     if(reply.kind==="picture") {
@@ -183,8 +200,18 @@ export class UnitPreviews {
     if(!Object.values(this.views).some(v=>v.job===job))
       job.release=window.setTimeout(()=>this.release(job),200);
   }
-  reset() {
+  reset(terrainOnly=false) {
     this.terrain.clear();
+    if(terrainOnly){
+      // A map update doesn't change the catalog or an unplaced model.
+      this.hide("hover");this.hide("inspector");
+      return;
+    }
+    for(const [ticket,finish] of this.pictures){
+      this.send({type:"cancelUnitImage",ticket});
+      finish();
+    }
+    this.pictures.clear();
     for(const view of Object.values(this.views))view.clear();
     for(const job of this.jobs.values())this.release(job);
   }

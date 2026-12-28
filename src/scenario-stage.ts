@@ -196,7 +196,7 @@ export class ScenarioStage {
     this.unit.position.set(x,y,z);
     this.unit.rotation.y=Math.PI-(this.pointer?.heading??heading)*rad;
     this.landscape.set(point??{lat:0,lon:0},this.terrain,/(Submarine|Biologic)\d+$/i.test(name),bounds,showBounds,this.place.water);
-    const state=!point?"No fixed position":this.unavailable?"Terrain unavailable":!this.terrain?"Loading terrain…":
+    const state=!point?(name?"No fixed position":""):this.unavailable?"Terrain unavailable":!this.terrain?"Loading terrain…":
       bounds&&!bounds.contains(p)?"Outside scenario bounds":/Vessel\d+$/i.test(name)&&this.terrain.sample(p)>0?"Above sea level":"";
     this.status.textContent=this.pointer?.heading!==undefined?"Heading "+this.pointer.heading+"°":
       this.pointer?.point?geo(p)+(state?" · "+state:""):state;
@@ -215,7 +215,7 @@ export class ScenarioStage {
     this.place=place;
     this.editing=editing;
     this.controls.enablePan=editing;
-    if(previous?.name!==place.name||previous.point?.lat!==place.point?.lat||previous.point?.lon!==place.point?.lon) {
+    if(!previous||previous.name!==place.name||previous.point?.lat!==place.point?.lat||previous.point?.lon!==place.point?.lon) {
       // Keep the current tile during short moves. Rebuilding the terrain on
       // every coordinate change would briefly drop land units to sea level.
       if(previous?.name!==place.name||!place.point||this.terrain?.sample(place.point)===undefined) {
