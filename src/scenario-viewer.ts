@@ -28,7 +28,7 @@ import {conditionTypes,conditionField,conditionValue,pretty,requiredScenarioFiel
 import {picker,propertyControl,properties,directionKey} from "./scenario-properties";
 import {unitList,defaultAppearance,type UnitEntry} from "./scenario-unit-list";
 import {deploymentFocus} from "./scenario-focus";
-import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor} from "./scenario-symbols";
+import {symbolKind,iconKey,affiliation,symbolColor,drawArrow,duplicateAnchor,placementIcon} from "./scenario-symbols";
 import {scenarioBounds,type Bounds} from "./scenario-bounds";
 import {UnitPreviews} from "./scenario-unit-viewer";
 import {editorHover,detailView} from "./editor-hover";
@@ -222,6 +222,16 @@ const canvas=el("canvas",viewport);canvas.ariaLabel="Scenario map. Select a unit
 const map=new Chart(canvas);
 const unitCursor=el("canvas",viewport,"","unit-cursor");
 unitCursor.hidden=true;unitCursor.ariaHidden="true";
+let cursorIcon:ReturnType<typeof placementIcon>;
+function paintUnitCursor(p:Point){
+  if(!cursorIcon||!p||unitCursor.hidden)return;
+  const size=Math.round(48*devicePixelRatio);
+  if(unitCursor.width!==size)unitCursor.width=unitCursor.height=size;
+  const c=unitCursor.getContext("2d");
+  c.setTransform(size/48,0,0,size/48,size/2,size/2);
+  c.clearRect(-24,-24,48,48);
+  map.icons.marker(c,cursorIcon.key,cursorIcon.ink,21,map.bearing(p,0));
+}
 let pendingPlacement:Tool;
 const cornerButtons=Array.from({length:4},(_,i)=>{
   const b=button(viewport,"Edit play area corner "+(i+1),()=>openTool("Play area"),undefined,false);
@@ -754,11 +764,11 @@ canvas.onpointermove=e=>{
   const x=e.offsetX,y=e.offsetY;
   const location=map.inverse(x,y);
   coords.textContent=location?geo(location):"";
-  const placing=bench.placingUnit&&!!unitCursor.dataset.profile&&!measurement.active;
+  const placing=bench.placingUnit&&!!cursorIcon&&!measurement.active;
   unitCursor.hidden=!placing||!location||e.pointerType==="touch";
   if(placing){
-    const width=bench.mapWidth;
-    unitCursor.style.transform="translate("+(x+120>width?x-120:x+12)+"px,"+Math.max(0,Math.min(y-28,canvas.clientHeight-56))+"px)";
+    unitCursor.style.transform="translate("+x+"px,"+y+"px)";
+    paintUnitCursor(location);
     cursor=location;hover.hide();return;
   }
   if(!drag&&measurement.move(e,location)){hover.hide();return;}
@@ -984,7 +994,7 @@ function unitForm(t:Tool,location?:Point) {
   const browser=unitList(box,search,kind,update,previews,map);
   function resetPreview(){
     previews.hide("catalog");preview.replaceChildren();
-    unitCursor.hidden=true;delete unitCursor.dataset.profile;
+    unitCursor.hidden=true;cursorIcon=undefined;
   }
   t.dispose=()=>{browser.pictures.clear();resetPreview();};
   row.append(browser.count);
@@ -1007,6 +1017,10 @@ function unitForm(t:Tool,location?:Point) {
   const rosterName=el("small",row);
   const fields=el("div",box,"","unit-setup");
   let current:UnitEntry;
+  function updateCursor(){
+    if(current&&!location)cursorIcon=placementIcon(find(doc,"Mission"),side.value,kind.value,current.info?.classification);
+    paintUnitCursor(cursor);
+  }
   function refresh(){
     search.value="";
     toggle.hidden=!roster;
@@ -1034,7 +1048,6 @@ function unitForm(t:Tool,location?:Point) {
     function showCandidate(){
       const visual=visualFor("catalog",undefined,entry,reference());
       if(visual)preview.replaceChildren(visual);
-      if(!location)void browser.pictures.cursor(unitCursor,entry,reference());
     }
     if(entry){
       const selected=el("div",fields,"","row unit-selection");
@@ -1082,6 +1095,7 @@ function unitForm(t:Tool,location?:Point) {
       return;
     }
     if(entry&&!location){
+      updateCursor();
       t.pick=submit;
       if(bench.current==="Add unit")canvas.classList.add("picking");
       el("small",actions,"Click the map to place copies · Esc to finish");
@@ -1112,7 +1126,7 @@ function unitForm(t:Tool,location?:Point) {
     update();
   };
   kind.onchange=()=>{search.value="";browser.filter();update();};
-  side.onchange=()=>{if(kind.value==="Formation")update();};
+  side.onchange=()=>{if(kind.value==="Formation")update();else updateCursor();};
   refresh();
 }
 function positionForm(parent:HTMLElement,s:IniSection) {
@@ -1859,6 +1873,7 @@ window.addEventListener("message",({data})=>{
   if(data.type==="unitImage")return previews.receive(data);
   if(data.icons) {
     void map.icons.load(data.icons).then(()=>{
+      paintUnitCursor(cursor);
       if(doc)paintMap();
       for(const card of document.querySelectorAll(".symbol-preview"))card.dispatchEvent(new Event("paint-icon"));
     });

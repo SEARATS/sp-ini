@@ -15,7 +15,10 @@ export function symbolKind(s:IniSection) {
   return kind&&symbolKinds.some(k=>kind===k.toLowerCase())?kind:undefined;
 }
 export function affiliation(s:IniSection,player:string,enemy:string):Side {
-  const side=(unitPattern.exec(s.name)?.[1]||get(s,"Side")||get(s,"Taskforce")||"").toLowerCase();
+  return sideFor(unitPattern.exec(s.name)?.[1]||get(s,"Side")||get(s,"Taskforce"),player,enemy);
+}
+function sideFor(name:string,player:string,enemy:string):Side {
+  const side=name?.toLowerCase();
   if(!side)return "unknown";
   if(side==="friendly"||side===player?.toLowerCase())return "friendly";
   if(side==="hostile"||side==="enemy"||side===enemy?.toLowerCase())return "enemy";
@@ -26,8 +29,14 @@ export function symbolColor(s:IniSection,side:Side,border=false):string {
   return colors[key?.toLowerCase()]||(/^#[\da-f]{6}$/i.test(key)?key:sides[side]);
 }
 export function iconKey(s:IniSection,side:Side,classification?:string) {
-  const kind=unitPattern.exec(s.name)?.[2].toLowerCase();
-  let domain=kind||get(s,"Domain")?.toLowerCase()||"surface";
+  return domainKey(unitPattern.exec(s.name)?.[2]||get(s,"Domain")||"surface",side,classification);
+}
+export function placementIcon(mission:IniSection,taskforce:string,kind:string,classification?:string){
+  const side=sideFor(taskforce,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"));
+  return {key:domainKey(kind,side,classification),ink:sides[side]};
+}
+function domainKey(kind:string,side:Side,classification?:string){
+  let domain=kind.toLowerCase();
   if(domain==="vessel")domain=/submarine/i.test(classification)?"submarine":"surface";
   if(domain==="aircraft")domain="air";
   if(domain==="submarine"||domain==="subsurface")domain="sub";
@@ -64,6 +73,14 @@ export class TacticalIcons {
       try { await image.decode();images.set(key,image); } catch { /* Use the vector fallback. */ }
     }));
     if(revision===this.revision) {this.images=images;this.tinted.clear();}
+  }
+  marker(c:Context,key:string,ink:string,size:number,bearing?:number){
+    if(Number.isFinite(bearing)){
+      c.save();c.rotate(bearing*Math.PI/180);
+      c.strokeStyle=ink;c.lineWidth=1.5;c.beginPath();c.moveTo(0,-9);c.lineTo(0,-19);c.stroke();c.restore();
+    }
+    c.fillStyle="#091724dc";c.beginPath();c.arc(0,0,10,0,Math.PI*2);c.fill();
+    this.draw(c,key,ink,size);
   }
   draw(c:Context,key:string,ink:string,size:number) {
     const image=this.images.get(key);
