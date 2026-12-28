@@ -8,6 +8,8 @@ import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
 import {updatedParts} from "./preview-transforms";
 import {submodelEditor} from "./submodel-editor";
+import {editTaxiways} from "./taxi-editor";
+import type {TaxiLayout} from "./taxiways";
 import "./obj-viewer.css";
 import {perspectiveFitDistance,placeOrbitCamera,saveOrbit} from "./preview-camera";
 import type { ModelSourceChoice } from "./entity-resources";
@@ -75,6 +77,7 @@ const camera = new PerspectiveCamera(42, 1, 0.01, 10000);
 const bounds = new Sphere();
 let renderer, controls, model;
 let editor:ReturnType<typeof submodelEditor>;
+let taxi:ReturnType<typeof editTaxiways>,taxiData:TaxiLayout;
 const objectLabels = new Map<string,HTMLElement>();
 const trafficGroup=new Group(), tokenShape=new BoxGeometry();
 const tokenMaterials={launch:new MeshBasicMaterial({color:0x66dcb1}),recovery:new MeshBasicMaterial({color:0xe1acfc})};
@@ -921,6 +924,11 @@ function draw() {
   render();
 }
 function render() {
+  if (taxi) {
+    renderer.clear();
+    taxi.render(renderer,scene,active?.view.nodes.get("models"));
+    return;
+  }
   editor?.beforeRender();
   if (particles) {
     particles.group.visible=!presenting && !!model?.visible && particleToggle.checked;
@@ -1354,8 +1362,22 @@ try {
 const palette=kitDrop(canvas,camera,()=>active?.view.nodes.get("models"),()=>streamVersion,
   ()=>!active || !!stream || (editor?.editing && document.querySelector<HTMLSelectElement>("#edit-target").disabled),
   message=>vscode.postMessage(message),draw);
+const taxiButton=document.createElement("button");
+taxiButton.textContent="Edit taxiways";
+taxiButton.hidden=true;
+document.getElementById("open-unit-card")?.after(taxiButton);
+taxiButton.onclick=()=>{
+  if (!taxiData || taxi || !active || stream) return;
+  const version=streamVersion;
+  editor?.suspend(true);
+  taxi=editTaxiways(taxiData,active.scene.elevators,pickedObject?.replace(/^object:/,""),draw,
+    layout=>vscode.postMessage({type:"applyTaxi",version,layout}),
+    ()=>{taxi=undefined;editor?.suspend(false);draw();});
+  draw();
+};
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
+  if (data.type==="taxiResult") {taxi?.result(data.error);return;}
   if(data.type==="previewQuery"){
     void (async()=>{
       const respond=(value:object)=>vscode.postMessage({type:"previewResult",id:data.id,...value});
@@ -1444,6 +1466,7 @@ window.addEventListener("message", ({ data }) => {
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
     if (data.version<streamVersion) return;
+    taxiButton.hidden=true;
     palette?.({type:"kitCancel"});
     releaseClip();
     editor?.loading();
@@ -1542,6 +1565,10 @@ window.addEventListener("message", ({ data }) => {
     if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
       report(!!applied);
       if (applied && data.version===streamVersion) {
+        taxiData=data.taxi;
+        taxiButton.hidden=!data.taxi && !data.taxiError;
+        taxiButton.disabled=!data.taxi;
+        taxiButton.title=data.taxiError || "Edit paths and endpoints on the flight deck";
         editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
         shots.update(data.shots,model.position);
       }

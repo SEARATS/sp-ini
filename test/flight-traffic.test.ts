@@ -5,6 +5,8 @@ import { LoadingManager, Vector3 } from "three";
 import { assembledEntity, poseDoors, poseElevator } from "../src/entity-viewer";
 import { elevatorTravel } from "../src/elevator-travel";
 import { parse } from "../src/ini";
+import { taxiEdits,taxiLayout } from "../src/taxiways";
+import { curvePoints } from "../src/taxi-chart";
 import { Catalog } from "../src/catalog";
 import { Materials } from "../src/materials";
 import { carrierAircraft } from "../src/entity-assets";
@@ -53,6 +55,29 @@ function network(text:string) {
   const scene:EntityScene={parts,objects:entityObjects(doc,parts),warnings:[],geometry:[],textures:[]};
   return new FlightNetwork(flightDeckLayout(doc,scene),scene.objects);
 }
+test("taxiway edits round-trip a shared junction and preserve the rest of a flight deck",()=>{
+  const text=ini.replace("NumberOfTaxiPaths=2","NumberOfTaxiPaths=2  // routes")
+    .replace("To=LaunchPoint1","  To = LaunchPoint1 # runway").replaceAll("\n","\r\n");
+  const draft=taxiLayout(parse(text));
+  assert.deepEqual(taxiEdits(text,draft),[]);
+  draft.nodes.push({name:"TaxiPoint1",positions:{Position:[2,0,3]}});
+  const waypoints=curvePoints([[2,0,3],[2,0,1],[1,0,1]],{index:0,replace:1,control:[2,0,1],count:3});
+  draft.paths.push({...draft.paths[0],name:"TaxiPath3",from:"TaxiPoint1",waypoints,slow:true});
+  draft.paths[0].to="TaxiPoint1";
+  const lines=text.split("\r\n");
+  for (const {line,start,length,value} of taxiEdits(text,draft).sort((a,b)=>b.line-a.line||b.start-a.start))
+    lines[line]=lines[line].slice(0,start)+value+lines[line].slice(start+length);
+  const saved=lines.join("\r\n");
+  assert.match(saved,/NumberOfTaxiPaths=3  \/\/ routes/);
+  assert.ok(saved.includes("  To = TaxiPoint1 # runway\r\n"));
+  assert.deepEqual(taxiLayout(parse(saved)),draft);
+  const doc=expandEntityIni(saved),objects=entityObjects(doc,entityParts(doc,new Set()).map(p=>p.part));
+  assert.deepEqual(objects.find(o=>o.name==="TaxiPath3").route.points,
+    [[2,0,3],[1.9375,0,2.125],[1.75,0,1.5],[1.4375,0,1.125],[1,0,1]]);
+  draft.paths[0].to="LaunchPoint1\nInvalid=Value";
+  assert.throws(()=>taxiEdits(text,draft),/endpoints/);
+  assert.throws(()=>taxiLayout(parse(text+"\n[TaxiPath1]\nFrom=Elevator1")),/Duplicate/);
+});
 test("taxi headings turn gradually and use the first path's direction through a junction",()=>{
   for (const reverse of [false,true]) {
     const text=ini.replace("NumberOfTaxiPaths=2","NumberOfTaxiPaths=3\nNumberOfTaxiPoints=1")

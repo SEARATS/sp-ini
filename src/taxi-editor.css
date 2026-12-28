@@ -1,0 +1,35 @@
+body.taxi-mode > :not(canvas,#taxi) { visibility:hidden }
+#taxi {
+  --width:min(318px,46vw);
+  --surface:var(--vscode-sideBar-background,var(--vscode-editor-background));
+  --border:var(--vscode-panel-border);
+  position:fixed; inset:0; z-index:30; color:var(--vscode-foreground);
+}
+#taxi canvas { width:calc(100% - var(--width)); height:100%; outline:none; touch-action:none }
+#taxi .taxi-panel { position:absolute; inset:0 0 0 auto; width:var(--width); display:flex; flex-direction:column; background:var(--surface); border-left:1px solid var(--border) }
+#taxi :is(header,footer,.taxi-bar,.taxi-flags,.taxi-xyz) { display:flex; align-items:center; justify-content:space-between; gap:5px }
+#taxi header,#taxi footer { padding:10px 12px; border-bottom:1px solid var(--border) }
+#taxi footer { border-top:1px solid var(--border); color:var(--vscode-descriptionForeground) }
+#taxi .taxi-body { padding:0 12px 12px; overflow:auto; flex:1 }
+#taxi .taxi-bar,#taxi .taxi-tip { position:absolute; left:10px; max-width:calc(100% - var(--width) - 36px); padding:6px; border:1px solid var(--border); background:var(--surface); border-radius:4px }
+#taxi .taxi-bar { top:10px; flex-wrap:wrap; justify-content:flex-start }
+#taxi .taxi-tip { bottom:10px; pointer-events:none; padding:6px 9px }
+#taxi button { color:inherit; background:transparent; font:inherit; border-radius:2px; padding:4px 7px; text-align:left }
+#taxi button:hover { background:var(--vscode-list-hoverBackground) }
+#taxi button:disabled { opacity:.5; cursor:default }
+#taxi #apply-taxi,#taxi .taxi-bar [aria-pressed=true] { background:var(--vscode-button-background); color:var(--vscode-button-foreground) }
+#taxi h3 { font-size:11px; margin:16px 0 8px; text-transform:uppercase; letter-spacing:.4px }
+#taxi .taxi-body > label { display:grid; grid-template-columns:minmax(4em,auto) 1fr; align-items:center; gap:8px; margin:7px 0 }
+#taxi select,#taxi input[type=number] { box-sizing:border-box; min-width:0; width:100%; padding:4px; font:inherit; color:var(--vscode-input-foreground); background:var(--vscode-input-background); border:1px solid var(--vscode-input-border,transparent) }
+#taxi .taxi-xyz { margin:8px 0 }
+#taxi .taxi-xyz label { min-width:0 }
+#taxi .taxi-flags { margin:12px 0; flex-wrap:wrap }
+#taxi .taxi-flags label { display:flex; align-items:center; gap:4px }
+#taxi .taxi-list { position:relative; overflow:auto; max-height:28vh; border:1px solid var(--border); margin-bottom:5px }
+#taxi .taxi-link,#taxi .taxi-list button { width:100%; display:block; overflow-wrap:anywhere }
+#taxi .taxi-list button { white-space:pre-wrap; font:12px var(--vscode-editor-font-family); padding:5px 9px }
+#taxi .taxi-list button[aria-pressed=true] { background:var(--vscode-list-activeSelectionBackground); color:var(--vscode-list-activeSelectionForeground) }
+#taxi [role=alert]:not(:empty) { padding:8px 12px; color:var(--vscode-errorForeground) }
+#taxi .taxi-body > button { color:var(--vscode-textLink-foreground) }
+#taxi input[type=range] { width:100%; accent-color:var(--vscode-focusBorder) }
+#taxi .taxi-body p { line-height:1.5; margin:8px 0 }
