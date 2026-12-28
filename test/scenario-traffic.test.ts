@@ -1,7 +1,9 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
-import {editScenario,find,get,starter} from "../src/scenario";
+import {editScenario,find,get,route,starter} from "../src/scenario";
+import {coursePreview} from "../src/scenario-drawing";
+import {measure,rad} from "../src/scenario-placement";
 import {missionArea,suggestions} from "../src/scenario-passages";
 import {shipping} from "../src/scenario-shipping";
 import {editTraffic,trafficBatches,trafficUnits,waterPlacement,type Recipe} from "../src/scenario-traffic";
@@ -29,6 +31,49 @@ test("suggest a crossing with both ports outside, preserve a separate return cha
   const directed=shipping([file("ports.ini","[A]\nLocation=0,-2\n[B]\nLocation=0,2"),
     file("sea_links.ini","[one]\nStartPoint=A\nEndPoint=B\nBidirectional=False")]);
   assert.deepEqual(suggestions(directed,area).routes[0].reverse,[]);
+});
+
+test("port suggestions combine identical local crossings but keep one-way and separate return channels",()=>{
+  const a={lat:0,lon:-2},b={lat:0,lon:2},c={lat:.1,lon:0};
+  const lane={from:"A",to:"B",points:[a,b],reverse:[b,a],types:["cargo"]};
+  const {routes}=suggestions({files:[],zones:[],routes:[
+    lane,{...lane,to:"C",types:["tanker"]},{...lane,from:"D",to:"A",points:[b,a],reverse:[a,b]},
+    {...lane,to:"E",reverse:[]},{...lane,to:"F",reverse:[b,c,a]}
+  ]},area);
+  assert.equal(routes.length,3);
+  assert.deepEqual(routes[0].aliases,["A → B","A → C","D → A"]);
+  assert.deepEqual(routes[0].types,["cargo","tanker"]);
+});
+
+test("grid starts and search tracks fit the oval, while course previews leave game orders intact",()=>{
+  const center={lat:40,lon:-73};
+  const recipe:Recipe={kind:"Spawn area",name:"Search",unitKind:"Vessel",side:"Neutral",speed:2,altitude:0,
+    routes:[{points:[center],count:8,enabled:true,types:["ship"],seed:5,spread:20}],
+    spawn:{shape:"Oval",heightNm:10,placement:"Grid",topHeight:0,topSpeed:2,course:0,endCourse:360,
+      movement:"Spiral",randomVariant:false,repeats:true,chance:100,fuel:false}};
+  const saved=trafficBatches(parse(editTraffic(mission,{recipe}))).get("t1").recipe;
+  assert.equal(saved.spawn.placement,"Grid");
+  const starts=[...trafficUnits(saved).values()].map(u=>u.point);
+  assert.equal(new Set(starts.map(p=>JSON.stringify(p))).size,8);
+  for(const movement of ["Spiral","Search pattern","Random turns","Hold course"] as const){
+    recipe.spawn.movement=movement;
+    const units=[...trafficUnits(recipe).values()];
+    assert.deepEqual(units.map(u=>u.point),starts);
+    for(const u of units){
+      if(movement==="Random turns"||movement==="Hold course"){
+        const turns=movement==="Random turns";
+        assert.equal(coursePreview(u,movement,20,5).length,turns?4:1);
+        assert.equal(u.fields.Waypoints,turns?"RandomTurns,4,-45/45,6.666667/20,current":undefined);
+        continue;
+      }
+      const track=route(u.fields.Waypoints);
+      assert.equal(track.length,movement==="Spiral"?24:12);
+      for(const wp of track){
+        const {bearing,range}=measure(center,wp.point);
+        assert.ok(Math.hypot(range*Math.sin(bearing*rad)/10,range*Math.cos(bearing*rad)/5)<=1.0001);
+      }
+    }
+  }
 });
 
 test("airport suggestions stay out of port lanes and preserve route-specific loops and aircraft heights",()=>{
