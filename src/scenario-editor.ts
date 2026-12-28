@@ -282,9 +282,13 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       return;
     }
     if(msg.type==="terrain"&&Number.isSafeInteger(msg.ticket)) {
-      const {ticket,x,y,step}=msg;
+      const {ticket,x,y,step,points}=msg;
       if(step&&(!active?.custom||![1,2,4].includes(step)))return;
       const terrain=active?.terrain;
+      if(points){
+        const heights=await server("seapower/scenarioTerrain",{points,terrain}).catch(()=>undefined);
+        return web.postMessage({type:"heights",ticket,heights:terrain===active?.terrain?heights:undefined});
+      }
       const patch=await server("seapower/scenarioTerrain",{x,y,step,terrain}).catch(()=>undefined);
       if(step&&terrain!==active?.terrain)return;
       return web.postMessage({type:step?"relief":"terrain",ticket,patch});

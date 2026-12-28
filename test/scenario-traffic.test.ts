@@ -4,7 +4,7 @@ import {parse} from "../src/ini";
 import {editScenario,find,get,starter} from "../src/scenario";
 import {missionArea,suggestions} from "../src/scenario-passages";
 import {shipping} from "../src/scenario-shipping";
-import {editTraffic,trafficBatches,trafficUnits,type Recipe} from "../src/scenario-traffic";
+import {editTraffic,trafficBatches,trafficUnits,waterPlacement,type Recipe} from "../src/scenario-traffic";
 import {aisReader} from "../src/scenario-ais";
 import {matchHull} from "../src/scenario-hulls";
 
@@ -31,6 +31,52 @@ test("suggest a crossing with both ports outside, preserve a separate return cha
   assert.deepEqual(suggestions(directed,area).routes[0].reverse,[]);
 });
 
+test("airport suggestions stay out of port lanes and preserve route-specific loops and aircraft heights",()=>{
+  const net=shipping([file("airports.ini","[AAA]\nLocation=0,-2\nDestinations={BBB,1,civ_}\n[BBB]\nLocation=0,2")]);
+  assert.equal(net.routes.length,0);
+  const [flight]=suggestions({...net,routes:net.corridors},area).routes;
+  assert.equal(flight.from,"AAA");assert.ok(flight.points.every(area.contains));
+  const lane={points:flight.points,enabled:true,seed:20,types:["civ_air"],count:4,spread:0};
+  const recipe:Recipe={name:"Flights",side:"Neutral",kind:"Air corridor",unitKind:"Aircraft",altitude:5000,maxAltitude:18000,speed:3,
+    routes:[{...lane,loop:true,direction:"Forward"},{...lane,loop:false}]};
+  const generated=trafficUnits(trafficBatches(parse(editTraffic(mission,{recipe}))).get("t1").recipe);
+  assert.equal(generated.size,8);
+  assert.ok(new Set([...generated.values()].map(u=>u.height)).size>1);
+  for(const [key,u] of generated){
+    assert.ok(+u.height>=5000&&+u.height<=18000);
+    assert.equal(u.fields.Waypoints.endsWith("|Loop"),key.startsWith("r0"));
+  }
+});
+
+test("retry only grounded traffic and reproduce the corrected positions after reopening",async()=>{
+  const lane={points:[{lat:0,lon:0},{lat:0,lon:1}],enabled:true,seed:37,types:["civ_a","civ_b"],count:3,spread:0};
+  const recipe:Recipe={name:"Crossing",kind:"Trade route",side:"Neutral",unitKind:"Vessel",speed:2,altitude:0,routes:[lane]};
+  const initial=trafficUnits(recipe);
+  const {retries}=await waterPlacement(recipe,async ps=>ps.length===3?[-20,10,-20]:[-20]);
+  assert.deepEqual(retries,{r0m1:1});
+  const placed=editTraffic(mission,{recipe:{...recipe,retries}});
+  const saved=trafficBatches(parse(placed)).get("t1").recipe,after=trafficUnits(saved);
+  assert.deepEqual(after.get("r0m2"),initial.get("r0m2"));
+  assert.notDeepEqual(after.get("r0m1").point,initial.get("r0m1").point);
+  assert.equal(after.get("r0m1").type,initial.get("r0m1").type);
+  assert.equal(editTraffic(placed,{id:"t1",recipe:saved}),placed);
+  await assert.rejects(waterPlacement(recipe,async ps=>ps.map(()=>10)),/No clear water/);
+});
+
+test("fishing and whale circuits check the whole loop for dry waypoints",async()=>{
+  const lane={points:[{lat:0,lon:0},{lat:1,lon:0},{lat:0,lon:1}],count:1,enabled:true,seed:37,types:["demo"],spread:0};
+  for(const kind of ["Fishing area","Biological area"]){
+    const recipe:Recipe={name:"Banks",kind,side:"Neutral",unitKind:kind==="Fishing area"?"Vessel":"Biologic",speed:2,altitude:0,routes:[lane]};
+    let calls=0;
+    const {retries}=await waterPlacement(recipe,async points=>{
+      assert.equal(points.length,9);
+      return points.map((_,i)=>i===5&&calls++===0?1:-10);
+    });
+    assert.equal(retries.r0m0,1);
+    assert.ok(trafficUnits({...recipe,retries}).get("r0m0").fields.Waypoints.endsWith("|Loop"));
+  }
+});
+
 test("multi-route generation survives reload, respects manual edits, renumbers safely and detaches",()=>{
   const points=[{lat:0,lon:-.5},{lat:0,lon:.5}];
   const lane={points,count:3,enabled:true,seed:37,types:["civ_a"],spread:0};
@@ -45,7 +91,7 @@ test("multi-route generation survives reload, respects manual edits, renumbers s
   const text=editTraffic(mission.replaceAll("\n","\r\n"),{recipe});
   assert.ok(!/(?<!\r)\n/.test(text));
   const saved=trafficBatches(parse(text)).get("t1");
-  assert.deepEqual(saved.recipe,recipe);
+  assert.deepEqual(saved.recipe,{...recipe,loopVersion:2});
   assert.equal(saved.members.size,8);
   const edit={id:"t1",recipe:saved.recipe};
   edit.recipe.routes[0].enabled=false;

@@ -21,6 +21,7 @@ export interface Tool {
   cancelAis?:()=>void;
   refreshShipping?:(data:import("./scenario-shipping").Shipping)=>void;
   elevation:(p:Point)=>Promise<number|undefined>;
+  heights:(points:Point[])=>Promise<number[]>;
   label:(s:IniSection)=>string;map:Chart;point:Point;ids:string[];
   commit:(edit:Edit,focus?:string)=>void;select:(id:string,pan?:boolean)=>void;
   status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
@@ -124,5 +125,6 @@ export function multiPoint(t:Tool,points:Point[],render:()=>void){
   t.back=()=>{points.pop();render();};
   t.drag=(p,i)=>{if(i<points.length){points[i]=p;render();}};
   undo.title="Backspace removes the last point";
-  el("small",t.body,"Click the chart to draw. Drag points to adjust. Enter finishes and Esc closes.");
+  const hint=el("small",t.body,"Click the chart to draw. Drag points to adjust. Enter finishes and Esc closes.");
+  return (visible:boolean)=>{controls.hidden=hint.hidden=!visible;};
 }

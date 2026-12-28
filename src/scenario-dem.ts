@@ -1,7 +1,8 @@
 import {readFile,stat} from "node:fs/promises";
 import {join} from "node:path";
 import {setImmediate} from "node:timers/promises";
-import {chunk,columns,rows,radius,width,type Grid,type TerrainPatch} from "./scenario-terrain";
+import {chunk,columns,rows,radius,width,location,type Grid,type TerrainPatch} from "./scenario-terrain";
+import {valid,type Point} from "./scenario";
 
 const size=2400,bytes=size*size*2;
 // The terrain files are raw LZ4 blocks followed by their little-endian
@@ -75,6 +76,31 @@ export class TerrainReader {
     }
     this.tiles.set(key,result);
     return result;
+  }
+  // Batch the four bilinear samples per position by tile. A long shipping
+  // route should not require sending a full terrain patch per vessel.
+  async heights(points:Point[]) {
+    if(!Array.isArray(points)||points.length>500||points.some(p=>!p||!valid(p)))throw Error("Invalid terrain samples");
+    const tiles=new Map<string,{index:number;offset:number;weight:number}[]>();
+    const heights=points.map(()=>0);
+    points.forEach((p,index)=>{
+      const {x,y}=location(p),a=Math.floor(x),b=Math.floor(y);
+      for(const col of [a,a+1])for(const row of [b,b+1]){
+        const weight=(1-Math.abs(x-col))*(1-Math.abs(y-row));
+        if(!weight)continue;
+        const {tile,offset}=tileAt(col,row);
+        if(!tiles.has(tile))tiles.set(tile,[]);
+        tiles.get(tile).push({index,offset,weight});
+      }
+    });
+    for(const [tile,list] of tiles){
+      const data=await this.tile(tile).catch(()=>undefined);
+      for(const {index,offset,weight} of list){
+        if(!data)heights[index]=null;
+        else if(heights[index]!==null)heights[index]+=weight*data.readInt16LE(offset);
+      }
+    }
+    return heights;
   }
   async detail({x,y,step}:Grid & {step:number}) {
     if(!Number.isInteger(x)||!Number.isInteger(y)||x<0||x>columns||y<0||y>rows||![1,2,4].includes(step))return;

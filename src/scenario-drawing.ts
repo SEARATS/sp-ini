@@ -3,15 +3,19 @@
 import {createItem,find,format,geo,get,wrap,type Point,type Scenario,type Change} from "./scenario";
 import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenario-placement";
 
-export const trafficKinds=["Trade route","Air corridor","Fishing area","Port anchorage","Biological area","Aircraft area","Spawn circle"];
+export const aisTraffic="NOAA / AIS";
+export const trafficKinds=["Trade route",aisTraffic,"Air corridor","Fishing area","Port anchorage","Biological area","Aircraft area","Spawn area"];
+export const spawnShapes=["Circle","Custom shape","Square","Oval","Mission bounds"] as const;
+export type SpawnShape=typeof spawnShapes[number];
+export const centeredShape=(shape:string)=>shape==="Circle"||shape==="Square"||shape==="Oval";
 export function trafficShape(kind:string){
-  if(kind==="Trade route"||kind==="Air corridor")return "route";
-  return kind==="Spawn circle"?"circle":"area";
+  if(kind==="Trade route"||kind==="Air corridor"||kind===aisTraffic)return "route";
+  return kind==="Spawn area"||kind==="Spawn circle"?"spawn":"area";
 }
-export type SpawnOptions={course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
+export type SpawnOptions={shape?:SpawnShape;heightNm?:number;course:number;endCourse:number;topSpeed:number;topHeight:number;chance:number;
   repeats:boolean;randomVariant:boolean;fuel:boolean;movement:"Wander"|"Random turns"|"Hold course"};
 export type Traffic={spawn?:SpawnOptions;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
-  direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean};
+  direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean;maxAltitude?:number;loop?:boolean};
 
 function lane(points:Point[],offset:number){
   if(points.length<2||points.slice(1).some((p,i)=>measure(p,points[i]).range<.001))throw Error("Separate adjacent route points.");
@@ -25,21 +29,41 @@ function lane(points:Point[],offset:number){
     return destination(p,offset,bearing+90);
   });
 }
-export function generateTraffic(o:Traffic):Spawn[] {
+function offsetPoint(origin:Point,x:number,y:number){
+  return destination(origin,Math.hypot(x,y),Math.atan2(x,y)/rad);
+}
+export function spawnOutline(shape:SpawnShape,points:Point[],width:number,height:number){
+  if(!points.length)return [];
+  if(shape==="Circle")return circle(points[0],width);
+  if(shape==="Square")return [[-1,-1],[-1,1],[1,1],[1,-1],[-1,-1]].map(([x,y])=>offsetPoint(points[0],x*width/2,y*width/2));
+  if(shape==="Oval")return Array.from({length:65},(_,i)=>offsetPoint(points[0],width/2*Math.cos(i*Math.PI/32),height/2*Math.sin(i*Math.PI/32)));
+  return points.length>2?[...points,points[0]]:points;
+}
+export const waterAttempts=16;
+export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=false):Spawn[] {
   const {kind,points,count,types,altitude,spread}=o;
-  const shape=trafficShape(kind),line=shape==="route",disk=shape==="circle";
+  const shape=trafficShape(kind),line=shape==="route",spec=shape==="spawn"?o.spawn:undefined;
+  const region=spec?.shape??"Circle",centered=shape==="spawn"&&centeredShape(region);
+  if(shape==="spawn"&&!spawnShapes.includes(region))throw Error("Choose a spawn shape.");
+  if(centered&&(!(spread>0)||region==="Oval"&&!(spec.heightNm>0&&spec.heightNm<=500)))throw Error("Choose positive spawn dimensions.");
   if(!types.length)throw Error("Choose at least one unit type.");
   if(!Number.isInteger(count)||count<1||count>500)throw Error("Choose 1–500 units.");
-  if(points.length<(line?2:disk?1:3))throw Error(line?"Draw at least two points.":disk?"Choose a center.":"Draw at least three corners.");
+  if(points.length<(line?2:centered?1:3))throw Error(line?"Draw at least two points.":centered?"Choose a center.":"Draw at least three corners.");
   let state=o.seed>>>0;
   const random=()=>{state=(Math.imul(state,1664525)+1013904223)>>>0;return state/4294967296;};
   const start=points[0];
+  const circuit=kind==="Fishing area"||(!legacyLoops&&kind==="Biological area");
   const polygon=points.map(p=>{const {range,bearing}=measure(start,p);return {x:range*Math.sin(bearing*rad),y:range*Math.cos(bearing*rad)};});
   const xs=polygon.map(p=>p.x),ys=polygon.map(p=>p.y);
   const low=Math.min(...xs),left=Math.min(...ys),w=Math.max(...xs)-low,h=Math.max(...ys)-left;
   let clearance=0;
   function sample() {
-    if(disk)return destination(start,Math.sqrt(random())*spread,random()*360);
+    if(centered){
+      if(region==="Square")return offsetPoint(start,(random()-.5)*spread,(random()-.5)*spread);
+      const r=Math.sqrt(random()),angle=random()*360;
+      if(region==="Oval")return offsetPoint(start,r*spread/2*Math.cos(angle*rad),r*spec.heightNm/2*Math.sin(angle*rad));
+      return destination(start,r*spread,angle);
+    }
     for(let attempt=0;attempt<1000;attempt++) {
       const x=low+random()*w,y=left+random()*h;
       let inside=false;
@@ -48,21 +72,22 @@ export function generateTraffic(o:Traffic):Spawn[] {
         if((a.y>y)!==(b.y>y)&&x<(b.x-a.x)*(y-a.y)/(b.y-a.y)+a.x)inside=!inside;
       }
       if(!inside)continue;
-      if(kind==="Fishing area"){
-        // Short local fishing circuits, even in a large concave patrol zone.
-        clearance=3;
+      if(circuit){
+        // An inscribed circle keeps every leg inside even a concave area.
+        clearance=legacyLoops?3:12;
         for(let i=0;i<polygon.length;i++){
           const a=polygon[i],b=polygon[(i+1)%polygon.length],u=b.x-a.x,v=b.y-a.y;
           const t=Math.max(0,Math.min(1,((x-a.x)*u+(y-a.y)*v)/(u*u+v*v||1)));
-          clearance=Math.min(clearance,Math.hypot(x-a.x-t*u,y-a.y-t*v)*.7);
+          clearance=Math.min(clearance,Math.hypot(x-a.x-t*u,y-a.y-t*v)*(legacyLoops ? .7 : .9));
         }
       }
       return destination(start,Math.hypot(x,y),Math.atan2(x,y)/rad);
     }
     throw Error("Draw a larger, non-crossing area.");
   }
-  const spec=disk&&o.spawn;
   const air=/Aircraft|Helicopter/.test(o.unitKind);
+  if(air&&o.maxAltitude!==undefined&&(!Number.isFinite(o.maxAltitude)||altitude<0||o.maxAltitude<altitude||o.maxAltitude>70000))
+    throw Error("Set aircraft heights between 0 and 70,000 ft with the minimum first.");
   const choices=types.slice();
   if(spec){
     if(!spec.repeats&&count>new Set(types).size)throw Error("Choose more types or allow repeats.");
@@ -74,32 +99,40 @@ export function generateTraffic(o:Traffic):Spawn[] {
   }
   const offset=random();
   const both=!o.direction||o.direction==="Both";
-  const units:Spawn[]=Array.from({length:count},(_,i)=>{
+  function place(i:number,type:string,height:number,attempt:number):Spawn {
     let loop=true;
-    const j=Math.floor(random()*choices.length);
-    const type=spec&&!spec.repeats?choices.splice(j,1)[0]:choices[j];
-    const height=spec?Math.round(altitude+random()*(spec.topHeight-altitude)):altitude;
     let point:Point,path:Point[]=[];
     if(line) {
       const back=o.direction==="Reverse"||both&&i%2===1;
       const pathPoints=back?(o.reverse??[...points].reverse()):points;
-      const track=lane(pathPoints,(2*random()-1)*spread);
-      // Separate inbound and outbound lanes have different exits. Joining
-      // them would invent a U-turn across the traffic separation scheme.
-      loop=both&&!o.reverse;
+      const lateral=(2*random()-1)*spread;
+      const track=lane(pathPoints,lateral);
+      // Old recipes inferred looping from direction and return channels.
+      loop=o.loop??(both&&!o.reverse);
       const legs=track.slice(1).map((p,j)=>measure(track[j],p));
       const size=both?(back?Math.floor(count/2):Math.ceil(count/2)):count;
       const rank=both?Math.floor(i/2):i;
-      let distance=o.fromStart&&count===1?0:((offset+(rank+.45*random())/size)%1)*legs.reduce((a,b)=>a+b.range,0),leg=0;
+      // Advance from an imported departure in order. Other ships can retry
+      // anywhere on their original outbound or return lane.
+      const fraction=o.fromStart&&count===1?attempt/(waterAttempts+1):attempt?random():(offset+(rank+.45*random())/size)%1;
+      let distance=fraction*legs.reduce((a,b)=>a+b.range,0),leg=0;
       while(leg<legs.length-1&&distance>=legs[leg].range)distance-=legs[leg++].range;
       point=destination(track[leg],distance,legs[leg].bearing);
       path=track.slice(leg+1);
-      if(loop)path.push(...track.slice(0,-1).reverse(),...track.slice(1,leg+1));
+      if(loop){
+        if(o.reverse?.length){
+          const inbound=lane(back?points:o.reverse,lateral);
+          for(const p of [...inbound,...track.slice(0,leg+1)]){
+            if(measure(path.at(-1),p).range>.001)path.push(p);
+          }
+        }else path.push(...track.slice(0,-1).reverse(),...track.slice(1,leg+1));
+      }
     } else {
       point=sample();
-      if(kind==="Fishing area"&&o.wander!==false){
+      if(circuit&&o.wander!==false){
         const bearing=random()*360;
-        path=Array.from({length:4},(_,k)=>destination(point,clearance*(.5+.5*random()),bearing+k*90));
+        const n=legacyLoops?4:8;
+        path=Array.from({length:n},(_,k)=>destination(point,clearance*(legacyLoops ? .5+.5*random() : .8+.2*random()),bearing+k*360/n));
       }else if(spec?spec.movement==="Wander":kind!=="Port anchorage"&&o.wander!==false)path=Array.from({length:4},sample);
     }
     const fields:Record<string,string>={Heading:format(path.length?measure(point,path[0]).bearing:random()*360),
@@ -107,7 +140,7 @@ export function generateTraffic(o:Traffic):Spawn[] {
     if(spec){
       const span=spec.endCourse-spec.course;
       const bearing=heading(spec.course+random()*(span<0?span+360:span));
-      if(path.length)path[0]=destination(point,Math.min(spread*.4,Math.max(0,spread-measure(start,point).range))*.9,bearing);
+      if(path.length&&region==="Circle")path[0]=destination(point,Math.min(spread*.4,Math.max(0,spread-measure(start,point).range))*.9,bearing);
       fields.Heading=format(bearing);
       fields.Telegraph=String(o.speed+Math.floor(random()*(spec.topSpeed-o.speed+1)));
       if(spec.chance<100)fields.SpawnChance=format(spec.chance/100);
@@ -116,8 +149,21 @@ export function generateTraffic(o:Traffic):Spawn[] {
     }
     if(path.length)fields.Waypoints=path.map(p=>"geo,"+geo(p)+","+height).concat(loop?["Loop"]:[]).join("|");
     return {type,kind:o.unitKind,point,height:String(height),fields,reference:spec&&spec.randomVariant?"Random":undefined};
+  }
+  return Array.from({length:count},(_,i)=>{
+    const j=Math.floor(random()*choices.length);
+    const type=spec&&!spec.repeats?choices.splice(j,1)[0]:choices[j];
+    const top=spec?spec.topHeight:o.maxAltitude;
+    const height=spec||air&&top>altitude?Math.round(altitude+random()*(top-altitude)):altitude;
+    const original=place(i,type,height,0),attempt=retry?.(i);
+    if(!attempt)return original;
+    // Keep the original RNG stream for every other member of the group.
+    const next=state;
+    state=(state+Math.imul(attempt,0x9e3779b9))>>>0;
+    const replacement=place(i,type,height,attempt);
+    state=next;
+    return replacement;
   });
-  return units;
 }
 
 export function playable(center:Point,edge:number,rotation:number,margin:number) {
@@ -163,8 +209,7 @@ export function graphic(doc:Scenario,kind:string,points:Point[],name:string,side
   }
   return {changes,section};
 }
-export function sketch(kind:string,points:Point[],radius=1) {
-  if(kind==="Spawn circle"&&points.length)return circle(points[0],radius);
+export function sketch(kind:string,points:Point[]) {
   if(kind==="Circle"&&points.length>1)return circle(points[0],measure(points[0],points[1]).range);
   if(points.length>=3&&/area|anchorage|polygon/i.test(kind))return [...points,points[0]];
   return points;

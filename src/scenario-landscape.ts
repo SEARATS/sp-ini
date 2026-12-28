@@ -7,7 +7,19 @@ export class TerrainSource {
   private sequence=0;
   private cache=new Map<string,Promise<Elevation>>();
   private requests=new Map<number,(value?:Elevation)=>void>();
+  private batches=new Map<number,(values?:number[])=>void>();
   constructor(private send:(msg:unknown)=>void) {}
+  heights(points:Point[]){
+    const ticket=++this.sequence;
+    return new Promise<number[]>(resolve=>{
+      this.batches.set(ticket,resolve);
+      this.send({type:"terrain",points,ticket});
+    });
+  }
+  receiveHeights(ticket:number,values?:number[]){
+    this.batches.get(ticket)?.(values);
+    this.batches.delete(ticket);
+  }
   get(p:Point) {
     const {x,y}=patchCenter(p),key=x+"/"+y;
     let patch=this.cache.get(key);
@@ -34,6 +46,8 @@ export class TerrainSource {
     resolve();
   }
   clear() {
+    for(const resolve of this.batches.values())resolve();
+    this.batches.clear();
     this.cache.clear();
     for(const resolve of this.requests.values())resolve();
     this.requests.clear();

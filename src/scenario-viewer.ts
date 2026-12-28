@@ -314,6 +314,7 @@ function openTool(name:View,where?:Point,roster?:Fleet){
   // Explicit placement starts new traffic, even with a saved member selected.
   bench.open(name,{shipping,roster,graphPositions,doc,locked,selected:name==="Traffic"&&where?"":selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
+    heights:points=>previews.terrain.heights(points),
     map,point:where||map.center,catalog:names??new Map(),label:labelFor,
     request:msg=>api.postMessage({...msg,version:initial}),select:choose,
     commit:(changes,focus=selected)=>{
@@ -1781,6 +1782,7 @@ window.addEventListener("message",({data})=>{
   }
   if(data.inCampaign!==undefined)inCampaign=data.inCampaign;
   if(data.type==="terrain")return previews.terrain.receive(data.ticket,data.patch);
+  if(data.type==="heights")return previews.terrain.receiveHeights(data.ticket,data.heights);
   if(data.type==="unitImage")return previews.receive(data);
   if(data.icons) {
     void map.icons.load(data.icons).then(()=>{
