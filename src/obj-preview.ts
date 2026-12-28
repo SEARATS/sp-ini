@@ -27,6 +27,7 @@ import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
 import { fbxOutline } from "./model-outline";
 import { parse,previewSourceRange,type IniSource } from "./ini";
+import {taxiEdits,taxiLayout} from "./taxiways";
 import {localColliderParts,type EntityScene} from "./entity-model";
 import { entityModes } from "./entity-mode";
 import { previewColors } from "./preview-colors";
@@ -608,8 +609,13 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           target=parsed ? destination : undefined;
           resolvedParts=scene.parts;
           editVersion=documentVersion;
+          let taxi:ReturnType<typeof taxiLayout>,taxiError:string;
+          if (parsed && parsed.sections.some(s=>/^flightdeck$/i.test(s.name))) {
+            try {taxi=taxiLayout(parsed);}
+            catch (error) {taxiError=error.message;}
+          }
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,
-            shots:views,editable:[...editable.keys()]})) stagedSources.delete(version);
+            taxi,taxiError,shots:views,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
           if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",version,message:error.message});
         }
@@ -664,6 +670,23 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           return;
         }
         if (fitPage && !["entityRendered","openEntityPart","ready","selectEntity"].includes(message.type)) return;
+        if (message.type==="applyTaxi") {
+          try {
+            if (!panel.active || !ready() || message.version!==serial || document.isClosed ||
+                shotPlan.standalone || referenceLocked(document.uri))
+              throw Error("Preview changed. Close the taxiway editor and reopen it on the current INI.");
+            const changes=taxiEdits(document.getText(),message.layout);
+            const edit=new vscode.WorkspaceEdit();
+            for (const c of changes)
+              edit.replace(document.uri,new vscode.Range(c.line,c.start,c.line,c.start+c.length),c.value);
+            if (changes.length) {
+              quickEdit=undefined;
+              if (!await vscode.workspace.applyEdit(edit)) throw Error("VS Code could not apply the taxiway changes.");
+            }
+            void panel.webview.postMessage({type:"taxiResult"});
+          } catch (error) {void panel.webview.postMessage({type:"taxiResult",error:error.message});}
+          return;
+        }
         if (message.type==="kitBrowse") {
           void vscode.commands.executeCommand("seapower-ini.openMeshBrowser");return;
         }
