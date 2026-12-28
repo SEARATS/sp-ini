@@ -101,7 +101,7 @@ export class ScenarioMaps {
     for(const {file,doc,target} of candidates) {
       const vanilla=file.source==="Vanilla";
       if(vanilla&&replacements.has(target))continue;
-      if(/(?:^|[/_])sea_(?:links|points)\.ini$|patrol_areas\.ini$/i.test(target))continue;
+      if(/(?:^|[/_])(?:sea|air)_(?:links|points)\.ini$|patrol_areas\.ini$/i.test(target))continue;
       const kind=active.get(target)??defaults.get(target)??fileKind(target);
       const points=doc.sections.map(s=>pointOfInterest(s,kind,doc.lines)).filter(Boolean);
       if(!points.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;

@@ -160,6 +160,7 @@ connection.onRequest("seapower/scenarioMap",async ({uri,source,terrain,backgroun
 connection.onRequest("seapower/scenarioTerrain",async grid=>{
   await building;
   const reader=await maps?.reader(grid.terrain);
+  if(grid.points)return reader?.heights(grid.points).catch(()=>undefined);
   return (grid.step?reader?.detail(grid):reader?.patch(grid))?.catch(()=>undefined);
 });
 // These small NTDS masks are optional. Their archive lookup must not block unit names.

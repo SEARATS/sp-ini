@@ -1,16 +1,17 @@
 import type {FishingZone} from "./scenario-shipping";
 import {parse} from "./ini";
-import {editScenario,find,get,geo,kinds,mapCenter,placement,sides,unitPattern,valid,type Change,type Scenario} from "./scenario";
-import {generateTraffic,trafficKinds,type Traffic} from "./scenario-drawing";
+import {editScenario,find,get,geo,kinds,mapCenter,placement,route,sides,unitPattern,valid,type Change,type Point,type Scenario} from "./scenario";
+import {aisTraffic,generateTraffic,trafficKinds,trafficShape,waterAttempts,type Traffic} from "./scenario-drawing";
 import {measure,spawnBatch,type Spawn} from "./scenario-placement";
 import {deletionPlan} from "./scenario-remove";
 
 // The game consumes normal units. Keep one recipe per batch and attach stable
 // slots to the sections so renumbering, file moves and sharing preserve identity.
-export type Lane=Pick<Traffic,"points"|"reverse"|"direction"|"count"|"types"|"spread"|"seed"|"fromStart"> &
+export type Lane=Pick<Traffic,"points"|"reverse"|"direction"|"count"|"types"|"spread"|"seed"|"fromStart"|"loop"> &
   {source?:string;enabled:boolean;ais?:Omit<import("./scenario-hulls").Track,"points">};
-export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"speed"|"wander"|"spawn"> &
-  {side:string;name:string;routes:Lane[];fishing?:FishingZone;hulls?:Record<string,string>};
+export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"maxAltitude"|"speed"|"wander"|"spawn"> &
+  {side:string;name:string;routes:Lane[];fishing?:FishingZone;hulls?:Record<string,string>;
+    retries?:Record<string,number>;loopVersion?:1|2};
 export type TrafficEdit={id?:string;recipe?:Recipe;replace?:boolean};
 type Member={section:string;line:number};
 export type Batch={id:string;recipe:Recipe;line:number;members:Map<string,Member>;error?:string};
@@ -18,10 +19,14 @@ const prefix="; @sp-ini:traffic-v1 ";
 const member="; @sp-ini:traffic-unit ";
 
 function validate(doc:Scenario,r:Recipe){
+  if(r.retries&&Object.values(r.retries).some(n=>!Number.isInteger(n)||n<1||n>waterAttempts))throw Error("Invalid traffic retry count.");
   if(typeof r.name!=="string"||!r.name.trim()||!sides(doc).includes(r.side)||!kinds.includes(r.unitKind)||!trafficKinds.includes(r.kind)||
     !Number.isSafeInteger(r.speed)||!Number.isFinite(r.altitude)||!Array.isArray(r.routes)||!r.routes.length||r.routes.length>500||
-    (r.kind!=="Trade route"&&(r.routes.length>1||r.fishing))||(r.kind==="Trade route"&&r.unitKind!=="Vessel"))throw Error("Check traffic settings.");
+    (r.routes.length>1&&trafficShape(r.kind)!=="route")||(r.fishing&&r.kind!=="Trade route")||
+    ([aisTraffic,"Trade route"].includes(r.kind)&&r.unitKind!=="Vessel")||
+    (r.kind==="Air corridor"&&r.unitKind!=="Aircraft"))throw Error("Check traffic settings.");
   for(const lane of r.routes){
+    if(lane.loop!==undefined&&typeof lane.loop!=="boolean")throw Error("Invalid route loop setting.");
     if(typeof lane.enabled!=="boolean"||!Number.isSafeInteger(lane.seed)||!Number.isFinite(lane.spread)||lane.spread<0||lane.spread>500||
       lane.direction&&!["Forward","Reverse","Both"].includes(lane.direction)||
       lane.reverse!==undefined&&!Array.isArray(lane.reverse))throw Error("Check route settings.");
@@ -43,16 +48,17 @@ export function trafficUnits(r:Recipe){
   const total=r.routes.reduce((n,p)=>p.enabled?n+p.count:n,0);
   if(!total)throw Error("Enable at least one route.");
   if(total+(r.fishing?.count??0)>500)throw Error("Use at most 500 units across all routes.");
-  const {kind,unitKind,altitude,speed,wander,spawn}=r;
+  const {kind,unitKind,altitude,maxAltitude,speed,wander,spawn}=r;
   r.routes.forEach((lane,i)=>{
     if(!lane.enabled)return;
-    const ships=generateTraffic({...lane,kind,unitKind,altitude,speed,wander,spawn});
+    const ships=generateTraffic({...lane,kind,unitKind,altitude,maxAltitude,speed,wander,spawn},j=>r.retries?.["r"+i+"m"+j],r.loopVersion===1);
     ships.forEach((u,j)=>units.set("r"+i+"m"+j,u));
   });
   if(r.fishing){
     const {points,types,count}=r.fishing;
     if(!types.length)throw Error("No local fishing boats matched this zone.");
-    generateTraffic({kind:"Fishing area",unitKind:"Vessel",points,types,count,altitude:0,spread:0,speed:1,seed:0x4f31})
+    generateTraffic({kind:"Fishing area",unitKind:"Vessel",points,types,count,altitude:0,spread:0,speed:1,seed:0x4f31},
+      j=>r.retries?.["f"+j],r.loopVersion===1)
       .forEach((u,j)=>units.set("f"+j,u));
   }
   for(const [key,u] of units){
@@ -60,6 +66,43 @@ export function trafficUnits(r:Recipe){
     if(retained&&pool(r,key).includes(retained))u.type=retained;
   }
   return units;
+}
+
+// Save only the successful retry numbers. Reopening a mission can then
+// reproduce the same placement without loading terrain or storing extra paths.
+export async function waterPlacement(recipe:Recipe,heights:(points:Point[])=>Promise<number[]>,cancelled=()=>false) {
+  const retries:Record<string,number>={};
+  let pending:string[],unknown=0;
+  for(let attempt=0;attempt<=waterAttempts;attempt++){
+    const units=trafficUnits({...recipe,retries});
+    pending??=[...units].filter(([,u])=>["Vessel","Submarine","Biologic"].includes(u.kind)).map(([key])=>key);
+    const samples:{key:string;point:Point}[]=[];
+    for(const key of pending){
+      const u=units.get(key);
+      samples.push({key,point:{lat:+u.point.lat.toFixed(6),lon:+u.point.lon.toFixed(6)}});
+      if(key.startsWith("f")||recipe.kind==="Fishing area"||recipe.kind==="Biological area"){
+        for(const wp of route(u.fields.Waypoints||""))if(wp.point)samples.push({key,point:wp.point});
+      }
+    }
+    const land=new Set<string>(),missing=new Set<string>();
+    for(let i=0;i<samples.length;i+=500){
+      const batch=samples.slice(i,i+500);
+      const data=await heights(batch.map(s=>s.point));
+      if(cancelled())return;
+      batch.forEach(({key},j)=>{
+        if(!Number.isFinite(data?.[j]))missing.add(key);
+        else if(data[j]>=0)land.add(key);
+      });
+    }
+    for(const key of missing)if(!land.has(key)){
+      if(attempt)land.add(key); // Never replace a known land start with an unverified one.
+      else unknown++;
+    }
+    if(!land.size)return {retries:Object.keys(retries).length?retries:undefined,unknown};
+    if(attempt===waterAttempts)throw Error("No clear water found for "+land.size+" units. Adjust the drawing or reroll.");
+    pending=[...land];
+    for(const key of pending)retries[key]=attempt+1;
+  }
 }
 
 function pool(r:Recipe,key:string){
@@ -81,6 +124,9 @@ export function trafficBatches(doc:Scenario){
       batches.set(id,batch);
       try{
         const recipe=JSON.parse(parts.join(" "));
+        if(recipe.kind==="Spawn circle")recipe.kind="Spawn area";
+        // Regenerate old paths exactly when comparing against hand edits.
+        recipe.loopVersion??=1;
         validate(doc,recipe);batch.recipe=recipe;
       }catch{batch.error="Invalid traffic settings. Check the recipe in source.";}
     }
@@ -143,7 +189,8 @@ export function editTraffic(text:string,edit:TrafficEdit){
   const groups=trafficBatches(doc),old=groups.get(edit.id);
   if(!find(doc,"Mission")||doc.modifiers.length||edit.id&&!old)throw Error("Reopen the traffic tool on a complete scenario.");
   if(old?.error)throw Error(old.error);
-  const r:Recipe=edit.recipe&&{...edit.recipe,hulls:undefined};
+  const r:Recipe=edit.recipe&&{...edit.recipe,loopVersion:edit.recipe.loopVersion??2,hulls:undefined};
+  if(r?.kind==="Spawn circle")r.kind="Spawn area";
   const eol=text.match(/\r\n|\n|\r/)?.[0]??"\n";
   const lines=()=>text.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g);
   if(!r){
