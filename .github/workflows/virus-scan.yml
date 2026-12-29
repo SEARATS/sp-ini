@@ -1,7 +1,7 @@
 name: Virus scan
 
 # No release without a clean virus scan. Every file is checked on VirusTotal; if one is flagged or has no result,
-# the release becomes a draft again. The scan itself: https://github.com/SEARATS/.github/tree/045ef0501c4e00eb496be4b997a22bf5b4bf4ea8/virus-scan
+# the release becomes a draft again. The scan itself: https://github.com/SEARATS/.github/tree/3250e7cb748d4e7415a0b4c367fa686f13349985/virus-scan
 # To scan before anyone sees the release: save it as a draft, run this by hand with its tag, then publish.
 on:
   release:
@@ -20,7 +20,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
-      - uses: SEARATS/.github/virus-scan@045ef0501c4e00eb496be4b997a22bf5b4bf4ea8 # ci/deduplicate-release-lookups
+      - uses: SEARATS/.github/virus-scan@3250e7cb748d4e7415a0b4c367fa686f13349985 # ci/deduplicate-release-lookups
         with:
           tag: ${{ github.event.release.tag_name || inputs.tag }}
           vt-key: ${{ secrets.VT_API_KEY }}

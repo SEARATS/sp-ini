@@ -69,6 +69,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           name="stock-preview-index-$GITHUB_SHA.json.gz"
+          gh release view "$GITHUB_REF_NAME" --json isDraft,targetCommitish |
+            jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
           gh release download "$GITHUB_REF_NAME" --pattern "$name" --output stock-preview-index.json.gz || {
             echo "::error::Run scripts/prepare-stock-index.ps1 -StageRelease before pushing the release tag."
             exit 1
@@ -84,17 +86,13 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/release.yml
 
-  # Check the exact registry package first. Windows assembly runs alongside it.
+  # The two scanners share an API quota. The extension gets a head start during Windows packaging.
   extension-scan:
     needs: build
+    concurrency: scan-${{ github.run_id }}
     runs-on: ubuntu-latest
-    permissions:
-      contents: write
     outputs:
-      sha256: ${{ steps.verified.outputs.sha256 }}
-    env:
-      GH_REPO: ${{ github.repository }}
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+      digests: ${{ steps.scan.outputs.digests }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -102,32 +100,23 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           name: editor-downloads
-          path: release
-      - name: Verify tag, release notes and prepared draft
-        env:
-          GH_TOKEN: ${{ github.token }}
+          path: inputs
+      - uses: actions/download-artifact@v8
+        with:
+          name: stock-preview-index
+          path: scan
+      - name: Check tag and release notes
         run: |
-          test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
-          test "$(git rev-list -1 "$RELEASE_TAG")" = "$GITHUB_SHA"
-          node scripts/release-notes.mjs "${RELEASE_TAG#v}" > notes.md
-          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish |
-            jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
-          gh release upload "$RELEASE_TAG" "release/seapower-ini-${RELEASE_TAG#v}.vsix" --clobber
-      - name: Scan staged extension and preview index
-        uses: SEARATS/.github/virus-scan@045ef0501c4e00eb496be4b997a22bf5b4bf4ea8 # ci/deduplicate-release-lookups
+          test "$(git rev-list -1 "$GITHUB_REF_NAME")" = "$GITHUB_SHA"
+          node scripts/release-notes.mjs "${GITHUB_REF_NAME#v}" > notes.md
+          mv "inputs/seapower-ini-${GITHUB_REF_NAME#v}.vsix" scan/
+          mv scan/stock-preview-index.json.gz "scan/stock-preview-index-$GITHUB_SHA.json.gz"
+      - id: scan
+        uses: SEARATS/.github/virus-scan@3250e7cb748d4e7415a0b4c367fa686f13349985 # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
+          directory: scan
           vt-key: ${{ secrets.VT_API_KEY }}
-      - name: Match the scanned VSIX to the build
-        id: verified
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          file="seapower-ini-${RELEASE_TAG#v}.vsix"
-          digest=$(sha256sum "release/$file" | cut -d' ' -f1)
-          gh release view "$RELEASE_TAG" --json assets |
-            jq -e --arg file "$file" --arg hash "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $hash)'
-          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
 
   windows:
     needs: build
@@ -159,14 +148,38 @@ jobs:
           if-no-files-found: error
           compression-level: 0
 
+  scan-downloads:
+    needs: [build, windows]
+    concurrency: scan-${{ github.run_id }}
+    runs-on: ubuntu-latest
+    outputs:
+      digests: ${{ steps.scan.outputs.digests }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: editor-downloads
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-downloads
+          path: release
+      - name: Collect remaining packages
+        run: |
+          mkdir scan
+          mv release/*.zip release/*.exe scan/
+      - id: scan
+        uses: SEARATS/.github/virus-scan@3250e7cb748d4e7415a0b4c367fa686f13349985 # ci/deduplicate-release-lookups
+        with:
+          tag: ${{ needs.build.outputs.tag }}
+          directory: scan
+          vt-key: ${{ secrets.VT_API_KEY }}
+
   github-release:
-    needs: [build, extension-scan, windows]
+    needs: [build, extension-scan, scan-downloads]
     concurrency: github-release-${{ needs.build.outputs.tag }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
-    env:
-      RELEASE_TAG: ${{ needs.build.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v8
@@ -177,34 +190,23 @@ jobs:
         with:
           name: windows-downloads
           path: release
-      - name: Write Windows program checksums for downloads
-        run: python3 -I scripts/editor-checksums.py
-      - name: Add the remaining downloads to the draft
+      - name: Verify scanned hashes, upload and verify the complete draft
         env:
           GH_TOKEN: ${{ github.token }}
+          EXTENSION: ${{ needs.extension-scan.outputs.digests }}
+          DOWNLOADS: ${{ needs.scan-downloads.outputs.digests }}
         run: |
-          version="${RELEASE_TAG#v}"
+          version="${GITHUB_REF_NAME#v}"
           node scripts/release-notes.mjs "$version" > notes.md
-          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish |
-            jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
-          gh release upload "$RELEASE_TAG" release/*.zip release/*.exe release/SHA256SUMS.txt --clobber
-          gh release edit "$RELEASE_TAG" --title "Sea Power INI $version" --notes-file notes.md
-      - name: Scan all GitHub release downloads
-        uses: SEARATS/.github/virus-scan@045ef0501c4e00eb496be4b997a22bf5b4bf4ea8 # ci/deduplicate-release-lookups
-        with:
-          tag: ${{ needs.build.outputs.tag }}
-          vt-key: ${{ secrets.VT_API_KEY }}
-      - name: Publish the release
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: gh release edit "$RELEASE_TAG" --draft=false
+          python3 -I scripts/publish-downloads.py
+          gh release edit "$GITHUB_REF_NAME" --title "Sea Power INI $version" --notes-file notes.md --draft=false
 
   marketplace:
     needs: [build, extension-scan]
     concurrency: marketplace-${{ needs.build.outputs.tag || github.ref }}
     if: >-
       always() && !inputs.sp_theme_version && vars.PUBLISH_MARKETPLACE == 'true' &&
-      ((needs.extension-scan.result == 'success' && needs.extension-scan.outputs.sha256 != '') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      ((needs.extension-scan.result == 'success' && needs.extension-scan.outputs.digests != '') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -230,10 +232,11 @@ jobs:
       - name: Verify the scanned extension
         if: github.event_name == 'push'
         env:
-          SHA256: ${{ needs.extension-scan.outputs.sha256 }}
+          DIGESTS: ${{ needs.extension-scan.outputs.digests }}
         run: |
           vsix="release/seapower-ini-${GITHUB_REF_NAME#v}.vsix"
-          echo "$SHA256  $vsix" | sha256sum --check
+          digest=$(jq -er --arg file "$(basename "$vsix")" '.[$file]' <<< "$DIGESTS")
+          echo "${digest#sha256:}  $vsix" | sha256sum --check
           echo "VSIX=$vsix" >> "$GITHUB_ENV"
       - name: Publish the verified VSIX
         if: github.event_name == 'push'
@@ -243,7 +246,7 @@ jobs:
     needs: [build, extension-scan]
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
-      vars.PUBLISH_OPEN_VSX == 'true' && (needs.extension-scan.result == 'success' && needs.extension-scan.outputs.sha256 != '')
+      vars.PUBLISH_OPEN_VSX == 'true' && (needs.extension-scan.result == 'success' && needs.extension-scan.outputs.digests != '')
     concurrency: open-vsx-${{ needs.build.outputs.tag }}
     runs-on: ubuntu-latest
     permissions:
@@ -264,10 +267,11 @@ jobs:
           path: release
       - name: Verify the scanned extension
         env:
-          SHA256: ${{ needs.extension-scan.outputs.sha256 }}
+          DIGESTS: ${{ needs.extension-scan.outputs.digests }}
         run: |
           vsix="release/seapower-ini-${GITHUB_REF_NAME#v}.vsix"
-          echo "$SHA256  $vsix" | sha256sum --check
+          digest=$(jq -er --arg file "$(basename "$vsix")" '.[$file]' <<< "$DIGESTS")
+          echo "${digest#sha256:}  $vsix" | sha256sum --check
           echo "VSIX=$vsix" >> "$GITHUB_ENV"
       - name: Publish to Open VSX
         env:

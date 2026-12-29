@@ -21,8 +21,8 @@ One release owner runs it, start to finish.
 | 2 | Snapshot | PR "Release x.y.z": `## Unreleased` becomes `## x.y.z - <date> - <what it is about>` (the last part is optional), `version` in `package.json` set, a fresh empty `## Unreleased` above it; merge it |
 | 3a | Prepare | Run the local vanilla index build below from the merged release commit. This prepares a draft release. |
 | 3b | Tag | `git tag vx.y.z <merge commit>` and `git push origin vx.y.z` |
-| 4 | Extension | The tag starts **Publish editor releases**. The extension scan checks the VSIX and the prepared preview index in the draft. Each enabled registry checks the approved VSIX digest before publishing. Windows packaging runs in parallel. |
-| 5 | Downloads | The full scan checks the complete GitHub draft, including the Windows installer and portable programs. Publish GitHub and update Workshop only after it passes. A failed scan leaves the draft private. Retry failed jobs for transient errors. The registries may already have published the extension. |
+| 4 | Extension | The tag starts **Publish editor releases**. The extension scan checks the built VSIX and the prepared preview index directly from CI artifacts. Each enabled registry checks the approved VSIX digest before publishing. Windows packaging runs in parallel. |
+| 5 | Downloads | The separate download scan checks Windows and companion artifacts. The two scan jobs share one request budget. Publication verifies every local and uploaded digest against the scan results, including the prepared index. Update Workshop after GitHub publication. A failed scan leaves the draft private. Retry failed jobs for transient errors. The registries may already have published the extension. |
 | 6 | Tell people | the release owner posts (Discord, wherever the users are) |
 
 A tag whose version has no `## x.y.z` section in the CHANGELOG fails before anything is published.
