@@ -1,9 +1,15 @@
-import {layout} from "./campaign-layout";
+import {logicLayout} from "./logic-layout";
+import {logicCanvas} from "./logic-canvas";
 import {type Tool,action,applyButton,el,pick,row,input,toggle,optionLabel} from "./scenario-toolkit";
 import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,parseMessage,messageReferences,type Edge,type LinkKind} from "./scenario-logic";
 import {find,get,unitPattern,sides} from "./scenario";
 import type {IniSection} from "./ini";
-import {pretty} from "./scenario-fields";
+import {truthPanel} from "./trigger-truth";
+import {conditionNames,expressionRows} from "./trigger-view";
+import {triggerClauses,type Clause} from "./trigger-logic";
+import {gateTools,type GateActions} from "./logic-gate-tools";
+import {gateDiagram,gateSummary} from "./logic-gates";
+import {pretty,conditionValue} from "./scenario-fields";
 
 import {clock} from "./scenario-playback-view";
 function describe(t:Tool,id:string){
@@ -18,14 +24,31 @@ function describe(t:Tool,id:string){
   const prefix="Condition_"+match[1]+"_",type=get(s,prefix+"Type");
   return type==="Time"?clock(+get(s,prefix+"Time"))+" elapsed":type?pretty(type):rule;
 }
+function complex(terms:Clause[]|undefined){
+  return terms&&(terms.length>1||terms[0].operator!=="IF"||typeof terms[0].target!=="string");
+}
 const num=(id:string)=>+id.slice(7);
 const titles=(t:Tool)=>triggers(t.doc).map(s=>[s.name,"#"+num(s.name)+"  "+(get(s,"Name")||s.name)] as [string,string]);
+// Display preference only. Keep it across trigger switches in this editor.
+let simplifyNot=true;
 export function logicTool(t:Tool){
   const all=triggers(t.doc),links=edges(t.doc),names=titles(t);
-  if(!all.length)throw Error("Add a trigger first.");
+  if(!all.length){
+    el("small",t.body,"This scenario has no triggers.");
+    if(!t.locked)action(t.body,"Add trigger",t.newTrigger,"primary","add");
+    return;
+  }
   const top=row(t.body);
   const focus=pick(top,"Trigger",names,all.find(s=>s.name===t.selected)?.name);
-  const view=pick(top,"Show",["Connections","All triggers","Timeline"]);
+  const initial=triggerClauses(get(find(t.doc,focus.value),"ConditionsCompleted")||"");
+  const view=pick(top,"Show",["Connections","Logic gates","All triggers","Timeline"],
+    complex(initial)?"Logic gates":"Connections");
+  let draft:string|undefined;
+  t.canLeave=()=>{
+    if(draft===undefined)return true;
+    t.status("Apply or discard the When changes before leaving.");
+    return false;
+  };
   const body=el("div",t.body,"","logic-view"),graph=el("div",body,"","logic-chart scroll"),side=el("div",body,"","logic-side scroll");
   const events=timeline(t.doc);
   const link=pick(top,"Link type",Object.keys(connections),"Enable");
@@ -45,31 +68,143 @@ export function logicTool(t:Tool){
   }),"","save");
   save.title="Store node positions in [EditorLogicLayout] in this scenario";
   top.classList.add("logic-toolbar");
+  const camera={x:0,y:0,zoom:1};
+  let canvas:ReturnType<typeof logicCanvas>|ReturnType<typeof gateDiagram>;
+  const simplify=toggle(top,"Simplify NOT",simplifyNot);
+  simplify.title="Show NOT as an inversion bubble on the receiving AND or OR gate";
+  const controls=row(top);
+  const control=(icon:string,label:string,run:()=>void)=>{
+    const b=action(controls,"",run,"",icon);b.title=b.ariaLabel=label;
+  };
+  control("zoom-out","Zoom out",()=>canvas.zoom(.8));
+  control("zoom-in","Zoom in",()=>canvas.zoom(1.25));
+  control("target","Frame connected triggers (F)",()=>canvas.fit());
+  control("screen-full","Fit all triggers (Home)",()=>canvas.fit(true));
+  graph.tabIndex=0;
+  graph.ariaLabel="Trigger graph. Drag the background to pan, scroll to zoom.";
+  t.dispose=()=>canvas?.dispose();
+  t.cancelGesture=()=>canvas?.cancel();
   function refresh(keepScroll=false,dropped?:Edge){
+    graph.oncontextmenu=null;
     const arrange=view.value==="All triggers";
-    const left=graph.scrollLeft,top=graph.scrollTop;
+    const reuse=keepScroll&&arrange&&canvas&&"select" in canvas?canvas:undefined;
+    if(!reuse){
+      canvas?.dispose();canvas=undefined;
+      graph.replaceChildren();
+    }
+    const timeline=view.value==="Timeline";
+    controls.hidden=timeline;
+    simplify.parentElement.hidden=view.value!=="Logic gates";
+    graph.classList.toggle("canvas",!timeline);
+    graph.classList.toggle("arrange",arrange);
+    graph.scrollTop=graph.scrollLeft=0;
     reset.hidden=!arrange;
     save.hidden=link.parentElement.hidden=!arrange||t.locked;
     t.status("");
-    graph.replaceChildren();side.replaceChildren();
+    side.replaceChildren();
     const id=focus.value,s=find(t.doc,id),adjacent=links.filter(e=>e.to===id||e.from===id);
     const title=(id:string)=>names.find(n=>n[0]===id)?.[1]||id;
     const follow=(id:string)=>{focus.value=id;refresh();};
-    const rule=get(s,"ConditionsCompleted");
-    el("strong",side,title(id));
-    el("small",side,rule||get(s,"Condition_Type")?describe(t,id):"No When expression");
-    action(side,"Edit trigger",()=>t.select(id),"","edit");
+    const rule=get(s,"ConditionsCompleted")||"",terms=triggerClauses(rule);
+    const definitions=conditionNames(s);
+    const edit=()=>t.select(id);
+    const head=row(side);
+    el("strong",head,title(id));
+    const pencil=action(head,"",edit,"","edit");
+    pencil.ariaLabel=pencil.title="Edit trigger";
+    const header=row(side);
+    el("h3",header,"When");
+    if(view.value!=="Logic gates"&&terms)
+      action(header,"Logic gates",()=>{view.value="Logic gates";refresh();},"tool-link","circuit-board");
+    const when=el("div",side,"","trigger logic-when");
+    const fields=el("div",when);
+    const changes=row(when);
+    const canEdit=terms||(!rule&&definitions.length);
+    // Gate slots follow the same pre-order as the When editor, excluding
+    // provisional rows that haven't yet been added with "Add group".
+    const rows=()=>Array.from(fields.querySelectorAll<HTMLElement>(".logic-row:not(.new-group *)"));
+    function highlight(field:Element|null){
+      const slot=field?rows().indexOf(field.closest(".logic-row")):-1;
+      for(const b of graph.querySelectorAll<HTMLElement>("[data-slot]"))
+        b.classList.toggle("related",b.dataset.slot===String(slot));
+    }
+    fields.addEventListener("focusin",e=>highlight(e.target as Element));
+    fields.addEventListener("focusout",()=>highlight(null));
+    const gateActions:GateActions=t.locked?undefined:{
+      names:definitions,newTrigger:t.newTrigger,
+      change(value){
+        if(!triggerClauses(value)){t.status("This expression is too deeply nested or contains an invalid condition.");return;}
+        draft=value===rule?undefined:value;
+        view.value="Logic gates";refresh();
+      }
+    };
+    function tools(clauses:Clause[]){
+      if(gateActions)gateTools(graph,clauses,{...gateActions,names:rule&&!terms?[]:definitions});
+    }
+    function drawGates(){
+      canvas?.dispose();
+      graph.replaceChildren();
+      const clauses=draft===undefined?terms:triggerClauses(draft);
+      tools(clauses);
+      if(!clauses){
+        const note=el("div",graph,"","gate-empty");
+        el("strong",note,title(id));
+        el("small",note,rule?"Unrecognized When expression":describe(t,id));
+        if(rule)el("pre",note,rule);
+        action(note,"Edit trigger",edit,"","edit");
+        controls.hidden=true;
+        canvas=undefined;
+        return;
+      }
+      controls.hidden=false;
+      canvas=gateDiagram(graph,clauses,title(id),name=>{
+        const read=(field:string)=>get(s,"Condition_"+name+"_"+field)||"";
+        const value=conditionValue(read,ref=>{
+          const target=find(t.doc,ref);
+          return !target?ref:/^Trigger\d+$/i.test(ref)?title(target.name):t.label(target);
+        });
+        return {type:pretty(read("Type")),value};
+      },(slot,input)=>{
+        const line=rows()[slot];
+        line?.querySelectorAll("select")[input?1:0]?.focus();
+      },edit,simplifyNot,gateActions);
+      highlight(document.activeElement);
+    }
+    simplify.onchange=()=>{simplifyNot=simplify.checked;drawGates();};
+    function update(value:string) {
+      draft=value===rule?undefined:value;
+      if(view.value!=="Logic gates"){
+        view.value="Logic gates";refresh();return;
+      }
+      preview.replaceChildren();
+      renderLinks(updateTruth(value));
+      pending();
+      drawGates();
+    }
+    function pending(){
+      changes.hidden=draft===undefined;
+      focus.disabled=view.disabled=link.disabled=draft!==undefined;
+      effects.hidden=draft!==undefined;
+      t.status("");
+    }
+    if(canEdit)expressionRows(fields,draft??rule,definitions,t.locked,update);
+    else el("small",fields,describe(t,id));
+    applyButton(t,"Apply changes",()=>t.commit([{section:id,key:"ConditionsCompleted",value:draft}],id),changes);
+    action(changes,"Discard",()=>{draft=undefined;refresh();},"","discard");
+    const effects=el("div",side,"","logic-effects");
+    pending();
     const targets=get(s,"Action_Units")?.split(",").filter(Boolean)??[];
     if(targets.length){
-      el("h3",side,"Affected units");
-      for(const u of targets.map(x=>x.trim()))action(side,optionLabel(t,u)+" · "+u,()=>t.select(u,true),"tool-link","location");
+      el("h3",effects,"Affected units");
+      for(const u of targets.map(x=>x.trim()))action(effects,optionLabel(t,u)+" · "+u,()=>t.select(u,true),"tool-link","location");
     }
     const ops=s.keys.filter(k=>/^Action_/i.test(k.name)&&!/^Action_(Units|EnableTriggers|DisableTriggers|ReactivateTriggers)$/i.test(k.name));
+    if(ops.length)el("h3",effects,"Actions");
     for(const k of ops) {
-      if(/^Action_UnitWaypoints$/i.test(k.name))action(side,"Show assigned route",()=>t.select(id,true),"tool-link","map");
-      else el("small",side,pretty(k.name.slice(7))+" · "+k.value);
+      if(/^Action_UnitWaypoints$/i.test(k.name))action(effects,"Show assigned route",()=>t.select(id,true),"tool-link","map");
+      else el("small",effects,pretty(k.name.slice(7))+" · "+k.value);
     }
-    el("h3",side,"Connections · "+adjacent.length);
+    el("h3",effects,"Connections · "+adjacent.length);
     function review(edge:Edge,remove=false) {
       t.guard(()=>{
         const change=linkEdit(t.doc,edge,remove);
@@ -81,21 +216,55 @@ export function logicTool(t:Tool){
         preview.scrollIntoView({block:"nearest"});
       });
     }
-    for(const e of adjacent) {
-      const line=row(side),out=e.from===id,target=out?e.to:e.from;
-      const jump=action(line,(out?"→ ":"← ")+e.kind+" · "+title(target),()=>follow(target),"tool-link");jump.disabled=!find(t.doc,target);
-      if(!t.locked)action(line,"×",()=>review(e,true)).title="Review disconnection";
+    const list=el("div",effects,"","connection-list");
+    function renderLinks(columns:{name:string;letter:string}[]){
+      list.replaceChildren();
+      const rest=new Set(adjacent);
+      function connection(parent:HTMLElement,e:Edge,compact=false){
+        const line=row(parent),out=e.from===id,target=out?e.to:e.from;
+        const label=(out?"→ ":"← ")+e.kind+" · ";
+        const jump=action(line,label+(compact&&/^Trigger\d+$/i.test(target)?"#"+num(target):title(target)),()=>follow(target),"tool-link");
+        jump.title=jump.ariaLabel=label+title(target);
+        jump.disabled=!find(t.doc,target);
+        if(!t.locked){
+          const remove=action(line,"",()=>review(e,true),"","close");
+          remove.title=remove.ariaLabel="Review disconnection";
+        }
+      }
+      // A _Triggers list may supply multiple sources for one Boolean input.
+      // Only incoming condition edges belong to this trigger's truth table.
+      for(const {name,letter} of columns){
+        const inputs=adjacent.filter(e=>e.to===id&&e.condition?.toLowerCase()===name.trim().toLowerCase());
+        if(!inputs.length)continue;
+        const group=el("div",list,"","connection-input");
+        const key=action(group,letter+" · "+name,()=>jumpToInput(name),"tool-link");
+        key.title="Focus "+name;
+        const links=el("div",group);
+        for(const e of inputs){connection(links,e,true);rest.delete(e);}
+      }
+      for(const e of rest)connection(list,e);
     }
     if(!t.locked&&names.length>1){
-      const kind=arrange?link:pick(side,"Outgoing link",Object.keys(connections));
-      if(arrange)el("small",side,"Drag a link icon to another trigger or choose a target below.");
-      const target=pick(side,"To trigger",names.filter(([n])=>n!==id),dropped?.to);
+      const kind=arrange?link:pick(effects,"Outgoing link",Object.keys(connections));
+      if(arrange)el("small",effects,"Drag the right socket onto another trigger or choose a target below.");
+      const target=pick(effects,"To trigger",names.filter(([n])=>n!==id),dropped?.to);
       target.onchange=()=>preview.replaceChildren();
       if(!arrange)kind.onchange=target.onchange;
-      action(side,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
+      action(effects,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
     }
-    const preview=el("div",side,"","tool-stack");
-    if(view.value==="Timeline") {
+    const preview=el("div",effects,"","tool-stack");
+    function jumpToInput(name?:string){
+      if(view.value!=="Logic gates"){view.value="Logic gates";refresh();}
+      const target=Array.from(graph.querySelectorAll<HTMLButtonElement>(".gate-card")).find(b=>
+        name?b.querySelector("strong")?.textContent?.toLowerCase()===name.toLowerCase():b.classList.contains("gate-result"));
+      if(!target)return;
+      if(name&&!t.locked)target.click();
+      else {target.focus({preventScroll:true});side.scrollTop=0;}
+    }
+    const updateTruth=truthPanel(side,jumpToInput);
+    renderLinks(updateTruth(draft??rule,get(s,"Condition_Type")));
+    if(view.value==="Logic gates"){drawGates();return;}
+    if(timeline) {
       const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[0,0];
       el("small",graph,"Elapsed time   /   Mission clock     ·     Conditional times depend on other conditions or activation.");
       for(const {s,seconds,gated} of events) {
@@ -108,101 +277,63 @@ export function logicTool(t:Tool){
       }
       return;
     }
+    graph.querySelector(".gate-bar")?.remove();
+    tools(terms);
+    if(reuse){
+      reuse.select(num(id));
+      if(dropped)review(dropped);
+      return;
+    }
     const show=all.filter(s=>view.value==="All triggers"||s.name===id||adjacent.some(e=>e.to===s.name||e.from===s.name));
+    const parents=new Map<number,Set<number>>();
+    for(const e of links){
+      const to=num(e.to);
+      if(!parents.has(to))parents.set(to,new Set());
+      parents.get(to).add(num(e.from));
+    }
+    const sections=new Map(show.map(s=>[num(s.name),s]));
     const nodes=show.map(s=>{
-      const parents=Array.from(new Set(links.filter(e=>e.to===s.name).map(e=>num(e.from))));
-      return {id:num(s.name),required:parents,parents,s};
+      const id=num(s.name),required=Array.from(parents.get(id)??[]);
+      return {id,required,parents:required};
     });
-    const plan=layout(nodes,()=>110,arrange?t.graphPositions:undefined);
+    const plan=logicLayout(nodes,arrange?t.graphPositions:undefined);
     positions=plan.positions;
-    const area=el("div",graph,"",arrange?"logic-area arrange":"logic-area");
-    area.style.width=plan.width+"px";area.style.height=plan.height+"px";
-    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-    svg.setAttribute("width",String(plan.width));svg.setAttribute("height",String(plan.height));area.append(svg);
-    for(const e of plan.edges) {
-      const path=document.createElementNS(svg.namespaceURI,"path");
-      path.setAttribute("d",e.path);path.setAttribute("fill","none");path.setAttribute("stroke",e.cycle?"#eaae64":"#689ac3");
-      path.setAttribute("stroke-width","1.6");svg.append(path);
-      const p=plan.positions.get(e.to);
-      const arrow=el("span",area,"▾","logic-end");arrow.style.left=p.x+97+"px";arrow.style.top=p.y-15+"px";
-    }
-    let active:HTMLElement;
-    for(const node of nodes){
-      const {x,y}=plan.positions.get(node.id),section=node.s;
-      const b=action(area,"",()=>section===s?t.select(section.name):follow(section.name),"logic-node"+(section===s?" selected":""));
-      b.style.left=x+"px";b.style.top=y+"px";b.ariaLabel=title(section.name);b.dataset.trigger=section.name;
-      if(arrange&&!t.locked){
-        const handle=el("span",b,"","logic-port codicon codicon-link");
-        handle.title="Drag to a trigger to review the link";
-        handle.onclick=e=>e.stopPropagation();
-        handle.onpointerdown=e=>{
-          if(e.button!==0)return;
-          e.stopPropagation();e.preventDefault();
-          handle.setPointerCapture(e.pointerId);
-          t.status("");preview.replaceChildren();
-          const path=document.createElementNS(svg.namespaceURI,"path");
-          path.setAttribute("class","logic-wire");svg.append(path);
-          const start=handle.getBoundingClientRect(),bounds=area.getBoundingClientRect();
-          let target:HTMLElement;
-          const update=(m:PointerEvent)=>{
-            const {clientX:cx,clientY:cy}=m,r=graph.getBoundingClientRect();
-            graph.scrollBy(cx<r.left+18?-15:cx>r.right-18?15:0,cy<r.top+18?-15:cy>r.bottom-18?15:0);
-            const rect=area.getBoundingClientRect();
-            path.setAttribute("d","M"+(start.left+start.width/2-bounds.left)+","+(start.top+start.height/2-bounds.top)+" L"+(cx-rect.left)+","+(cy-rect.top));
-            target?.classList.remove("link-target");
-            target=document.elementFromPoint(cx,cy)?.closest<HTMLElement>(".logic-node");
-            if(target===b)target=undefined;
-            target?.classList.add("link-target");
-          };
-          handle.onpointermove=update;
-          handle.onpointerup=m=>{
-            update(m);
-            if(target){
-              focus.value=section.name;
-              refresh(true,{from:section.name,to:target.dataset.trigger,kind:link.value as LinkKind});
-            }
-          };
-          handle.onlostpointercapture=()=>{
-            target?.classList.remove("link-target");path.remove();
-            handle.onpointermove=handle.onpointerup=null;
-          };
-        };
+    canvas=logicCanvas(graph,{
+      camera,plan,selected:num(id),arrange,editable:arrange&&!t.locked,
+      select(key){
+        const name=sections.get(key).name;
+        if(name===focus.value)return;
+        focus.value=name;
+        refresh(arrange);
+      },
+      edit:key=>t.select(sections.get(key).name),
+      move(keys){
+        for(const key of keys)t.graphPositions[key]={...positions.get(key)};
+        t.draw();
+      },
+      connect(from,to){
+        focus.value=sections.get(from).name;
+        refresh(true,{from:focus.value,to:sections.get(to).name,kind:link.value as LinkKind});
+      },
+      card(key,b){
+        const section=sections.get(key);
+        b.ariaLabel=title(section.name);b.dataset.trigger=section.name;
+        b.title=[title(section.name),get(section,"ConditionsCompleted"),"Double-click to edit",
+          arrange&&"Shift-click to select together · Shift-drag to snap"].filter(Boolean).join("\n");
+        const stamp=events.find(e=>e.s===section);
+        const head=el("small",b,"#"+key+(stamp?"   +"+clock(stamp.seconds):""));
+        if(/true/i.test(get(section,"Disabled")))el("span",head,"Disabled");
+        else if(/true/i.test(get(section,"Repeat")))el("span",head,"Repeats");
+        el("strong",b,get(section,"Name")||section.name);
+        const rule=describe(t,section.name);
+        const clauses=triggerClauses(get(section,"ConditionsCompleted")||"");
+        if(complex(clauses))gateSummary(b,clauses);
+        else if(!stamp||!rule.endsWith(" elapsed"))el("span",b,rule);
+        const actions=section.keys.filter(k=>/^Action_/i.test(k.name)&&!/^Action_Units$/i.test(k.name));
+        el("small",b,actions.map(k=>pretty(k.name.slice(7))).join(", ")||"No actions");
       }
-      if(arrange)b.onpointerdown=e=>{
-        if(e.button!==0)return;
-        const left=e.clientX,top=e.clientY;
-        let position:{x:number;y:number};
-        b.setPointerCapture(e.pointerId);
-        b.onpointermove=m=>{
-          const dx=m.clientX-left,dy=m.clientY-top;
-          if(!position&&Math.hypot(dx,dy)<4)return;
-          const snap=(v:number)=>m.shiftKey?Math.round(v/10)*10:v;
-          position={x:Math.max(30,snap(x+dx)),y:Math.max(24,snap(y+dy))};
-          b.style.left=position.x+"px";b.style.top=position.y+"px";
-        };
-        b.onpointerup=()=>{
-          b.onpointermove=null;
-          if(!position)return;
-          t.graphPositions[node.id]=position;
-          refresh(true);t.draw();
-        };
-        b.onpointercancel=()=>refresh(true);
-      };
-      const stamp=events.find(e=>e.s===section);
-      el("small",b,"#"+node.id+(stamp?"   +"+clock(stamp.seconds):"")+
-        (/true/i.test(get(section,"Disabled"))?"   ·   Disabled":"")+(/true/i.test(get(section,"Repeat"))?"   ·   Repeats":""));
-      el("strong",b,get(section,"Name")||section.name);
-      const condition=describe(t,section.name);
-      if(!stamp||!condition.endsWith(" elapsed"))el("span",b,condition);
-      const relates=adjacent.filter(e=>e.from===section.name||e.to===section.name);
-      el("small",b,section===s?ops.map(k=>pretty(k.name.slice(7))).join(", ")||"Selected":relates.map(e=>e.kind).join(", ")||section.name);
-      b.title=title(section.name)+"\n"+(get(section,"ConditionsCompleted")||"")+(arrange?"\nDrag to arrange":"");
-      if(section===s)active=b;
-    }
-    if(dropped)review(dropped);
-    if(keepScroll){graph.scrollLeft=left;graph.scrollTop=top;}
-    else if(arrange)active?.scrollIntoView({block:"center",inline:"center"});
-    else {graph.scrollLeft=(plan.width-graph.clientWidth)/2;graph.scrollTop=0;}
+    });
+    canvas.fit();
   }
   focus.onchange=view.onchange=()=>refresh();refresh();
 }

@@ -9,7 +9,9 @@ import {directionDial,type DialOptions} from "./scenario-direction";
 export type Edit=Change[]|{trigger:import("./scenario-triggers").TriggerEdit}|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
 export interface Tool {
   dispose?:()=>void;
+  cancelGesture?:()=>boolean;
   messageKey?:string;
+  newTrigger?:()=>void;
   newItem?:{kind:string;side?:string};
   presets?:Fleet[];
   canLeave?:()=>boolean;

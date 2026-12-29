@@ -21,7 +21,8 @@ import {actionConditions,setVariableNames,variableControls} from "./variable-con
 import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
 import {readSection,sectionSource} from "./ini-section";
 import {formChanges,includeSpawnMove,removeCondition,renameCondition,withSectionEdits,type PositionDraft} from "./scenario-text";
-import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
+import {truthPanel} from "./trigger-truth";
+import {conditionNames,assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
@@ -338,7 +339,8 @@ function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newIte
 }
 function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
   const initial=version;
-  return {shipping,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
+  return {newTrigger:()=>openTool("Add unit",undefined,undefined,{kind:"Trigger"}),
+    shipping,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
     heights:points=>previews.terrain.heights(points),
     map,point:where||map.center,catalog:names??new Map(),presets:catalog.presets,label:labelFor,
@@ -1599,7 +1601,7 @@ function inspect(keep=false) {
   const details=el("details",box);details.open=true;
   const title=el("summary",details,"Properties");
   const data={doc,catalog:catalog.units,label:labelFor};
-  const definitions=trigger?s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5)):[];
+  const definitions=trigger?conditionNames(s):[];
   const groups=new Map<string,HTMLDetailsElement>();
   function conditionActions(panel:HTMLDetailsElement,line:HTMLElement,name:string) {
     function stageCondition(next?:string) {
@@ -1676,12 +1678,14 @@ function inspect(keep=false) {
   }
   // Keep the source keys as accessible names. Only the visible labels lose
   // the repeated Condition_<id>_ or Action_ prefix.
+  let updateTruth:ReturnType<typeof truthPanel>;
   function stage(key:string,value:string) {
     const original=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=original?.name??key;
     const removeBlank=unit&&original&&variableKey.test(name)&&!value;
     if(!removeBlank&&value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
     if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
+    if(trigger&&/^(ConditionsCompleted|Condition_Type)$/i.test(name))updateTruth?.(current("ConditionsCompleted"),current("Condition_Type"));
   }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string}) {
@@ -1905,6 +1909,18 @@ function inspect(keep=false) {
       }
       else set(field,value);
     },"add");
+  }
+  if(trigger){
+    updateTruth=truthPanel(box,name=>{
+      const id=name?"condition_"+name.toLowerCase()+"_":"expression";
+      const target=[...groups].find(([key])=>key.toLowerCase()===id)?.[1]??groups.get("expression");
+      if(!target)return;
+      for(let item:HTMLElement=target;item&&item!==box;item=item.parentElement)
+        if(item instanceof HTMLDetailsElement)item.open=true;
+      target.querySelector("summary")?.focus({preventScroll:true});
+      target.scrollIntoView({block:"nearest"});
+    });
+    updateTruth(current("ConditionsCompleted"),current("Condition_Type"));
   }
   if(keep)box.scrollTop=scroll??0;
 }

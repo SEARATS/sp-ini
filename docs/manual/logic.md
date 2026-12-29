@@ -57,7 +57,23 @@ Create a trigger with a **Units In The Area** condition. Choose the player ship,
 
 ## Trace and test the sequence
 
-Open **Logic**. Select a trigger, inspect incoming and outgoing links and follow the affected units. Drag a connector to a target or use **Review link**. Review the proposed connection or disconnection before applying. **Auto arrange** lays out the graph. **Save layout** records node positions in `[EditorLogicLayout]`.
+Open **Logic**. **Connections** shows the selected trigger and its neighbours. Follow an incoming or outgoing link in the inspector, or select an affected unit. Dashed amber lines mark links that close a cycle.
+
+**Logic gates** opens automatically for a compound **When** expression. Read from the named conditions on the left to the trigger on the right. Sea Power combines conditions from left to right within each group. For example, `A OR B AND C` first tests whether A or B passes, then requires C. A **NOT** gate after a group reverses the whole group.
+
+Click an input or gate to focus its control in **When**. Drag the grips to reorder conditions or move them between groups. **New group** adds a nested pair. The diagram updates as you work. **Apply changes** writes the expression to `ConditionsCompleted`. **Discard** restores the original. Use the pencil for condition definitions and actions.
+
+Use **+ Gate** or right-click the background to add an AND, OR or NOT gate to the current expression. **+ Trigger** opens the new trigger form. Right-click a gate to change its type. Hover near an AND or OR gate to reveal a dashed spare input. Drag a condition or another gate's output to it, or click it to choose a condition. Right-click a connected input to invert it, or right-click the spare before connecting. Reusing a gate copies its expression with the same condition names. Editing one copy later leaves the other unchanged.
+
+**Simplify NOT** is on by default. A small circle on an AND or OR input means that input is inverted. Click the circle to edit the operator or turn off **Simplify NOT** to see separate gates. A final NOT always stays visible. This setting only changes the drawing.
+
+Scroll to **Truth table** at the bottom of the graph sidebar or the trigger inspector. In **Connections**, a lettered condition and its source trigger share a row. Click the condition to focus it or the trigger number to follow the link. Hover over the number for the full title. Click a table heading to focus its input in **When** or open its condition in the inspector. The columns stay evenly spaced. Long headings tilt up to 45 degrees. Hover over a clipped heading for the full name. Each column represents one named condition, even if you use it several times. Green rows satisfy the current **When** expression. The table updates before you apply edits. For more than 16 combinations, use the arrows to page through the results. A true result alone cannot tell you whether the trigger is enabled or the combination is possible in the mission.
+
+**Simplify logic** appears when a branch can be removed without changing the Boolean result for any combination of the original inputs. For example, `A AND (NOT B OR C) AND NOT B` reduces to `A AND NOT B`. C stays available as an unused condition. Review the draft and choose **Apply changes** or **Discard**. The search checks up to 12 distinct inputs and 160 diagram elements. It does not model timing or side effects of evaluating conditions in the game.
+
+In **All triggers**, drag the background to pan and scroll to zoom at the pointer. Press **Home** to fit the graph or **F** to frame the selected chain. Drag a node to rearrange it, or **Shift-click** more nodes and drag them together. Hold **Shift** to snap to the grid or press **Escape** to cancel the drag. **Auto arrange** groups connected triggers together. Wires try a single curve around nearby cards before using a detour. **Save layout** records positions in `[EditorLogicLayout]`.
+
+Choose a link type and drag from the right socket to another trigger, or use **Review link**. Check the proposed INI change before you apply it.
 
 Use **Timeline** to compare elapsed time with mission time. Jump to [Playback](traffic.md#preview-orders) to see where the units would be. A timer gated by another condition or activation can fire later or never fire. Test once with the criteria met and once with a required unit missing.
 

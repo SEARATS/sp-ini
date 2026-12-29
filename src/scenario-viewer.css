@@ -353,3 +353,24 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .unit-choices .choice-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; align-items:center; margin-top:6px }
 .unit-choices .choice-fields label { min-width:0; color:var(--vscode-descriptionForeground) }
 .unit-choices output { font-variant-numeric:tabular-nums; color:var(--vscode-textLink-foreground) }
+
+.truth-panel{display:block;margin-top:12px;padding:12px 0 8px;border-top:1px solid var(--line);min-width:0}
+.truth-panel[hidden]{display:none}
+.truth-heading{display:flex;align-items:center;gap:6px}
+.truth-panel .truth-heading h3{font-size:11px;text-transform:uppercase;margin:0 auto 0 0;padding:0;border:0}
+.truth-heading small{overflow-wrap:anywhere;font-variant-numeric:tabular-nums}
+.truth-heading button{padding:2px}
+.truth-panel th{position:relative;white-space:nowrap;color:var(--vscode-textLink-foreground,#75beff);vertical-align:bottom}
+.truth-panel th>:is(button,span){display:inline-block;padding:0;height:16px;line-height:16px;vertical-align:bottom;font:inherit;color:inherit;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;transform-origin:left bottom}
+.truth-panel table.angled th:not(:last-child)>*{position:absolute;bottom:4px;z-index:2}
+.truth-panel th button:hover{text-decoration:underline}
+.truth-scroll{overflow:auto}
+.truth-panel table{table-layout:fixed;width:100%;border-spacing:0;font-variant-numeric:tabular-nums;text-align:center;font-size:12px}
+.truth-panel :is(th,td){padding:4px 2px;border-bottom:1px solid var(--line)}
+.truth-panel td{color:var(--subtle)}
+.truth-panel .true{color:var(--vscode-foreground);font-weight:600}
+.truth-panel .match{background:color-mix(in srgb,var(--vscode-charts-green,#4ba891) 12%,transparent)}
+.truth-panel :is(th,td):last-child{border-left:1px solid var(--line);position:sticky;right:0;background:var(--panel)}
+.truth-panel table.angled th:last-child{border-left-color:transparent}
+.truth-panel .match td:last-child{background:color-mix(in srgb,var(--vscode-charts-green,#4ba891) 23%,var(--panel))}
+.truth-panel tbody tr:hover{outline:1px solid var(--focus);outline-offset:-1px}

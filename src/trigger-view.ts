@@ -1,7 +1,12 @@
+import type {IniSection} from "./ini";
 import {button,element,select} from "./list-controls";
 import {expressionDrag} from "./trigger-drag";
 import {canNest,groupWithNext,leastUsedConditions,maxGroupDepth,triggerClauses,triggerExpression,ungroup,type Clause,type ClauseSlot} from "./trigger-logic";
 import {variablePicker} from "./variable-condition-view";
+
+export function conditionNames(s:IniSection){
+  return s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5));
+}
 
 type Update=(value:string)=>void;
 export const joins=["AND","OR","AND NOT","OR NOT"];
