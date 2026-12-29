@@ -27,6 +27,12 @@ One release owner runs it, start to finish.
 
 A tag whose version has no `## x.y.z` section in the CHANGELOG fails before anything is published.
 
+### VirusTotal rate limits
+
+For both release scans, five consecutive HTTP 429 responses on a request switch the job to ClamAV. The runner scans a read-only copy of every staged package and the binaries it extracted. The job summary identifies which reports were unavailable. Check the warning and the scanner output before updating Workshop.
+
+A blocking VirusTotal detection still stops publication. So do missing credentials, invalid archives, other unresolved errors, a failed ClamAV scan or a digest mismatch. Retrying a failed job keeps the original tag and artifacts.
+
 ## Stock reader releases
 
 The Windows reader has its own version in `stock-reader.lock.json`. Normal editor builds run `./scripts/reader-package.ps1` to restore the complete package from the signed `reader-vX.Y.Z` tag. The build checks the source inputs, archive and executable, then runs the self-test. An editor release can reuse the same reader across multiple versions. The reader package contains no vanilla preview index.
