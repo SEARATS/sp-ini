@@ -14,6 +14,13 @@
   "engines": {
     "vscode": "^1.82.0"
   },
+  "capabilities": {
+    "untrustedWorkspaces": {
+      "supported": "limited",
+      "description": "INI diagnostics, outline, folding, formatting and the manual are available. Indexing, visual editors and external tools require workspace trust.",
+      "restrictedConfigurations": ["seapowerIni.gameCliPath", "seapowerIni.blenderPath"]
+    }
+  },
   "categories": [
     "Programming Languages"
   ],
@@ -144,161 +151,179 @@
       }
     ],
     "commands": [
-      {"command":"seapower-ini.openPois","title":"Open Points of Interest…","category":"Sea Power INI"},
+      {"command":"seapower-ini.openPois","title":"Open Points of Interest…","category":"Sea Power INI","enablement": "isWorkspaceTrusted"},
       {"command":"seapower-ini.openManual","title":"Open Manual","category":"Sea Power INI","icon":"$(book)"},
-      {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI"},
-      {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI"},
-      {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)"},
-      {"command":"seapower-ini.openCampaign","title":"Open Campaign Editor","category":"Sea Power INI","icon":"$(type-hierarchy)"},
-      {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI"},
-      {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)"},
-      { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI" },
-      { "command": "seapower-ini.normalizeMeshes", "title": "Normalize Mesh References…", "category": "Sea Power INI" },
-      { "command": "seapower-ini.replaceCollider", "title": "Replace Mesh Collider with Fitted Primitive", "category": "Sea Power INI" },
-      {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI"},
-      { "command": "seapower-ini.exportIniData", "title": "Export INI Data…", "category": "Sea Power INI" },
+      {"command":"seapower-ini.newScenario","title":"New Scenario…","category":"Sea Power INI","enablement": "isWorkspaceTrusted"},
+      {"command":"seapower-ini.convertCoordinates","title":"Convert Unit Positions to GeoPosition","category":"Sea Power INI","enablement": "isWorkspaceTrusted"},
+      {"command":"seapower-ini.openEventPage","title":"Open Event Editor","category":"Sea Power INI","icon":"$(open-preview)","enablement": "isWorkspaceTrusted"},
+      {"command":"seapower-ini.openCampaign","title":"Open Campaign Editor","category":"Sea Power INI","icon":"$(type-hierarchy)","enablement": "isWorkspaceTrusted"},
+      {"command":"seapower-ini.findSimilarMesh","title":"Find Similar Meshes","category":"Sea Power INI","enablement": "isWorkspaceTrusted"},
+      {"command":"seapower-ini.openMeshBrowser","title":"Open Kitbash Mesh Browser","category":"Sea Power INI","icon":"$(library)","enablement": "isWorkspaceTrusted"},
+      { "command": "seapower-ini.fixMaterialAlignment", "title": "Fix Material Mismatch…", "category": "Sea Power INI", "enablement": "isWorkspaceTrusted" },
+      { "command": "seapower-ini.normalizeMeshes", "title": "Normalize Mesh References…", "category": "Sea Power INI", "enablement": "isWorkspaceTrusted" },
+      { "command": "seapower-ini.replaceCollider", "title": "Replace Mesh Collider with Fitted Primitive", "category": "Sea Power INI", "enablement": "isWorkspaceTrusted" },
+      {"command":"seapower-ini.promoteHeader","title":"Increase Header Priority","category":"Sea Power INI","enablement": "isWorkspaceTrusted"},
+      { "command": "seapower-ini.exportIniData", "title": "Export INI Data…", "category": "Sea Power INI", "enablement": "isWorkspaceTrusted" },
       {
         "command": "seapower-ini.previewBlend",
         "title": "Preview Blender Scene",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.exportReferencedBlendMeshes",
         "title": "Export Referenced Meshes…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.exportBlendFBX",
         "title": "Export Blender Scene as FBX…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.exportBlendOBJ",
         "title": "Export Blender Scene as OBJ…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.previewObj",
         "title": "Preview OBJ",
         "category": "Sea Power INI",
-        "icon": "$(preview)"
+        "icon": "$(preview)",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.suppress",
         "title": "Suppress Diagnostic on This Line",
         "category": "Sea Power INI",
-        "enablement": "editorLangId == seapower-ini && !editorReadonly"
+        "enablement": "isWorkspaceTrusted && editorLangId == seapower-ini && !editorReadonly"
       },
       {
         "command": "seapower-ini.toggleSection",
         "title": "Comment or Uncomment INI Section",
         "category": "Sea Power INI",
-        "enablement": "editorLangId == seapower-ini && !editorReadonly"
+        "enablement": "isWorkspaceTrusted && editorLangId == seapower-ini && !editorReadonly"
       },
-      { "command": "seapower-ini.codeMods", "title": "Supported Code Mods", "category": "Sea Power INI", "icon": "$(extensions)" },
-      { "command": "seapower-ini.missingRules", "title": "Missing Entry Rules", "category": "Sea Power INI", "icon": "$(checklist)" },
+      { "command": "seapower-ini.codeMods", "title": "Supported Code Mods", "category": "Sea Power INI", "icon": "$(extensions)", "enablement": "isWorkspaceTrusted" },
+      { "command": "seapower-ini.missingRules", "title": "Missing Entry Rules", "category": "Sea Power INI", "icon": "$(checklist)", "enablement": "isWorkspaceTrusted" },
       {
         "command": "seapower-ini.adjustImports",
         "title": "Adjust Imports",
         "icon": "$(references)",
         "category": "Sea Power INI",
-        "enablement": "workspaceFolderCount > 0"
+        "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
       },
       {
         "command": "seapower-ini.refresh",
-        "title": "Sea Power INI: Rebuild Content Index"
+        "title": "Sea Power INI: Rebuild Content Index",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.referencePreviews",
-        "title": "Sea Power INI: Enable Read-Only Reference Previews in Workspace"
+        "title": "Sea Power INI: Enable Read-Only Reference Previews in Workspace",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.generate",
         "title": "Generate Submodels and Colliders…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.generateFromModel",
         "title": "Generate Submodels and Colliders…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.generateFromIni",
         "title": "Generate from Model Hierarchy…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.copyHierarchy",
         "title": "Copy Hierarchy as INI",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.copyColliders",
         "title": "Copy Colliders as INI",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.openLocalMod",
         "category": "Sea Power INI",
         "title": "Open Local Mod…",
-        "enablement": "isWindows && !remoteName"
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
         "command": "seapower-ini.createLocalMod",
         "category": "Sea Power INI",
         "title": "Create Local Mod…",
-        "enablement": "isWindows && !remoteName"
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
         "command": "seapower-ini.newScreenshotPlan",
         "category": "Sea Power INI",
         "title": "New Screenshot INI",
-        "enablement": "isWindows && !remoteName"
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
         "command": "seapower-ini.bakeScreenshots",
         "category": "Sea Power INI",
         "title": "Bake Screenshots in Game…",
-        "enablement": "isWindows && !remoteName"
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
         "command": "seapower-ini.openInGame",
         "category": "Sea Power INI",
         "title": "Open in Game",
-        "enablement": "isWindows && !remoteName"
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
         "command": "seapower-ini.openColliderFit",
         "title": "Open Collider Fit",
         "category": "Sea Power INI",
-        "icon": "$(package)"
+        "icon": "$(package)",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.startPreviewMcp",
         "title": "Start Preview MCP and Copy Configuration",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.stopPreviewMcp",
         "title": "Stop Preview MCP",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.previewEntity",
         "title": "Visual Preview",
         "category": "Sea Power INI",
-        "icon": "$(preview)"
+        "icon": "$(preview)",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.analyze",
         "title": "Analyze INI Files…",
-        "category": "Sea Power INI"
+        "category": "Sea Power INI",
+        "enablement": "isWorkspaceTrusted"
       },
       {
         "command": "seapower-ini.previewUnitCard",
         "title": "Preview Unit Card",
         "category": "Sea Power INI",
-        "icon": "$(book)"
+        "icon": "$(book)",
+        "enablement": "isWorkspaceTrusted"
       }
     ],
     "menus": {
@@ -2203,7 +2228,7 @@
         {
           "id": "seapower-ini.hierarchy",
           "name": "FBX hierarchy",
-          "when": "activeCustomEditorId == seapower-ini.fbx || resourceExtname =~ /[.]fbx$/i"
+          "when": "isWorkspaceTrusted && (activeCustomEditorId == seapower-ini.fbx || resourceExtname =~ /[.]fbx$/i)"
         }
       ]
     }

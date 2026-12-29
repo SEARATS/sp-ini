@@ -4,6 +4,7 @@ import {registerCampaignEditor} from "./campaign-editor";
 import {registerMcp} from "./mcp-provider";
 import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
+import {registerRestrictedEditing} from "./restricted-editing";
 import {registerManual} from "./manual";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
@@ -52,7 +53,7 @@ function registerModIniLanguage() {
       await vscode.languages.setTextDocumentLanguage(doc,"seapower-ini");
       return;
     }
-    if (!workspace) return;
+    if (!workspace || !vscode.workspace.isTrusted) return;
     for (let dir = vscode.Uri.joinPath(doc.uri, ".."); ; dir = vscode.Uri.joinPath(dir, "..")) {
       const marker = await vscode.workspace.fs.stat(vscode.Uri.joinPath(dir, "_info.ini")).then(stat => stat.type, () => 0);
       if (marker & vscode.FileType.File) {
@@ -89,7 +90,7 @@ function registerObjFolding() {
 function options() {
   const config = vscode.workspace.getConfiguration("seapowerIni");
   return { previewCache:config.get<import("./preview-cache").PreviewCacheSettings>("previewCache"), exportPrecision: vscode.workspace.getConfiguration().get<number>(precisionSetting), dllMods:config.get<SearchOptions["dllMods"]>("dllMods"), missingEntries:config.get<MissingSettings>("missingEntries"), blenderPath:config.get<string>("blenderPath"), unitHints: config.get<boolean>("unitHints.enabled"), search: config.get<SearchOptions["search"]>("search"), searchPaths: config.get<SearchOptions["searchPaths"]>("searchPaths"),
-    gameSettings:gameSettings?.value,imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files").get<Record<string,boolean>>("readonlyExclude",{}),
+    gameSettings:gameSettings?.value,imports:projectImports(),referenceExceptions:vscode.workspace.getConfiguration("files",null).get<Record<string,boolean>>("readonlyExclude",{}),
     gameDirectory: config.get<string>("gameDirectory"), localModDirectories: config.get<string[]>("localModDirectories"),
     workshopDirectories: config.get<string[]>("workshopDirectories") };
 }
@@ -213,8 +214,21 @@ function registerGamePreview(context:vscode.ExtensionContext) {
     vscode.commands.registerCommand("seapower-ini.bakeScreenshots",(resource?:vscode.Uri)=>run(resource,true)));
 }
 
-async function activate(context) {
+async function activate(context:vscode.ExtensionContext) {
   registerManual(context);
+  context.subscriptions.push(registerModIniLanguage());
+  if (vscode.workspace.isTrusted) return activateTrusted(context);
+
+  const editing=registerRestrictedEditing();
+  const granted=vscode.workspace.onDidGrantWorkspaceTrust(async()=>{
+    granted.dispose();
+    editing.dispose();
+    await activateTrusted(context);
+  });
+  context.subscriptions.push(granted,editing);
+}
+
+async function activateTrusted(context:vscode.ExtensionContext) {
   registerMcp(context);
   if (process.platform==="win32" && !vscode.env.remoteName) {
     registerGamePreview(context);
@@ -278,7 +292,7 @@ async function activate(context) {
     try { return await client.sendRequest("seapower/entityPreview",{...params,progressToken},token); }
     finally { listener?.dispose(); }
   };
-  context.subscriptions.push(indexed, registerModIniLanguage(), registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event,
+  context.subscriptions.push(indexed, registerObjPreview(context,requestEntity,indexed.event,params=>client.sendRequest("seapower/meshMaterials",params),reloadModels.event,
     (method,params,token)=>client.sendRequest(method,params,token)),
     registerIniActions((uri,text,token)=>client.sendRequest("seapower/areaEstimates",{uri,text},token)));
   client = new LanguageClient("seapower-ini", "Sea Power INI",
@@ -461,5 +475,8 @@ async function activate(context) {
     vscode.workspace.onDidChangeWorkspaceFolders(update)
   );
 }
-async function deactivate() { await client?.stop(); }
+async function deactivate() {
+  // Allow the server to finish an in-flight atomic cache write on slower disks.
+  await client?.stop(4000);
+}
 export { activate, deactivate };

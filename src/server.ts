@@ -82,7 +82,7 @@ let scanned = new Map<string, PublishDiagnosticsParams>();
 let scanRevision = 0;
 const openModels = new Map();
 const stock = new StockAssets();
-connection.onShutdown(async () => {stock.close();await catalogCache?.save();});
+connection.onShutdown(async () => {stock.close();await catalogCache?.close(!!building);});
 process.on('exit', () => stock.close());
 const meshes = new MeshFiles(uri => openModels.get(uriKey(uri)));
 function openIni(uri:string) {
