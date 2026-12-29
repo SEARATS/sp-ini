@@ -121,9 +121,9 @@ Choose **Triggers** in the section list. Give each condition a name, then use **
 
 Open `campaign.ini` and choose **Open Campaign Editor**. Follow the arrows from a mission to the scenarios and story pages it can unlock. Select a node to preview its map or page. Use the gear on the node to edit prerequisites, the minimum result and unlock conditions. Switch to **Text mode** in the dialog to edit the underlying INI fields.
 
-[![Opening Settlement at San Carlos from the Argentine campaign graph and locating HMS Invincible on the chart][campaign-walkthrough]][campaign-walkthrough]
+[![Mission settings, INI text and campaign variables for Settlement at San Carlos, followed by HMS Invincible on the chart][campaign-walkthrough]][campaign-walkthrough]
 
-*Open Settlement at San Carlos from the Argentine campaign graph, then select HMS Invincible on the chart.*
+*Open Settlement at San Carlos and switch between mission settings and INI text. Trace `UK_CarrierB_Sunk` across missions, inspect HMS Invincible in the Units tab, then locate her on the chart.*
 
 Edit the mission introduction in the side panel. Set `seapowerIni.campaignLanguage` to choose which translation to edit. With English selected, the editor writes `MissionIntro_en`. If the editor shows a fallback translation, your edits still go to the selected language.
 
@@ -168,7 +168,7 @@ For an existing campaign XML or XAML file, choose **Open Event Editor**. Select 
 [campaign-roster]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-roster.png
 [campaign-variables]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-variables.png
 [scenario-3d-edit]: https://raw.githubusercontent.com/SEARATS/sp-media/32199adda008cf1b3588d8fbe3af9a6a97e5dd22/sp-ini/docs/screenshots/scenario-3d-edit.gif
-[campaign-walkthrough]: https://raw.githubusercontent.com/SEARATS/sp-media/32199adda008cf1b3588d8fbe3af9a6a97e5dd22/sp-ini/docs/screenshots/campaign-to-chart.gif
+[campaign-walkthrough]: https://raw.githubusercontent.com/SEARATS/sp-media/6a1b98c0b4200359b14cb339cab0394f77782e6a/sp-ini/docs/screenshots/linear-campaign.gif
 [diagnostic-edit]: https://raw.githubusercontent.com/SEARATS/sp-media/af921e5b8990f050b1a901eb4809bc2a9731811b/sp-ini/docs/screenshots/diagnostic-edit.gif
 [event-creation]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/event-creation.gif
 [export-ini]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/export-ini.png
