@@ -5,7 +5,7 @@ import {el,pick,numeric,action,row,input,addSearch,type Tool} from "./scenario-t
 import {find,get,unitPattern,placement,mapCenter,type Change,type Scenario} from "./scenario";
 import {simulation} from "./scenario-playback";
 import {clock} from "./scenario-playback-view";
-import {ammoKey,attackTarget,attackTimer,commonWeapons,createAttack,flight,salvoKey,schedule,type AttackOrder} from "./scenario-attacks";
+import {ammoKey,attackTarget,attackTimer,attackGroups,commonWeapons,createAttack,flight,salvoKey,schedule,type AttackOrder} from "./scenario-attacks";
 
 type Controls={
   doc:Scenario;section?:IniSection;create?:(orders:AttackOrder[])=>Change[];locked:boolean;catalog:()=>Map<string,UnitInfo>;
@@ -16,15 +16,18 @@ type Controls={
 export function attackControls(parent:HTMLElement,c:Controls){
   const {doc,section:s,current,locked}=c;
   const root=el("div",parent,"","attack-controls");
-  const grid=row(root);
-  const ammo=pick(grid,"Ammunition",[]),salvo=numeric(grid,"Salvo",+(current(salvoKey)||1),1,2147483647);
-  salvo.required=true;salvo.disabled=locked;
-  salvo.title="Rounds per attacker per target";
-  const note=el("small",root);
   const timer=s&&attackTimer(s);
   const settings=row(root);
   const mode=pick(settings,"Schedule",[["order","Order time"],["arrival","Time on target"]]);
   const seconds=numeric(settings,"Seconds",+(get(s,timer||"")||0),0,2147483647);
+  const grid=row(root);
+  grid.classList.add("attack-ammo");
+  const ammo=pick(grid,"Ammunition",[]);
+  const note=el("small",grid);
+  const salvo=numeric(grid,"Salvo",+(current(salvoKey)||1),1,2147483647);
+  salvo.required=true;salvo.disabled=locked;
+  salvo.title="Rounds per missile type, attacker and target";
+  const loadouts=el("div",root,"","attack-loadouts");
   const preview=el("div",root,"","attack-preview");
   const status=el("small",root);
   const buttons=row(root);
@@ -45,81 +48,140 @@ export function attackControls(parent:HTMLElement,c:Controls){
   const title=(id:string)=>find(doc,id)?c.label(find(doc,id)):id;
   let available:Munition[]=[],orders:AttackOrder[]=[],generation=0;
   let sim:ReturnType<typeof simulation>,catalog:Map<string,UnitInfo>;
+  const equipment=new Map<string,Equipment>();
+  const chosen=new Map<string,string[]>();
+  let loading=false,orderTime=seconds.value,autoArrival=false;
+  type Shot={from:string;weapon:Munition;timing?:HTMLElement};
+  let shots:Shot[]=[];
+  const weaponName=(w:Munition)=>w.title===w.id?w.id:w.title+" · "+w.id;
+
+  function configure(){
+    const arrival=mode.value==="arrival";
+    ammo.parentElement.hidden=arrival;
+    note.hidden=!arrival;
+    note.textContent="Salvo per missile type";
+    loadouts.replaceChildren();
+    shots=[];
+    const targets=ids(attackTarget);
+    if(arrival&&!loading)for(const from of ids("Action_Units")){
+      const options=commonWeapons([equipment.get(from)],targets).filter(w=>Number.isFinite(w.knots)&&w.knots>0);
+      const group=el("div",loadouts);
+      const head=row(group);
+      el("strong",head,title(from)).title=from;
+      if(!options.length){
+        el("small",group,"No compatible missile with a known speed.","check-warning");
+        continue;
+      }
+      const selected=(chosen.get(from)||[]).filter(id=>options.some(w=>w.id===id));
+      if(!selected.length)selected.push(options.find(w=>w.id===ammo.value)?.id??options[0].id);
+      chosen.set(from,selected);
+      const unused=options.find(w=>!selected.includes(w.id));
+      if(unused&&!locked){
+        const add=action(head,"Missile",()=>{selected.push(unused.id);configure();},"","add");
+        add.title=add.ariaLabel="Add missile type for "+title(from);
+      }
+      selected.forEach((id,i)=>{
+        const weapon=options.find(w=>w.id===id);
+        const line=row(group);
+        const select=el("select",line);
+        select.ariaLabel="Missile "+(i+1)+" for "+title(from);
+        for(const w of options)if(w.id===id||!selected.includes(w.id))
+          select.add(new Option(weaponName(w),w.id));
+        select.value=id;select.disabled=locked;
+        select.onchange=()=>{selected[i]=select.value;configure();};
+        if(selected.length>1&&!locked){
+          const remove=action(line,"",()=>{selected.splice(i,1);configure();},"","close");
+          remove.title=remove.ariaLabel="Remove "+weapon.title+" from "+title(from);
+        }
+        shots.push({from,weapon,timing:el("div",group,"","attack-estimate")});
+      });
+    }
+    if(arrival&&autoArrival&&shots.length&&targets.length===1){
+      const times=shots.map(({from,weapon})=>flight(tracks(),from,targets[0],weapon,+orderTime)?.impact??0);
+      if(Math.max(...times)>0)seconds.value=String(Math.ceil(Math.max(...times)));
+    }
+    render();
+  }
+  function tracks(){
+    if(catalog!==c.catalog()||!sim){catalog=c.catalog();sim=simulation(doc,catalog??new Map());}
+    return sim.tracks;
+  }
   function render(){
+    for(const shot of shots)shot.timing.replaceChildren();
     preview.replaceChildren();orders=[];save.disabled=play.disabled=true;
     const arrival=mode.value==="arrival",when=seconds.valueAsNumber;
     const sources=ids("Action_Units"),targets=ids(attackTarget);
     const weapon=available.find(w=>w.id.toLowerCase()===ammo.value.toLowerCase());
     const sameSide=sources.some(from=>targets.some(to=>unitPattern.exec(from)?.[1]===unitPattern.exec(to)?.[1]));
-    const issue=c.create&&!salvo.checkValidity()?"Choose a positive whole number of rounds.":
-      c.create&&ammo.value&&!weapon?"Select shared ammunition or Automatic.":
+    const issue=loading?"Checking onboard ammunition…":c.create&&!salvo.checkValidity()?"Choose a positive whole number of rounds.":
+      !arrival&&c.create&&ammo.value&&!weapon?"Select shared ammunition or Automatic.":
       !sources.length?"Choose attacking units above.":!targets.length?"Choose a target.":
       sameSide?"Choose targets on a different side.":arrival&&targets.length!==1?"Use one target for a coordinated arrival.":
-      arrival&&!weapon?.knots?"Choose a shared missile with a known speed.":!seconds.value||!seconds.validity.valid?"Use whole seconds from mission start.":"";
+      arrival&&sources.some(id=>!shots.some(shot=>shot.from===id))?"Check the missiles for each attacker.":!seconds.value||!seconds.validity.valid?"Use whole seconds from mission start.":"";
     status.textContent=issue;
     if(issue)return;
-    if(catalog!==c.catalog()||!sim){catalog=c.catalog();sim=simulation(doc,catalog??new Map());}
-    const times=new Set<number>();
+    const plan:Shot[]=arrival?shots:sources.map(from=>({from,weapon}));
     let incomplete=false;
-    for(const from of sources)for(const to of targets){
-      const f=flight(sim.tracks,from,to,weapon,when,arrival);
-      const line=el("div",preview);
-      el("span",line,title(from)+(targets.length>1?" → "+title(to):"")).title=from+" → "+to;
+    for(const {from,weapon:w,timing} of plan)for(const to of targets){
+      const f=flight(tracks(),from,to,w,when,arrival);
+      const line=timing??el("div",preview);
+      if(timing)el("small",line,w.knots+" kn");
+      else el("span",line,title(from)+(targets.length>1?" → "+title(to):"")).title=from+" → "+to;
       if(f){
         el("code",line,"+"+clock(f.launch)+" → ~"+clock(Math.round(f.impact)));
-        times.add(f.launch);
         if(f.warning)el("small",line,f.warning+" · "+f.distance.toFixed(1)+" NM","check-warning");
-        if(arrival)orders.push({from,launch:f.launch});
+        if(arrival)orders.push({from,launch:f.launch,ammo:w.id});
       }else{
         el("small",line,arrival?"No solution at this time":"Order +"+clock(when));
         incomplete=true;
       }
     }
     if(!arrival)orders=[{from:sources[0],launch:when}];
-    const split=arrival&&times.size>1;
-    if(!c.create)save.textContent=save.ariaLabel=save.title=split?"Split into "+orders.length+" triggers":arrival?"Set order time":"Set time";
-    save.disabled=arrival&&incomplete||(!c.create&&!split&&orders[0]?.launch===Number(get(s,timer||"")));
+    const count=attackGroups(orders).length,split=count>1;
+    const changedAmmo=arrival&&orders[0]?.ammo!==get(s,ammoKey);
+    if(!c.create)save.textContent=save.ariaLabel=save.title=split?"Split into "+count+" triggers":changedAmmo?"Apply schedule":arrival?"Set order time":"Set time";
+    save.disabled=arrival&&incomplete||(!c.create&&!split&&!changedAmmo&&orders[0]?.launch===Number(get(s,timer||"")));
     play.disabled=arrival&&incomplete;
-    status.textContent=(split?(c.create?"Creates "+times.size+" timed triggers. ":"Creates one timed trigger per attacker. "):"")+
-      (weapon?.knots?"Order → first arrival at "+weapon.knots+" kn, assuming immediate launch. ":"")+
+    status.textContent=arrival&&incomplete?"Try a later arrival time.":
+      (split?"Uses "+count+" timed triggers. ":"")+
+      (arrival?"Order → estimated first arrival. ":weapon?.knots?"Order → first arrival at "+weapon.knots+" kn. ":
+        ammo.value&&!weapon?"Shared ammunition could not be confirmed. ":
+        sources.length>1?"Use Time on target to choose missiles per attacker. ":"")+
       (c.create?"Times are in seconds from mission start.":"Other conditions still apply.");
   }
   function refresh(){
     const token=++generation,from=ids("Action_Units"),targets=ids(attackTarget);
-    const selected=current(ammoKey)||"";
-    const results:Equipment[]=[];
-    function populate(loading:boolean){
-      available=loading?[]:commonWeapons(results,targets);
+    const shared=current(ammoKey)||"";
+    equipment.clear();
+    function populate(waiting:boolean){
+      loading=waiting;
+      available=loading?[]:commonWeapons(from.map(id=>equipment.get(id)),targets);
       ammo.replaceChildren(new Option("Automatic",""));
-      for(const w of available)ammo.add(new Option(w.title===w.id?w.id:w.title+" · "+w.id,w.id));
-      const chosen=available.find(w=>w.id.toLowerCase()===selected.toLowerCase());
-      if(selected&&!chosen)ammo.add(new Option(selected,selected));
-      ammo.value=chosen?.id||selected;ammo.disabled=locked||loading;
-      note.textContent=loading?"Checking onboard ammunition…":selected&&!chosen?"Authored ammunition could not be confirmed for every unit and target.":
-        "Per attacker and target · "+available.length+" shared options";
-      render();
+      for(const w of available)ammo.add(new Option(weaponName(w),w.id));
+      const match=available.find(w=>w.id.toLowerCase()===shared.toLowerCase());
+      if(shared&&!match)ammo.add(new Option(shared,shared));
+      ammo.value=match?.id||shared;ammo.disabled=locked||loading;
+      configure();
     }
     populate(!!from.length);
     let left=from.length;
     for(const id of from){
       const done=(eq:Equipment)=>{
         if(token!==generation||!root.isConnected)return;
-        results.push(eq);
+        equipment.set(id,eq);
         if(!--left)populate(false);
       };
       if(unitPattern.test(id))c.lookup(id,done);else done(undefined);
     }
   }
-  ammo.onchange=()=>{c.stage(ammoKey,ammo.value);render();};
+  ammo.onchange=()=>{chosen.clear();c.stage(ammoKey,ammo.value);configure();};
   salvo.oninput=()=>{c.stage(salvoKey,salvo.value);render();};
-  seconds.oninput=render;
+  seconds.oninput=()=>{autoArrival=false;render();};
   mode.onchange=()=>{
-    if(mode.value==="arrival"&&orders.length){
-      const w=available.find(w=>w.id===ammo.value);
-      const times=ids("Action_Units").map(id=>flight(sim.tracks,id,ids(attackTarget)[0],w,seconds.valueAsNumber)?.impact||0);
-      if(Math.max(...times)>0)seconds.value=String(Math.ceil(Math.max(...times)));
-    }else if(mode.value==="order"&&timer)seconds.value=get(s,timer);
-    render();
+    autoArrival=mode.value==="arrival";
+    if(autoArrival)orderTime=seconds.value;
+    else seconds.value=orderTime;
+    configure();
   };
   refresh();
   return refresh;

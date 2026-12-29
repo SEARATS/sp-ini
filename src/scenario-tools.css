@@ -321,7 +321,17 @@ aside>.form[hidden]{display:none}
 .attack-controls>.tool-row{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
 .attack-controls .tool-field{flex:1;min-width:0;display:grid;gap:4px}
 .attack-controls .tool-field:first-child{flex:1.45}
-.attack-controls>.tool-row:first-child .tool-field:last-child{flex:0 0 72px}
+.attack-controls>.attack-ammo .tool-field:last-child{flex:0 0 72px}
+.attack-controls .tool-field[hidden]{display:none}
+.attack-controls>.tool-row>small{flex:1;align-self:center}
+.attack-loadouts:empty,.attack-preview:empty{display:none}
+.attack-loadouts>div{border-top:1px solid var(--line);padding:6px 0}
+.attack-loadouts strong{font-size:12px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.attack-loadouts .tool-row{flex-wrap:nowrap;margin:3px 0}
+.attack-loadouts button{flex:none;color:var(--vscode-textLink-foreground,#75beff);padding:2px 4px}
+.attack-estimate{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;gap:3px 6px;padding:2px 0}
+.attack-estimate code{font-size:.91em}
+.attack-loadouts small.check-warning{flex-basis:100%;color:var(--vscode-editorWarning-foreground,#ffb454)}
 .attack-controls :is(input,select){width:100%;min-width:0}
 .attack-controls small{color:var(--subtle);line-height:1.4}
 .attack-preview>div{display:flex;gap:4px 8px;flex-wrap:wrap;align-items:center;padding:4px 0}

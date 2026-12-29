@@ -109,6 +109,20 @@ test("coordinate two gated missile orders across the date line and keep mission 
   assert.equal(get(find(sameTime,"Trigger3"),"Action_Units"),attackers.join(","));
   assert.equal(get(find(sameTime,"Mission"),"NumberOfTriggers"),"3");
   assert.throws(()=>createAttack(doc,"Wave",attackers,[attackers[0]],"",2,shots),/another/);
+  // One ship fires two types, and the second shares just one of those orders.
+  const volley=[{from:attackers[0],launch:100,ammo:"fast"},
+    {from:attackers[0],launch:100,ammo:"other"},{from:attackers[1],launch:100,ammo:"fast"}];
+  const wave=parse(editScenario(text,createAttack(doc,"Mixed",attackers,[to],"",2,volley)));
+  const updated=parse(editScenario(text,schedule(doc,source,volley)));
+  for(const [a,b] of [[find(wave,"Trigger3"),find(wave,"Trigger4")],[find(updated,"Trigger1"),find(updated,"Trigger3")]]){
+    assert.equal(get(a,"Action_Units"),attackers.join(","));
+    assert.equal(get(a,"Action_AttackAmmunition"),"fast");
+    assert.equal(get(b,"Action_Units"),attackers[0]);
+    assert.equal(get(b,"Action_AttackAmmunition"),"other");
+    assert.equal(get(b,attackTimer(b)),"100");
+  }
+  assert.equal(get(find(updated,"Trigger2"),"Action_DisableTriggers"),"Trigger1,Trigger3");
+  assert.throws(()=>schedule(doc,source,volley.slice(0,2)),/each attacker/);
   const saved=parse(editScenario(text,schedule(doc,source,shots)));
   assert.equal(get(find(saved,"Mission"),"NumberOfTriggers"),"3");
   assert.equal(get(find(saved,"Trigger2"),"Action_DisableTriggers"),"Trigger1,Trigger3");
