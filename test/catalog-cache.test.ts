@@ -20,7 +20,12 @@ test("persistent documents survive restarts and replay in current source order a
   const build=()=>buildCatalog(roots,undefined,undefined,cache);
   await build();
   assert.equal(cache.misses,2);
-  await cache.save();
+  await cache.close(false);
+  // Interrupted indexing must leave the previous complete snapshot in place.
+  cache=new CatalogCache(dir);
+  await cache.begin(new Set([files[0]]));
+  cache.scheduleSave();
+  await cache.close(true);
   cache=new CatalogCache(dir);
   roots.reverse();
   const index=new Catalog();

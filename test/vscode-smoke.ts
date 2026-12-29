@@ -3,6 +3,21 @@ import assert from "node:assert/strict";
 import * as vscode from "vscode";
 
 export const run = async () => {
+  if (!vscode.workspace.isTrusted) {
+    const local=await vscode.workspace.openTextDocument({language:"seapower-ini",content:"[General]\nValue = 1\nValue=2"});
+    await vscode.window.showTextDocument(local);
+    await vscode.extensions.getExtension("searats.seapower-ini").activate();
+    const outline=await vscode.commands.executeCommand<vscode.DocumentSymbol[]>("vscode.executeDocumentSymbolProvider",local.uri);
+    assert.equal(outline[0].name,"General");
+    const conflict=()=>vscode.languages.getDiagnostics(local.uri).some(d=>d.code==="conflicting-duplicate-key");
+    for(let i=0;i<30&&!conflict();i++)await new Promise(resolve=>setTimeout(resolve,100));
+    assert.ok(conflict());
+    const commands=await vscode.commands.getCommands();
+    assert.ok(commands.includes("seapower-ini.openManual"));
+    for(const command of ["refresh","openInGame","startPreviewMcp","exportBlendFBX","openCampaign"])
+      assert.ok(!commands.includes("seapower-ini."+command),command);
+    return;
+  }
   const file = vscode.Uri.file(process.env.SEAPOWER_TEST_MISSION);
   const doc = await vscode.workspace.openTextDocument(file);
   assert.equal(doc.languageId, "seapower-ini", "stock missions should select Sea Power INI automatically");

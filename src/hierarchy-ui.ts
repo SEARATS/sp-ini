@@ -22,7 +22,7 @@ export function registerHierarchy(context: vscode.ExtensionContext, reloadModels
   let watcher: vscode.Disposable;
   let order:string[] = [], activeRoots:ModelNode[] = [];
   const readFlags = () => {
-    const rules = vscode.workspace.getConfiguration(undefined, file).get(meshFlagSetting);
+    const rules = vscode.workspace.getConfiguration(undefined, file ?? null).get(meshFlagSetting);
     try {
       const saved = file && readMeshOverrides(file.fsPath);
       order = saved?.order ?? [];

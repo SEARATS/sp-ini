@@ -52,6 +52,7 @@ export class CatalogCache {
   private lastFullCheck=Date.now();
   // Only trust unchanged paths after a full pass in this process.
   useChanges(paths?:Set<string>) {
+    clearTimeout(this.timer);
     // Periodically reconcile on the next rebuild in case a watcher missed a change.
     this.changed=this.loaded && paths && Date.now()-this.lastFullCheck<300_000 ? new Set([...paths].map(pathKey)) : undefined;
     if (!this.changed) this.lastFullCheck=Date.now();
@@ -93,6 +94,12 @@ export class CatalogCache {
     clearTimeout(this.timer);
     this.timer=setTimeout(()=>void this.save(),1200);
     this.timer.unref();
+  }
+
+  // A partially rebuilt catalog must not replace the last complete snapshot.
+  close(indexing:boolean) {
+    clearTimeout(this.timer);
+    return indexing ? this.writing : this.save();
   }
 
   save() {

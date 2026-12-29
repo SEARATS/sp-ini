@@ -29,6 +29,10 @@ export function registerManual(context:vscode.ExtensionContext) {
     const messages=web.onDidReceiveMessage(async msg=>{
       if(msg?.topic) await context.workspaceState.update("manual.topic",msg.topic);
       else if(tools.has(msg?.tool)) {
+        if(!vscode.workspace.isTrusted && !["settings","problems"].includes(msg.tool)){
+          void vscode.window.showInformationMessage("This tool requires a trusted workspace.");
+          return;
+        }
         try {await tools.get(msg.tool)();}
         catch(error){void vscode.window.showErrorMessage(error.message);}
       }
