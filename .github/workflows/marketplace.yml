@@ -112,9 +112,10 @@ jobs:
           mv "inputs/seapower-ini-${GITHUB_REF_NAME#v}.vsix" scan/
           mv scan/stock-preview-index.json.gz "scan/stock-preview-index-$GITHUB_SHA.json.gz"
       - id: scan
-        uses: SEARATS/.github/virus-scan@3250e7cb748d4e7415a0b4c367fa686f13349985 # ci/deduplicate-release-lookups
+        uses: SEARATS/.github/virus-scan@4c95cc91390d941d159315a2310284df2e4a62e8 # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
+          rate-limit-fallback: clamav
           directory: scan
           vt-key: ${{ secrets.VT_API_KEY }}
 
@@ -168,9 +169,10 @@ jobs:
           mkdir scan
           mv release/*.zip release/*.exe scan/
       - id: scan
-        uses: SEARATS/.github/virus-scan@3250e7cb748d4e7415a0b4c367fa686f13349985 # ci/deduplicate-release-lookups
+        uses: SEARATS/.github/virus-scan@4c95cc91390d941d159315a2310284df2e4a62e8 # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
+          rate-limit-fallback: clamav
           directory: scan
           vt-key: ${{ secrets.VT_API_KEY }}
 
