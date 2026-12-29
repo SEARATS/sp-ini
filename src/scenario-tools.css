@@ -288,3 +288,18 @@ aside>.form[hidden]{display:none}
 .playback-cue.current{background:var(--vscode-list-activeSelectionBackground,#063d61);color:var(--vscode-list-activeSelectionForeground,white)}
 .playback-cue.current small{color:inherit}
 .logic-chart>.tool-row>.time-event{flex:1;min-width:0}
+
+.attack-controls{display:grid;gap:7px;margin:8px 0 12px}
+.attack-controls>.tool-row{display:flex;align-items:end;gap:8px;flex-wrap:wrap}
+.attack-controls .tool-field{flex:1;min-width:0;display:grid;gap:4px}
+.attack-controls .tool-field:first-child{flex:1.45}
+.attack-controls>.tool-row:first-child .tool-field:last-child{flex:0 0 72px}
+.attack-controls :is(input,select){width:100%;min-width:0}
+.attack-controls small{color:var(--subtle);line-height:1.4}
+.attack-preview>div{display:flex;gap:4px 8px;flex-wrap:wrap;align-items:center;padding:4px 0}
+.attack-preview span{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:72px}
+.attack-preview code{font-size:.91em}
+.attack-preview small{flex-basis:100%;color:var(--vscode-editorWarning-foreground,#ffb454)}
+.time-ticks i.attack-tick{background:#ffb454;height:7px;width:3px}
+.time-ticks i.arrival-tick{height:7px;background:#66e9cf}
+.playback-cue .attack-caption{grid-column:1/-1;white-space:normal;overflow-wrap:anywhere}

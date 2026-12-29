@@ -21,7 +21,7 @@ export function listField(section:string,key:string) {
   if(/^(areaPoints|Action_SetRelation)$/i.test(key))return {mode:"rows",separator:"|"} as const;
   if(/^(AllowedUnits|SpawnInterval|DynamicGenerationAllowedNations)$|_UnitsRoles$/i.test(key))return {mode:"rows",separator:","} as const;
   if(/^DynamicGeneration(AllowedTypes|SpawnZone)$/i.test(key))return {mode:"choices",separator:"|"} as const;
-  if(/_(units|triggers|enabletriggers|disabletriggers|reactivatetriggers|objectivescompleted|objectivesfailed|objectivescancel|unittypes)$|^(attachedunits|attachedairbases|visiblein|allowedunittypes|weather|spawndifficulty)$/i.test(key))
+  if(/_(units|targetunits|triggers|enabletriggers|disabletriggers|reactivatetriggers|objectivescompleted|objectivesfailed|objectivescancel|unittypes)$|^(attachedunits|attachedairbases|visiblein|allowedunittypes|weather|spawndifficulty)$/i.test(key))
     return {mode:"choices",separator:","} as const;
 }
 type ListField=NonNullable<ReturnType<typeof listField>>;

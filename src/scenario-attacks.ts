@@ -1,0 +1,95 @@
+import type {IniSection} from "./ini";
+import {addCondition,find,get,unitPattern,type Change,type Scenario} from "./scenario";
+import type {Equipment,Munition} from "./scenario-equipment";
+import {members} from "./scenario-operations";
+import {triggers} from "./scenario-logic";
+import {measure} from "./scenario-placement";
+import type {Track} from "./scenario-playback";
+
+export const attackTarget="Action_TargetUnits",ammoKey="Action_AttackAmmunition",salvoKey="Action_AttackSalvo";
+export const attackField=/^Action_(TargetUnits|AttackAmmunition|AttackSalvo)$/i;
+
+// Match the mission editor's intersection of onboard stores and both target roles.
+export function commonWeapons(equipment:Equipment[],targets:string[]){
+  const roles=targets.map(id=>unitPattern.exec(id)?.[2]?.toLowerCase()).map(kind=>
+    kind==="vessel"?"asuw":kind==="submarine"?"asw":kind==="aircraft"||kind==="helicopter"?"aaw":"").filter(Boolean);
+  return (equipment[0]?.munitions??[]).filter(w=>roles.every(role=>w.targets.includes(role))&&
+    equipment.every(eq=>eq?.munitions?.some(m=>m.id.toLowerCase()===w.id.toLowerCase())));
+}
+
+export function attackTimer(s:IniSection){
+  const timers=s.keys.filter(k=>/^Condition_(?:.+_)?Type$/i.test(k.name)&&/^Time$/i.test(k.value));
+  if(timers.length!==1)return;
+  const key=timers[0].name.slice(0,-4)+"Time",name=key.slice(10,-5);
+  const rule=get(s,"ConditionsCompleted")||"";
+  // OR and NOT can fire independently of this timer.
+  if(name&&(!rule.includes("<"+name+">")||/\b(OR|NOT)\b/i.test(rule.replace(/<[^>]*>/g,""))))return;
+  return key;
+}
+
+type Tracks=Map<string,Track>;
+// Estimate one route for the first round of a salvo. Sample both vessel tracks
+// at their own event times, never extrapolating backwards before mission start.
+export function flight(tracks:Tracks,from:string,to:string,weapon:Munition,time:number,arrival=false){
+  const shooter=tracks.get(from),target=tracks.get(to),speed=weapon?.knots;
+  if(!shooter||!target||!Number.isFinite(speed)||speed<=0||time<0||!Number.isFinite(time))return;
+  let launch=time,impact=time;
+  for(let i=0;i<12;i++){
+    const a=shooter.at(launch),b=target.at(impact);
+    const {range,bearing}=measure(a.point,b.point);
+    const seconds=range*3600/speed;
+    // Orders serialize to whole seconds. Recompute the actual arrival after
+    // rounding so the planner and playback show the same estimate.
+    if(arrival&&Math.round(time-seconds)===launch)return flight(tracks,from,to,weapon,launch);
+    if(!arrival&&Math.abs(impact-launch-seconds)<.001){
+      const distance=measure(a.point,target.at(launch).point).range;
+      const warning=!a.enabled||!target.at(launch).enabled||!b.enabled?"Inactive unit":
+        distance<(weapon.min||0)?"Inside minimum range":weapon.max&&distance>weapon.max?"Beyond maximum range":"";
+      return {from,to,launch,impact,start:a.point,end:b.point,bearing,range,distance,warning};
+    }
+    if(arrival)launch=Math.max(0,Math.round(time-seconds));
+    else impact=time+seconds;
+  }
+}
+export type Flight=NonNullable<ReturnType<typeof flight>>;
+
+export function schedule(doc:Scenario,s:IniSection,orders:{from:string;launch:number}[]):Change[]{
+  const key=attackTimer(s),section=s.name;
+  if(!orders.length||orders.some(o=>!Number.isSafeInteger(o.launch)||o.launch<0))throw Error("Choose a valid mission time.");
+  const timing=(seconds:number)=>{
+    if(key)return [{section,key,value:String(seconds)}];
+    if(s.keys.some(k=>/^Condition_(?:.+_)?Type$/i.test(k.name)&&/^Time$/i.test(k.value)))
+      throw Error("Choose a single required Time condition in When first.");
+    return addCondition(s,"Time","AND",undefined,true).map(c=>/_Time$/i.test(c.key)?{...c,value:String(seconds)}:c);
+  };
+  const first=timing(orders[0].launch);
+  if(orders.every(o=>o.launch===orders[0].launch))return first;
+  // Only split pure attacks. Copying other actions could double rewards,
+  // messages or operations. Keep the original trigger ID for the first boat.
+  const ids=members(s,"Action_Units");
+  if(ids.length!==orders.length||orders.some((o,i)=>o.from!==ids[i])||new Set(ids).size!==ids.length||
+    s.keys.some(k=>/^Action_/i.test(k.name)&&!attackField.test(k.name)&&!/^Action_Units$/i.test(k.name))||
+    /^true$/i.test(get(s,"Repeat")))throw Error("Use a separate, non-repeating attack trigger for this schedule.");
+  const count=triggers(doc).length;
+  if(Number(get(find(doc,"Mission"),"NumberOfTriggers"))!==count||
+    !triggers(doc).every((_,i)=>find(doc,"Trigger"+(i+1))))throw Error("Check trigger numbering first.");
+  const extra=orders.slice(1).map((_,i)=>"Trigger"+(count+i+1));
+  const changes:Change[]=[...first,{section,key:"Action_Units",value:ids[0]},
+    {section:"Mission",key:"NumberOfTriggers",value:String(count+extra.length)}];
+  for(const other of triggers(doc))for(const k of other.keys){
+    if(!members(other,k.name).some(id=>id.toLowerCase()===section.toLowerCase()))continue;
+    if(/^Action_(Enable|Disable|Reactivate)Triggers$/i.test(k.name))
+      changes.push({section:other.name,key:k.name,value:[k.value,...extra].join(",")});
+    else if(/_Triggers$|MissionTimerSourceTrigger$/i.test(k.name))
+      throw Error(other.name+" depends on this trigger. Resolve that dependency before splitting it.");
+  }
+  for(const [i,id] of extra.entries()){
+    const {from,launch}=orders[i+1];
+    const fields=new Map(s.keys.map(k=>[k.name,k.value]));
+    for(const edit of timing(launch))fields.set(edit.key,edit.value);
+    fields.set(s.keys.find(k=>/^action_units$/i.test(k.name)).name,from);
+    fields.set(s.keys.find(k=>/^name$/i.test(k.name))?.name??"Name",(get(s,"Name")||section)+" · "+from);
+    for(const [key,value] of fields)changes.push({section:id,key,value});
+  }
+  return changes;
+}

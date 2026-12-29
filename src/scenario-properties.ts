@@ -46,7 +46,7 @@ export function properties(data:Data,s:IniSection,key:string) {
     return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(/^variant/i.test(key)?"variant":"squadron"))
       .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
   }
-  if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_units|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
+  if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_targetunits|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
   if(/_unittypes$/i.test(key))return catalog.map(u=>({value:u.name,label:u.title?u.title+" · "+u.name:u.name}));
   if(/_(enabletriggers|disabletriggers|reactivatetriggers|triggers)$/i.test(key))return doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&s!==t).map(ref);
   if(/^action_objectives(completed|failed|cancel)$/i.test(key))return doc.sections.filter(t=>/_objectives$/i.test(t.name))

@@ -41,7 +41,7 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
   const year=Number(get(find(doc,"Environment"),"Date")?.split(",")[0]);
   const load=scenarioUnit(unit)?.loadout||"Default",systems=find(definition,"WeaponSystems");
   const rings=new Map<string,Ring>(),stores:Equipment["stores"]=[],magazines=new Set<string>();
-  const ammo=new Set<string>();
+  const ammo=new Set<string>(),munitions:Equipment["munitions"]=[];
   function resolve(value:string) {
     const raw=value?.split("|")[0]?.trim();
     if(!/^DateBased_/i.test(raw))return raw;
@@ -105,8 +105,12 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
     const file=await lookup("ammunition",name);
     if(!file)continue;
     const g=find(file.data,"Guidance"),type=get(find(file.data,"General"),"Type");
-    const role=catalog.cardDictionaries.get("language_en/ammunition_names")?.get("ammunitionnames")?.get(name.toLowerCase())?.split(",")[1]||"";
+    const [title,role=""]=catalog.cardDictionaries.get("language_en/ammunition_names")?.get("ammunitionnames")?.get(name.toLowerCase())?.split(",")??[];
     const launch=Number(get(g,"MaxLaunchRange"))||0,gun=Number(get(find(file.data,"Physics"),"MaxRange"))/1852;
+    const general=find(file.data,"General");
+    munitions.push({id:name,title:title||name,targets:["TargetType","SecondaryTargetType"].map(k=>get(general,k)?.toLowerCase()).filter(Boolean),
+      knots:/^missile$/i.test(type)?Number(get(g,"MaxVelocity"))||undefined:undefined,
+      min:Number(get(g,"MinLaunchRange"))||0,max:launch||gun||undefined});
     if(/^Projectile$/i.test(type))add("Guns",name,gun,file.source);
     else if(/^(Torpedo|ASROC|RBU)$/i.test(type)||/ASW/i.test(role))add("ASW",name,
       Math.max(launch||gun||0,...(get(g,"SpeedSettingRanges")?.split(",").map(Number).filter(Number.isFinite)??[])),file.source);
@@ -114,7 +118,7 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
       add("Anti-air",name,launch,file.source);
     else if(/^missile$/i.test(type)||/ASM|ASUW|ARM/i.test(role))add("Anti-surface",name,launch,file.source);
   }
-  return {stores,wing,rings:[...rings.values()],ammunition:[...ammo].filter(Boolean).sort()};
+  return {stores,wing,munitions,rings:[...rings.values()],ammunition:[...ammo].filter(Boolean).sort()};
 }
 
 export async function equipmentBatch(doc:Scenario,ids:string[],catalog:Catalog,materials:Materials){

@@ -4,7 +4,8 @@ import {parse} from "../src/ini";
 import {measure} from "../src/scenario-placement";
 import {simulation} from "../src/scenario-playback";
 import {steering,telegraphKnots} from "../src/scenario-speeds";
-import {starter} from "../src/scenario";
+import {attackTimer,commonWeapons,flight,schedule} from "../src/scenario-attacks";
+import {starter,find,get,editScenario} from "../src/scenario";
 
 const speeds=telegraphKnots(parse("[Physics]\nTelegraphVelocities=-5,0,3,6,12,23,28"),"vessel");
 const catalog=new Map([["test",{name:"test",kinds:["vessel"],speeds}]]);
@@ -75,4 +76,35 @@ test("line astern turns in sequence, respects the slowest ship and rewinds throu
   }
   assert.ok(last.course<10||last.course>350);
   assert.deepEqual(tail.at(bend+550),before);
+});
+
+test("coordinate two gated missile orders across the date line and keep mission shutdown links",()=>{
+  const text="[Mission]\nNumberOfTriggers=2\n"+vessel+
+    "[Taskforce1Vessel2]\nType=test\nGeoPosition=0,179.8,0\nTelegraph=0\n"+
+    "[Taskforce2Vessel1]\nType=test\nGeoPosition=0,-179.8,0\nHeading=0\nTelegraph=3\n"+
+    "[Trigger1]\nCondition_Late_Type=Time\nCondition_Late_Time=100\nCondition_Contact_Type=UnitDetected\n"+
+    "Condition_Contact_Units=Taskforce2Vessel1\nConditionsCompleted=<Late> AND <Contact>\n"+
+    "Action_Units=Taskforce1Vessel1,Taskforce1Vessel2\nAction_TargetUnits=Taskforce2Vessel1\n"+
+    "Action_AttackAmmunition=test\nAction_AttackSalvo=4\n[Trigger2]\nAction_DisableTriggers=Trigger1\n";
+  const doc=parse(text),source=find(doc,"Trigger1"),sim=simulation(doc,catalog);
+  const w={id:"test",title:"Test",knots:600,targets:["aaw","asuw"]};
+  const eq={wing:[],stores:[],rings:[],munitions:[w]};
+  const to="Taskforce2Vessel1",weapons=commonWeapons([eq,{...eq,munitions:[w,{...w,id:"other"}]}],[to]);
+  assert.deepEqual(weapons,[w]);
+  assert.deepEqual(commonWeapons([eq],["Taskforce2Submarine1"]),[]);
+  const shots=["Taskforce1Vessel1","Taskforce1Vessel2"].map(id=>flight(sim.tracks,id,to,w,300,true));
+  assert.equal(flight(sim.tracks,shots[0].from,to,w,1,true),undefined);
+  assert.notEqual(shots[0].launch,shots[1].launch);
+  const saved=parse(editScenario(text,schedule(doc,source,shots)));
+  assert.equal(get(find(saved,"Mission"),"NumberOfTriggers"),"3");
+  assert.equal(get(find(saved,"Trigger2"),"Action_DisableTriggers"),"Trigger1,Trigger3");
+  for(const id of ["Trigger1","Trigger3"]){
+    const s=find(saved,id);
+    assert.equal(get(s,"ConditionsCompleted"),"<Late> AND <Contact>");
+    assert.equal(get(s,"Action_AttackSalvo"),"4");
+    const path=flight(sim.tracks,get(s,"Action_Units"),to,w,+get(s,attackTimer(s)));
+    assert.ok(Math.abs(path.impact-300)<.55);
+  }
+  const mixed=parse(text.replace("Action_Units=","Action_SetEnabledStatus=True\nAction_Units="));
+  assert.throws(()=>schedule(mixed,find(mixed,"Trigger1"),shots),/separate/);
 });

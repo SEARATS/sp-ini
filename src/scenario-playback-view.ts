@@ -1,4 +1,8 @@
 import {action,el,pick,row,toggle,type Tool} from "./scenario-toolkit";
+import {attackTarget,ammoKey,salvoKey,attackTimer,flight,type Flight} from "./scenario-attacks";
+import {members} from "./scenario-operations";
+import {destination} from "./scenario-placement";
+import type {Equipment} from "./scenario-equipment";
 import {get,find} from "./scenario";
 import {circle} from "./scenario-placement";
 import {simulation,type Cue,type Sample} from "./scenario-playback";
@@ -24,6 +28,9 @@ export function playbackTool(t:Tool,start?:number){
   const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[];
   const base=h*3600+m*60,frames=new Map<string,Sample>();
   const cues=sim.cues;
+  const attacks=cues.filter(c=>get(c.s,attackTarget)&&!c.launch);
+  const equipment=new Map<string,Equipment>();
+  let flights:(Flight&{cue:Cue})[]=[];
   let elapsed=start??0,animation=0,last=0,rings:Ring[]=[];
   const transport=el("div",t.body,"","tool-stack transport");
   const times=row(transport),time=el("strong",times),local=el("span",times);
@@ -50,11 +57,17 @@ export function playbackTool(t:Tool,start?:number){
     seek.max=span.value;ticks.replaceChildren();
     for(const c of cues)if(c.seconds<=+seek.max){
       const mark=el("i",ticks,"",c.gated?"conditional":"");
+      if(attacks.includes(c))mark.classList.add("attack-tick");
       mark.style.left=(c.seconds/+seek.max*100)+"%";
+    }
+    for(const f of flights)if(f.impact<=+seek.max){
+      const mark=el("i",ticks,"","arrival-tick");mark.style.left=(f.impact/+seek.max*100)+"%";
     }
   }
   scale();
   const count=el("small",transport);
+  const paths=toggle(transport,"Preview missile paths",true);
+  paths.parentElement.hidden=!attacks.length;
   const focus=pick(t.body,"Track unit",[]);
   const first=[...sim.tracks].find(([,tr])=>tr.at(elapsed).knots)?.[0]??sim.tracks.keys().next().value;
   const detail=el("div",t.body,"","tool-item playback-readout");
@@ -66,7 +79,7 @@ export function playbackTool(t:Tool,start?:number){
   const notes=el("details",t.body);
   el("summary",notes,"Preview assumptions");
   el("p",notes,"Independent routes use straight legs at nominal speeds. Formations estimate turns, acceleration and station keeping. The slowest active ship limits the group’s speed. Units hold at the final waypoint unless looping. Units without a route keep their initial course and speed.");
-  el("p",notes,"Only direct, unconditional timed movement orders are applied. Launches and conditional events are timeline markers. Combat, AI, randomized spawns, terrain and pathfinding are not simulated.");
+  el("p",notes,"Only direct, unconditional timed movement orders are applied. Conditional attacks assume the target is detected and all gates pass at the timer. Each arrow represents the first missile in a salvo at constant maximum speed. Actual firing, guidance, hits, AI and terrain are not simulated.");
   const events=el("div",t.body,"","tool-stack playback-events");
   el("strong",events,"Mission timeline · "+cues.length);
   const buttons=cues.map(c=>{
@@ -74,12 +87,46 @@ export function playbackTool(t:Tool,start?:number){
     el("code",b,"+"+clock(c.seconds));
     const name=get(c.s,"Name")||c.s.comment?.replace(/^[#;\/ ]+/,"")||(c.launch?get(c.s,"AllowedUnits"):"")||c.s.name;
     el("span",b,name);b.title=b.ariaLabel="Seek to "+name;
-    const desc=c.gated?"Conditional":c.launch?"Launch attempt":c.targets.length&&
+    const desc=attacks.includes(c)?(c.gated?"Gated attack":"Attack"):c.gated?"Conditional":c.launch?"Launch attempt":c.targets.length&&
       c.s.keys.some(k=>/^Action_(SetEnabledStatus|UnitWaypoints|UnitTelegraph)$/i.test(k.name))?"Unit orders":"Timer";
     el("small",b,desc);
+    if(attacks.includes(c)){
+      b.classList.add("attack-cue");
+      el("small",b,(get(c.s,salvoKey)||1)+" × "+(get(c.s,ammoKey)||"Automatic")+" per unit → "+members(c.s,attackTarget).map(id=>sim.tracks.has(id)?t.label(sim.tracks.get(id).section):id).join(", "),"attack-caption");
+    }
     return b;
   });
   if(!cues.length)el("small",events,"No scheduled triggers or launches.");
+  const arrivals=el("div",events,"","tool-stack");
+  function updateFlights(){
+    flights=[];arrivals.replaceChildren();
+    for(const cue of attacks){
+      if(!attackTimer(cue.s))continue;
+      for(const from of cue.targets){
+        const id=get(cue.s,ammoKey);
+        const weapon=equipment.get(from)?.munitions?.find(w=>w.id.toLowerCase()===id?.toLowerCase());
+        for(const to of members(cue.s,attackTarget)){
+          const f=flight(sim.tracks,from,to,weapon,cue.seconds);
+          if(f)flights.push({...f,cue});
+        }
+      }
+    }
+    flights.sort((a,b)=>a.impact-b.impact);
+    if(flights.length)el("strong",arrivals,"Estimated first arrivals");
+    for(const f of flights){
+      const b=action(arrivals,"",()=>jump(f.impact,f.cue),"playback-cue");
+      el("code",b,"~"+clock(Math.round(f.impact)));
+      el("span",b,t.label(sim.tracks.get(f.from).section));
+      el("small",b,f.warning||f.distance.toFixed(1)+" NM");
+      b.title=b.ariaLabel="Estimated arrival from "+f.from+" to "+f.to;
+    }
+    const last=flights.at(-1)?.impact;
+    if(last>+lengths.at(-1)){
+      const limit=Math.ceil(last/3600)*3600;
+      lengths.push(limit);span.add(new Option(limit/3600+" hours",String(limit)));
+    }
+    scale();
+  }
   let active=-1,equipmentId="";
   function render(){
     const seconds=Math.floor(elapsed);
@@ -107,7 +154,14 @@ export function playbackTool(t:Tool,start?:number){
       current.path.unsupported?"Unmodelled order · holding":current.knots?"Holding course":"Holding position";
     info.textContent=wp?.commands.map(token=>pretty(token.split(",")[0])).join(" · ")||
       (current.enabled?current.point.lat.toFixed(3)+"°, "+current.point.lon.toFixed(3)+"°":id);
-    t.lines=[];
+    t.lines=[];t.dots=[];
+    if(paths.checked)for(const f of flights){
+      if(elapsed<f.launch||elapsed>f.impact+5||f.warning)continue;
+      const progress=Math.min(1,(elapsed-f.launch)/Math.max(.001,f.impact-f.launch));
+      const color="#ffb454",p=destination(f.start,progress*f.range,f.bearing);
+      t.lines.push({points:[f.start,f.end],color});
+      t.dots.push({p,color,course:f.bearing,label:progress===1?"ETA":"×"+(get(f.cue.s,salvoKey)||1)});
+    }
     if(current.enabled){
       if(follow.checked)t.map.center=current.point;
       if(trail.checked&&seconds>0){
@@ -164,6 +218,8 @@ export function playbackTool(t:Tool,start?:number){
     equipmentId="";choose(id);
   }
   t.equipmentBatch=data=>{
+    for(const [key,entry] of Object.entries(data))equipment.set(key,entry);
+    if(attacks.length){updateFlights();render();}
     const eq=data[focus.value];
     if(!eq)return;
     rings=eq.rings;
@@ -171,7 +227,7 @@ export function playbackTool(t:Tool,start?:number){
     for(const r of rings)overlay.add(new Option(r.category+" · "+r.nm.toFixed(1)+" NM",r.category));
     overlay.disabled=!rings.length;
   };
-  t.catalogLoaded=()=>{sim=simulation(t.doc,t.catalog);populate(focus.value);};
+  t.catalogLoaded=()=>{sim=simulation(t.doc,t.catalog);updateFlights();populate(focus.value);};
   t.playback={focus:"",choose,dispose:()=>playing(false),
     fit:()=>{follow.checked=false;t.map.fit([...frames.values()].filter(f=>f.enabled).map(f=>f.point));t.draw();},
     scene:(marks,routes)=>{
@@ -191,9 +247,17 @@ export function playbackTool(t:Tool,start?:number){
   seek.oninput=()=>jump(+seek.value);
   span.onchange=()=>{scale();jump(Math.min(elapsed,+span.value));};
   focus.onchange=()=>choose(focus.value,true);
-  follow.onchange=trail.onchange=overlay.onchange=render;
+  paths.onchange=follow.onchange=trail.onchange=overlay.onchange=render;
   const cue=start===undefined?undefined:cues.find(c=>c.seconds===start&&c.s.name===t.selected)??cues.find(c=>c.seconds===start);
   const target=cue?.targets.find(id=>sim.tracks.has(id));
   populate(target??(sim.tracks.has(t.selected)?t.selected:first));
-  if(target){t.map.center=frames.get(target).point;t.draw();}
+  const shooters=[...new Set(attacks.flatMap(c=>c.targets))].filter(id=>id!==focus.value);
+  if(shooters.length)t.request({type:"equipmentBatch",sections:shooters});
+  if(target){
+    const points=attacks.filter(c=>c.seconds===start&&c.s===cue.s)
+      .flatMap(c=>[...c.targets,...members(c.s,attackTarget)]).map(id=>frames.get(id)?.point).filter(Boolean);
+    if(points.length>1)t.map.fit(points);
+    else t.map.center=frames.get(target).point;
+    t.draw();
+  }
 }

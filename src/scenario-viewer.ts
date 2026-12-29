@@ -1,4 +1,7 @@
 import "./scenario-viewer.css";
+import {editScenario} from "./scenario";
+import {attackControls} from "./scenario-attack-view";
+import {attackField,attackTarget} from "./scenario-attacks";
 import {scenarioDocument,mapItem,mapError} from "./scenario-content";
 import "./direction-dial.css";
 import {courseTargets,faceCourse,routeId} from "./scenario-operations";
@@ -321,7 +324,7 @@ function indexUnitGroups(){
     for(const m of batch.members.values())groupByUnit.set(m.section.toLowerCase(),folder);
   }
 }
-function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newItem?:Tool["newItem"]){
+function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newItem?:Tool["newItem"],preview?:{start:number;edits:Change[]}){
   if(!doc||pending||unapplied()||layer||!bench.canLeave())return;
   const name=typeof target==="string"?target:"Messages";
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment & ranges")){
@@ -332,10 +335,11 @@ function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newIte
   const tab=addModes.find(m=>m.tool===name);
   if(tab){addMode=tab;updateAddButtons();remember();}
   const optionsVersion=version,options=toolOptions(where);
+  if(preview?.edits.length)options.doc=scenarioDocument(editScenario(documentText,preview.edits));
   if(typeof target!=="string")options.messageKey=target.message;
   // Explicit placement starts new traffic, even with a saved member selected.
   if(name==="Traffic"&&where)options.selected="";
-  bench.open(name,{...options,roster,newItem},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,undefined,where);
+  bench.open(name,{...options,roster,newItem},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,preview?.start,where);
 }
 function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
   const initial=version;
@@ -1435,7 +1439,7 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
     body.append(footer);
   }
   const options=["Action_VariableSet","Action_VariableAdd","Action_VariableMultiply","Action_VariableDivide","Action_VariableInvertBool",
-    "Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
+    attackTarget,"Action_SetEnabledStatus","Action_UnitWaypoints","Action_EnableTriggers","Action_DisableTriggers",
     "Action_ObjectivesCompleted","Action_Victory","Action_EndMission",...sides(doc).map(side=>"Action_"+side+"_Message")]
     .filter(k=>get(s,k)===undefined);
   if(!options.length)return;
@@ -1453,6 +1457,12 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
     fields.replaceChildren();
     const op=variableAction.exec(key.value)?.[1].toLowerCase();
     value=/EndMission|SetEnabledStatus/.test(key.value)?"True":"";
+    if(key.value===attackTarget){
+      const target=select(el("label",fields,"Target"),[],"Attack target");
+      target.required=true;target.add(new Option("Select a unit…",""));
+      for(const u of units())target.add(new Option(labelFor(u)+" · "+u.name,u.name));
+      target.onchange=()=>{value=target.value;};
+    }
     if(op)assignmentRows(fields,"",op,false,next=>{value=next;});
   };
   key.onchange=refresh;refresh();
@@ -1465,6 +1475,7 @@ function triggerForm(s:IniSection,conditions:HTMLElement|undefined,actions:HTMLE
 }
 
 function actionTitle(key:string) {
+  if(key===attackTarget)return "Attack target";
   if(/^Action_Units$/i.test(key))return "Affected units";
   if(/^Action_UnitsFromCondition$/i.test(key))return "Affected units from condition";
   const op=variableAction.exec(key)?.[1].toLowerCase();
@@ -1679,6 +1690,7 @@ function inspect(keep=false) {
   // Keep the source keys as accessible names. Only the visible labels lose
   // the repeated Condition_<id>_ or Action_ prefix.
   let updateTruth:ReturnType<typeof truthPanel>;
+  let refreshAttack:(()=>void)|undefined;
   function stage(key:string,value:string) {
     const original=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=original?.name??key;
@@ -1686,6 +1698,7 @@ function inspect(keep=false) {
     if(!removeBlank&&value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
     if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
     if(trigger&&/^(ConditionsCompleted|Condition_Type)$/i.test(name))updateTruth?.(current("ConditionsCompleted"),current("Condition_Type"));
+    if(/^Action_(Units|TargetUnits|AttackAmmunition)$/i.test(name))refreshAttack?.();
   }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string}) {
@@ -1720,7 +1733,7 @@ function inspect(keep=false) {
       dependent.set(k.name,label);
     }
     const row=expression?parent.querySelector("summary"):el("div",label,"","row");
-    const caption=expression?row:el("span",row,action?actionTitle(k.name):pretty(field));
+    const caption=expression?row:el("span",row,action&&/^Action_Units$/i.test(k.name)&&current(attackTarget)?"Attacking units":action?actionTitle(k.name):pretty(field));
     caption.title=k.name;
     const help=fieldHelp[k.name.toLowerCase()];
     if(help && !expression && (unit||k.name.toLowerCase()!=="type")) {
@@ -1797,7 +1810,14 @@ function inspect(keep=false) {
     }
     if(!locked&&get(s,k.name)!==undefined&&!requiredScenarioField(s,k.name,current)) {
       const del=button(row,"Remove "+k.name,()=>{
-        if(del.textContent==="Remove?")set(k.name,null);
+        if(del.textContent==="Remove?"){
+          if(trigger&&/^Action_TargetUnits$/i.test(k.name)){
+            const edits:Change[]=s.keys.filter(a=>attackField.test(a.name)).map(a=>({section,key:a.name,value:null}));
+            const remaining=affectedUnits({...s,keys:s.keys.filter(a=>!attackField.test(a.name))});
+            if(!remaining.show&&remaining.list)edits.push({section,key:remaining.list.name,value:null});
+            send(edits);
+          }else set(k.name,null);
+        }
         else del.textContent="Remove?";
       },"trash",false);
       if(expression) {
@@ -1830,11 +1850,19 @@ function inspect(keep=false) {
     if(remove)remove.hidden=!!required||matching&&/^true$/i.test(current("Action_UnitsMatchingCondition"));
     affected.warning.textContent=current(key)?.trim()?"":matching?"Choose an area condition.":required?"Select the units this action affects.":"";
   }
+  const attack=trigger&&s.keys.some(k=>attackField.test(k.name));
   for(const k of s.keys) {
-    if(trigger&&/^action_units(?:fromcondition)?$/i.test(k.name))continue;
+    if(trigger&&(/^action_units(?:fromcondition)?$/i.test(k.name)||attackField.test(k.name)))continue;
     renderField(k);
   }
   if(trigger) {
+    if(attack){
+      const target=s.keys.find(k=>/^Action_TargetUnits$/i.test(k.name));
+      renderField(target??{name:attackTarget,value:""});
+      refreshAttack=attackControls(actionPanel(attackTarget),{doc,section:s,locked,current,label:labelFor,lookup:orderEquipment,
+        catalog:()=>names,stage:(key,v)=>{stage(key,v);showPending();},pending:unapplied,send:edits=>send(edits),
+        play:(start,edits)=>openTool("Playback",undefined,undefined,undefined,{start,edits})});
+    }
     refreshAffectedUnits();
     const named=get(s,"Condition_Type")===undefined;
     if(!locked&&named&&definitions.length&&get(s,"ConditionsCompleted")===undefined)
