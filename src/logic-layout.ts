@@ -78,13 +78,38 @@ export function curve(x:number,y:number,u:number,v:number) {
   return `M${x},${y} C${x+handle},${y} ${u-handle},${v} ${u},${v}`;
 }
 
+type Span={left:number;right:number;top:number;bottom:number};
+
+// All connector cubics have horizontal tangents. Bound short pieces of
+// each curve so a shortcut can be checked against both cards and wires.
+function trace(x:number,y:number){
+  const spans:Span[]=[];
+  let d=`M${x},${y}`;
+  function line(u:number,v:number){
+    spans.push({left:Math.min(x,u),right:Math.max(x,u),top:Math.min(y,v),bottom:Math.max(y,v)});
+    x=u;y=v;
+  }
+  function horizontal(u:number){d+=" H"+u;line(u,y);}
+  function cubic(c1:number,c2:number,u:number,v:number){
+    d+=` C${c1},${y} ${c2},${v} ${u},${v}`;
+    const start=x,top=y;
+    for(let i=1;i<=32;i++){
+      const t=i/32,s=1-t;
+      line(s*s*s*start+3*s*t*(s*c1+t*c2)+t*t*t*u,top+(v-top)*t*t*(3-2*t));
+    }
+  }
+  return {spans,horizontal,cubic,get path(){return d;}};
+}
+
+const touches=(a:Span,b:Span,pad:number)=>a.left<b.right+pad&&a.right>b.left-pad&&a.top<b.bottom+pad&&a.bottom>b.top-pad;
+
 type Route={from:number;to:number};
 type Lane=Route & {i:number;left:number;right:number;y:number};
 
 // Reserve each channel once per frame, including during a drag. Route the
 // shortest jumps first so long and returning links wrap around local ones.
 export function routeWires(positions:Map<number,Point>,edges:Route[]) {
-  const lanes:Lane[]=[],paths:string[]=[];
+  const lanes:Lane[]=[],lines:ReturnType<typeof trace>[]=[];
   const ordered=edges.map(({from,to},i)=>{
     const gap=positions.get(to).x-positions.get(from).x-nodeWidth;
     return {from,to,gap,i};
@@ -97,7 +122,9 @@ export function routeWires(positions:Map<number,Point>,edges:Route[]) {
     const left=gap<0?u-34:x,right=gap<0?x+34:u;
     const obstacles=cards.filter(p=>p.x<right&&p.x+nodeWidth>left&&(gap<0||p!==a&&p!==b));
     if(gap>=0&&!obstacles.some(p=>p.y<Math.max(y,v)+8&&p.y+nodeHeight>Math.min(y,v)-8)){
-      paths[i]=curve(x,y,u,v);
+      const handle=Math.max(36,gap*.48);
+      const line=lines[i]=trace(x,y);
+      line.cubic(x+handle,u-handle,u,v);
       direct.push({i,from,to,left:x,right:u,start:y,top:Math.min(y,v),bottom:Math.max(y,v)});
       continue;
     }
@@ -144,9 +171,34 @@ export function routeWires(positions:Map<number,Point>,edges:Route[]) {
       return 50-36*inner/(peers.length-1);
     };
     const start=x+bend("from",y),end=u-bend("to",v),lead=u<x?-1:1;
-    const exit=y===lane.y?"":` C${start},${y} ${start},${lane.y} ${start+lead*12},${lane.y}`;
-    const arrival=lane.y===v?`H${u}`:`H${end-lead*10} C${end},${lane.y} ${end},${v} ${u},${v}`;
-    paths[lane.i]=`M${x},${y}${exit} ${arrival}`;
+    const line=lines[lane.i]=trace(x,y);
+    if(y!==lane.y)line.cubic(start,start,start+lead*12,lane.y);
+    if(lane.y===v)line.horizontal(u);
+    else {
+      line.horizontal(end-lead*10);
+      line.cubic(end,end,u,v);
+    }
   }
-  return {paths,lanes};
+  // Prefer a single shallow curve. Bias the bend towards either end before
+  // accepting a dogleg, but never let it cut through an existing connection.
+  for(const {from,to,i} of lanes){
+    const a=positions.get(from),b=positions.get(to);
+    const x=a.x+nodeWidth,y=a.y+nodeHeight/2,u=b.x,v=b.y+nodeHeight/2;
+    if(u-x<=column-nodeWidth||y===v)continue;
+    const bounds={left:x,right:u,top:Math.min(y,v),bottom:Math.max(y,v)};
+    const blocks=cards.filter(p=>p!==a&&p!==b).map(p=>({left:p.x,right:p.x+nodeWidth,top:p.y,bottom:p.y+nodeHeight}))
+      .filter(rect=>touches(bounds,rect,10));
+    const nearby=lines.flatMap(({spans},j)=>i===j?[]:spans.filter(r=>touches(bounds,r,4)&&
+      !(edges[j].from===from&&r.right<x+16||edges[j].to===to&&r.left>u-16)));
+    for(const bias of [.5,.66,.34,.78,.22,.86,.14,.92,.08,.97,.03]){
+      const control=x+(u-x)*bias;
+      const candidate=trace(x,y);
+      candidate.cubic(control,control,u,v);
+      if(candidate.spans.some(r=>blocks.some(p=>touches(r,p,10))))continue;
+      if(candidate.spans.some(r=>nearby.some(p=>touches(r,p,4))))continue;
+      lines[i]=candidate;
+      break;
+    }
+  }
+  return {paths:lines.map(l=>l.path),lanes};
 }

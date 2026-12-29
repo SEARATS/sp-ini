@@ -137,6 +137,15 @@ test("ready tasks enforce the total but write individual counts and preserve ext
   assert.throws(patch,/require 4/);
 });
 
+test("a long diagonal bends around a middle card with one curve when clear",()=>{
+  const positions=new Map([[28,{x:0,y:0}],[30,{x:0,y:160}],[31,{x:292,y:0}],[29,{x:584,y:0}]]);
+  const edges=[{from:28,to:29},{from:30,to:29},{from:30,to:31},{from:31,to:29}];
+  const {paths}=routeWires(positions,edges);
+  assert.match(paths[0],/ H/); // A straight line would hit 31.
+  assert.equal(paths[1].match(/C/g)?.length,1);
+  assert.doesNotMatch(paths[1],/ H/);
+});
+
 test("logic layout separates unrelated chains and routes skips and cycles around cards",()=>{
   // Two interleaved chains, a shortcut, a return link and an island.
   const nodes=[[],[],[1,5],[2],[1,3],[4],[]].map((parents,i)=>({id:i+1,required:parents,parents}));

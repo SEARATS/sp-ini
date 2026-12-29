@@ -59,7 +59,7 @@ export function truthPanel(parent:HTMLElement,jump:(condition?:string)=>void){
     const terms=source?triggerClauses(source):undefined;
     const model=terms?truthTable(terms):!source&&legacy?truthTable([{operator:"IF",target:legacy}]):undefined;
     panel.hidden=!model;
-    if(!model)return;
+    if(!model)return [];
     const {names,total,row}=model;
     const title=element("div","","truth-heading"),count=element("small");
     title.append(element("h3","Truth table"),count);
@@ -103,5 +103,6 @@ export function truthPanel(parent:HTMLElement,jump:(condition?:string)=>void){
       count.textContent=total>size?`${start+1n}–${end} of ${total}`:`${matches} of ${total} true`;
     }
     render();panel.fit();
+    return terms?names.map((name,i)=>({name,letter:column(i)})):[];
   };
 }

@@ -177,7 +177,7 @@ export function logicTool(t:Tool){
         view.value="Logic gates";refresh();return;
       }
       preview.replaceChildren();
-      updateTruth(value);
+      renderLinks(updateTruth(value));
       pending();
       drawGates();
     }
@@ -216,10 +216,33 @@ export function logicTool(t:Tool){
         preview.scrollIntoView({block:"nearest"});
       });
     }
-    for(const e of adjacent) {
-      const line=row(effects),out=e.from===id,target=out?e.to:e.from;
-      const jump=action(line,(out?"→ ":"← ")+e.kind+" · "+title(target),()=>follow(target),"tool-link");jump.disabled=!find(t.doc,target);
-      if(!t.locked)action(line,"×",()=>review(e,true)).title="Review disconnection";
+    const list=el("div",effects,"","connection-list");
+    function renderLinks(columns:{name:string;letter:string}[]){
+      list.replaceChildren();
+      const rest=new Set(adjacent);
+      function connection(parent:HTMLElement,e:Edge,compact=false){
+        const line=row(parent),out=e.from===id,target=out?e.to:e.from;
+        const label=(out?"→ ":"← ")+e.kind+" · ";
+        const jump=action(line,label+(compact&&/^Trigger\d+$/i.test(target)?"#"+num(target):title(target)),()=>follow(target),"tool-link");
+        jump.title=jump.ariaLabel=label+title(target);
+        jump.disabled=!find(t.doc,target);
+        if(!t.locked){
+          const remove=action(line,"",()=>review(e,true),"","close");
+          remove.title=remove.ariaLabel="Review disconnection";
+        }
+      }
+      // A _Triggers list may supply multiple sources for one Boolean input.
+      // Only incoming condition edges belong to this trigger's truth table.
+      for(const {name,letter} of columns){
+        const inputs=adjacent.filter(e=>e.to===id&&e.condition?.toLowerCase()===name.trim().toLowerCase());
+        if(!inputs.length)continue;
+        const group=el("div",list,"","connection-input");
+        const key=action(group,letter+" · "+name,()=>jumpToInput(name),"tool-link");
+        key.title="Focus "+name;
+        const links=el("div",group);
+        for(const e of inputs){connection(links,e,true);rest.delete(e);}
+      }
+      for(const e of rest)connection(list,e);
     }
     if(!t.locked&&names.length>1){
       const kind=arrange?link:pick(effects,"Outgoing link",Object.keys(connections));
@@ -230,15 +253,16 @@ export function logicTool(t:Tool){
       action(effects,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
     }
     const preview=el("div",effects,"","tool-stack");
-    const updateTruth=truthPanel(side,name=>{
+    function jumpToInput(name?:string){
       if(view.value!=="Logic gates"){view.value="Logic gates";refresh();}
       const target=Array.from(graph.querySelectorAll<HTMLButtonElement>(".gate-card")).find(b=>
         name?b.querySelector("strong")?.textContent?.toLowerCase()===name.toLowerCase():b.classList.contains("gate-result"));
       if(!target)return;
       if(name&&!t.locked)target.click();
       else {target.focus({preventScroll:true});side.scrollTop=0;}
-    });
-    updateTruth(draft??rule,get(s,"Condition_Type"));
+    }
+    const updateTruth=truthPanel(side,jumpToInput);
+    renderLinks(updateTruth(draft??rule,get(s,"Condition_Type")));
     if(view.value==="Logic gates"){drawGates();return;}
     if(timeline) {
       const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[0,0];
