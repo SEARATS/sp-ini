@@ -97,11 +97,13 @@ Select a unit on the chart or in the list to see its orders, waypoints and model
 
 Choose **3D Edit** to move or rotate the selection in **World** or **Local** space. Press **F** to center the camera on it. Moving a unit writes `GeoPosition`. For older scenarios, use **Convert to GeoPosition** on one unit or convert all positions the editor can resolve.
 
-### Traffic and playback
+### Place a formation and preview a mission
 
-Choose **+** beside **Neutral**, draw a trade route and press **Enter**. Choose **Generate group**, then **Playback** to check the traffic. [Reopen the group](docs/manual/traffic.md#change-a-saved-group) to adjust the route or ship count.
+Choose **+ Group**, pick a formation and set the spacing. Drag on the chart to turn the whole formation, then choose **Place group**.
 
-[![Drawing a route off New York, generating five civilian ships and watching their orders play out][traffic-playback]][traffic-playback]
+To add civilian traffic, choose **+** beside **Neutral**, draw a trade route and press **Enter**. Choose **Generate group**, then use **Playback** to see where the ships cross paths. [Reopen the group](docs/manual/traffic.md#change-a-saved-group) to adjust the route or ship count.
+
+[![Rotating and placing a four-ship formation off New York, drawing a trade route and playing back the mission][scenario-editor-demo]][scenario-editor-demo]
 
 ### Triggers
 
@@ -155,7 +157,7 @@ For an existing campaign XML or XAML file, choose **Open Event Editor**. Select 
 [Open the screenshot gallery](docs/gallery.md) for ship models, camera setup, source navigation, aircraft loadouts, local mods and campaign stills.
 
 [flight-deck-paths]: https://raw.githubusercontent.com/SEARATS/sp-media/dd817b6d7f5e874fb5245f832a1a46c7b8f3e4eb/sp-ini/docs/screenshots/flight-deck-paths.png
-[traffic-playback]: https://raw.githubusercontent.com/SEARATS/sp-media/dd817b6d7f5e874fb5245f832a1a46c7b8f3e4eb/sp-ini/docs/screenshots/scenario-traffic-playback.gif
+[scenario-editor-demo]: https://raw.githubusercontent.com/SEARATS/sp-media/ac712079f2265f25460f13ab1a256cb21cde07a9/sp-ini/docs/screenshots/scenario-editor.gif
 
 [campaign-diagnostics]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-diagnostics.png
 [campaign-persistence]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-persistence.png
