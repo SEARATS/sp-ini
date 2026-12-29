@@ -17,13 +17,11 @@ permissions:
 
 jobs:
   scan:
-    runs-on: ubuntu-latest
-    timeout-minutes: 65
-    steps:
-      - uses: SEARATS/sp-actions/virus-scan@59724ca2d5f8e14d6ec0c408a298160e674b9ecb
-        with:
-          tag: ${{ github.event.release.tag_name || inputs.tag }}
-          vt-key: ${{ secrets.VT_API_KEY }}
-          rate-limit-fallback: clamav
-          pull-back: ${{ github.event_name == 'release' }}
-          restore: ${{ github.event_name == 'workflow_dispatch' && inputs.restore }}
+    uses: SEARATS/sp-actions/.github/workflows/scan-release.yml@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.tag }}
+      pull-back: ${{ github.event_name == 'release' }}
+      restore: ${{ github.event_name == 'workflow_dispatch' && inputs.restore }}
+      rate-limit-fallback: clamav
+    secrets:
+      vt-key: ${{ secrets.VT_API_KEY }}
