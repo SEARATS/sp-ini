@@ -84,15 +84,17 @@ jobs:
     if: github.event_name == 'push'
     uses: ./.github/workflows/release.yml
 
-  github-release:
-    needs: [build]
-    if: needs.build.result == 'success' && startsWith(github.ref, 'refs/tags/v')
-    concurrency: github-release-${{ needs.build.outputs.tag }}
-    outputs:
-      publish: ${{ steps.release.outputs.publish }}
+  # Check the exact registry package first. Windows assembly runs alongside it.
+  extension-scan:
+    needs: build
     runs-on: ubuntu-latest
     permissions:
       contents: write
+    outputs:
+      sha256: ${{ steps.verified.outputs.sha256 }}
+    env:
+      GH_REPO: ${{ github.repository }}
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -101,60 +103,108 @@ jobs:
         with:
           name: editor-downloads
           path: release
-      - name: Write Windows program checksums for downloads
-        run: python3 -I scripts/editor-checksums.py
-      - name: Prepare the draft release
-        id: draft
+      - name: Verify tag, release notes and prepared draft
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.build.outputs.tag }}
         run: |
-          commit=$(git rev-parse HEAD)
-          version="${RELEASE_TAG#v}"
-          title="Sea Power INI $version"
-          # Short notes from the CHANGELOG section of this version, in the same form as Keel's.
-          node scripts/release-notes.mjs "$version" > notes.md
-          if git show-ref --verify --quiet "refs/tags/$RELEASE_TAG"; then
-            if [ "$(git rev-list -1 "$RELEASE_TAG")" != "$commit" ]; then
-              echo "$RELEASE_TAG already belongs to an earlier commit. Build passed."
-              exit 0
-            fi
-          fi
+          test "$GITHUB_REF_NAME" = "$RELEASE_TAG"
+          test "$(git rev-list -1 "$RELEASE_TAG")" = "$GITHUB_SHA"
+          node scripts/release-notes.mjs "${RELEASE_TAG#v}" > notes.md
+          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish |
+            jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
+          gh release upload "$RELEASE_TAG" "release/seapower-ini-${RELEASE_TAG#v}.vsix" --clobber
+      - name: Scan staged extension and preview index
+        uses: SEARATS/.github/virus-scan@a81048c9b352abd657ff3af9616e3fc42405796f # ci/deduplicate-release-lookups
+        with:
+          tag: ${{ needs.build.outputs.tag }}
+          vt-key: ${{ secrets.VT_API_KEY }}
+      - name: Match the scanned VSIX to the build
+        id: verified
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          file="seapower-ini-${RELEASE_TAG#v}.vsix"
+          digest=$(sha256sum "release/$file" | cut -d' ' -f1)
+          gh release view "$RELEASE_TAG" --json assets |
+            jq -e --arg file "$file" --arg hash "sha256:$digest" 'any(.assets[]; .name == $file and .digest == $hash)'
+          echo "sha256=$digest" >> "$GITHUB_OUTPUT"
 
-          if gh release view "$RELEASE_TAG" --json isDraft > release-state.json; then
-            if [ "$(jq -r .isDraft release-state.json)" = true ]; then
-              gh release upload "$RELEASE_TAG" release/* --clobber
-              gh release edit "$RELEASE_TAG" --title "$title" --notes-file notes.md
-            fi
-          else
-            gh release create "$RELEASE_TAG" release/* --target "$commit" --draft --notes-file notes.md --title "$title"
-          fi
-          echo "ready=true" >> "$GITHUB_OUTPUT"
-      # No release without a clean scan: if this fails, the draft stays a draft and no registry gets the VSIX.
-      - name: Virus scan
-        if: steps.draft.outputs.ready == 'true'
+  windows:
+    needs: build
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 24
+      - uses: pnpm/action-setup@v6
+        with:
+          version: 11.23.0
+      - run: git submodule update --init external/sp-cli
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec tsx scripts/icon.ts
+      - uses: actions/download-artifact@v8
+        with:
+          name: editor-downloads
+          path: inputs
+      - name: Package the same VSIX in the portable ZIP and installer
+        shell: pwsh
+        run: |
+          $version = (Get-Content package.json -Raw | ConvertFrom-Json).version
+          ./scripts/package-windows-editor.ps1 -Vsix "$PWD/inputs/seapower-ini-$version.vsix"
+      - uses: actions/upload-artifact@v7
+        with:
+          name: windows-downloads
+          path: release/*
+          if-no-files-found: error
+          compression-level: 0
+
+  github-release:
+    needs: [build, extension-scan, windows]
+    concurrency: github-release-${{ needs.build.outputs.tag }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    env:
+      RELEASE_TAG: ${{ needs.build.outputs.tag }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v8
+        with:
+          name: editor-downloads
+          path: release
+      - uses: actions/download-artifact@v8
+        with:
+          name: windows-downloads
+          path: release
+      - name: Write Windows program checksums for downloads
+        run: python3 -I scripts/editor-checksums.py
+      - name: Add the remaining downloads to the draft
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          version="${RELEASE_TAG#v}"
+          node scripts/release-notes.mjs "$version" > notes.md
+          gh release view "$RELEASE_TAG" --json isDraft,targetCommitish |
+            jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
+          gh release upload "$RELEASE_TAG" release/*.zip release/*.exe release/SHA256SUMS.txt --clobber
+          gh release edit "$RELEASE_TAG" --title "Sea Power INI $version" --notes-file notes.md
+      - name: Scan all GitHub release downloads
         uses: SEARATS/.github/virus-scan@a81048c9b352abd657ff3af9616e3fc42405796f # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
           vt-key: ${{ secrets.VT_API_KEY }}
       - name: Publish the release
-        id: release
-        if: steps.draft.outputs.ready == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RELEASE_TAG: ${{ needs.build.outputs.tag }}
-        run: |
-          gh release edit "$RELEASE_TAG" --draft=false
-          echo "publish=true" >> "$GITHUB_OUTPUT"
+        run: gh release edit "$RELEASE_TAG" --draft=false
 
   marketplace:
-    needs: [build, github-release]
+    needs: [build, extension-scan]
     concurrency: marketplace-${{ needs.build.outputs.tag || github.ref }}
     if: >-
       always() && !inputs.sp_theme_version && vars.PUBLISH_MARKETPLACE == 'true' &&
-      (needs.github-release.outputs.publish == 'true' || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
+      ((needs.extension-scan.result == 'success' && needs.extension-scan.outputs.sha256 != '') || (github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/main'))
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -172,21 +222,28 @@ jobs:
         if: github.event_name == 'workflow_dispatch'
         run: |
           node -e "require('@vscode/vsce/out/oidc').getOIDCCredential(require('./package.json').publisher).then(() => console.log('Marketplace accepted the workflow identity.')).catch(() => { console.error('Marketplace credential exchange failed.'); process.exitCode = 1; })"
-      - name: Publish the released VSIX
+      - uses: actions/download-artifact@v8
+        if: github.event_name == 'push'
+        with:
+          name: editor-downloads
+          path: release
+      - name: Verify the scanned extension
         if: github.event_name == 'push'
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.extension-scan.outputs.sha256 }}
         run: |
-          version=$(node -p 'require("./package.json").version')
-          vsix="seapower-ini-$version.vsix"
-          gh release download "v$version" --pattern "$vsix" --dir "$RUNNER_TEMP"
-          pnpm exec vsce publish --oidc --skip-duplicate --packagePath "$RUNNER_TEMP/$vsix"
+          vsix="release/seapower-ini-${GITHUB_REF_NAME#v}.vsix"
+          echo "$SHA256  $vsix" | sha256sum --check
+          echo "VSIX=$vsix" >> "$GITHUB_ENV"
+      - name: Publish the verified VSIX
+        if: github.event_name == 'push'
+        run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath "$VSIX"
 
   open-vsx:
-    needs: [build, github-release]
+    needs: [build, extension-scan]
     if: >-
       github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v') &&
-      vars.PUBLISH_OPEN_VSX == 'true' && needs.github-release.outputs.publish == 'true'
+      vars.PUBLISH_OPEN_VSX == 'true' && (needs.extension-scan.result == 'success' && needs.extension-scan.outputs.sha256 != '')
     concurrency: open-vsx-${{ needs.build.outputs.tag }}
     runs-on: ubuntu-latest
     permissions:
@@ -201,13 +258,17 @@ jobs:
         with:
           version: 11.23.0
       - run: pnpm install --frozen-lockfile --ignore-scripts
-      - name: Download the released VSIX
+      - uses: actions/download-artifact@v8
+        with:
+          name: editor-downloads
+          path: release
+      - name: Verify the scanned extension
         env:
-          GH_TOKEN: ${{ github.token }}
+          SHA256: ${{ needs.extension-scan.outputs.sha256 }}
         run: |
-          vsix="seapower-ini-${GITHUB_REF_NAME#v}.vsix"
-          gh release download "$GITHUB_REF_NAME" --pattern "$vsix" --dir "$RUNNER_TEMP"
-          echo "VSIX=$RUNNER_TEMP/$vsix" >> "$GITHUB_ENV"
+          vsix="release/seapower-ini-${GITHUB_REF_NAME#v}.vsix"
+          echo "$SHA256  $vsix" | sha256sum --check
+          echo "VSIX=$vsix" >> "$GITHUB_ENV"
       - name: Publish to Open VSX
         env:
           OVSX_PAT: ${{ secrets.OVSX_PAT }}

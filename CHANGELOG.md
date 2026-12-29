@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+## 1.2.1 - 2026-12-28
+- VS Code Marketplace and Open VSX can now receive the verified extension while Windows packages finish their separate scan. This release changes distribution only. Editor features and the bundled reader are unchanged.
+
 ## 1.2.0 - 2026-12-28
 - Edit carrier and airbase flight decks in Visual Preview. Move takeoff points, lay out straight or curved taxiways and inspect every route together.
 - Preview CutOutMesh edits on hulls and submodels.
