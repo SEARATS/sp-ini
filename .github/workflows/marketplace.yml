@@ -114,7 +114,7 @@ jobs:
             jq -e --arg commit "$GITHUB_SHA" '.isDraft and .targetCommitish == $commit'
           gh release upload "$RELEASE_TAG" "release/seapower-ini-${RELEASE_TAG#v}.vsix" --clobber
       - name: Scan staged extension and preview index
-        uses: SEARATS/.github/virus-scan@a81048c9b352abd657ff3af9616e3fc42405796f # ci/deduplicate-release-lookups
+        uses: SEARATS/.github/virus-scan@045ef0501c4e00eb496be4b997a22bf5b4bf4ea8 # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
           vt-key: ${{ secrets.VT_API_KEY }}
@@ -190,7 +190,7 @@ jobs:
           gh release upload "$RELEASE_TAG" release/*.zip release/*.exe release/SHA256SUMS.txt --clobber
           gh release edit "$RELEASE_TAG" --title "Sea Power INI $version" --notes-file notes.md
       - name: Scan all GitHub release downloads
-        uses: SEARATS/.github/virus-scan@a81048c9b352abd657ff3af9616e3fc42405796f # ci/deduplicate-release-lookups
+        uses: SEARATS/.github/virus-scan@045ef0501c4e00eb496be4b997a22bf5b4bf4ea8 # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
           vt-key: ${{ secrets.VT_API_KEY }}
