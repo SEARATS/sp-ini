@@ -134,7 +134,7 @@ jobs:
       # No release without a clean scan: if this fails, the draft stays a draft and no registry gets the VSIX.
       - name: Virus scan
         if: steps.draft.outputs.ready == 'true'
-        uses: SEARATS/.github/virus-scan@main
+        uses: SEARATS/.github/virus-scan@a81048c9b352abd657ff3af9616e3fc42405796f # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
           vt-key: ${{ secrets.VT_API_KEY }}
