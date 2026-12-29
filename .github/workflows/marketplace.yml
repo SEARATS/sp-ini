@@ -101,16 +101,8 @@ jobs:
         with:
           name: editor-downloads
           path: release
-      - uses: actions/checkout@v6
-        with:
-          repository: SEARATS/.github
-          ref: e4b675aa2e2ede211eadf81d35fc1c50d753c27f
-          path: release-tools
-          persist-credentials: false
-      - name: Prepare checksums and submit new programs inside large Windows downloads
-        env:
-          VT_API_KEY: ${{ secrets.VT_API_KEY }}
-        run: python3 -I scripts/prepare-editor-scan.py
+      - name: Write Windows program checksums for downloads
+        run: python3 -I scripts/editor-checksums.py
       - name: Prepare the draft release
         id: draft
         env:
@@ -142,7 +134,7 @@ jobs:
       # No release without a clean scan: if this fails, the draft stays a draft and no registry gets the VSIX.
       - name: Virus scan
         if: steps.draft.outputs.ready == 'true'
-        uses: SEARATS/.github/virus-scan@main
+        uses: SEARATS/.github/virus-scan@a81048c9b352abd657ff3af9616e3fc42405796f # ci/deduplicate-release-lookups
         with:
           tag: ${{ needs.build.outputs.tag }}
           vt-key: ${{ secrets.VT_API_KEY }}
