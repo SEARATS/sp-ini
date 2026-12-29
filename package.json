@@ -2,7 +2,7 @@
   "name": "seapower-ini",
   "displayName": "Sea Power INI",
   "description": "Autocomplete, error checking and Go to Definition for Sea Power INI files.",
-  "version": "1.2.1",
+  "version": "1.3.0",
   "icon": "dist/icon.png",
   "publisher": "searats",
   "private": true,
