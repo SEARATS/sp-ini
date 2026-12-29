@@ -78,25 +78,75 @@ export function curve(x:number,y:number,u:number,v:number) {
   return `M${x},${y} C${x+handle},${y} ${u-handle},${v} ${u},${v}`;
 }
 
-// Route return links and long jumps through a free horizontal channel.
-// Direct neighbours use a single Bezier, including while dragging a card.
-export type Lane={left:number;right:number;y:number};
-export function wire(a:Point,b:Point,positions:Iterable<Point>,lanes:Lane[]=[]) {
-  const x=a.x+nodeWidth,y=a.y+nodeHeight/2,u=b.x,v=b.y+nodeHeight/2;
-  if(u>=x&&u-x<=column-nodeWidth)return curve(x,y,u,v);
-  const left=Math.min(x,u)-28,right=Math.max(x,u)+28;
-  const obstacles=Array.from(positions).filter(p=>p.x<right&&p.x+nodeWidth>left);
-  if(u>x&&!obstacles.some(p=>p!==a&&p!==b&&p.y<Math.max(y,v)+6&&p.y+nodeHeight>Math.min(y,v)-6))
-    return curve(x,y,u,v);
-  const mid=(y+v)/2;
-  const ranges=obstacles.map(p=>[p.y-12,p.y+nodeHeight+12]);
-  for(const l of lanes)if(l.left<right&&l.right>left)ranges.push([l.y-9,l.y+9]);
-  ranges.sort((p,q)=>p[0]-q[0]);
-  let above=mid,below=mid;
-  for(const [top,bottom] of ranges)if(top<below&&bottom>below)below=bottom;
-  for(const [top,bottom] of ranges.reverse())if(top<above&&bottom>above)above=top;
-  const lane=mid-above<below-mid?above:below;
-  lanes.push({left,right,y:lane});
-  const lead=u<x?-1:1;
-  return `M${x},${y} C${x+46},${y} ${x+16},${lane} ${x+26+lead*12},${lane} H${u-26-lead*12} C${u-16},${lane} ${u-46},${v} ${u},${v}`;
+type Route={from:number;to:number};
+type Lane=Route & {i:number;left:number;right:number;y:number};
+
+// Reserve each channel once per frame, including during a drag. Route the
+// shortest jumps first so long and returning links wrap around local ones.
+export function routeWires(positions:Map<number,Point>,edges:Route[]) {
+  const lanes:Lane[]=[],paths:string[]=[];
+  const ordered=edges.map(({from,to},i)=>{
+    const gap=positions.get(to).x-positions.get(from).x-nodeWidth;
+    return {from,to,gap,i};
+  }).sort((a,b)=>Number(a.gap<0)-Number(b.gap<0)||Math.abs(a.gap)-Math.abs(b.gap));
+  const cards=[...positions.values()];
+  const direct:(Route & {i:number;left:number;right:number;start:number;top:number;bottom:number})[]=[];
+  for(const {from,to,gap,i} of ordered) {
+    const a=positions.get(from),b=positions.get(to);
+    const x=a.x+nodeWidth,y=a.y+nodeHeight/2,u=b.x,v=b.y+nodeHeight/2;
+    const left=gap<0?u-34:x,right=gap<0?x+34:u;
+    const obstacles=cards.filter(p=>p.x<right&&p.x+nodeWidth>left&&(gap<0||p!==a&&p!==b));
+    if(gap>=0&&!obstacles.some(p=>p.y<Math.max(y,v)+8&&p.y+nodeHeight>Math.min(y,v)-8)){
+      paths[i]=curve(x,y,u,v);
+      direct.push({i,from,to,left:x,right:u,start:y,top:Math.min(y,v),bottom:Math.max(y,v)});
+      continue;
+    }
+    const ranges=obstacles.map(p=>[p.y-12,p.y+nodeHeight+12]);
+    // Crossing a shorter link can often be avoided by passing outside
+    // the connected pair. Don't route around unrelated remote chains.
+    for(const line of direct)if(line.left>=left&&line.right<=right&&
+      line.top<=Math.max(y,v)&&line.bottom>=Math.min(y,v)&&
+      line.bottom-line.top<=row*2&&line.from!==from&&line.to!==to)
+      ranges.push([line.top-10,line.bottom+10]);
+    for(const l of lanes)if(l.left<right&&l.right>left)ranges.push([l.y-14,l.y+14]);
+    ranges.sort((p,q)=>p[0]-q[0]);
+    // Prefer leaving on the source row when it already clears the cards.
+    let above=y,below=y;
+    for(const [top,bottom] of ranges)if(top<below&&bottom>below)below=bottom;
+    for(const [top,bottom] of ranges.reverse())if(top<above&&bottom>above)above=top;
+    function cost(h:number){
+      // Keep a return line on the side nearest its destination. On a
+      // forward route, avoid cutting through a fan from the same column.
+      if(gap<0)return Math.abs(y-h)+3*Math.abs(v-h);
+      const cuts=direct.filter(line=>line.left===x&&line.start!==y&&
+        (line.start<y?h<line.bottom:h>line.top)).length;
+      return Math.abs(y-h)*1.25+Math.abs(v-h)+cuts*row*2;
+    }
+    const lane={i,from,to,left,right,y:cost(above)<=cost(below)?above:below};
+    lanes.push(lane);
+  }
+  // Fan bends apart at shared sockets. The outermost wire turns closest
+  // to the card, so it doesn't cross the inner wires on its way in.
+  const bends=lanes.slice();
+  for(const link of direct){
+    const target=positions.get(link.to).y+nodeHeight/2;
+    if(link.right-link.left>=48&&lanes.some(l=>l.to===link.to&&(l.y-target)*(link.start-target)>0))
+      bends.push({...link,y:link.start});
+  }
+  for(const lane of bends){
+    const a=positions.get(lane.from),b=positions.get(lane.to);
+    const x=a.x+nodeWidth,y=a.y+nodeHeight/2,u=b.x,v=b.y+nodeHeight/2;
+    const bend=(key:"from"|"to",center:number)=>{
+      const side=Math.sign(lane.y-center);
+      const peers=bends.filter(l=>l[key]===lane[key]&&Math.sign(l.y-center)===side);
+      if(peers.length<2)return 32;
+      const inner=peers.filter(l=>Math.abs(l.y-center)<Math.abs(lane.y-center)).length;
+      return 50-36*inner/(peers.length-1);
+    };
+    const start=x+bend("from",y),end=u-bend("to",v),lead=u<x?-1:1;
+    const exit=y===lane.y?"":` C${start},${y} ${start},${lane.y} ${start+lead*12},${lane.y}`;
+    const arrival=lane.y===v?`H${u}`:`H${end-lead*10} C${end},${lane.y} ${end},${v} ${u},${v}`;
+    paths[lane.i]=`M${x},${y}${exit} ${arrival}`;
+  }
+  return {paths,lanes};
 }

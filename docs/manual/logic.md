@@ -63,6 +63,14 @@ Open **Logic**. **Connections** shows the selected trigger and its neighbours. F
 
 Click an input or gate to focus its control in **When**. Drag the grips to reorder conditions or move them between groups. **New group** adds a nested pair. The diagram updates as you work. **Apply changes** writes the expression to `ConditionsCompleted`. **Discard** restores the original. Use the pencil for condition definitions and actions.
 
+Use **+ Gate** or right-click the background to add an AND, OR or NOT gate to the current expression. **+ Trigger** opens the new trigger form. Right-click a gate to change its type. Hover near an AND or OR gate to reveal a dashed spare input. Drag a condition or another gate's output to it, or click it to choose a condition. Right-click a connected input to invert it, or right-click the spare before connecting. Reusing a gate copies its expression with the same condition names. Editing one copy later leaves the other unchanged.
+
+**Simplify NOT** is on by default. A small circle on an AND or OR input means that input is inverted. Click the circle to edit the operator or turn off **Simplify NOT** to see separate gates. A final NOT always stays visible. This setting only changes the drawing.
+
+Scroll to **Truth table** at the bottom of the graph sidebar or the trigger inspector. Click a heading to focus its input in **When** or open its condition in the inspector. The columns stay evenly spaced. Long headings tilt up to 45 degrees. Hover over a clipped heading for the full name. Each column represents one named condition, even if you use it several times. Green rows satisfy the current **When** expression. The table updates before you apply edits. For more than 16 combinations, use the arrows to page through the results. A true result alone cannot tell you whether the trigger is enabled or the combination is possible in the mission.
+
+**Simplify logic** appears when a branch can be removed without changing the Boolean result for any combination of the original inputs. For example, `A AND (NOT B OR C) AND NOT B` reduces to `A AND NOT B`. C stays available as an unused condition. Review the draft and choose **Apply changes** or **Discard**. The search checks up to 12 distinct inputs and 160 diagram elements. It does not model timing or side effects of evaluating conditions in the game.
+
 In **All triggers**, drag the background to pan and scroll to zoom at the pointer. Press **Home** to fit the graph or **F** to frame the selected chain. Drag a node to rearrange it, or **Shift-click** more nodes and drag them together. Hold **Shift** to snap to the grid or press **Escape** to cancel the drag. **Auto arrange** groups connected triggers together. **Save layout** records positions in `[EditorLogicLayout]`.
 
 Choose a link type and drag from the right socket to another trigger, or use **Review link**. Check the proposed INI change before you apply it.

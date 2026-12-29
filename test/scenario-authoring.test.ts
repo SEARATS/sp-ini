@@ -1,4 +1,4 @@
-import {logicLayout,nodeWidth,nodeHeight,wire,type Lane} from "../src/logic-layout";
+import {logicLayout,nodeWidth,nodeHeight,routeWires} from "../src/logic-layout";
 import {scenarioDocument} from "../src/scenario-content";
 import {test} from "node:test";
 import assert from "node:assert/strict";
@@ -147,8 +147,7 @@ test("logic layout separates unrelated chains and routes skips and cycles around
   assert.notEqual(component.get(1),component.get(2));
   assert.equal(positions.get(2).y,positions.get(6).y);
   assert.equal(edges.filter(e=>e.cycle).length,1);
-  const lanes:Lane[]=[];
-  for(const edge of edges)wire(positions.get(edge.from),positions.get(edge.to),positions.values(),lanes);
+  const {lanes}=routeWires(positions,edges);
   assert.equal(lanes.length,2);
   assert.notEqual(lanes[0].y,lanes[1].y);
   for(const {left,right,y} of lanes)for(const p of positions.values()){

@@ -1,5 +1,6 @@
 import {logicViewport} from "./logic-canvas";
-import {logicGates,type Gate,type Clause} from "./trigger-logic";
+import {gatePorts,type GateActions} from "./logic-gate-tools";
+import {editGate,logicGates,type Gate,type Clause} from "./trigger-logic";
 import {action,el} from "./scenario-toolkit";
 
 const outlines={
@@ -29,10 +30,20 @@ export function gateSummary(parent:HTMLElement,terms:Clause[]) {
 
 type Details={type:string;value:string};
 export function gateDiagram(graph:HTMLElement,terms:Clause[],title:string,
-  details:(name:string)=>Details,focus:(slot:number,input:boolean)=>void,edit:()=>void) {
+  details:(name:string)=>Details,focus:(slot:number,input:boolean)=>void,edit:()=>void,simplifyNot:boolean,actions?:GateActions) {
   const {output,gates,rows}=logicGates(terms);
+  // Fold only the inverter immediately feeding a binary gate. In particular
+  // an inverted final result must still have a visible NOT on its output.
+  const folded=new Set<Gate>();
+  if(simplifyNot)for(const gate of gates){
+    if(gate.kind!=="AND"&&gate.kind!=="OR")continue;
+    for(const source of gate.inputs)if(source.kind==="NOT")folded.add(source);
+  }
+  for(const g of gates)if(g.inputs.length)
+    g.depth=Math.max(...g.inputs.map(input=>input.depth))+(folded.has(g)?0:1);
   const area=el("div",graph,"","logic-area gates");
   const wires=svgNode(area,"svg",{class:"gate-wires"});
+  const ports=actions&&gatePorts(area,terms,actions);
   const width=216,pitch=142,height=110;
   const x=(g:Gate)=>g.depth?width+g.depth*pitch-70:0;
   const y=(g:Gate)=>(g.row+.5)*height;
@@ -45,6 +56,7 @@ export function gateDiagram(graph:HTMLElement,terms:Clause[],title:string,
     if(g.kind==="input")svgNode(wires,"circle",{cx:start,cy:from,r:3});
   }
   for(const g of gates) {
+    if(folded.has(g))continue;
     const input=g.kind==="input";
     const b=action(area,"",()=>focus(g.slot,input),input?"gate-card":"gate gate-"+g.kind);
     b.dataset.slot=String(g.slot);
@@ -55,13 +67,38 @@ export function gateDiagram(graph:HTMLElement,terms:Clause[],title:string,
       el("strong",b,g.name);
       if(value)el("span",b,value);
       b.title=b.ariaLabel=[g.name,type,value].filter(Boolean).join(" · ");
+      ports?.source(g.name,width,y(g));
     }else{
       symbol(b,g.kind);
       el("span",b,g.kind);
       b.ariaLabel=b.title=g.kind+" · Focus operator";
-      g.inputs.forEach((source,i)=>wire(source,x(g)+(g.kind==="OR"?8:2),y(g)+(g.kind==="NOT"?0:i?12:-12)));
+      ports?.receiver(g,b,x(g),y(g));
+      g.inputs.forEach((source,i:0|1)=>{
+        const end=x(g)+(g.kind==="OR"?8:2),port=y(g)+(g.kind==="NOT"?0:i?12:-12);
+        const inverted=folded.has(source);
+        wire(inverted?source.inputs[0]:source,end-(inverted?12:0),port);
+        if(g.kind==="NOT"||!actions&&!inverted)return;
+        const bubble=action(area,"",()=>focus(inverted?source.slot:g.slot,false),inverted?"gate-inverter":"gate-pin");
+        bubble.dataset.slot=String(inverted?source.slot:g.slot);
+        bubble.title=bubble.ariaLabel=(inverted?"NOT · Inverted ":"")+(i?"lower":"upper")+" input"+(actions?" · Right-click to invert":"");
+        bubble.style.left=end-12+"px";bubble.style.top=port+"px";
+        if(actions)bubble.oncontextmenu=e=>{
+          e.preventDefault();e.stopPropagation();actions.change(editGate(terms,g.slot,{kind:"invert",input:i}));
+        };
+      });
     }
   }
+  const used=new Set(gates.filter(g=>g.kind==="input").map(g=>g.name.toLowerCase()));
+  const unused=actions?.names.filter(name=>!used.has(name.toLowerCase()))??[];
+  unused.forEach((name,i)=>{
+    const top=(rows+i+.5)*height;
+    const b=action(area,"",edit,"gate-card unused");
+    b.style.left="0px";b.style.top=top+"px";
+    el("small",b,"Unused · "+details(name).type);
+    el("strong",b,name);
+    b.ariaLabel=b.title="Edit "+name;
+    ports.source(name,width,top);
+  });
   const end=width+(output.depth+1)*pitch-70;
   wire(output,end,y(output));
   const result=action(area,"",edit,"gate-card gate-result");
@@ -70,7 +107,7 @@ export function gateDiagram(graph:HTMLElement,terms:Clause[],title:string,
   el("small",result,"Trigger");
   el("strong",result,title);
   result.ariaLabel=result.title="Edit "+title;
-  const canvas=logicViewport(graph,area,{x:0,y:0,zoom:1},()=>({x:0,y:0,width:end+width,height:rows*height}));
+  const canvas=logicViewport(graph,area,{x:0,y:0,zoom:1},()=>({x:0,y:0,width:end+width,height:(rows+unused.length)*height}));
   canvas.fit();
-  return canvas;
+  return {...canvas,cancel:()=>ports?.cancel()||canvas.cancel(),dispose:()=>{ports?.cancel();ports?.dispose();canvas.dispose();}};
 }

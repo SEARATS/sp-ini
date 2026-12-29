@@ -1,4 +1,4 @@
-import {curve,logicLayout,nodeHeight,nodeWidth,wire,type Point,type Lane} from "./logic-layout";
+import {curve,logicLayout,nodeHeight,nodeWidth,routeWires,type Point} from "./logic-layout";
 import {action,el} from "./scenario-toolkit";
 
 export type Camera=Point & {zoom:number};
@@ -28,13 +28,18 @@ export function logicCanvas(graph:HTMLElement,opts:Options) {
     const p=document.createElementNS("http://www.w3.org/2000/svg","path");
     p.setAttribute("class",cls);svg.append(p);return p;
   };
-  const lanes:Lane[]=[];
   const wires=edges.map(({from,to,cycle})=>{
     const active=from===selected||to===selected;
     const line=path("logic-edge"+(cycle?" return":"")+(active?" active":""));
-    const draw=(channels?:Lane[])=>line.setAttribute("d",wire(positions.get(from),positions.get(to),positions.values(),channels));
-    draw(lanes);return {from,to,draw,line};
+    return {from,to,line};
   });
+  function drawWires(){
+    const {paths}=routeWires(positions,edges);
+    wires.forEach(({line},i)=>{
+      if(line.getAttribute("d")!==paths[i])line.setAttribute("d",paths[i]);
+    });
+  }
+  drawWires();
   const place=(card:HTMLElement,p:Point)=>card.style.transform=`translate(${p.x}px,${p.y}px)`;
   const cards=new Map<number,HTMLButtonElement>();
   let current=selected;
@@ -121,7 +126,7 @@ export function logicCanvas(graph:HTMLElement,opts:Options) {
           pos.x=at.x+x;pos.y=at.y+y;
           node.classList.add("moving");place(node,pos);
         }
-        for(const line of wires)if(group.includes(line.from)||group.includes(line.to))line.draw();
+        drawWires();
       }
     }
     function finish(apply:boolean){
@@ -135,8 +140,7 @@ export function logicCanvas(graph:HTMLElement,opts:Options) {
           if(!apply){positions.set(key,at);place(cards.get(key),at);}
         }
         if(apply)opts.move(group);
-        lanes.length=0;
-        for(const line of wires)line.draw(lanes);
+        if(!apply)drawWires();
       }
     }
     return {move,finish};
@@ -194,6 +198,7 @@ export function logicViewport(graph:HTMLElement,area:HTMLElement,camera:Camera,b
   graph.onpointerdown=e=>{
     if(cancel||e.button!==0&&e.button!==1)return;
     const card=e.button===0&&(e.target as Element).closest<HTMLButtonElement>("button");
+    if(card&&!area.contains(card))return;
     const drag=card?begin?.(e,card):undefined;
     if(card&&!drag)return;
     e.preventDefault();graph.focus({preventScroll:true});

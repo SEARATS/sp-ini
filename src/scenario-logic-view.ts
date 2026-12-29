@@ -4,8 +4,10 @@ import {type Tool,action,applyButton,el,pick,row,input,toggle,optionLabel} from 
 import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,parseMessage,messageReferences,type Edge,type LinkKind} from "./scenario-logic";
 import {find,get,unitPattern,sides} from "./scenario";
 import type {IniSection} from "./ini";
+import {truthPanel} from "./trigger-truth";
 import {conditionNames,expressionRows} from "./trigger-view";
 import {triggerClauses,type Clause} from "./trigger-logic";
+import {gateTools,type GateActions} from "./logic-gate-tools";
 import {gateDiagram,gateSummary} from "./logic-gates";
 import {pretty,conditionValue} from "./scenario-fields";
 
@@ -27,9 +29,15 @@ function complex(terms:Clause[]|undefined){
 }
 const num=(id:string)=>+id.slice(7);
 const titles=(t:Tool)=>triggers(t.doc).map(s=>[s.name,"#"+num(s.name)+"  "+(get(s,"Name")||s.name)] as [string,string]);
+// Display preference only. Keep it across trigger switches in this editor.
+let simplifyNot=true;
 export function logicTool(t:Tool){
   const all=triggers(t.doc),links=edges(t.doc),names=titles(t);
-  if(!all.length)throw Error("Add a trigger first.");
+  if(!all.length){
+    el("small",t.body,"This scenario has no triggers.");
+    if(!t.locked)action(t.body,"Add trigger",t.newTrigger,"primary","add");
+    return;
+  }
   const top=row(t.body);
   const focus=pick(top,"Trigger",names,all.find(s=>s.name===t.selected)?.name);
   const initial=triggerClauses(get(find(t.doc,focus.value),"ConditionsCompleted")||"");
@@ -62,6 +70,8 @@ export function logicTool(t:Tool){
   top.classList.add("logic-toolbar");
   const camera={x:0,y:0,zoom:1};
   let canvas:ReturnType<typeof logicCanvas>|ReturnType<typeof gateDiagram>;
+  const simplify=toggle(top,"Simplify NOT",simplifyNot);
+  simplify.title="Show NOT as an inversion bubble on the receiving AND or OR gate";
   const controls=row(top);
   const control=(icon:string,label:string,run:()=>void)=>{
     const b=action(controls,"",run,"",icon);b.title=b.ariaLabel=label;
@@ -75,6 +85,7 @@ export function logicTool(t:Tool){
   t.dispose=()=>canvas?.dispose();
   t.cancelGesture=()=>canvas?.cancel();
   function refresh(keepScroll=false,dropped?:Edge){
+    graph.oncontextmenu=null;
     const arrange=view.value==="All triggers";
     const reuse=keepScroll&&arrange&&canvas&&"select" in canvas?canvas:undefined;
     if(!reuse){
@@ -83,6 +94,7 @@ export function logicTool(t:Tool){
     }
     const timeline=view.value==="Timeline";
     controls.hidden=timeline;
+    simplify.parentElement.hidden=view.value!=="Logic gates";
     graph.classList.toggle("canvas",!timeline);
     graph.classList.toggle("arrange",arrange);
     graph.scrollTop=graph.scrollLeft=0;
@@ -118,10 +130,22 @@ export function logicTool(t:Tool){
     }
     fields.addEventListener("focusin",e=>highlight(e.target as Element));
     fields.addEventListener("focusout",()=>highlight(null));
+    const gateActions:GateActions=t.locked?undefined:{
+      names:definitions,newTrigger:t.newTrigger,
+      change(value){
+        if(!triggerClauses(value)){t.status("This expression is too deeply nested or contains an invalid condition.");return;}
+        draft=value===rule?undefined:value;
+        view.value="Logic gates";refresh();
+      }
+    };
+    function tools(clauses:Clause[]){
+      if(gateActions)gateTools(graph,clauses,{...gateActions,names:rule&&!terms?[]:definitions});
+    }
     function drawGates(){
       canvas?.dispose();
       graph.replaceChildren();
       const clauses=draft===undefined?terms:triggerClauses(draft);
+      tools(clauses);
       if(!clauses){
         const note=el("div",graph,"","gate-empty");
         el("strong",note,title(id));
@@ -143,15 +167,17 @@ export function logicTool(t:Tool){
       },(slot,input)=>{
         const line=rows()[slot];
         line?.querySelectorAll("select")[input?1:0]?.focus();
-      },edit);
+      },edit,simplifyNot,gateActions);
       highlight(document.activeElement);
     }
+    simplify.onchange=()=>{simplifyNot=simplify.checked;drawGates();};
     function update(value:string) {
       draft=value===rule?undefined:value;
       if(view.value!=="Logic gates"){
         view.value="Logic gates";refresh();return;
       }
       preview.replaceChildren();
+      updateTruth(value);
       pending();
       drawGates();
     }
@@ -204,6 +230,15 @@ export function logicTool(t:Tool){
       action(effects,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
     }
     const preview=el("div",effects,"","tool-stack");
+    const updateTruth=truthPanel(side,name=>{
+      if(view.value!=="Logic gates"){view.value="Logic gates";refresh();}
+      const target=Array.from(graph.querySelectorAll<HTMLButtonElement>(".gate-card")).find(b=>
+        name?b.querySelector("strong")?.textContent?.toLowerCase()===name.toLowerCase():b.classList.contains("gate-result"));
+      if(!target)return;
+      if(name&&!t.locked)target.click();
+      else {target.focus({preventScroll:true});side.scrollTop=0;}
+    });
+    updateTruth(draft??rule,get(s,"Condition_Type"));
     if(view.value==="Logic gates"){drawGates();return;}
     if(timeline) {
       const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[0,0];
@@ -218,6 +253,8 @@ export function logicTool(t:Tool){
       }
       return;
     }
+    graph.querySelector(".gate-bar")?.remove();
+    tools(terms);
     if(reuse){
       reuse.select(num(id));
       if(dropped)review(dropped);

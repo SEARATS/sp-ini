@@ -151,3 +151,140 @@ export function logicGates(terms:Clause[]) {
   const output=group(terms);
   return {gates,output,rows:row};
 }
+
+// Enumerate only the visible rows. A repeated reference is one input even
+// when it appears negated or in more than one group.
+export function truthTable(terms:Clause[]){
+  const {gates,output}=logicGates(terms);
+  const names:string[]=[],columns=new Map<string,number>();
+  for(const g of gates)if(g.kind==="input"){
+    const key=g.name.trim().toLowerCase();
+    if(!columns.has(key)){
+      columns.set(key,names.length);
+      names.push(g.name);
+    }
+  }
+  const total=1n<<BigInt(names.length);
+  function row(index:bigint){
+    const inputs=names.map((_,i)=>Boolean(index & (1n<<BigInt(names.length-1-i))));
+    const values=new Map<Gate,boolean>();
+    for(const gate of gates){
+      const [a,b]=gate.inputs;
+      switch(gate.kind){
+        case "input":values.set(gate,inputs[columns.get(gate.name.trim().toLowerCase())]);break;
+        case "NOT":values.set(gate,!values.get(a));break;
+        case "AND":values.set(gate,values.get(a)&&values.get(b));break;
+        case "OR":values.set(gate,values.get(a)||values.get(b));break;
+      }
+    }
+    return {inputs,result:values.get(output)};
+  }
+  return {names,total,row};
+}
+
+// Match the diagram's pre-order slot to the exact operand, including groups.
+// The first input of a join can be the entire left-hand expression so far.
+type GateEdit={kind:"switch"}|{kind:"invert";input:0|1}|{kind:"extend";source:string|Gate;negate:boolean};
+
+function gateSlot(terms:Clause[],slot:number){
+  let cursor=0;
+  function find(group:Clause[]):{group:Clause[];index:number}|undefined {
+    for(const [index,{target}] of group.entries()){
+      if(cursor++===slot)return {group,index};
+      if(typeof target!=="string"){
+        const nested=find(target);
+        if(nested)return nested;
+      }
+    }
+  }
+  return find(terms);
+}
+
+export function editGate(terms:Clause[],slot:number,edit:GateEdit) {
+  const copy=structuredClone(terms);
+  const {group,index}=gateSlot(copy,slot);
+  const term=group[index];
+  if(edit.kind==="switch"){
+    setJoin(term,term.operator.startsWith("AND")?"OR":"AND");
+  }else if(edit.kind==="extend"){
+    const join=term.operator.split(" ")[0];
+    const {source}=edit;
+    let target:Clause["target"];
+    if(typeof source==="string")target=source;
+    else {
+      // INI has no shared subexpressions. Reference the same condition names
+      // and copy only the selected operation, never the receiving expression.
+      const src=gateSlot(terms,source.slot);
+      target=source.kind==="NOT"?[{operator:"IF NOT",target:src.group[src.index].target}]:src.group.slice(0,src.index+1);
+    }
+    group.splice(index+1,0,{operator:join+(edit.negate?" NOT":""),target});
+  }else if(edit.input===0&&index>1){
+    const prefix=group.splice(0,index);
+    group.unshift({operator:"IF NOT",target:prefix});
+  }else{
+    const operand=group[edit.input===0?0:index];
+    operand.operator=operand.operator.endsWith(" NOT")?operand.operator.slice(0,-4):operand.operator+" NOT";
+  }
+  return triggerExpression(copy);
+}
+
+// Try removing a branch only when every assignment of the original inputs
+// still produces the same output. The INI cannot store a Boolean constant,
+// so keep a real expression even for tautologies and contradictions.
+export function simplifyLogic(terms:Clause[]):string|undefined {
+  const {gates,output}=logicGates(terms);
+  const names=[...new Set(gates.filter(g=>g.kind==="input").map(g=>g.name))];
+  if(names.length>12||gates.length>160||gates.length<3)return;
+  // One bit per truth-table row. Repeated references use the same column.
+  const mask=(1n<<(1n<<BigInt(names.length)))-1n;
+  const inputs=new Map(names.map((name,i)=>{
+    const width=1n<<BigInt(i);
+    const stripe=1n<<width;
+    return [name,(mask/(stripe+1n))*stripe] as const;
+  }));
+  const values=new Map<Gate,bigint>();
+  const bypass=new Map<Gate,Gate>();
+  function evaluate(){
+    for(const g of gates){
+      const [a,b]=g.inputs;
+      if(bypass.has(g))values.set(g,values.get(bypass.get(g)));
+      else if(g.kind==="input")values.set(g,inputs.get(g.name));
+      else if(g.kind==="NOT")values.set(g,mask^values.get(a));
+      else if(g.kind==="AND")values.set(g,values.get(a)&values.get(b));
+      else values.set(g,values.get(a)|values.get(b));
+    }
+    return values.get(output);
+  }
+  const original=evaluate();
+  function resolve(g:Gate){
+    while(bypass.has(g))g=bypass.get(g);
+    return g;
+  }
+  for(const gate of [...gates].reverse()){
+    if(gate.kind==="input")continue;
+    const child=resolve(gate.inputs[0]);
+    const options=gate.kind==="NOT"&&child.kind==="NOT"?child.inputs:gate.inputs;
+    for(const candidate of options){
+      bypass.set(gate,candidate);
+      if(evaluate()===original)break;
+      bypass.delete(gate);
+    }
+  }
+  if(!bypass.size)return;
+  function emit(node:Gate):Clause[]{
+    const g=resolve(node),[a,b]=g.inputs;
+    if(g.kind==="input")return [{operator:"IF",target:g.name}];
+    const left=emit(a);
+    if(g.kind==="NOT"){
+      if(left.length>1)return [{operator:"IF NOT",target:left}];
+      left[0].operator=left[0].operator==="IF"?"IF NOT":"IF";
+      return left;
+    }
+    const right=emit(b);
+    if(right.length>1)left.push({operator:g.kind,target:right});
+    else {setJoin(right[0],g.kind);left.push(right[0]);}
+    return left;
+  }
+  const reduced=triggerExpression(emit(output));
+  if(triggerClauses(reduced))return reduced;
+}

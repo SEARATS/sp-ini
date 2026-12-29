@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,scenarioDraftChanges} from "../src/scenario";
-import {groupWithNext,leastUsedConditions,moveClause,logicGates,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
+import {groupWithNext,leastUsedConditions,moveClause,editGate,simplifyLogic,logicGates,truthTable,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
 import {scenarioVariables,variableTerm} from "../src/variable-checks";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
 
@@ -61,6 +61,36 @@ test("gate wiring follows written order and keeps repeated inputs and grouped NO
   assert.equal(right.kind,"NOT");
   assert.equal(right.inputs[0].kind,"OR");
   assert.deepEqual(right.inputs[0].inputs.map(g=>g.kind),["input","NOT"]);
+});
+
+test("diagram edits scope inversion to the incoming branch and preserve grouped operands",()=>{
+  const terms=triggerClauses("<A> OR <B> AND NOT (<C> OR <D>)");
+  const left=editGate(terms,2,{kind:"invert",input:0});
+  assert.equal(left,"NOT (<A> OR <B>) AND NOT (<C> OR <D>)");
+  assert.equal(editGate(terms,2,{kind:"switch"}),"<A> OR <B> OR NOT (<C> OR <D>)");
+  assert.equal(editGate(terms,4,{kind:"extend",source:"E",negate:true}),"<A> OR <B> AND NOT (<C> OR <D> OR NOT <E>)");
+  const source=logicGates(terms).output.inputs[0];
+  assert.equal(editGate(terms,4,{kind:"extend",source,negate:false}),"<A> OR <B> AND NOT (<C> OR <D> OR (<A> OR <B>))");
+  assert.equal(triggerExpression(terms),"<A> OR <B> AND NOT (<C> OR <D>)");
+});
+
+test("simplification removes redundant inputs without changing mixed joins or inventing constants",()=>{
+  const simplify=(s:string)=>simplifyLogic(triggerClauses(s));
+  assert.equal(simplify("<RadioClear> AND (NOT <VulcanCalled> OR <VulcanRadioClear>) AND NOT <VulcanCalled>"),"<RadioClear> AND NOT <VulcanCalled>");
+  assert.equal(simplify("NOT (NOT (<A> OR <B>))"),"<A> OR <B>");
+  assert.equal(simplify("<A> AND (<A> OR <B>)"),"<A>");
+  for(const rule of ["<A> OR <B> AND <C>","<A> AND NOT <A>","<A> OR NOT <A>"])assert.equal(simplify(rule),undefined);
+});
+
+test("truth tables follow grouped NOT and reuse inputs without expanding all combinations",()=>{
+  const {names,total,row}=truthTable(triggerClauses("<A> OR <B> AND NOT (<A> AND <C>)"));
+  assert.deepEqual(names,["A","B","C"]);
+  assert.equal(total,8n);
+  assert.deepEqual(Array.from({length:8},(_,i)=>row(BigInt(i)).result),[false,false,true,true,true,false,true,false]);
+  const wide=truthTable(triggerClauses(Array.from({length:40},(_,i)=>"<C"+i+">").join(" AND ")));
+  assert.equal(wide.total,2n**40n);
+  assert.equal(wide.row(wide.total-2n).result,false);
+  assert.equal(wide.row(wide.total-1n).result,true);
 });
 
 test("trigger rows preserve nested logic, including negation when removing the first reference",()=>{

@@ -11,6 +11,7 @@ export interface Tool {
   dispose?:()=>void;
   cancelGesture?:()=>boolean;
   messageKey?:string;
+  newTrigger?:()=>void;
   newItem?:{kind:string;side?:string};
   presets?:Fleet[];
   canLeave?:()=>boolean;
