@@ -2,6 +2,21 @@
 
 ## Unreleased
 
+## 1.3.0 - 2026-12-28 - Visual trigger logic
+
+### Scenario editor
+- **Edit trigger logic with AND, OR and NOT gates** — open Logic, pick a trigger and drag inputs onto gates. Right-click an input to invert it or a gate to change its type. The diagram and When editor update together.
+- **Check trigger conditions with live truth tables** — follow a column heading to its condition or a numbered connection to its source. Simplify redundant expressions and review the result before applying it.
+- **Arrange connected triggers on a zoomable canvas** — move several triggers at once, snap to the grid and preview connections. Wires follow the selection and take simpler paths around cards.
+
+### VS Code and VSCodium
+- **Check and format open INIs in Restricted Mode** — document symbols, folding and the manual work without workspace trust. Trust the workspace to enable indexing, imports and game integrations.
+- **Improve shutdown and workspace settings handling** — avoid saving partial indexes on shutdown and use the correct configuration scope when no mesh is active.
+
+### Under the hood
+- Verify release downloads before publication and report scan progress in GitHub Actions.
+- Update the scenario, 3D editing and linear campaign walkthroughs.
+
 ## 1.2.1 - 2026-12-28
 - VS Code Marketplace and Open VSX can now receive the verified extension while Windows packages finish their separate scan. This release changes distribution only. Editor features and the bundled reader are unchanged.
 
