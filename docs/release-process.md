@@ -27,6 +27,14 @@ One release owner runs it, start to finish.
 
 A tag whose version has no `## x.y.z` section in the CHANGELOG fails before anything is published.
 
+## Stock reader releases
+
+The Windows reader has its own version in `stock-reader.lock.json`. Normal editor builds run `./scripts/reader-package.ps1` to restore the complete package from the signed `reader-vX.Y.Z` tag. The build checks the source inputs, archive and executable, then runs the self-test. An editor release can reuse the same reader across multiple versions. The reader package contains no vanilla preview index.
+
+To prepare a new reader, use a clean checkout with Python 3.12 on Windows x64. Install the tools with `python -m pip install -r scripts/reader-requirements.txt`, then run `./scripts/reader-package.ps1 -PackVersion X.Y.Z` with a new version. Review the generated lock file and commit it with the reader changes. Rebuilding under an existing version would invalidate that version’s digest.
+
+Sign the reader source commit with `git tag -s reader-vX.Y.Z -m "Stock reader X.Y.Z"` and push that tag. Attach the generated `dist/stock-reader-X.Y.Z-win32-x64.zip` to a draft release for the tag. Run **Virus scan** on the draft and check the executable as well. Publish only after the checks pass. Leave **Set as the latest release** off so editor download links continue to resolve. The reader tag does not publish an editor. Run the editor checks against the published package before merging the pin.
+
 ## Vanilla preview index
 
 The hosted Windows build has no game installation. From a clean checkout of the merged release commit, use PowerShell 7.3+, Node, the project dependencies, Python with UnityPy 1.25.4, the GitHub CLI and the installed game.
@@ -50,7 +58,7 @@ Run `pnpm exec tsx scripts/bench-preview-blur.ts` after a local bake to measure 
 
 The tag build and manual **Build editor releases** runs package the same VSIX and SP Theme as the Workshop editor. The portable ZIP and installer have stable filenames for the README links. Keep both in the release assets. Remove the README’s “next release” note when cutting the first release with these downloads.
 
-For a local build, initialize `external/sp-cli`, build the stock reader and run `pnpm run package`, then run `./scripts/package-windows-editor.ps1` in PowerShell 7.3 or newer. The script verifies a pinned Inno Setup package in a temporary folder. Pass `-Compiler` with the path to ISCC.exe to use an existing compiler.
+For a local build, initialize `external/sp-cli`, restore the pinned stock reader and run `pnpm run package`, then run `./scripts/package-windows-editor.ps1` in PowerShell 7.3 or newer. The script verifies a pinned Inno Setup package in a temporary folder. Pass `-Compiler` with the path to ISCC.exe to use an existing compiler.
 
 Extract the ZIP into a new writable folder. Check that VSCodium starts with SP Theme and recognizes INIs. Test a per-user install, upgrade and uninstall. Confirm your settings survive and the Start menu shortcut disappears on uninstall. Include both downloads in the release scan.
 
