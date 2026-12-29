@@ -24,7 +24,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - uses: pnpm/action-setup@v6
@@ -37,7 +37,7 @@ jobs:
           node -e "const p=require('./sp-theme/package.json'); if(p.publisher!=='searats'||p.name!=='sp-theme'||p.version!==process.env.VERSION) process.exit(1)"
       - run: pnpm install --frozen-lockfile
       - run: pnpm exec tsx scripts/package-sp-theme.ts
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: sp-theme
           path: dist/dev/sp-theme.vsix
@@ -73,7 +73,7 @@ jobs:
             echo "::error::Run scripts/prepare-stock-index.ps1 -StageRelease before pushing the release tag."
             exit 1
           }
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: stock-preview-index
           path: stock-preview-index.json.gz
@@ -97,7 +97,7 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      - uses: actions/download-artifact@v4
+      - uses: actions/download-artifact@v8
         with:
           name: editor-downloads
           path: release
@@ -169,7 +169,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - uses: pnpm/action-setup@v6
@@ -202,7 +202,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v6
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@v7
         with:
           node-version: 24
       - uses: pnpm/action-setup@v6
