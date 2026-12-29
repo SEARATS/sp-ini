@@ -5,10 +5,8 @@ const gapX=22,gapY=52;
 type Point={x:number;y:number;height:number};
 type Edge={from:number;to:number;cycle:boolean;conditional:boolean;path:string};
 
-// Break only back edges for layout, retaining them as visible return arrows.
-// Keep the source column for links spanning multiple rows when it is clear.
-export function layout<T extends Pick<MissionNode,"id"|"required"|"parents">>(entries:T[],heightOf:(node:T)=>number=()=>cardHeight,
-    pinned?:Record<number,{x:number;y:number}>) {
+// Walk dependencies iteratively, retaining back edges as visible return links.
+export function rankGraph<T extends Pick<MissionNode,"id"|"required"|"parents">>(entries:T[]) {
   const nodes=new Map(entries.map(n=>[n.id,n]));
   const ranks=new Map<number,number>(),active=new Set<number>(),edges:Edge[]=[];
   const rows:T[][]=[];
@@ -37,6 +35,13 @@ export function layout<T extends Pick<MissionNode,"id"|"required"|"parents">>(en
       frame.index++;
     }
   }
+  return {rows,ranks,edges};
+}
+
+// Keep the source column for links spanning multiple rows when it is clear.
+export function layout<T extends Pick<MissionNode,"id"|"required"|"parents">>(entries:T[],heightOf:(node:T)=>number=()=>cardHeight,
+    pinned?:Record<number,{x:number;y:number}>) {
+  const {rows,ranks,edges}=rankGraph(entries);
   const positions=new Map<number,Point>();
   let width=rows.reduce((w,row)=>Math.max(w,row.length),1)*(cardWidth+gapX)+52;
   let top=40;

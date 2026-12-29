@@ -57,7 +57,11 @@ Create a trigger with a **Units In The Area** condition. Choose the player ship,
 
 ## Trace and test the sequence
 
-Open **Logic**. Select a trigger, inspect incoming and outgoing links and follow the affected units. Drag a connector to a target or use **Review link**. Review the proposed connection or disconnection before applying. **Auto arrange** lays out the graph. **Save layout** records node positions in `[EditorLogicLayout]`.
+Open **Logic**. **Connections** shows the selected trigger and its neighbours. Follow an incoming or outgoing link in the inspector, or select an affected unit. Dashed amber lines mark links that close a cycle.
+
+In **All triggers**, drag the background to pan and scroll to zoom at the pointer. Press **Home** to fit the graph or **F** to frame the selected chain. Drag a node to rearrange it, or **Shift-click** more nodes and drag them together. Hold **Shift** to snap to the grid or press **Escape** to cancel the drag. **Auto arrange** groups connected triggers together. **Save layout** records positions in `[EditorLogicLayout]`.
+
+Choose a link type and drag from the right socket to another trigger, or use **Review link**. Check the proposed INI change before you apply it.
 
 Use **Timeline** to compare elapsed time with mission time. Jump to [Playback](traffic.md#preview-orders) to see where the units would be. A timer gated by another condition or activation can fire later or never fire. Test once with the criteria met and once with a required unit missing.
 

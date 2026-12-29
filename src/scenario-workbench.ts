@@ -305,7 +305,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         e.preventDefault();e.stopImmediatePropagation();return;
       }
     }
-    if(e.key==="Escape"){if(canLeave())close();e.stopImmediatePropagation();return;}
+    if(e.key==="Escape"){if(!active.cancelGesture?.()&&canLeave())close();e.stopImmediatePropagation();return;}
     if((e.target as HTMLElement)?.matches?.("input,textarea,select,button"))return;
     if(e.key==="Enter"&&active.finish){e.preventDefault();active.finish();}
     if(e.key==="Backspace"&&active.back){e.preventDefault();active.back();}

@@ -1,3 +1,4 @@
+import {logicLayout,nodeWidth,nodeHeight,wire,type Lane} from "../src/logic-layout";
 import {scenarioDocument} from "../src/scenario-content";
 import {test} from "node:test";
 import assert from "node:assert/strict";
@@ -134,4 +135,29 @@ test("ready tasks enforce the total but write individual counts and preserve ext
   assert.deepEqual(readyTasks(find(parse(editScenario(text,patch())),unit.name)),tasks);
   tasks[1].count++;
   assert.throws(patch,/require 4/);
+});
+
+test("logic layout separates unrelated chains and routes skips and cycles around cards",()=>{
+  // Two interleaved chains, a shortcut, a return link and an island.
+  const nodes=[[],[],[1,5],[2],[1,3],[4],[]].map((parents,i)=>({id:i+1,required:parents,parents}));
+  const plan=logicLayout(nodes);
+  assert.deepEqual(plan,logicLayout(nodes));
+  const {positions,component,edges}=plan;
+  assert.equal(component.get(1),component.get(5));
+  assert.notEqual(component.get(1),component.get(2));
+  assert.equal(positions.get(2).y,positions.get(6).y);
+  assert.equal(edges.filter(e=>e.cycle).length,1);
+  const lanes:Lane[]=[];
+  for(const edge of edges)wire(positions.get(edge.from),positions.get(edge.to),positions.values(),lanes);
+  assert.equal(lanes.length,2);
+  assert.notEqual(lanes[0].y,lanes[1].y);
+  for(const {left,right,y} of lanes)for(const p of positions.values()){
+    assert.ok(p.x>=right||p.x+nodeWidth<=left||p.y>y||p.y+nodeHeight<y);
+  }
+  const saved={7:positions.get(3)};
+  const moved=logicLayout(nodes,saved).positions;
+  assert.deepEqual(moved.get(7),saved[7]);
+  for(const map of [positions,moved])for(const [i,p] of map)for(const [j,q] of map){
+    if(i<j)assert.ok(Math.abs(p.x-q.x)>=nodeWidth||Math.abs(p.y-q.y)>=nodeHeight);
+  }
 });

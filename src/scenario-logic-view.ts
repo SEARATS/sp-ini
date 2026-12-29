@@ -1,4 +1,5 @@
-import {layout} from "./campaign-layout";
+import {logicLayout} from "./logic-layout";
+import {logicCanvas} from "./logic-canvas";
 import {type Tool,action,applyButton,el,pick,row,input,toggle,optionLabel} from "./scenario-toolkit";
 import {connections,triggers,edges,linkEdit,activation,timeline,attachMessage,parseMessage,messageReferences,type Edge,type LinkKind} from "./scenario-logic";
 import {find,get,unitPattern,sides} from "./scenario";
@@ -45,13 +46,36 @@ export function logicTool(t:Tool){
   }),"","save");
   save.title="Store node positions in [EditorLogicLayout] in this scenario";
   top.classList.add("logic-toolbar");
+  const camera={x:0,y:0,zoom:1};
+  let canvas:ReturnType<typeof logicCanvas>;
+  const controls=row(top);
+  const control=(icon:string,label:string,run:()=>void)=>{
+    const b=action(controls,"",run,"",icon);b.title=b.ariaLabel=label;
+  };
+  control("zoom-out","Zoom out",()=>canvas.zoom(.8));
+  control("zoom-in","Zoom in",()=>canvas.zoom(1.25));
+  control("target","Frame connected triggers (F)",()=>canvas.fit());
+  control("screen-full","Fit all triggers (Home)",()=>canvas.fit(true));
+  graph.tabIndex=0;
+  graph.ariaLabel="Trigger graph. Drag the background to pan, scroll to zoom.";
+  t.dispose=()=>canvas?.dispose();
+  t.cancelGesture=()=>canvas?.cancel();
   function refresh(keepScroll=false,dropped?:Edge){
     const arrange=view.value==="All triggers";
-    const left=graph.scrollLeft,top=graph.scrollTop;
+    const reuse=keepScroll&&arrange&&canvas;
+    if(!reuse){
+      canvas?.dispose();canvas=undefined;
+      graph.replaceChildren();
+    }
+    const timeline=view.value==="Timeline";
+    controls.hidden=timeline;
+    graph.classList.toggle("canvas",!timeline);
+    graph.classList.toggle("arrange",arrange);
+    graph.scrollTop=graph.scrollLeft=0;
     reset.hidden=!arrange;
     save.hidden=link.parentElement.hidden=!arrange||t.locked;
     t.status("");
-    graph.replaceChildren();side.replaceChildren();
+    side.replaceChildren();
     const id=focus.value,s=find(t.doc,id),adjacent=links.filter(e=>e.to===id||e.from===id);
     const title=(id:string)=>names.find(n=>n[0]===id)?.[1]||id;
     const follow=(id:string)=>{focus.value=id;refresh();};
@@ -88,14 +112,14 @@ export function logicTool(t:Tool){
     }
     if(!t.locked&&names.length>1){
       const kind=arrange?link:pick(side,"Outgoing link",Object.keys(connections));
-      if(arrange)el("small",side,"Drag a link icon to another trigger or choose a target below.");
+      if(arrange)el("small",side,"Drag the right socket onto another trigger or choose a target below.");
       const target=pick(side,"To trigger",names.filter(([n])=>n!==id),dropped?.to);
       target.onchange=()=>preview.replaceChildren();
       if(!arrange)kind.onchange=target.onchange;
       action(side,"Review link",()=>review({from:id,to:target.value,kind:kind.value as LinkKind}),"","link");
     }
     const preview=el("div",side,"","tool-stack");
-    if(view.value==="Timeline") {
+    if(timeline) {
       const [h,m]=get(find(t.doc,"Environment"),"Time")?.split(",").map(Number)??[0,0];
       el("small",graph,"Elapsed time   /   Mission clock     ·     Conditional times depend on other conditions or activation.");
       for(const {s,seconds,gated} of events) {
@@ -108,101 +132,59 @@ export function logicTool(t:Tool){
       }
       return;
     }
+    if(reuse){
+      reuse.select(num(id));
+      if(dropped)review(dropped);
+      return;
+    }
     const show=all.filter(s=>view.value==="All triggers"||s.name===id||adjacent.some(e=>e.to===s.name||e.from===s.name));
+    const parents=new Map<number,Set<number>>();
+    for(const e of links){
+      const to=num(e.to);
+      if(!parents.has(to))parents.set(to,new Set());
+      parents.get(to).add(num(e.from));
+    }
+    const sections=new Map(show.map(s=>[num(s.name),s]));
     const nodes=show.map(s=>{
-      const parents=Array.from(new Set(links.filter(e=>e.to===s.name).map(e=>num(e.from))));
-      return {id:num(s.name),required:parents,parents,s};
+      const id=num(s.name),required=Array.from(parents.get(id)??[]);
+      return {id,required,parents:required};
     });
-    const plan=layout(nodes,()=>110,arrange?t.graphPositions:undefined);
+    const plan=logicLayout(nodes,arrange?t.graphPositions:undefined);
     positions=plan.positions;
-    const area=el("div",graph,"",arrange?"logic-area arrange":"logic-area");
-    area.style.width=plan.width+"px";area.style.height=plan.height+"px";
-    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
-    svg.setAttribute("width",String(plan.width));svg.setAttribute("height",String(plan.height));area.append(svg);
-    for(const e of plan.edges) {
-      const path=document.createElementNS(svg.namespaceURI,"path");
-      path.setAttribute("d",e.path);path.setAttribute("fill","none");path.setAttribute("stroke",e.cycle?"#eaae64":"#689ac3");
-      path.setAttribute("stroke-width","1.6");svg.append(path);
-      const p=plan.positions.get(e.to);
-      const arrow=el("span",area,"▾","logic-end");arrow.style.left=p.x+97+"px";arrow.style.top=p.y-15+"px";
-    }
-    let active:HTMLElement;
-    for(const node of nodes){
-      const {x,y}=plan.positions.get(node.id),section=node.s;
-      const b=action(area,"",()=>section===s?t.select(section.name):follow(section.name),"logic-node"+(section===s?" selected":""));
-      b.style.left=x+"px";b.style.top=y+"px";b.ariaLabel=title(section.name);b.dataset.trigger=section.name;
-      if(arrange&&!t.locked){
-        const handle=el("span",b,"","logic-port codicon codicon-link");
-        handle.title="Drag to a trigger to review the link";
-        handle.onclick=e=>e.stopPropagation();
-        handle.onpointerdown=e=>{
-          if(e.button!==0)return;
-          e.stopPropagation();e.preventDefault();
-          handle.setPointerCapture(e.pointerId);
-          t.status("");preview.replaceChildren();
-          const path=document.createElementNS(svg.namespaceURI,"path");
-          path.setAttribute("class","logic-wire");svg.append(path);
-          const start=handle.getBoundingClientRect(),bounds=area.getBoundingClientRect();
-          let target:HTMLElement;
-          const update=(m:PointerEvent)=>{
-            const {clientX:cx,clientY:cy}=m,r=graph.getBoundingClientRect();
-            graph.scrollBy(cx<r.left+18?-15:cx>r.right-18?15:0,cy<r.top+18?-15:cy>r.bottom-18?15:0);
-            const rect=area.getBoundingClientRect();
-            path.setAttribute("d","M"+(start.left+start.width/2-bounds.left)+","+(start.top+start.height/2-bounds.top)+" L"+(cx-rect.left)+","+(cy-rect.top));
-            target?.classList.remove("link-target");
-            target=document.elementFromPoint(cx,cy)?.closest<HTMLElement>(".logic-node");
-            if(target===b)target=undefined;
-            target?.classList.add("link-target");
-          };
-          handle.onpointermove=update;
-          handle.onpointerup=m=>{
-            update(m);
-            if(target){
-              focus.value=section.name;
-              refresh(true,{from:section.name,to:target.dataset.trigger,kind:link.value as LinkKind});
-            }
-          };
-          handle.onlostpointercapture=()=>{
-            target?.classList.remove("link-target");path.remove();
-            handle.onpointermove=handle.onpointerup=null;
-          };
-        };
+    canvas=logicCanvas(graph,{
+      camera,plan,selected:num(id),arrange,editable:arrange&&!t.locked,
+      select(key){
+        const name=sections.get(key).name;
+        if(name===focus.value)return;
+        focus.value=name;
+        refresh(arrange);
+      },
+      edit:key=>t.select(sections.get(key).name),
+      move(keys){
+        for(const key of keys)t.graphPositions[key]={...positions.get(key)};
+        t.draw();
+      },
+      connect(from,to){
+        focus.value=sections.get(from).name;
+        refresh(true,{from:focus.value,to:sections.get(to).name,kind:link.value as LinkKind});
+      },
+      card(key,b){
+        const section=sections.get(key);
+        b.ariaLabel=title(section.name);b.dataset.trigger=section.name;
+        b.title=[title(section.name),get(section,"ConditionsCompleted"),"Double-click to edit",
+          arrange&&"Shift-click to select together · Shift-drag to snap"].filter(Boolean).join("\n");
+        const stamp=events.find(e=>e.s===section);
+        const head=el("small",b,"#"+key+(stamp?"   +"+clock(stamp.seconds):""));
+        if(/true/i.test(get(section,"Disabled")))el("span",head,"Disabled");
+        else if(/true/i.test(get(section,"Repeat")))el("span",head,"Repeats");
+        el("strong",b,get(section,"Name")||section.name);
+        const rule=describe(t,section.name);
+        if(!stamp||!rule.endsWith(" elapsed"))el("span",b,rule);
+        const actions=section.keys.filter(k=>/^Action_/i.test(k.name)&&!/^Action_Units$/i.test(k.name));
+        el("small",b,actions.map(k=>pretty(k.name.slice(7))).join(", ")||"No actions");
       }
-      if(arrange)b.onpointerdown=e=>{
-        if(e.button!==0)return;
-        const left=e.clientX,top=e.clientY;
-        let position:{x:number;y:number};
-        b.setPointerCapture(e.pointerId);
-        b.onpointermove=m=>{
-          const dx=m.clientX-left,dy=m.clientY-top;
-          if(!position&&Math.hypot(dx,dy)<4)return;
-          const snap=(v:number)=>m.shiftKey?Math.round(v/10)*10:v;
-          position={x:Math.max(30,snap(x+dx)),y:Math.max(24,snap(y+dy))};
-          b.style.left=position.x+"px";b.style.top=position.y+"px";
-        };
-        b.onpointerup=()=>{
-          b.onpointermove=null;
-          if(!position)return;
-          t.graphPositions[node.id]=position;
-          refresh(true);t.draw();
-        };
-        b.onpointercancel=()=>refresh(true);
-      };
-      const stamp=events.find(e=>e.s===section);
-      el("small",b,"#"+node.id+(stamp?"   +"+clock(stamp.seconds):"")+
-        (/true/i.test(get(section,"Disabled"))?"   ·   Disabled":"")+(/true/i.test(get(section,"Repeat"))?"   ·   Repeats":""));
-      el("strong",b,get(section,"Name")||section.name);
-      const condition=describe(t,section.name);
-      if(!stamp||!condition.endsWith(" elapsed"))el("span",b,condition);
-      const relates=adjacent.filter(e=>e.from===section.name||e.to===section.name);
-      el("small",b,section===s?ops.map(k=>pretty(k.name.slice(7))).join(", ")||"Selected":relates.map(e=>e.kind).join(", ")||section.name);
-      b.title=title(section.name)+"\n"+(get(section,"ConditionsCompleted")||"")+(arrange?"\nDrag to arrange":"");
-      if(section===s)active=b;
-    }
-    if(dropped)review(dropped);
-    if(keepScroll){graph.scrollLeft=left;graph.scrollTop=top;}
-    else if(arrange)active?.scrollIntoView({block:"center",inline:"center"});
-    else {graph.scrollLeft=(plan.width-graph.clientWidth)/2;graph.scrollTop=0;}
+    });
+    canvas.fit();
   }
   focus.onchange=view.onchange=()=>refresh();refresh();
 }
