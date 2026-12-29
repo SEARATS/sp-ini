@@ -95,8 +95,6 @@ Open a mission INI and choose **Visual Preview**. To start from scratch, run **S
 
 Select a unit on the chart or in the list to see its orders, waypoints and model. Right-click the map to add a unit. Zoom out to see the globe.
 
-Choose **3D Edit** to move or rotate the selection in **World** or **Local** space. Press **F** to center the camera on it. Moving a unit writes `GeoPosition`. For older scenarios, use **Convert to GeoPosition** on one unit or convert all positions the editor can resolve.
-
 ### Place a formation and preview a mission
 
 Choose **+ Group**, pick a formation and set the spacing. Drag on the chart to turn the whole formation, then choose **Place group**.
@@ -104,6 +102,12 @@ Choose **+ Group**, pick a formation and set the spacing. Drag on the chart to t
 To add civilian traffic, choose **+** beside **Neutral**, draw a trade route and press **Enter**. Choose **Generate group**, then use **Playback** to see where the ships cross paths. [Reopen the group](docs/manual/traffic.md#change-a-saved-group) to adjust the route or ship count.
 
 [![Rotating and placing a four-ship formation off New York, drawing a trade route and playing back the mission][scenario-editor-demo]][scenario-editor-demo]
+
+### Inspect a unit in 3D
+
+Choose **3D Edit** to move or rotate the selection in **World** or **Local** space. Press **F** to center the camera on it. Moving a unit writes `GeoPosition`. For older scenarios, use **Convert to GeoPosition** on one unit or convert all positions the editor can resolve.
+
+[![Switching from the chart to 3D Edit, orbiting HMS Invincible and zooming in on the flight deck][scenario-3d-edit]][scenario-3d-edit]
 
 ### Triggers
 
@@ -117,9 +121,9 @@ Choose **Triggers** in the section list. Give each condition a name, then use **
 
 Open `campaign.ini` and choose **Open Campaign Editor**. Follow the arrows from a mission to the scenarios and story pages it can unlock. Select a node to preview its map or page. Use the gear on the node to edit prerequisites, the minimum result and unlock conditions. Switch to **Text mode** in the dialog to edit the underlying INI fields.
 
-[![Follow Settlement at San Carlos from the campaign graph to HMS Invincible on the chart and in 3D][campaign-walkthrough]][campaign-walkthrough]
+[![Opening Settlement at San Carlos from the Argentine campaign graph and locating HMS Invincible on the chart][campaign-walkthrough]][campaign-walkthrough]
 
-*From the Argentine campaign, open Settlement at San Carlos and inspect HMS Invincible in 3D.*
+*Open Settlement at San Carlos from the Argentine campaign graph, then select HMS Invincible on the chart.*
 
 Edit the mission introduction in the side panel. Set `seapowerIni.campaignLanguage` to choose which translation to edit. With English selected, the editor writes `MissionIntro_en`. If the editor shows a fallback translation, your edits still go to the selected language.
 
@@ -163,7 +167,8 @@ For an existing campaign XML or XAML file, choose **Open Event Editor**. Select 
 [campaign-persistence]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-persistence.png
 [campaign-roster]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-roster.png
 [campaign-variables]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-variables.png
-[campaign-walkthrough]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-walkthrough.gif
+[scenario-3d-edit]: https://raw.githubusercontent.com/SEARATS/sp-media/32199adda008cf1b3588d8fbe3af9a6a97e5dd22/sp-ini/docs/screenshots/scenario-3d-edit.gif
+[campaign-walkthrough]: https://raw.githubusercontent.com/SEARATS/sp-media/32199adda008cf1b3588d8fbe3af9a6a97e5dd22/sp-ini/docs/screenshots/campaign-to-chart.gif
 [diagnostic-edit]: https://raw.githubusercontent.com/SEARATS/sp-media/af921e5b8990f050b1a901eb4809bc2a9731811b/sp-ini/docs/screenshots/diagnostic-edit.gif
 [event-creation]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/event-creation.gif
 [export-ini]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/export-ini.png
