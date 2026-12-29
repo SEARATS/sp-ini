@@ -176,10 +176,34 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
   resolve:(id:string,handler:(eq:Equipment)=>void)=>void,label:(s:IniSection)=>string) {
   const points=raw.split("|"),[position,...orders]=points[index].split("/");
   const box=el("details",parent,"","tool-orders");
-  el("summary",box,orders.length?orders.map(o=>pretty(o.split(",")[0])).join(" · "):"Orders");
+  const summary=el("summary",box);
+  const plus=action(summary,"",()=>{
+    if(box.open&&!options.hidden){options.hidden=true;return;}
+    box.open=true;
+    load();
+    options.hidden=false;
+    options.querySelector("button")?.focus();
+  },"","add");
+  plus.ariaLabel=plus.title="Add order at waypoint "+(index+1);
+  plus.addEventListener("click",e=>e.preventDefault());
+  el("span",summary,"Orders");
+  const count=el("span",summary,"","order-count");
+  const unsaved=el("small",summary,"Pending");
+  const overview=el("div",summary,"","order-overview");
+  const options=el("div",box,"","order-choices");
+  options.hidden=true;
   const body=el("div",box,"","tool-stack");
   const fresh={SetTelegraph:["3"],SetWeaponStatus:["Tight"],SetSensors:["AirSearch_On","SurfaceSearch_On"],
     AttackAtWaypoint:["Auto","", "1"],ReturnToBase:[get(s,"RecoveryPoint")||get(s,"HomeBase")||""]};
+  const titles={SetTelegraph:"Speed",SetWeaponStatus:"Weapons",SetSensors:"Sensors",AttackAtWaypoint:"Attack",ReturnToBase:"Return to base"};
+  for(const [kind,defaults] of Object.entries(fresh)){
+    action(options,titles[kind],()=>{
+      orders.push([kind,...defaults].join(","));
+      options.hidden=true;
+      render();
+      body.querySelector<HTMLElement>(".tool-item:last-of-type :is(input,select)")?.focus();
+    });
+  }
   const owner=unitPattern.test(s.name)?s.name:members(s,"Action_Units")[0]||get(s,"SpawnFrom");
   const side=unitPattern.exec(owner)?.[1]||get(s,"Taskforce");
   const air=/Aircraft|Helicopter/i.test(unitPattern.exec(owner)?.[2]||get(s,"UnitType"));
@@ -187,6 +211,23 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
     Object.keys(telegraph).sort((a,b)=>+a-+b).map(k=>[k,telegraph[k]] as [string,string]);
   const targets=doc.sections.filter(k=>unitPattern.test(k.name)&&unitPattern.exec(k.name)[1]!==side)
     .map(k=>[k.name,label(k)+" · "+k.name] as [string,string]);
+  function describe(){
+    count.textContent=orders.length?String(orders.length):"";
+    unsaved.hidden=points[index]===[position,...orders].join("/");
+    overview.replaceChildren();
+    for(const order of orders){
+      const [kind,value,target,qty]=order.split(",");
+      const unit=find(doc,kind==="ReturnToBase"?value||"":target||"");
+      const detail=kind==="SetTelegraph"?speeds.find(([key])=>key===value)?.[1]||value:
+        kind==="SetSensors"?order.split(",").slice(1).map(pretty).join(", "):
+        kind==="AttackAtWaypoint"?(qty||1)+" × "+value+" → "+(unit?label(unit):target||"Choose target"):
+        kind==="ReturnToBase"&&unit?label(unit):order.slice(kind.length+1);
+      const line=row(overview);
+      el("span",line,titles[kind]||pretty(kind));
+      el("span",line,detail||"—").title=detail||order;
+    }
+  }
+  describe();
   const ammo=new Set<string>();
   function populate(){
     for(const ctl of body.querySelectorAll<HTMLSelectElement>("select[data-ammo]")){
@@ -194,12 +235,14 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
     }
   }
   function render(){
+    describe();
     body.replaceChildren();
     orders.forEach((order,i)=>{
       const parts=order.split(","),kind=parts[0];
       const box=el("div",body,"","tool-item"),title=row(box);
-      el("strong",title,pretty(kind));
-      action(title,"×",()=>{orders.splice(i,1);render();}).title="Remove order";
+      el("strong",title,titles[kind]||pretty(kind));
+      const remove=action(title,"",()=>{orders.splice(i,1);render();},"","trash");
+      remove.ariaLabel=remove.title="Remove "+(titles[kind]||pretty(kind))+" order";
       const values=(j:number,label:string,opts?:(string|[string,string])[])=>{
         const field=opts?pick(box,label,opts,parts[j]??""):input(box,label,parts[j]??"");
         field.oninput=()=>{parts[j]=field.value;orders[i]=parts.join(",");};
@@ -232,8 +275,8 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
       } else if(kind==="ReturnToBase")values(1,"Recovery point");
       else el("small",box,order);
     });
-    const line=row(body),type=pick(line,"New order",Object.keys(fresh));
-    action(line,"Add",()=>{orders.push([type.value,...fresh[type.value]].join(","));render();},"","add");
+    if(!orders.length)options.hidden=false;
+    if(!orders.length&&!points[index].includes("/"))return;
     action(body,"Apply orders",()=>{
       if(orders.some(o=>/[|\r\n/]/.test(o)||/^AttackAtWaypoint,[^,]*,,/.test(o)||/^AttackAtWaypoint,[^,]*,[^,]*(?:Vessel|Submarine|Aircraft|Helicopter|LandUnit)\d+,/i.test(o)&&!(/^[1-9]\d*$/.test(o.split(",")[3])))) {
         el("small",body,"Check targets and order separators.","tool-warning");return;
@@ -241,7 +284,17 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
       points[index]=[position,...orders].join("/");set(points.join("|"));
     },"primary");
   }
-  box.ontoggle=()=>{if(box.open&&!body.childElementCount){
-    render();resolve(owner,eq=>{for(const value of eq?.ammunition??[])ammo.add(value);populate();});
-  }};
+  body.addEventListener("input",describe);
+  body.addEventListener("change",describe);
+  let loaded=false;
+  function load(){
+    if(loaded)return;
+    loaded=true;
+    render();
+    resolve(owner,eq=>{for(const value of eq?.ammunition??[])ammo.add(value);populate();});
+  }
+  box.ontoggle=()=>{
+    if(box.open)load();
+    if(!box.open||!orders.length)options.hidden=!box.open;
+  };
 }

@@ -12,6 +12,9 @@ export interface Tool {
   cancelGesture?:()=>boolean;
   messageKey?:string;
   newTrigger?:()=>void;
+  chooseUnit?:(id:string)=>void;
+  orderEquipment?:(id:string,handler:(eq:Equipment)=>void)=>void;
+  previewAttack?:(start:number,edits:Change[])=>void;
   newItem?:{kind:string;side?:string};
   presets?:Fleet[];
   canLeave?:()=>boolean;

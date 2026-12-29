@@ -338,26 +338,26 @@ export function logicTool(t:Tool){
   focus.onchange=view.onchange=()=>refresh();refresh();
 }
 export function unitStatus(t:Tool,info:HTMLElement,disabled:boolean,change:(disabled:boolean)=>void){
-  const initial=toggle(t.body,"Start enabled",!disabled);
+  const initial=toggle(info,"Start enabled",!disabled);
   initial.disabled=t.locked;
   const rules=triggers(t.doc).filter(s=>get(s,"Action_SetEnabledStatus")!==undefined&&
     get(s,"Action_Units")?.split(",").some(id=>id.trim().toLowerCase()===t.selected.toLowerCase()));
-  const summary=()=>info.textContent=(initial.checked?"Enabled":"Disabled")+
-    (rules.length?" · "+rules.length+(rules.length===1?" rule":" rules"):"");
-  summary();
-  initial.onchange=()=>{change(!initial.checked);summary();};
+  if(rules.length)info.prepend(rules.length+(rules.length===1?" rule":" rules"));
+  initial.onchange=()=>change(!initial.checked);
   for(const s of rules) {
     const enable=/^True$/i.test(get(s,"Action_SetEnabledStatus"));
     const name=get(s,"Name")||s.name,verb=enable?"Enable":"Disable";
     const text=name.startsWith(verb+" ")?name:verb+" · "+name;
     action(t.body,text,()=>t.select(s.name),"tool-link").title=s.name;
   }
-  if(t.locked)return;
-  const add=el("details",t.body);
-  el("summary",add,"New activation rule");
-  add.ontoggle=()=>{
-    if(!add.open||add.childElementCount>1)return;
-    const form=el("div",add,"","tool-stack");
+  if(!rules.length)el("small",t.body,"No activation rules");
+  return initial;
+}
+export function activationEditor(t:Tool,info:HTMLElement,box:HTMLDetailsElement,initial:HTMLInputElement){
+  const add=action(info,"Activation rule",()=>{
+    box.open=true;
+    const form=el("div",t.body,"","tool-stack activation-add");
+    add.hidden=true;
     const state=pick(form,"Action",["Enable","Disable"],initial.checked?"Disable":"Enable");
     const after=pick(form,"When",[["","Mission start"],...titles(t)]);
     const targets=el("details",form),label=el("summary",targets);
@@ -373,8 +373,14 @@ export function unitStatus(t:Tool,info:HTMLElement,disabled:boolean,change:(disa
         check.onchange=()=>{if(check.checked)members.add(s.name);else members.delete(s.name);count();};
       }
     };
-    applyButton(t,"Create rule",()=>t.commit(activation(t.doc,[...members],state.value==="Enable",after.value)),form);
-  };
+    const buttons=row(form);
+    applyButton(t,"Create rule",()=>t.commit(activation(t.doc,[...members],state.value==="Enable",after.value)),buttons);
+    action(buttons,"Cancel",()=>{form.remove();t.status("");add.hidden=false;add.focus();});
+    state.focus();
+    form.scrollIntoView({block:"nearest"});
+  },"","add");
+  add.title=add.ariaLabel="Add activation rule";
+  add.addEventListener("click",e=>e.preventDefault());
 }
 // Format the preview only. Mission strings must never be inserted as HTML.
 function richText(box:HTMLElement,value:string){

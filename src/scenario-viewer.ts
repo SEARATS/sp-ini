@@ -8,9 +8,9 @@ import {courseTargets,faceCourse,routeId} from "./scenario-operations";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
 import {generated,trafficBatches} from "./scenario-traffic";
-import {savedLayout,scenarioMessages} from "./scenario-logic";
+import {savedLayout,scenarioMessages,triggeredRoute,triggers} from "./scenario-logic";
 import {workbench,addModes,type AddMode,type View} from "./scenario-workbench";
-import {addSearch,type Tool} from "./scenario-toolkit";
+import {addSearch,pick,numeric,number as readNumber,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
 import {formationChoices,moveUnits,type Fleet} from "./scenario-placement";
 import {offsetPoints,playable,suggestedArea} from "./scenario-drawing";
@@ -168,6 +168,8 @@ function updateAddButtons(){
     addButtons[0].ariaLabel=addButtons[0].title="Add location";
   }
 }
+const planner=button(header,"Attack planner",()=>openTool("Attack planner"),"target");
+planner.title="Plan an attack with selected units or pick attackers on the map";
 const logic=button(header,"Logic",()=>openTool("Trigger graph"),"git-merge");
 const playback=button(header,"Playback",()=>openTool("Playback"),"history");
 playback.title="Preview orders on the chart without editing the mission";
@@ -343,7 +345,8 @@ function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newIte
 }
 function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
   const initial=version;
-  return {newTrigger:()=>openTool("Add unit",undefined,undefined,{kind:"Trigger"}),
+  return {orderEquipment,previewAttack:(start,edits)=>openTool("Playback",undefined,undefined,undefined,{start,edits}),
+    newTrigger:()=>openTool("Add unit",undefined,undefined,{kind:"Trigger"}),
     shipping,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),
     heights:points=>previews.terrain.heights(points),
@@ -603,7 +606,7 @@ function outline() {
         nested.size++;
         parent=nested.box;
       }
-      const b=button(parent,caption,()=>unit&&bench.playback?bench.playback.choose(s.name,true):choose(s.name,true),"",!unit);
+      const b=button(parent,caption,()=>unit&&bench.chooseUnit?bench.chooseUnit(s.name):unit&&bench.playback?bench.playback.choose(s.name,true):choose(s.name,true),"",!unit);
       b.dataset.section=s.name;
       b.setAttribute("aria-label",caption===s.name?s.name:caption+" · "+s.name);
       hover.bind(b,()=>detailsFor(s));
@@ -794,8 +797,11 @@ canvas.onpointerdown=e=>{
   const mark=hit(e.offsetX,e.offsetY);
   const label=!mark&&map.labelAt(e.offsetX,e.offsetY);
   const candidate=mark||label;
-  if(bench.playback){
-    if(candidate?.unit)bench.playback.choose(candidate.section.name);
+  if(bench.playback||bench.chooseUnit){
+    if(candidate?.unit){
+      if(bench.chooseUnit)bench.chooseUnit(candidate.section.name);
+      else bench.playback.choose(candidate.section.name);
+    }
     else if(location){
       drag={x:e.offsetX,y:e.offsetY,start:{...map.center},active:false,version};
       canvas.setPointerCapture(e.pointerId);
@@ -977,6 +983,7 @@ function unitMenu(e:MouseEvent,s:IniSection) {
   menu.show(e,labelFor(s),[
     {title:"Center on unit",shortcut:"F",run:centerUnit,disabled:!duplicate},
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
+    {title:"Plan attack…",run:()=>openTool("Attack planner")},
     {title:"Preview orders…",run:()=>openTool("Playback")},
     {title:"Equipment & ranges…",run:()=>openTool("Equipment & ranges")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
@@ -1273,7 +1280,7 @@ function orderEquipment(id:string,handler:(eq:Equipment)=>void){
 }
 function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,value:string)=>void) {
   const section=s.name,list=el("details",parent);list.open=true;
-  el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
+  const heading=el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
   const body=el("div",list,"","route-list");
   const value=drafts.get(key)??get(s,key)??"";
   // Normal map edits are immediate. A route edited as text remains part of
@@ -1284,6 +1291,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
   };
   function render(raw:string) {
     body.replaceChildren();
+    heading.querySelector(".remove-route")?.remove();
     const loop=/\|Loop$/i.test(raw);
     for(const {point,index} of route(raw,origin)) {
       if(!point) {
@@ -1306,16 +1314,44 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
       }
     }
     if(!locked) {
-      button(body,"Waypoint",()=>{
+      const actions=el("div",body,"","route-actions");
+      button(actions,"Waypoint",()=>{
         if(!unapplied())mode(p=>set(editRoute(raw,origin,p,undefined,placement(s,origin)?.point.height)),"Click to add a waypoint");
-      },"add");
-      if(raw)button(body,loop?"Stop looping":"Loop",()=>set(loop?raw.slice(0,-5):raw+"|Loop"),"sync");
+      },"add").className="primary";
+      if(unitPattern.test(section)&&/^Waypoints$/i.test(key)){
+        const setup=el("div",body,"","tool-stack route-start");
+        setup.hidden=true;
+        const add=button(actions,"Triggered route",()=>{
+          if(unapplied())return;
+          mode();
+          setup.hidden=!setup.hidden;
+          add.setAttribute("aria-expanded",String(!setup.hidden));
+          if(!setup.hidden)when.focus();
+        },"add");
+        add.setAttribute("aria-expanded","false");
+        const when=pick(setup,"Start route",[["","At mission time"],...triggers(doc).map(t=>
+          [t.name,"After "+(get(t,"Name")||t.name)] as [string,string])]);
+        const seconds=numeric(setup,"Seconds from mission start",60,0,2147483647);
+        seconds.required=true;
+        when.onchange=()=>{seconds.parentElement.hidden=!!when.value;};
+        button(setup,"Place first waypoint",()=>{
+          if(unapplied())return;
+          const start=when.value||readNumber(seconds);
+          mode(p=>{
+            const route=editRoute("",origin,p,undefined,placement(s,origin)?.point.height);
+            const edits=triggeredRoute(doc,section,route,start);
+            send(edits,edits[1].section);
+          },"Click to start the triggered route");
+        },"location").className="primary";
+      }
+      if(raw)button(actions,loop?"Stop looping":"Loop",()=>set(loop?raw.slice(0,-5):raw+"|Loop"),"sync");
       if(get(s,key)!==undefined) {
-        const remove=button(body,"Remove route",()=>{
+        const remove=button(heading,"Remove route",()=>{
           if(remove.textContent==="Remove?")send([{section,key,value:null}]);
           else remove.textContent="Remove?";
         },"trash",false);
         remove.className="remove-route";
+        remove.addEventListener("click",e=>e.preventDefault());
       }
     }
   }
@@ -1398,8 +1434,7 @@ function formationForm(parent:HTMLElement,key:string,value:string,change:(raw:st
   formationMembers(el("div",list),side,entries,members=>change(join(members)));
 }
 
-function unitActions(parent:HTMLElement,s:IniSection) {
-  const tools=el("details",parent);el("summary",tools,"Unit actions");
+function unitActions(tools:HTMLElement,s:IniSection) {
   const loc=placement(s,origin);
   if(loc&&get(s,"Type"))button(tools,"Duplicate",()=>paste(undefined,copyUnit(s,origin)),"copy");
   button(tools,"Remove unit…",()=>openTool("Remove unit"),"trash");
@@ -1511,7 +1546,7 @@ function inspect(keep=false) {
   if(editing&&(!s||!items.some(m=>m.unit&&m.section===original)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
   const preview=!layer&&(visualFor("inspector",textMode&&!editing?undefined:s)??(!textMode&&s&&symbolPreview(s)));
-  const opened=keep?[...panel.querySelectorAll(".unit-activation[open],.unit-stations[open]")].map(d=>d.className):[];
+  const opened=keep?[...panel.querySelectorAll(".unit-activation[open],.unit-stations[open],.unit-actions[open]")].map(d=>d.className):[];
   panel.replaceChildren();if(!s)return;
   const heading=el("h3",panel),caption=el("span",heading,s.name);
   if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,caption);
@@ -1540,10 +1575,9 @@ function inspect(keep=false) {
       const original=get(s,"Disabled");
       const value=disabled===/^true$/i.test(original)?original??"":disabled?"True":"False";
       stage("Disabled",value);showPending();
-    },group?.tool==="Stations"?group.name:"");
+    },group?.tool==="Stations"?group.name:"",row=>unitActions(row,s));
     for(const cls of opened)box.querySelector<HTMLDetailsElement>("."+cls).open=true;
   }
-  if(!layer&&unit&&!locked)unitActions(box,s);
   function current(key:string) {
     const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=source?.name??key;
@@ -2032,13 +2066,13 @@ window.addEventListener("message",({data})=>{
     hover.refresh();
     // A catalog refresh must not replace a station plot or activation rule being edited.
     if(!hasDraft()&&!panel.contains(document.activeElement)&&panel.querySelector("details")&&
-      !panel.querySelector(".unit-stations[open],.unit-activation details[open]"))inspect(true);
+      !panel.querySelector(".unit-stations[open],.activation-add"))inspect(true);
     return;
   }
   if (!doc&&data.layer) {
     showPoi.lastChild.textContent="Other POIs";
     layer=data.layer;
-    logic.hidden=playback.hidden=true;
+    planner.hidden=logic.hidden=playback.hidden=true;
     play.hidden=true;search.placeholder="Find a location";
     group.replaceChildren(...["All locations",...poiKinds,"Airport + Port"].map(name=>new Option(name,name)));
     canvas.ariaLabel="Points of interest. Drag a location to move it.";

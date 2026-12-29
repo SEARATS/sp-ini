@@ -1,15 +1,16 @@
 import "./scenario-tools.css";
 import {groupTool,stationsTool} from "./scenario-groups-view";
+import {attackPlanner} from "./scenario-attack-view";
 import {playbackTool} from "./scenario-playback-view";
 import {trafficTool,boundsTool,symbolTool} from "./scenario-drawing-view";
-import {logicTool,unitStatus,messagesTool} from "./scenario-logic-view";
+import {logicTool,unitStatus,activationEditor,messagesTool} from "./scenario-logic-view";
 import {equipmentTool} from "./scenario-equipment-view";
 import {deletionPlan} from "./scenario-remove";
 import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Play area":boundsTool,
+const views={"Attack planner":attackPlanner,"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"New message":(t:Tool)=>messagesTool(t,true),"Equipment & ranges":equipmentTool};
 export const addModes=[
   {label:"Unit",tool:"Add unit"},{label:"Group",tool:"Place group"},
@@ -65,7 +66,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   let family:"unit"|"formation"|"add"|"other";
   let inspector:ReturnType<typeof tabStrip>,properties:HTMLElement;
   let stations:Tool;
-  function unitSections(form:HTMLElement,opts:Options,disabled:boolean,change:(disabled:boolean)=>void,formation:string){
+  function unitSections(form:HTMLElement,opts:Options,disabled:boolean,change:(disabled:boolean)=>void,formation:string,actions:(row:HTMLElement)=>void){
     const section=(name:string,cls:string)=>{
       const box=el("details",form,"",cls);
       const summary=el("summary",box,name);
@@ -79,7 +80,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       return {box,info,t};
     };
     const status=section("Status","unit-activation");
-    unitStatus(status.t,status.info,disabled,change);
+    const initial=unitStatus(status.t,status.info,disabled,change);
     const plot=section("Stations","unit-stations");
     plot.info.textContent=opts.ids.length>1?opts.ids.length+" selected":formation||"Unassigned";
     plot.box.ontoggle=()=>{
@@ -88,6 +89,11 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       if(stations&&!plot.t.body.childElementCount)plot.t.guard(()=>stationsTool(plot.t,true));
       draw();
     };
+    if(!opts.locked){
+      const tools=section("Unit actions","unit-actions");
+      actions(el("div",tools.t.body,"","row"));
+      activationEditor(tools.t,tools.info,tools.box,initial);
+    }
   }
   function chartTool(){
     if(active)return active;
@@ -176,7 +182,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   function open(name:View,opts:Options,remove:()=>void,text:string,start?:number,location?:Point) {
     const next=addModes.some(m=>m.tool===name)?"add":name==="Stations"||opts.formation?"formation":
       name===systems?"unit":"other";
-    if(next!==family||next==="other"||name==="Stations")close();
+    const preview=name==="Playback"&&current==="Attack planner"&&start!==undefined;
+    if(!preview&&(next!==family||next==="other"||name==="Stations"))close();
     family=next;
     if(next==="unit"&&showTab(name))return;
     // A chart shortcut or roster import can explicitly replace one tab.
@@ -228,7 +235,19 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         el("h3",body,"Changes · "+plan.updates.length);
         for(const line of plan.updates)el("small",body,line);
         if(!plan.blocked.length)applyButton(t,"Confirm removal",()=>{close();remove();});
-      }else if(name==="Playback")playbackTool(t,start);
+      }else if(name==="Playback"){
+        if(preview){
+          const resume=()=>{
+            removePage("Playback");
+            title.textContent="Attack planner";
+            showTab("Attack planner");
+            return true;
+          };
+          action(body,"Back to attack planner",resume,"","arrow-left");
+          t.cancelGesture=resume;
+        }
+        playbackTool(t,start);
+      }
       else views[name](t);
       if(t.finish){
         const finish=t.finish;
@@ -318,6 +337,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     return true;
   }
   return {open,close,placedUnit,canLeave,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
+    get chooseUnit(){return active?.chooseUnit;},
     get placingUnit(){return current==="Add unit"&&!!active.pick;},
     get aimGroup(){return current==="Place group"?active.aim:undefined;},
     get messageKey(){return active?.messageKey;},

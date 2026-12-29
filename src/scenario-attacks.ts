@@ -2,7 +2,7 @@ import type {IniSection} from "./ini";
 import {addCondition,find,get,unitPattern,type Change,type Scenario} from "./scenario";
 import type {Equipment,Munition} from "./scenario-equipment";
 import {members} from "./scenario-operations";
-import {triggers} from "./scenario-logic";
+import {triggerCount,triggers} from "./scenario-logic";
 import {measure} from "./scenario-placement";
 import type {Track} from "./scenario-playback";
 
@@ -53,7 +53,39 @@ export function flight(tracks:Tracks,from:string,to:string,weapon:Munition,time:
 }
 export type Flight=NonNullable<ReturnType<typeof flight>>;
 
-export function schedule(doc:Scenario,s:IniSection,orders:{from:string;launch:number}[]):Change[]{
+export type AttackOrder={from:string;launch:number};
+
+// Only the mission counter and newly allocated sections change. Playback uses
+// the same edits in memory before the user commits the plan.
+export function createAttack(doc:Scenario,name:string,attackers:string[],targets:string[],ammo:string,salvo:number,orders:AttackOrder[]):Change[]{
+  const count=triggerCount(doc);
+  const ids=[...attackers,...targets],side=(id:string)=>unitPattern.exec(id)?.[1].toLowerCase();
+  if(!attackers.length||!targets.length||ids.some(id=>!side(id)||!find(doc,id))||new Set(ids).size!==ids.length||
+    attackers.some(id=>side(id)!==side(attackers[0]))||targets.some(id=>side(id)===side(attackers[0])))
+    throw Error("Select attackers on one side and targets on another.");
+  if(!Number.isInteger(salvo)||salvo<1||salvo>2147483647)throw Error("Choose a valid salvo size.");
+  if(!orders.length||(orders.length!==1&&orders.length!==attackers.length)||
+    orders.some(({from,launch},i)=>from!==attackers[i]||!Number.isInteger(launch)||launch<0||launch>2147483647))
+    throw Error("Check the schedule for each attacker.");
+  const groups=new Map<number,string[]>();
+  attackers.forEach((id,i)=>{
+    const time=orders[orders.length===1?0:i].launch;
+    if(!groups.has(time))groups.set(time,[]);
+    groups.get(time).push(id);
+  });
+  const changes:Change[]=[{section:"Mission",key:"NumberOfTriggers",value:String(count+groups.size)}];
+  let i=0;
+  for(const [launch,units] of groups){
+    const section="Trigger"+(count+(++i));
+    const values={Name:(name.trim()||"Attack "+(count+1))+(groups.size>1?" · "+i:""),
+      Condition_Clock_Type:"Time",Condition_Clock_Time:String(launch),ConditionsCompleted:"<Clock>",
+      Action_Units:units.join(","),[attackTarget]:targets.join(","),[salvoKey]:String(salvo),...(ammo?{[ammoKey]:ammo}:{})};
+    for(const [key,value] of Object.entries(values))changes.push({section,key,value});
+  }
+  return changes;
+}
+
+export function schedule(doc:Scenario,s:IniSection,orders:AttackOrder[]):Change[]{
   const key=attackTimer(s),section=s.name;
   if(!orders.length||orders.some(o=>!Number.isSafeInteger(o.launch)||o.launch<0))throw Error("Choose a valid mission time.");
   const timing=(seconds:number)=>{
@@ -70,9 +102,7 @@ export function schedule(doc:Scenario,s:IniSection,orders:{from:string;launch:nu
   if(ids.length!==orders.length||orders.some((o,i)=>o.from!==ids[i])||new Set(ids).size!==ids.length||
     s.keys.some(k=>/^Action_/i.test(k.name)&&!attackField.test(k.name)&&!/^Action_Units$/i.test(k.name))||
     /^true$/i.test(get(s,"Repeat")))throw Error("Use a separate, non-repeating attack trigger for this schedule.");
-  const count=triggers(doc).length;
-  if(Number(get(find(doc,"Mission"),"NumberOfTriggers"))!==count||
-    !triggers(doc).every((_,i)=>find(doc,"Trigger"+(i+1))))throw Error("Check trigger numbering first.");
+  const count=triggerCount(doc);
   const extra=orders.slice(1).map((_,i)=>"Trigger"+(count+i+1));
   const changes:Change[]=[...first,{section,key:"Action_Units",value:ids[0]},
     {section:"Mission",key:"NumberOfTriggers",value:String(count+extra.length)}];

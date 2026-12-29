@@ -4,7 +4,7 @@ import {parse} from "../src/ini";
 import {measure} from "../src/scenario-placement";
 import {simulation} from "../src/scenario-playback";
 import {steering,telegraphKnots} from "../src/scenario-speeds";
-import {attackTimer,commonWeapons,flight,schedule} from "../src/scenario-attacks";
+import {attackTimer,commonWeapons,createAttack,flight,schedule} from "../src/scenario-attacks";
 import {starter,find,get,editScenario} from "../src/scenario";
 
 const speeds=telegraphKnots(parse("[Physics]\nTelegraphVelocities=-5,0,3,6,12,23,28"),"vessel");
@@ -95,6 +95,20 @@ test("coordinate two gated missile orders across the date line and keep mission 
   const shots=["Taskforce1Vessel1","Taskforce1Vessel2"].map(id=>flight(sim.tracks,id,to,w,300,true));
   assert.equal(flight(sim.tracks,shots[0].from,to,w,1,true),undefined);
   assert.notEqual(shots[0].launch,shots[1].launch);
+  const attackers=shots.map(o=>o.from);
+  const planned=parse(editScenario(text,createAttack(doc,"Wave",attackers,[to],"test",2,shots)));
+  assert.equal(get(find(planned,"Mission"),"NumberOfTriggers"),"4");
+  assert.equal(get(find(planned,"Trigger1"),"Action_AttackSalvo"),"4");
+  for(const [i,order] of shots.entries()){
+    const t=find(planned,"Trigger"+(3+i));
+    assert.equal(get(t,"Action_Units"),order.from);
+    assert.equal(get(t,"Action_TargetUnits"),to);
+    assert.equal(get(t,attackTimer(t)),String(order.launch));
+  }
+  const sameTime=parse(editScenario(text,createAttack(doc,"Wave",attackers,[to],"",2,[shots[0]])));
+  assert.equal(get(find(sameTime,"Trigger3"),"Action_Units"),attackers.join(","));
+  assert.equal(get(find(sameTime,"Mission"),"NumberOfTriggers"),"3");
+  assert.throws(()=>createAttack(doc,"Wave",attackers,[attackers[0]],"",2,shots),/another/);
   const saved=parse(editScenario(text,schedule(doc,source,shots)));
   assert.equal(get(find(saved,"Mission"),"NumberOfTriggers"),"3");
   assert.equal(get(find(saved,"Trigger2"),"Action_DisableTriggers"),"Trigger1,Trigger3");
