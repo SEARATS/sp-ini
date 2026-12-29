@@ -1,0 +1,11 @@
+{
+  "version": "1.1.0",
+  "archiveSha256": "f40487211ec73ec5d122e7f9298577fe6babb9f37220ae2a1ae3c08dd549fa81",
+  "executableSha256": "7f2b34203159a20d45ce58299b390026dfd44e4b2d035befb0894eadb0ae3653",
+  "inputs": {
+    "reader/stock_reader.py": "fd64ab2aea1c33b81cc478a0b58856bfb7c19a9a",
+    "scripts/build-reader.ps1": "d118bf9b5ecdab9e20caff09be3e3ab48fd21b30",
+    "scripts/reader_notices.py": "5fee6d124b56efe031d241fd1bc1eb103f8dddbb",
+    "scripts/reader-requirements.txt": "fc34b189de74009e436af90c9bef71af162f03bb"
+  }
+}
