@@ -59,6 +59,10 @@ Create a trigger with a **Units In The Area** condition. Choose the player ship,
 
 Open **Logic**. **Connections** shows the selected trigger and its neighbours. Follow an incoming or outgoing link in the inspector, or select an affected unit. Dashed amber lines mark links that close a cycle.
 
+**Logic gates** opens automatically for a compound **When** expression. Read from the named conditions on the left to the trigger on the right. Sea Power combines conditions from left to right within each group. For example, `A OR B AND C` first tests whether A or B passes, then requires C. A **NOT** gate after a group reverses the whole group.
+
+Click an input or gate to focus its control in **When**. Drag the grips to reorder conditions or move them between groups. **New group** adds a nested pair. The diagram updates as you work. **Apply changes** writes the expression to `ConditionsCompleted`. **Discard** restores the original. Use the pencil for condition definitions and actions.
+
 In **All triggers**, drag the background to pan and scroll to zoom at the pointer. Press **Home** to fit the graph or **F** to frame the selected chain. Drag a node to rearrange it, or **Shift-click** more nodes and drag them together. Hold **Shift** to snap to the grid or press **Escape** to cancel the drag. **Auto arrange** groups connected triggers together. **Save layout** records positions in `[EditorLogicLayout]`.
 
 Choose a link type and drag from the right socket to another trigger, or use **Review link**. Check the proposed INI change before you apply it.

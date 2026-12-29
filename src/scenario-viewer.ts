@@ -21,7 +21,7 @@ import {actionConditions,setVariableNames,variableControls} from "./variable-con
 import {actionGroup,actionGroups,affectedUnits} from "./trigger-units";
 import {readSection,sectionSource} from "./ini-section";
 import {formChanges,includeSpawnMove,removeCondition,renameCondition,withSectionEdits,type PositionDraft} from "./scenario-text";
-import {assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
+import {conditionNames,assignmentRows,expressionRows,joins,actionLabels} from "./trigger-view";
 import {variableActions,variableAction,variableKey,comparisonName,scenarioVariables,oppositeKey} from "./variable-checks";
 import type {OobChoice} from "./campaign-oob";
 import {spacePicker} from "./transform-space";
@@ -1599,7 +1599,7 @@ function inspect(keep=false) {
   const details=el("details",box);details.open=true;
   const title=el("summary",details,"Properties");
   const data={doc,catalog:catalog.units,label:labelFor};
-  const definitions=trigger?s.keys.filter(k=>/^Condition_.+_Type$/i.test(k.name)).map(k=>k.name.slice(10,-5)):[];
+  const definitions=trigger?conditionNames(s):[];
   const groups=new Map<string,HTMLDetailsElement>();
   function conditionActions(panel:HTMLDetailsElement,line:HTMLElement,name:string) {
     function stageCondition(next?:string) {

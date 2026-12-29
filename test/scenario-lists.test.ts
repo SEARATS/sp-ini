@@ -2,7 +2,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {editScenario,scenarioDraftChanges} from "../src/scenario";
-import {groupWithNext,leastUsedConditions,moveClause,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
+import {groupWithNext,leastUsedConditions,moveClause,logicGates,triggerClauses,triggerExpression,ungroup} from "../src/trigger-logic";
 import {scenarioVariables,variableTerm} from "../src/variable-checks";
 import {formationInfo,formationUnits,listField,routeFields,splitList} from "../src/scenario-lists";
 
@@ -48,6 +48,19 @@ test("list editors preserve separators, repeated entries and embedded orders wit
   assert.equal(listField("Language_en","Message_Units"),undefined);
   assert.equal(listField("Taskforce1Vessel1","GeoPosition"),undefined);
   assert.equal(listField("Trigger1","Name"),undefined);
+});
+
+test("gate wiring follows written order and keeps repeated inputs and grouped NOT distinct",()=>{
+  const terms=triggerClauses("<A> OR <B> AND NOT (<A> OR NOT <C>)");
+  const {gates,output,rows}=logicGates(terms);
+  assert.equal(rows,4);
+  assert.deepEqual(gates.filter(g=>g.kind==="input").map(g=>[g.name,g.slot]),[["A",0],["B",1],["A",3],["C",4]]);
+  assert.equal(output.kind,"AND");
+  const [left,right]=output.inputs;
+  assert.equal(left.kind,"OR");
+  assert.equal(right.kind,"NOT");
+  assert.equal(right.inputs[0].kind,"OR");
+  assert.deepEqual(right.inputs[0].inputs.map(g=>g.kind),["input","NOT"]);
 });
 
 test("trigger rows preserve nested logic, including negation when removing the first reference",()=>{

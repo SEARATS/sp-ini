@@ -89,9 +89,44 @@ aside>.form[hidden]{display:none}
 .type-pool{max-height:230px;overflow:auto;padding:6px 0}
 .tool-orders{margin:0 0 4px 12px}
 .tool-orders summary{font-size:11px;color:var(--vscode-textLink-foreground,#75beff);padding:2px 0 6px}
-.logic-view{display:grid;grid-template-columns:minmax(0,1fr) clamp(250px,28%,380px);flex:1;min-height:0;border:1px solid var(--line)}
+.logic-view{display:grid;grid-template-columns:minmax(0,1fr) clamp(322px,29%,410px);flex:1;min-height:0;border:1px solid var(--line)}
 .logic-chart{background:var(--vscode-editor-background,#1c1c1c)}
 .logic-side{display:flex;flex-direction:column;gap:9px;padding:16px;border-left:1px solid var(--line)}
+.logic-side>.tool-row{justify-content:space-between;flex-wrap:nowrap}
+.logic-side>.tool-row strong{overflow-wrap:anywhere}
+.logic-effects{display:grid;gap:9px;min-width:0}
+.logic-when>.tool-row{margin-top:10px}
+.logic-when .logic-row:focus-within{outline:1px solid var(--focus);outline-offset:2px}
+.logic-when .logic-row select{min-width:0;width:100%}
+.logic-when .logic-tools button{padding:2px}
+.gate-empty{display:grid;place-items:center;align-content:center;gap:12px;height:100%;cursor:default}
+.gate-empty pre{white-space:pre-wrap;overflow-wrap:anywhere;max-width:80%}
+.logic-area .gate-wires{stroke:var(--vscode-textLink-foreground,#70c0ff);stroke-width:2}
+.gate-wires circle{fill:var(--vscode-textLink-foreground,#70c0ff)}
+.gates .related{outline:1px solid var(--focus);outline-offset:4px}
+.logic-when .logic-group{border-left:2px solid var(--vscode-tree-indentGuides-activeIndentGuide,#666);padding:3px 0 4px 9px}
+.logic-when .logic-add{padding-top:3px}
+.gates button{position:absolute;transform:translateY(-50%);cursor:pointer}
+.gates .gate-card{width:var(--gate-card);padding:10px 13px;flex-direction:column;align-items:stretch;gap:4px;text-align:left;background:var(--vscode-editorWidget-background,#282828);border:1px solid var(--vscode-widget-border,#555);border-radius:6px;box-shadow:0 2px 5px #0003}
+.gate-card>*{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.gate-card span{font-size:12px}
+.gates .gate-result{border-color:var(--focus);background:color-mix(in srgb,var(--focus) 13%,var(--panel))}
+.gate-result strong{white-space:normal;overflow-wrap:anywhere}
+.gates .gate-card:hover{border-color:var(--vscode-textLink-foreground,#70c0ff)}
+.gate-AND{--tone:var(--vscode-charts-blue,#64b6fc)}
+.gate-OR{--tone:var(--vscode-charts-green,#59cbb0)}
+.gate-NOT{--tone:var(--vscode-charts-yellow,#efc673)}
+.gates .gate{padding:0;width:70px;height:56px;font-size:12px;font-weight:600;justify-content:center}
+.gates .gate:hover{background:transparent}
+.logic-area .gate svg,.logic-node .gate-summary svg{stroke:var(--tone);stroke-width:2;fill:color-mix(in srgb,var(--tone) 14%,var(--panel))}
+.gates .gate svg{inset:0;width:100%;height:100%}
+.gates .gate:hover svg{fill:color-mix(in srgb,var(--tone) 32%,var(--panel))}
+.gate span{position:relative}
+.gate-NOT span{right:13px;font-size:10px}
+.gate-AND span{right:5px}
+.gate-OR span{left:1px}
+.logic-node .gate-summary{display:flex;align-items:center;gap:6px}
+.logic-node .gate-summary svg{position:static;height:15px;width:19px;stroke-width:5}
 .logic-side>*{flex-shrink:0}
 .time-event{display:grid;grid-template-columns:82px 72px 1fr auto;text-align:left;width:100%;padding:10px;gap:10px;border-bottom:1px solid var(--line)}
 .logic-chart.canvas{overflow:clip;position:relative;touch-action:none;cursor:grab;background-image:radial-gradient(circle,#8884 1px,transparent 1px)}

@@ -120,3 +120,34 @@ export function triggerExpression(clauses:Clause[]):string {
     return prefix+(typeof target==="string"?"<"+target+">":"("+triggerExpression(target)+")");
   }).join(" ");
 }
+
+// Sea Power combines clauses from left to right inside each explicit group.
+// Keep one input per occurrence so repeated conditions can be edited separately.
+export type Gate={
+  kind:"input"|"AND"|"OR"|"NOT";
+  name?:string;
+  inputs:Gate[];
+  slot:number;
+  row:number;
+  depth:number;
+};
+export function logicGates(terms:Clause[]) {
+  const gates:Gate[]=[];
+  let row=0,slot=0;
+  function append(g:Gate){gates.push(g);return g;}
+  function group(clauses:Clause[]) {
+    let result:Gate;
+    for(const {operator,target} of clauses) {
+      const index=slot++;
+      let term=typeof target==="string"?
+        append({kind:"input",name:target,inputs:[],row:row++,depth:0,slot:index}):group(target);
+      if(operator.endsWith(" NOT"))
+        term=append({kind:"NOT",inputs:[term],depth:term.depth+1,row:term.row,slot:index});
+      result=result?append({kind:operator.startsWith("AND")?"AND":"OR",inputs:[result,term],
+        depth:Math.max(result.depth,term.depth)+1,row:(result.row+term.row)/2,slot:index}):term;
+    }
+    return result;
+  }
+  const output=group(terms);
+  return {gates,output,rows:row};
+}
