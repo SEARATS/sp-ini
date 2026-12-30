@@ -170,6 +170,10 @@ export function assemblyGeometryGroups(parts:KitPart[]) {
   return all;
 }
 
+export function assemblyCardKey(group:{stack?:string;members:{part:KitPart}[]},stackNear:boolean) {
+  return stackNear && group.stack ? group.stack : group.members[0].part.id;
+}
+
 export function trackedAssemblies(parts:KitPart[]) {
   const all=assemblyGeometryGroups(parts);
   const layouts=new Map<string,number[][]>();
