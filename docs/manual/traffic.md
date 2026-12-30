@@ -7,7 +7,7 @@
 1. Set [mission bounds](scenarios.md#set-the-play-area) first. Choose **+** beside **Neutral** or open **Add → Traffic**. Use **+** beside **Saved traffic** for a new group. Give it a name such as `Harbor traffic`.
 2. Choose **Trade route** and check the side. A blank route starts ready to draw. Click the chart for a starting point and each bend. **Enter** finishes. Drag points to adjust the track.
 3. Set **Count** to 5. Choose **Both directions** for traffic traveling both ways. **Width ± NM** allows lateral variation on each side of the route. Reduce it in narrow channels.
-4. Select a unit pool. Use role filters to find cargo ships, tankers, passenger vessels or fishing boats. Check the seed, telegraph and direction. Inspect the preview and run **Check terrain**. A clear start does not guarantee every bend clears land.
+4. Select a unit pool. Use role filters to find cargo ships, tankers, passenger vessels or fishing boats. Check the seed, telegraph and direction. Inspect the preview and run **Check terrain**. The check samples every start, bends and points along the generated tracks. Use the arrows to review affected units and click the coordinates to center the map on a flagged sample. Check unavailable terrain and narrow passages manually. Land between samples and shallow water can still cause grounding.
 5. Choose **Generate group**. Find the named group under Neutral. Close the panel and use **Playback** to check separation through the turn.
 
 ![A five-ship traffic group created off New York, then played at accelerated speed](https://raw.githubusercontent.com/SEARATS/sp-media/dd817b6d7f5e874fb5245f832a1a46c7b8f3e4eb/sp-ini/docs/screenshots/scenario-traffic-playback.gif)

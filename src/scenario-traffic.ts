@@ -2,7 +2,7 @@ import type {FishingZone} from "./scenario-shipping";
 import {parse} from "./ini";
 import {editScenario,find,get,geo,kinds,mapCenter,placement,route,sides,unitPattern,valid,type Change,type Point,type Scenario} from "./scenario";
 import {aisTraffic,generateTraffic,searchMovement,trafficKinds,trafficShape,waterAttempts,type Traffic} from "./scenario-drawing";
-import {measure,spawnBatch,type Spawn} from "./scenario-placement";
+import {destination,measure,spawnBatch,type Spawn} from "./scenario-placement";
 import {deletionPlan,transferTraffic} from "./scenario-remove";
 
 // The game consumes normal units. Keep one recipe per batch and attach stable
@@ -66,6 +66,25 @@ export function trafficUnits(r:Recipe){
     if(retained&&pool(r,key).includes(retained))u.type=retained;
   }
   return units;
+}
+
+// Include every start. Reserve some of each track's budget for bends and
+// distribute the rest by distance so a long crossing gets more than a short leg.
+export function trafficSamples(path:Point[],limit:number){
+  const samples=[path[0]];
+  const legs=path.slice(1).map((p,i)=>measure(path[i],p));
+  const total=legs.reduce((n,l)=>n+l.range,0);
+  if(!total||limit<=1)return samples;
+  const corners=Math.min(legs.length,Math.floor(limit/2));
+  for(let i=1;i<=corners;i++)samples.push(path[Math.ceil(i*legs.length/corners)]);
+  const n=Math.min(limit-samples.length,Math.ceil(total*2));
+  let leg=0,offset=0;
+  for(let i=0;i<n;i++){
+    const distance=total*(i+.5)/n;
+    while(leg<legs.length-1&&offset+legs[leg].range<distance)offset+=legs[leg++].range;
+    samples.push(destination(path[leg],distance-offset,legs[leg].bearing));
+  }
+  return samples;
 }
 
 // Save only the successful retry numbers. Reopening a mission can then

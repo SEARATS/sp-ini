@@ -1,5 +1,5 @@
 import {type Tool,row,el,pick,applyButton,input,angleInput,numeric,number,action,multiPoint,toggle,addSearch} from "./scenario-toolkit";
-import {trafficBatches,trafficUnits,waterPlacement,editTraffic,type Recipe,type Lane} from "./scenario-traffic";
+import {trafficSamples,trafficBatches,trafficUnits,waterPlacement,editTraffic,type Recipe,type Lane} from "./scenario-traffic";
 import {aisPicker} from "./scenario-ais-view";
 import {civilianRole} from "./scenario-hulls";
 import {missionArea,suggestions} from "./scenario-passages";
@@ -431,39 +431,70 @@ export function trafficTool(t:Tool){
   }
   const footer=el("div",t.body,"","traffic-footer");
   const result=el("p",footer),tools=row(footer);
-  const report=el("small",t.body);
+  const report=el("div",t.body,"","tool-stack");
+  report.hidden=true;
   let revision=0;
   const check=action(t.body,"Check terrain",async()=>{
-    const current=revision,units=[...trafficUnits({...read(),retries}).values()];
+    const current=revision,units=trafficUnits({...read(),retries});
+    const limit=Math.min(128,Math.floor(4000/units.size));
+    const samples:{p:Point;label:string;start:boolean}[]=[];
+    for(const [key,u] of units){
+      const {label,index}=slot(key);
+      const path=[u.point,...previewPath(u,index)];
+      trafficSamples(path,limit).forEach((p,i)=>samples.push({p,label,start:i===0}));
+    }
     check.disabled=true;
-    let land=0,unknown=0;
-    // Limit tile requests for large fleets. Check starts and samples along the
-    // generated tracks, including the return legs, using the loaded map provider.
-    const count=Math.min(units.length,24);
-    const samples:Point[]=[];
-    for(let i=0;i<count;i++){
-      const u=units[Math.floor(i*units.length/count)];
-      samples.push(u.point);
-      const path=[u.point,...previewPath(u,Math.floor(i*units.length/count))];
-      const steps=Math.floor(24/count);
-      for(let j=0;j<steps&&path.length>1;j++){
-        const x=(j+(i+.5)/count)*(path.length-1)/steps,k=Math.floor(x);
-        const leg=measure(path[k],path[k+1]);
-        samples.push(destination(path[k],leg.range*(x-k),leg.bearing));
-      }
-    }
-    for(const p of samples){
+    report.replaceChildren();report.hidden=false;
+    const original=t.dots=t.dots.filter(d=>!d.label?.startsWith("Land · "));
+    t.draw();
+    const hits=new Map<string,{p:Point;label:string;start:boolean;height:number}>();
+    let unknown=0;
+    for(let offset=0;offset<samples.length;offset+=500){
+      report.textContent="Checking terrain · "+offset+" / "+samples.length;
+      const batch=samples.slice(offset,offset+500);
+      const heights=await t.heights(batch.map(s=>s.p)).catch(()=>undefined);
       if(!report.isConnected||current!==revision)return;
-      report.textContent="Checking "+samples.length+" positions…";
-      const height=await t.elevation(p).catch(()=>undefined);
-      if(!Number.isFinite(height))unknown++;
-      else if(height>0)land++;
+      batch.forEach((s,i)=>{
+        const height=heights?.[i];
+        if(!Number.isFinite(height))unknown++;
+        else if(height>0&&!hits.has(s.label))hits.set(s.label,{...s,height});
+      });
     }
-    if(current!==revision)return;
-    report.className=land?"tool-warning":"";
-    report.textContent=samples.length+" terrain samples · "+land+" above water · "+unknown+" unavailable";
     check.disabled=false;
+    report.replaceChildren();
+    el("small",report,units.size+" units · "+samples.length+" samples · "+unknown+" unavailable");
+    if(!hits.size){
+      el("small",report,unknown===samples.length?"Terrain unavailable":"No land detected at sampled points.");
+      return;
+    }
+    const issues=[...hits.values()],bar=row(report);
+    const title=el("strong",bar,"","tool-warning");
+    const detail=el("small",report);
+    let at=0;
+    const jump=action(report,"Show on map",()=>{
+      t.map.center=issues[at].p;
+      t.draw();
+    },"tool-link","location");
+    function show(i:number){
+      at=(i+issues.length)%issues.length;
+      const {label,p,height,start}=issues[at];
+      title.textContent="Land detected · "+(at+1)+" / "+issues.length;
+      detail.textContent="Unit "+label+" · "+(start?"Start":"Route")+" · +"+Math.ceil(height)+" m";
+      jump.lastChild.textContent=p.lat.toFixed(4)+"°, "+p.lon.toFixed(4)+"°";
+      t.dots=[...original,{p,label:"Land · "+label,color:"#ff966a"}];
+      t.draw();
+    }
+    if(issues.length>1){
+      action(bar,"",()=>show(at-1),"","chevron-left").ariaLabel="Previous crossing";
+      action(bar,"",()=>show(at+1),"","chevron-right").ariaLabel="Next crossing";
+    }
+    show(0);
   },"","globe");
+  t.body.append(report);
+  function slot(key:string){
+    const boat=key.startsWith("f"),[lane,index]=boat?[0,+key.slice(1)]:key.slice(1).split("m").map(Number);
+    return {boat,lane,index,label:boat?"F"+(index+1):lanes.length>1?(lane+1)+"."+(index+1):String(index+1)};
+  }
   t.body.append(footer);
   const run=applyButton(t,"Generate group",()=>{
     const recipe={...read(),retries},id=batches.value,old=saved.get(id);
@@ -515,7 +546,7 @@ export function trafficTool(t:Tool){
   function render(checked?:Awaited<ReturnType<typeof waterPlacement>>){
     clearTimeout(timer);
     retries=checked?.retries;
-    revision++;report.textContent="";check.disabled=true;
+    revision++;report.textContent="";report.hidden=true;check.disabled=true;
     if(run.dataset.review){delete run.dataset.review;run.ariaLabel=run.title=run.lastChild.textContent="Update group";t.status("");}
     const batch=saved.get(batches.value);
     t.hiddenUnits=undefined;
@@ -575,11 +606,11 @@ export function trafficTool(t:Tool){
       for(const [key,u] of units){
         if(bounds&&!bounds.contains(u.point))outside++;
         if(unchanged&&(!recipe.spawn||movement.value==="Wander"))continue;
-        const boat=key.startsWith("f"),[index,i]=boat?[0,+key.slice(1)]:key.slice(1).split("m").map(Number);
+        const {boat,lane:index,index:i,label}=slot(key);
         const dir=lanes[index].direction;
         const back=dir==="Reverse"||dir==="Both"&&i%2;
         const color=boat?"#91df82":back&&!flow.hidden?"#ffca71":"#81caff";
-        if(!unchanged)t.dots.push({p:u.point,label:boat?"F"+(i+1):lanes.length>1?(index+1)+"."+(i+1):String(i+1),color,course:+u.fields.Heading});
+        if(!unchanged)t.dots.push({p:u.point,label,color,course:+u.fields.Heading});
         if(drawn<40){
           const track=previewPath(u,i);
           if(track.length){t.lines.push({points:[u.point,...track],color:color+"aa"});drawn++;}
