@@ -1,6 +1,16 @@
 // Sea Power's FileManager ignores these suffixes when enumerating StreamingAssets.
 export const reserved=/(?:original|user|EntityScenes)$/i;
 
+export function projectPaths(name:string,preset:string) {
+  const files=["_info.ini"];
+  if(preset==="scenario")files.push("missions/"+name+".ini");
+  else if(preset==="campaign"){
+    const folder="campaigns/"+name+"/";
+    files.push(folder+"campaign.ini",folder+"missions/day.ini",folder+"missions/night.ini");
+  }else if(preset!=="empty")throw Error("Choose a project template.");
+  return files;
+}
+
 export function modNameError(name:string) {
   if (!name.trim()) return "Enter a mod name.";
   if (name!==name.trim() || name.endsWith(".") || name.length>100 ||

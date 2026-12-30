@@ -1,4 +1,8 @@
 import test from "node:test";
+import {parse} from "../src/ini";
+import {graphData} from "../src/campaign-graph";
+import {scenarioChecks} from "../src/scenario-diagnostics";
+import {find,get} from "../src/scenario";
 import assert from "node:assert/strict";
 import * as fs from "node:fs/promises";
 import {join} from "node:path";
@@ -22,6 +26,27 @@ test("Git is opt-in, scoped to the new mod and leaves its metadata intact if Git
   await initializeLocalGit(mod);
   assert.ok((await fs.stat(join(mod,".git","HEAD"))).isFile());
   assert.deepEqual(await fs.readdir(parent),["Harbor Lights"]);
+});
+
+test("guided projects open as scenarios and a linear campaign with both files in the new mod",async t=>{
+  const parent=await fs.mkdtemp(join(tmpdir(),"spini-starter-"));
+  t.after(()=>fs.rm(parent,{recursive:true,force:true}));
+  await assert.rejects(createLocalMod(parent,"Invalid","../scenario"),/template/);
+  assert.deepEqual(await fs.readdir(parent),[]);
+  const solo=await createLocalMod(parent,"Test passage","scenario");
+  const mod=await createLocalMod(parent,"Night watch","campaign");
+  const read=async(file:string)=>parse(await fs.readFile(file,"utf8"));
+  const graph=graphData(await read(join(mod,"campaigns","Night watch","campaign.ini")));
+  assert.deepEqual(graph.entries.map(e=>[e.unlocked,e.parents,e.warnings]),[[true,[],[]],[false,[1],[]]]);
+  const paths=[join(solo,"missions","Test passage.ini"),...graph.entries.map(e=>join(mod,e.file))];
+  for(const path of paths){
+    const mission=await read(path);
+    assert.deepEqual(scenarioChecks(mission).map(c=>c.issue.message),[]);
+    assert.equal(get(find(mission,"Mission"),"NumberOfTriggers"),"2");
+    const key=get(find(mission,"Trigger1"),"Action_Taskforce1_Message");
+    assert.match(get(find(mission,"Language_en"),key),/Body=/);
+    assert.equal(get(find(mission,"Trigger2"),"Action_EndMission"),"True");
+  }
 });
 
 test("new mods have valid metadata and cannot overwrite folders or escape their parent",async t=>{

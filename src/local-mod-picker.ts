@@ -52,7 +52,7 @@ export function registerLocalMods(context:vscode.ExtensionContext,settings:()=>S
         if (message.type==="create" && typeof message.name==="string" && Number.isInteger(message.index)) {
           const parent=catalog?.gameFolders[message.index];
           if (!parent) throw Error("Choose a parent folder.");
-          dir=await createLocalMod(parent,message.name);
+          dir=await createLocalMod(parent,message.name,message.preset);
           if (message.git===true) {
             try {
               const git=vscode.extensions.getExtension<{enabled:boolean;getAPI(version:1):{git:{path:string}}}>("vscode.git");
@@ -96,6 +96,13 @@ export function registerLocalMods(context:vscode.ExtensionContext,settings:()=>S
         <label for="name">Mod name</label>
         <input id="name" placeholder="e.g. Harbor Lights" maxlength="100" required autocomplete="off" aria-describedby="validation">
         <div id="validation" role="alert"></div>
+        <label for="preset">Start with</label>
+        <select id="preset" aria-describedby="contents">
+          <option value="empty">Empty mod</option>
+          <option value="scenario">Scenario · Outbound passage</option>
+          <option value="campaign">Linear campaign · Day and night</option>
+        </select>
+        <p id="contents"></p>
         <label for="folder">Parent folder</label>
         <div class="line"><select id="folder"></select><button type="button" id="location">Browse…</button></div>
         <p id="destination"></p>

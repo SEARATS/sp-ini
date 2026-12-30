@@ -30,6 +30,15 @@ If the status bar treats the file as plain text or generic INI, click the langua
 
 This is a navigation exercise. For a playable objective, add a success condition and a matching mission action. Test both the success and failure paths.
 
+## Start with an editable example
+
+In **Create Local Mod…**, use **Start with** to choose the files to create. **Empty mod** is the default and creates only `_info.ini`.
+
+- **Scenario** creates `missions/<mod name>.ini`. Open it in the Scenario Editor, select the frigate and drag its second waypoint. Use Playback to compare the track with the neutral merchant.
+- **Linear campaign** creates `campaigns/<mod name>/campaign.ini` and two missions. Open the campaign graph and follow **Outbound passage** to **Night watch**. The second mission requires the first. Open either mission from the graph to change its course or briefing.
+
+The exercises use stock units. **Show briefing** runs one second in and **Finish exercise** awards Taskforce 1 a win after three minutes regardless of position. Replace that timer with your own victory condition before publishing.
+
 ## Choose what belongs in the mod
 
 Keep the same relative directory structure used by game content. Add only the files your project needs.
