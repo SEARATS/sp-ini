@@ -112,7 +112,7 @@ jobs:
           mv "inputs/seapower-ini-${GITHUB_REF_NAME#v}.vsix" scan/
           mv scan/stock-preview-index.json.gz "scan/stock-preview-index-$GITHUB_SHA.json.gz"
       - id: scan
-        uses: SEARATS/.github/virus-scan@4c95cc91390d941d159315a2310284df2e4a62e8 # ci/deduplicate-release-lookups
+        uses: SEARATS/sp-actions/virus-scan@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
         with:
           tag: ${{ needs.build.outputs.tag }}
           rate-limit-fallback: clamav
@@ -169,7 +169,7 @@ jobs:
           mkdir scan
           mv release/*.zip release/*.exe scan/
       - id: scan
-        uses: SEARATS/.github/virus-scan@4c95cc91390d941d159315a2310284df2e4a62e8 # ci/deduplicate-release-lookups
+        uses: SEARATS/sp-actions/virus-scan@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
         with:
           tag: ${{ needs.build.outputs.tag }}
           rate-limit-fallback: clamav
@@ -233,15 +233,15 @@ jobs:
           path: release
       - name: Verify the scanned extension
         if: github.event_name == 'push'
-        env:
-          DIGESTS: ${{ needs.extension-scan.outputs.digests }}
-        run: |
-          vsix="release/seapower-ini-${GITHUB_REF_NAME#v}.vsix"
-          digest=$(jq -er --arg file "$(basename "$vsix")" '.[$file]' <<< "$DIGESTS")
-          echo "${digest#sha256:}  $vsix" | sha256sum --check
-          echo "VSIX=$vsix" >> "$GITHUB_ENV"
+        id: verified
+        uses: SEARATS/sp-actions/verify-release@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+        with:
+          path: release/seapower-ini-{version}.vsix
+          digests: ${{ needs.extension-scan.outputs.digests }}
       - name: Publish the verified VSIX
         if: github.event_name == 'push'
+        env:
+          VSIX: ${{ steps.verified.outputs.path }}
         run: pnpm exec vsce publish --oidc --skip-duplicate --packagePath "$VSIX"
 
   open-vsx:
@@ -268,15 +268,14 @@ jobs:
           name: editor-downloads
           path: release
       - name: Verify the scanned extension
-        env:
-          DIGESTS: ${{ needs.extension-scan.outputs.digests }}
-        run: |
-          vsix="release/seapower-ini-${GITHUB_REF_NAME#v}.vsix"
-          digest=$(jq -er --arg file "$(basename "$vsix")" '.[$file]' <<< "$DIGESTS")
-          echo "${digest#sha256:}  $vsix" | sha256sum --check
-          echo "VSIX=$vsix" >> "$GITHUB_ENV"
+        id: verified
+        uses: SEARATS/sp-actions/verify-release@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+        with:
+          path: release/seapower-ini-{version}.vsix
+          digests: ${{ needs.extension-scan.outputs.digests }}
       - name: Publish to Open VSX
         env:
+          VSIX: ${{ steps.verified.outputs.path }}
           OVSX_PAT: ${{ secrets.OVSX_PAT }}
         run: |
           if [[ -n "$OVSX_PAT" ]]; then
