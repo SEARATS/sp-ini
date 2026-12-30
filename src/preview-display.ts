@@ -17,6 +17,7 @@ export function placeAircraftMarker(cube:Object3D, root:Object3D, [x,y,z]:readon
 }
 
 export interface DisplaySettings {
+  lighting?:{preset:string;angle:number;ocean:boolean};
   meshes: boolean;
   colliders: boolean;
   objects?: boolean;
