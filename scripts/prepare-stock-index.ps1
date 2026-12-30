@@ -3,6 +3,7 @@
 param(
     [string]$GameDirectory = $env:SEA_POWER_DIR,
     [string]$Python = 'python',
+    [switch]$Clean,
     [switch]$StageRelease
 )
 $ErrorActionPreference = 'Stop'
@@ -25,18 +26,15 @@ try {
         if ($existing) { throw "Release $tag already exists (draft=$($existing.isDraft)). Review it before baking again." }
         ./scripts/build-workshop-editor.ps1 -CheckOnly
     }
-    # Always rebuild from game resources. Never publish the editor's local discovery cache.
+    # Reuse only verified build outputs. Keep release staging separate from the editor.
     $destination = Join-Path $root 'dist/stock-preview-index.json.gz'
     $work = New-Item -Type Directory -Path (Join-Path $root "dist/dev/bake-$([guid]::NewGuid())") -Force
     $staged = Join-Path $work.FullName 'index.gz'
     try {
-        & $Python scripts/stock-preview-index.py $data $staged
-        & node --import tsx scripts/stock-card-index.ts $data $staged
-        $baseline = if (Test-Path -LiteralPath $destination) { $destination }
-        & node scripts/check-stock-index.mjs $staged $baseline
+        & node --import tsx scripts/stock-build.ts $data $staged $Python $Clean.IsPresent.ToString()
         [IO.File]::Move($staged, $destination, $true)
     } finally {
-        foreach ($name in 'index.gz','index.tmp','index.gz.tmp') {
+        foreach ($name in 'index.gz','index.tmp','index.gz.tmp','stock-resources.json','stock-resources.gz','stock-cards.json','stock-cards.gz') {
             Remove-Item -LiteralPath (Join-Path $work.FullName $name) -Force -ErrorAction SilentlyContinue
         }
         [IO.Directory]::Delete($work.FullName)
