@@ -18,7 +18,7 @@ export type Plan={section:IniSection;start:State;changes:Order[];speeds:number[]
 
 // Keep the sweep separate from the playback animation. Long formation previews
 // populate steering checkpoints as they advance, so give the map time to repaint.
-export async function separation(a:Track,b:Track,end:number,cues:Cue[],signal:AbortSignal){
+async function separation(a:Track,b:Track,end:number,cues:Cue[],signal:AbortSignal){
   const step=Math.ceil(end/1200)||1;
   const times=new Set([0,end]);
   for(let s=step;s<end;s+=step)times.add(s);
@@ -187,5 +187,5 @@ export function simulation(doc:Scenario,catalog:Map<string,UnitInfo>){
     if(group.length>1)for(const tr of formationTracks(group,shape))tracks.set(tr.section.name,tr);
   }
   for(const [id,plan] of plans)if(!tracks.has(id))tracks.set(id,independent(plan));
-  return {tracks,cues,unplaced};
+  return {tracks,cues,unplaced,separation:(a:Track,b:Track,end:number,signal:AbortSignal)=>separation(a,b,end,cues,signal)};
 }

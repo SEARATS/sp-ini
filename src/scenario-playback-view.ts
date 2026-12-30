@@ -4,7 +4,7 @@ import {members} from "./scenario-operations";
 import {destination,measure} from "./scenario-placement";
 import type {Equipment} from "./scenario-equipment";
 import {get,find} from "./scenario";
-import {simulation,separation,type Cue,type Sample} from "./scenario-playback";
+import {simulation,type Cue,type Sample} from "./scenario-playback";
 import type {Mark} from "./scenario-map";
 import type {Ring} from "./scenario-equipment";
 import {pretty} from "./scenario-fields";
@@ -97,7 +97,7 @@ export function playbackTool(t:Tool,start?:number){
     if(end>86400){legend.textContent="Choose 24 hours or less to plot separation.";return;}
     legend.textContent="Comparing routes…";
     const {signal}=sweep=new AbortController();
-    const result=await separation(a,b,end,cues,signal);
+    const result=await sim.separation(a,b,end,signal);
     if(!result||signal.aborted)return;
     const {samples,closest:best,step}=result;
     if(!best){legend.textContent="No samples with both units active.";return;}

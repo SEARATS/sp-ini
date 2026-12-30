@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {measure} from "../src/scenario-placement";
-import {simulation,separation} from "../src/scenario-playback";
+import {simulation} from "../src/scenario-playback";
 import {steering,telegraphKnots} from "../src/scenario-speeds";
 import {triggerTree,triggerPlan,saveTriggerTree} from "../src/scenario-triggers";
 import {attackTimer,commonWeapons,createAttack,flight,schedule,writeAttack,readAttack} from "../src/scenario-attacks";
@@ -16,7 +16,7 @@ test("playback compares active tracks across the date line and honors short acti
   const second="[Taskforce1Vessel2]\nType=test\nGeoPosition=0,-179.9,0\nHeading=270\nTelegraph=3\n";
   const compare=(extra="",signal=new AbortController().signal)=>{
     const sim=simulation(parse(starter+vessel+second+extra),catalog);
-    return separation(sim.tracks.get("Taskforce1Vessel1"),sim.tracks.get("Taskforce1Vessel2"),7200,sim.cues,signal);
+    return sim.separation(sim.tracks.get("Taskforce1Vessel1"),sim.tracks.get("Taskforce1Vessel2"),7200,signal);
   };
   const pass=await compare();
   assert.ok(Math.abs(pass.closest.seconds-1800)<5);
