@@ -42,6 +42,12 @@ Use **HIFR** to position a refuelling hose and the hovering helicopter. An exist
 3. Enter the supported helicopter IDs in `Helicopters`, separated by commas. Set `Rate` from 0.1 to 10 and `MaxSeaState` from 0 to 6. Apply and save.
 4. Open the helicopter and choose **Edit refuelling**. Set its own **Connection** in helicopter coordinates. Check `[HIFR] Enabled=True` on both units. The lower sea state limit applies. Test the pair at that limit and one state above it if possible.
 
+## Trace a taxi route
+
+On **Taxiways**, choose **Trace route**. Set **From** to an elevator and **To** to a launch point. The highlighted route follows the direction of each taxi path through shared taxi points. The list shows the fewest legs and the total horizontal distance. Select a leg to edit it, or choose **All paths** to return without making changes.
+
+Use **Reverse** to check the opposite direction. For a landing, trace from a recovery point to an elevator. A missing route can be intentional on a one-way network. The trace checks connectivity only. Test the aircraft type, queueing and clearance in the game.
+
 ## Work on a large network
 
 Use **Fit all** for context, **F** for the current selection, the mouse wheel to zoom and empty space to pan. Select a station and follow its connected taxiways to limit the list. Use **Ctrl+Z** and **Ctrl+Y** in the plan to undo and redo. Finish or cancel the active drawing tool before applying. If you close with unapplied changes, choose **Keep editing** to return or **Discard** to leave. Applying updates the current document. Save the INI separately.

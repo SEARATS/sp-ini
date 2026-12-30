@@ -3,6 +3,8 @@ import {recoveryExit,type EntityElevator,type Vector} from "./entity-model";
 import {taxiChart,primary,curvePoints,modelPlan,type Bend,type Handle} from "./taxi-chart";
 import {deckTools,pointRow} from "./deck-workspace";
 import type {TaxiKey,TaxiLayout,TaxiPath} from "./taxiways";
+import {taxiRoute} from "./taxi-route";
+import {metresPerUnit} from "./unit-context";
 import "./taxi-editor.css";
 
 export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focus:string,
@@ -36,6 +38,7 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
   let layout=structuredClone(original),path=layout.paths.find(p=>p.name.toLowerCase()===focus);
   let selected:Handle,tool:"path"|"junction"|"curve",start:string,via:Vector[]=[],saving=false;
   let bend:Bend,count=6;
+  let trip:{from:string;to:string;legs:TaxiPath[]};
   const undo:string[]=[],redo:string[]=[];
   const snapshot=()=>JSON.stringify({layout,path:path?.name,selected});
   const node=(name:string)=>layout.nodes.find(n=>n.name===name);
@@ -51,11 +54,15 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     name=>{choosePath(layout.paths.find(p=>p.name===name));fit();});
   function paint() {
     if (deck.active) chart.paint(layout,undefined,deck.handle,route,[],undefined,deck.overlay());
-    else chart.paint(layout,path,selected,route,start?[origin(start),...via]:[],bend);
+    else chart.paint(layout,path,selected,route,start?[origin(start),...via]:[],bend,undefined,trip);
   }
   function fit(all=false) {
-    const points=deck.active?deck.fitPoints(all):all || !path ?
-      [...layout.nodes.flatMap(n=>Object.values(n.positions)),...layout.paths.flatMap(route)]:route(path);
+    let points:Vector[];
+    if(deck.active)points=deck.fitPoints(all);
+    else if(!all&&trip)points=trip.legs.length?trip.legs.flatMap(route):
+      [origin(trip.from),node(trip.to).positions[primary(node(trip.to),true)]];
+    else if(!all&&path)points=route(path);
+    else points=[...layout.nodes.flatMap(n=>Object.values(n.positions)),...layout.paths.flatMap(route)];
     chart.fit(points.length?points:plan);
     paint();
   }
@@ -79,14 +86,14 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
     mode();
   }
   function mode(value?:typeof tool) {
-    start=undefined;via=[];bend=undefined;tool=value;refresh();
+    trip=undefined;start=undefined;via=[];bend=undefined;tool=value;refresh();
   }
   function close() {
     signal.abort();panel.remove();document.body.classList.remove("taxi-mode");closed();
   }
   function cancel() {
     if (deck.placing) {deck.cancel();refresh();return;}
-    if (tool) {mode();return;}
+    if (tool||trip) {mode();return;}
     if (JSON.stringify(layout)===JSON.stringify(original)) {close();return;}
     notice.textContent="Discard unapplied changes? ";
     action(notice,"Discard",close);action(notice,"Keep editing",()=>notice.replaceChildren());
@@ -158,11 +165,41 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
       for (const p of paths) action(body,p.name+" · "+p.from+" → "+p.to,()=>choosePath(p)).className="taxi-link";
     } else action(body,"Delete waypoint",remove);
   }
+  function trace(from:string,to:string) {
+    const legs=taxiRoute(from,to,layout.paths,p=>p,name=>/^TaxiPoint/i.test(name))??[];
+    trip={from,to,legs};path=undefined;selected=undefined;
+    refresh();body.scrollTop=0;fit();
+  }
+  function showTrip(names:string[]) {
+    const {from,to,legs}=trip;
+    select("From",names.filter(n=>n!==to),from,n=>trace(n,to));
+    select("To",names.filter(n=>n!==from),to,n=>trace(from,n));
+    const actions=element(body,"div");actions.className="taxi-flags";
+    action(actions,"Reverse",()=>trace(to,from));
+    action(actions,"All paths",()=>{mode();fit(true);});
+    if(!legs.length) {
+      element(body,"h3","No directed route");
+      element(body,"p","Check the From and To stations on each path. Only taxi points can connect two legs.");
+      return;
+    }
+    const distance=legs.reduce((total,leg)=>{
+      const pts=route(leg);
+      return total+pts.slice(1).reduce((sum,p,i)=>sum+Math.hypot(p[0]-pts[i][0],p[2]-pts[i][2]),0);
+    },0);
+    const count=legs.reduce((total,p)=>total+p.waypoints.length,0);
+    element(body,"h3",legs.length+(legs.length===1?" path":" paths")+" · "+count+(count===1?" waypoint":" waypoints")+" · "+Math.round(distance*metresPerUnit)+" m");
+    const list=element(body,"div");list.className="taxi-list";
+    for(const leg of legs) {
+      const link=action(list,leg.name+"  ·  "+leg.from+" → "+leg.to,()=>{choosePath(leg);fit();});
+      link.title="Edit "+leg.name;
+    }
+    element(body,"p","This trace uses the fewest paths. Check aircraft restrictions and deck clearance separately.");
+  }
   function refresh() {
     const scroll=body.scrollTop;
     body.replaceChildren();notice.replaceChildren();
     const dirty=JSON.stringify(layout)!==JSON.stringify(original);
-    button("fit-path").disabled=!path && !deck.active;
+    button("fit-path").disabled=!path && !deck.active && !trip;
     button("curve").disabled=!path;
     button("curve").setAttribute("aria-pressed",String(tool==="curve"));
     button("undo-taxi").disabled=!undo.length;
@@ -196,8 +233,19 @@ export function editTaxiways(original:TaxiLayout,elevators:EntityElevator[],focu
       } else element(body,"p","Click a line to bend it, or choose an existing waypoint to round the corner between its neighbours.");
       paint();return;
     }
-    element(body,"h3",layout.paths.length+" paths · "+layout.paths.reduce((a,b)=>a+b.waypoints.length,0)+" waypoints");
     const names=layout.nodes.map(n=>n.name);
+    if(trip) {
+      button("fit-path").textContent="Fit route";
+      panel.querySelector(".taxi-tip").textContent="Select a leg to edit it · Scroll to zoom · Drag to pan";
+      element(body,"h3","Trace route");showTrip(names);paint();return;
+    }
+    const summary=element(body,"div");summary.className="taxi-flags";
+    element(summary,"h3",layout.paths.length+" paths · "+layout.paths.reduce((a,b)=>a+b.waypoints.length,0)+" waypoints");
+    if(!tool&&layout.paths.length&&names.length>1)action(summary,"Trace route",()=>{
+      const from=path?.from??names.find(n=>/^elevator/i.test(n))??layout.paths[0].from;
+      const to=path?.to??names.find(n=>/^launchpoint/i.test(n)&&n!==from);
+      trace(from,to&&to!==from?to:names.find(n=>n!==from));
+    });
     if (layout.paths.length) select("Path",["",...layout.paths.map(p=>p.name)],path?.name??"",
       s=>{choosePath(layout.paths.find(p=>p.name===s));if (!s) fit(true);},
       ["All paths",...layout.paths.map(p=>p.name+" · "+p.from+" → "+p.to)]);

@@ -1,5 +1,6 @@
 import { recoveryExit, doorDuration, type DoorMotion, field, point, type EntityScene, type EntityObject, type EntityPart, type Vector } from "./entity-model";
 import type { IniSection, parse } from "./ini";
+import { taxiRoute } from "./taxi-route";
 import { elevatorRidePath, elevatorRider, timedElevatorClip, type ElevatorMotion } from "./elevator-motion";
 
 import { aircraftPerformance, deckSpeeds, flightSpeed, type AircraftPerformance, type Craft, type DeckSpeeds, type FlightPhase } from "./flight-speeds";
@@ -138,19 +139,9 @@ export class FlightNetwork {
   }
   // Find a directed taxi route, optionally through the selected branch of the network.
   private taxi(from:string,to:string,station:string,craft:Craft,via?:string) {
-    const queue=[{at:from,path:[] as Route[],matched:!via || id(from)===via}], visited=new Set<string>();
-    for (let i=0;i<queue.length;i++) {
-      const {at,path,matched}=queue[i], key=at+"/"+matched;
-      if (visited.has(key)) continue;
-      visited.add(key);
-      if (at===to && matched) return path;
-      if (at!==from && this.spots.get(at)?.role!=="taxipoint") continue;
-      for (const edge of this.routes) {
-        const r=edge.route;
-        if (r.from!==at || !this.spots.has(r.to) || (r.arrivals && !r.arrivals.includes(station+"/"+craft))) continue;
-        queue.push({at:r.to,path:[...path,edge],matched:matched || via===edge.id || via===id(r.to)});
-      }
-    }
+    const allowed=this.routes.filter(({route:r})=>this.spots.has(r.to)&&(!r.arrivals||r.arrivals.includes(station+"/"+craft)));
+    return taxiRoute(from,to,allowed,e=>e.route,name=>this.spots.get(name)?.role==="taxipoint",
+      via&&via!==id(from)?e=>via===e.id||via===id(e.route.to):undefined);
   }
   private addRide(legs:Vector[][], index:number, range:{start:number;end:number}, name:string, motion:ElevatorMotion):LiftRide|undefined {
     const elevator=this.rig?.elevators?.find(e=>e.name.toLowerCase()===name);

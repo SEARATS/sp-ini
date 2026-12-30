@@ -7,6 +7,16 @@ import { elevatorTravel } from "../src/elevator-travel";
 import { parse } from "../src/ini";
 import { emptyDeck,taxiEdits,taxiLayout,type TaxiLayout } from "../src/taxiways";
 import { newStation } from "../src/deck-fields";
+import { taxiRoute } from "../src/taxi-route";
+
+test("taxi traces respect direction, terminal stations, cycles and required branches",()=>{
+  const edges=["A1","12","21","1B","2B","BA"].map(pair=>({from:pair[0],to:pair[1]}));
+  const path=(from:string,to:string,via?:number)=>taxiRoute(from,to,edges,e=>e,n=>/^\d$/.test(n),
+    via===undefined?undefined:e=>e===edges[via]);
+  assert.deepEqual(path("A","B"),[edges[0],edges[3]]);
+  assert.deepEqual(path("A","B",2),[edges[0],edges[1],edges[2],edges[3]]);
+  assert.equal(path("2","A"),undefined);
+});
 import { curvePoints } from "../src/taxi-chart";
 import { Catalog } from "../src/catalog";
 import { Materials } from "../src/materials";
