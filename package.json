@@ -217,6 +217,11 @@
         "enablement": "isWorkspaceTrusted && workspaceFolderCount > 0"
       },
       {
+        "command": "seapower-ini.showContentIndex",
+        "title": "Sea Power INI: Show Content Index",
+        "enablement": "isWorkspaceTrusted"
+      },
+      {
         "command": "seapower-ini.refresh",
         "title": "Sea Power INI: Rebuild Content Index",
         "enablement": "isWorkspaceTrusted"

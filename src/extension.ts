@@ -6,6 +6,7 @@ import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
 import {registerRestrictedEditing} from "./restricted-editing";
 import {registerManual} from "./manual";
+import {registerContentIndex} from "./content-index";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
@@ -324,6 +325,7 @@ async function activateTrusted(context:vscode.ExtensionContext) {
           return result;
         }
       } });
+  registerContentIndex(context,client);
   let rebuildId=0;
   let activeRebuilds=0;
   const rebuild = async (changed?:string[],paintOnly=false) => {
@@ -436,13 +438,16 @@ async function activateTrusted(context:vscode.ExtensionContext) {
       if (workspace.length) scopes.unshift({label:"Entire workspace", description:"Check saved INIs in all workspace folders", vanilla:false});
       const scope = await vscode.window.showQuickPick(scopes, {title:"Analyze Sea Power INI files"});
       if (!scope) return;
-      await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Analyzing " + scope.label,cancellable:true},async (_,token)=>{
+      await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Analyzing " + scope.label,cancellable:true},async (progress,token)=>{
+        const progressToken=randomUUID();
+        const listener=client.onProgress(new ProgressType<string>(),progressToken,message=>progress.report({message}));
         try {
-          const summary = await client.sendRequest("seapower/analyze",{vanilla:scope.vanilla},token);
+          const summary = await client.sendRequest("seapower/analyze",{vanilla:scope.vanilla,progressToken},token);
           if (!summary || token.isCancellationRequested) return;
           await vscode.commands.executeCommand("workbench.actions.view.problems");
           void vscode.window.showInformationMessage(summary);
         } catch (error) { if (!token.isCancellationRequested) void vscode.window.showErrorMessage(error.message); }
+        finally { listener.dispose(); }
       });
     }),
     vscode.commands.registerCommand("seapower-ini.referencePreviews", async () => {

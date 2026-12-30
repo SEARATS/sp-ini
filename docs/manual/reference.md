@@ -35,6 +35,7 @@ Search for the title under **Sea Power INI**. Some actions appear only in a cont
 | Open Local Mod… | Open an existing mod root | `seapower-ini.openLocalMod` |
 | Adjust Imports | Manage source priority and access | `seapower-ini.adjustImports` |
 | Enable Read-Only Reference Previews in Workspace | Set workspace reference protection | `seapower-ini.referencePreviews` |
+| Show Content Index | Check indexing progress and browse INIs by source | `seapower-ini.showContentIndex` |
 | Rebuild Content Index | Rescan indexed roots | `seapower-ini.refresh` |
 | Supported Code Mods | Set DLL feature detection | `seapower-ini.codeMods` |
 | Missing Entry Rules | Tune missing field severity | `seapower-ini.missingRules` |
@@ -134,6 +135,8 @@ Open Settings and search for `@ext:searats.seapower-ini`. For JSON use the exact
 | `seapowerIni.gameSettings.hostileReactionTime` | `Full` | Manual hostile reaction interval. Options include `Off`, `QuarterTime`, `HalfTime`, `Full` |
 
 ### Imports and search
+
+Click the **SP.ini** status bar item while indexing or run **Show Content Index** later. File counters apply to the current stage. When indexing finishes, choose a source and search for a filename or path to open the indexed INI. The reuse count is the number of previously parsed INIs used in the last pass. Use **Adjust Imports** if an expected source is missing.
 
 Use **Adjust Imports** to change sources and priority. The search order below is the initial order.
 

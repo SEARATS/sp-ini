@@ -261,7 +261,9 @@ class Catalog {
   }
 }
 
-async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean},cache?:CatalogCache) {
+export type IndexProgress=(label:string,done?:number,total?:number)=>void;
+
+async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analysis?:{index:Catalog;excludes:(file:string)=>boolean},cache?:CatalogCache,progress?:IndexProgress) {
   const catalog = new Catalog(dllSettings), seen = new Set();
   const originRanks = new Map([...new Set(roots.map(r=>r.origin || r.source))].map((origin,i)=>[origin,i]));
   const resourceRoots = roots.filter(r=>r.source === "Resources");
@@ -327,6 +329,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
     }
   }
   for (const { dir, source, origin, omit = [],dllOnly } of roots) {
+    progress?.("Finding files in "+source);
     if (dllOnly) { await detectPlugins(dir,omit); continue; }
     catalog.sourceRanks.set(source,originRanks.get(origin || source));
     const mirrorOnly = source === "Unity mirror";
@@ -382,6 +385,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
   }
   const textures = [...textureMeta.values()];
   for (let pos = 0; pos < textures.length; pos += 32) {
+    progress?.("Reading texture metadata",pos,textures.length);
     const batch = textures.slice(pos,pos+32);
     const metas = await Promise.all(batch.map(file=>fs.readFile(file.full+".meta","utf8").catch(()=>"")));
     metas.forEach((text,i)=>{
@@ -390,8 +394,10 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
     });
   }
   if (analysis) analysis.index.sourceRanks=catalog.sourceRanks;
+  progress?.("Loading cached documents");
   await cache?.begin(new Set(files.map(file=>file.full)));
   for (let pos = 0; pos < files.length; pos += 24) {
+    progress?.("Reading "+files[pos].source,pos,files.length);
     const batch = files.slice(pos, pos + 24);
     const docs = await Promise.all(batch.map(file => /\.json$/i.test(file.rel) ?
       fs.readFile(file.full,"utf8").then(vesselJsonSections).catch(()=>undefined) : cache ? cache.read(file.full) :
@@ -416,6 +422,7 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       }
     });
   }
+  progress?.("Resolving references",files.length,files.length);
   if (analysis) {
     const target=analysis.index;
     for (const [key,file] of catalog.filesByUri) if (!analysis.excludes(file.full)) target.filesByUri.set(key,file);
