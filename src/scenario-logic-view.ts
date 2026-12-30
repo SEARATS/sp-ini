@@ -202,7 +202,9 @@ export function logicTool(t:Tool){
     if(ops.length)el("h3",effects,"Actions");
     for(const k of ops) {
       if(/^Action_UnitWaypoints$/i.test(k.name))action(effects,"Show assigned route",()=>t.select(id,true),"tool-link","map");
-      else el("small",effects,pretty(k.name.slice(7))+" · "+k.value);
+      else if(/^Action_.+_Message$/i.test(k.name)&&k.value&&t.openMessage){
+        action(effects,pretty(k.name.slice(7))+" · "+k.value,()=>t.openMessage(k.value,id),"tool-link","comment");
+      }else el("small",effects,pretty(k.name.slice(7))+" · "+k.value);
     }
     el("h3",effects,"Connections · "+adjacent.length);
     function review(edge:Edge,remove=false) {
@@ -475,8 +477,12 @@ export function messagesTool(t:Tool,create=false){
   const langs=t.doc.sections.filter(s=>/^Language_\w+$/i.test(s.name));
   const key=t.messageKey,base=find(t.doc,"Language_en")??langs[0];
   const head=row(t.body);
-  const first=key&&get(base,key)===undefined?langs.find(s=>get(s,key)!==undefined):base;
-  const lang=pick(head,"Edit language",langs.length?langs.map(s=>s.name):["Language_en"],first?.name??base?.name);
+  if(t.backToLogic)action(head,"Back to logic",t.backToLogic,"tool-link","arrow-left");
+  const hasText=(s:IniSection)=>!!get(s,key)?.trim();
+  const first=create||!key||hasText(base)?base:langs.find(hasText)??base;
+  const options=langs.map(s=>[s.name,s.name+(create||hasText(s)?"":" · missing")] as [string,string]);
+  const lang=pick(head,"Edit language",langs.length?options:["Language_en"],first?.name);
+  if(!create&&langs.length>1)el("small",head,langs.filter(hasText).length+" of "+langs.length+" languages with text");
   const linked=key?messageReferences(t.doc,key):[];
   for(const s of linked)action(head,"Used by "+(get(s,"Name")||s.name),()=>t.select(s.name),"tool-link","references");
   const grid=el("div",t.body,"","message-grid");
@@ -486,8 +492,8 @@ export function messagesTool(t:Tool,create=false){
   const preview=el("div",sample,"","message-sample");
   if(create)return newMessage(t,langs,lang,editor,preview);
   const original=el("details",editor);
-  el("summary",original,"Reference · "+base?.name);
-  const reference=el("textarea",original,decoded(get(base,key)));
+  el("summary",original,"Reference · "+first?.name);
+  const reference=el("textarea",original,decoded(get(first,key)));
   reference.readOnly=true;
   const field=el("textarea",el("label",editor,"Message text","tool-field"));
   field.spellcheck=false;
@@ -495,18 +501,25 @@ export function messagesTool(t:Tool,create=false){
   const controls=row(editor);
   const apply=applyButton(t,"Apply text",()=>t.commit([{section:lang.value,key,value:encoded(field.value)}],lang.value),controls);
   const discard=action(controls,"Discard",load,"","discard");
+  const copy=action(controls,"Start from "+first?.name,()=>{
+    field.value=reference.value;
+    field.setSelectionRange(0,0);
+    update();
+    field.focus();
+  },"tool-link","copy");
   let language:string,source:string;
   function update(){
     const dirty=source!==field.value;
     apply.disabled=t.locked||!dirty;
     discard.hidden=!dirty;
+    copy.hidden=t.locked||original.hidden||!!source||!!field.value;
     if(!dirty)t.status("");
     messagePreview(preview,field.value,find(t.doc,"Environment"));
   }
   function load(){
     language=lang.value;
     source=decoded(get(find(t.doc,language),key));
-    original.hidden=language===base?.name||!reference.value;
+    original.hidden=language===first?.name||!reference.value;
     field.value=source;
     field.placeholder=t.locked?"No translation":"Enter a message for "+language;
     update();

@@ -164,9 +164,7 @@ export function truthTable(terms:Clause[]){
       names.push(g.name);
     }
   }
-  const total=1n<<BigInt(names.length);
-  function row(index:bigint){
-    const inputs=names.map((_,i)=>Boolean(index & (1n<<BigInt(names.length-1-i))));
+  function evaluate(inputs:boolean[]){
     const values=new Map<Gate,boolean>();
     for(const gate of gates){
       const [a,b]=gate.inputs;
@@ -179,7 +177,23 @@ export function truthTable(terms:Clause[]){
     }
     return {inputs,result:values.get(output)};
   }
-  return {names,total,row};
+  // Fixed columns do not take up a bit of the row index. This lets an
+  // author narrow even a 40-input expression without walking 2^40 rows.
+  function filter(fixed:boolean[]=[],wanted?:boolean){
+    const free=names.filter((_,i)=>fixed[i]===undefined).length;
+    const total=1n<<BigInt(free);
+    function row(index:bigint){
+      let bit=free;
+      return evaluate(names.map((_,i)=>fixed[i]??Boolean(index & (1n<<BigInt(--bit)))));
+    }
+    // Filtering by result requires evaluating every remaining assignment.
+    const canFilter=total<=4096n&&Number(total)*gates.length<=800000;
+    if(wanted===undefined||!canFilter)return {total,row,canFilter};
+    const matches:bigint[]=[];
+    for(let i=0n;i<total;i++)if(row(i).result===wanted)matches.push(i);
+    return {total:BigInt(matches.length),row:(i:bigint)=>row(matches[Number(i)]),canFilter};
+  }
+  return {names,filter,...filter()};
 }
 
 // Match the diagram's pre-order slot to the exact operand, including groups.

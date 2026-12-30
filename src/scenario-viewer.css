@@ -435,6 +435,9 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .truth-panel th{position:relative;white-space:nowrap;color:var(--vscode-textLink-foreground,#75beff);vertical-align:bottom}
 .truth-panel th>:is(button,span){display:inline-block;padding:0;height:16px;line-height:16px;vertical-align:bottom;font:inherit;color:inherit;white-space:nowrap;text-overflow:ellipsis;overflow:hidden;transform-origin:left bottom}
 .truth-panel table.angled th:not(:last-child)>*{position:absolute;bottom:4px;z-index:2}
+.truth-panel thead select{width:100%;min-width:0;padding:2px 0;font-size:12px}
+.truth-panel thead select:has(option:checked:not([value=""])){color:var(--vscode-textLink-foreground,#75beff);border-color:var(--focus)}
+.truth-panel .truth-heading button[hidden]{display:none}
 .truth-panel th button:hover{text-decoration:underline}
 .truth-scroll{overflow:auto}
 .side-row{display:grid;grid-template-columns:minmax(6em,1fr) 3em auto 3em auto;gap:4px;align-items:end;margin:0 0 8px}
