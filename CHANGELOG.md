@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 1.4.0 - 2026-12-30 - Scenario planning and playback
+
 ### Scenario editor
 - **Plan coordinated attacks on the chart** — choose attackers, targets and salvos. Schedule an order or estimate a common arrival time for different missiles. Reopen a saved plan to adjust its triggers.
 - **Preview missile paths in Playback** — scrub through the planned launches and compare estimated arrivals with unit movement.
