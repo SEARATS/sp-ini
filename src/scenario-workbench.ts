@@ -1,15 +1,16 @@
 import "./scenario-tools.css";
 import {groupTool,stationsTool} from "./scenario-groups-view";
+import {attackPlanner} from "./scenario-attack-view";
 import {playbackTool} from "./scenario-playback-view";
 import {trafficTool,boundsTool,symbolTool} from "./scenario-drawing-view";
-import {logicTool,unitStatus,messagesTool} from "./scenario-logic-view";
+import {logicTool,unitStatus,activationEditor,messagesTool} from "./scenario-logic-view";
 import {equipmentTool} from "./scenario-equipment-view";
 import {deletionPlan} from "./scenario-remove";
 import {el,row,action,applyButton,type Tool} from "./scenario-toolkit";
 import type {Fleet} from "./scenario-placement";
 import type {Point} from "./scenario";
 
-const views={"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Play area":boundsTool,
+const views={"Attack planner":attackPlanner,"Playback":playbackTool,"Place group":groupTool,"Stations":stationsTool,"Traffic":trafficTool,"Play area":boundsTool,
   "Draw symbol":symbolTool,"Trigger graph":logicTool,"Messages":messagesTool,"New message":(t:Tool)=>messagesTool(t,true),"Equipment & ranges":equipmentTool};
 export const addModes=[
   {label:"Unit",tool:"Add unit"},{label:"Group",tool:"Place group"},
@@ -65,7 +66,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   let family:"unit"|"formation"|"add"|"other";
   let inspector:ReturnType<typeof tabStrip>,properties:HTMLElement;
   let stations:Tool;
-  function unitSections(form:HTMLElement,opts:Options,disabled:boolean,change:(disabled:boolean)=>void,formation:string){
+  function unitSections(form:HTMLElement,opts:Options,disabled:boolean,change:(disabled:boolean)=>void,formation:string,actions:(row:HTMLElement)=>void){
     const section=(name:string,cls:string)=>{
       const box=el("details",form,"",cls);
       const summary=el("summary",box,name);
@@ -79,15 +80,21 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       return {box,info,t};
     };
     const status=section("Status","unit-activation");
-    unitStatus(status.t,status.info,disabled,change);
+    const initial=unitStatus(status.t,status.info,disabled,change);
     const plot=section("Stations","unit-stations");
     plot.info.textContent=opts.ids.length>1?opts.ids.length+" selected":formation||"Unassigned";
     plot.box.ontoggle=()=>{
       if(!plot.box.isConnected)return;
       stations=plot.box.open?plot.t:undefined;
       if(stations&&!plot.t.body.childElementCount)plot.t.guard(()=>stationsTool(plot.t,true));
+      else stations?.catalogLoaded?.();
       draw();
     };
+    if(!opts.locked){
+      const tools=section("Unit actions","unit-actions");
+      actions(el("div",tools.t.body,"","row"));
+      activationEditor(tools.t,tools.info,tools.box,initial);
+    }
   }
   function chartTool(){
     if(active)return active;
@@ -148,6 +155,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     const owner=typeof msg.ticket==="number"?[...pages.values()].find(page=>page.ticket===msg.ticket):undefined;
     if(msg.type==="catalog"){
       for(const t of pages.values()){t.catalog=msg.names;t.presets=msg.presets;t.catalogLoaded?.();}
+      // The inspector embeds Stations outside the standalone tool pages.
+      if(stations?.body.isConnected)stations.catalogLoaded?.();
       return true;
     }
     if(msg.type==="ais"){
@@ -176,7 +185,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
   function open(name:View,opts:Options,remove:()=>void,text:string,start?:number,location?:Point) {
     const next=addModes.some(m=>m.tool===name)?"add":name==="Stations"||opts.formation?"formation":
       name===systems?"unit":"other";
-    if(next!==family||next==="other"||name==="Stations")close();
+    const preview=name==="Playback"&&current==="Attack planner"&&start!==undefined;
+    if(!preview&&(next!==family||next==="other"||name==="Stations"))close();
     family=next;
     if(next==="unit"&&showTab(name))return;
     // A chart shortcut or roster import can explicitly replace one tab.
@@ -228,7 +238,19 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
         el("h3",body,"Changes · "+plan.updates.length);
         for(const line of plan.updates)el("small",body,line);
         if(!plan.blocked.length)applyButton(t,"Confirm removal",()=>{close();remove();});
-      }else if(name==="Playback")playbackTool(t,start);
+      }else if(name==="Playback"){
+        if(preview){
+          const resume=()=>{
+            removePage("Playback");
+            title.textContent="Attack planner";
+            showTab("Attack planner");
+            return true;
+          };
+          action(body,"Back to attack planner",resume,"","arrow-left");
+          t.cancelGesture=resume;
+        }
+        playbackTool(t,start);
+      }
       else views[name](t);
       if(t.finish){
         const finish=t.finish;
@@ -247,14 +269,27 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     const {map,lines,dots}=tool;
     const c=canvas.getContext("2d");c.save();
     c.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
-    c.lineWidth=1.8;c.setLineDash([6,4]);
+    c.lineWidth=1.8;
     for(const l of lines){
       if(l.points.length<2)continue;
+      c.setLineDash(l.inner?[2,4]:[6,4]);
       c.beginPath();map.trace(c,l.points,l.closed);c.strokeStyle=l.color||"#66e9cf";c.stroke();
     }
     c.setLineDash([]);c.font="bold 11px sans-serif";c.textBaseline="middle";
-    for(const {p,label,color,course} of dots){
+    // Cluster only on screen. Zooming in reveals each component at its
+    // original station and never changes the coordinates used for placement.
+    const sites:{x:number;y:number;key:string;ink:string;count:number}[]=[];
+    for(const {p,label,color,course,icon} of dots){
       const point=map.project(p);if(point.hidden)continue;
+      if(icon){
+        const nearby=sites.find(s=>Math.hypot(s.x-point.x,s.y-point.y)<25);
+        if(!nearby)sites.push({x:point.x,y:point.y,...icon,count:1});
+        else {
+          nearby.count++;
+          if(icon.key==="sam"||nearby.key==="structure")nearby.key=icon.key;
+        }
+        continue;
+      }
       c.fillStyle="#102737";c.strokeStyle=color||"#69efd4";
       c.beginPath();
       if(course===undefined)c.arc(point.x,point.y,5,0,Math.PI*2);
@@ -265,6 +300,16 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       }
       c.fill();c.stroke();
       if(label){c.fillStyle=color||"#abeedd";c.fillText(label,point.x+8,point.y-7);}
+    }
+    for(const site of sites){
+      c.save();c.translate(site.x,site.y);
+      map.icons.marker(c,site.key,site.ink,21);
+      if(site.count>1){
+        const count=String(site.count),w=c.measureText(count).width+6;
+        c.fillStyle=site.ink;c.fillRect(11-w/2,-17,w,13);
+        c.fillStyle="#091724";c.textAlign="center";c.fillText(count,11,-10);
+      }
+      c.restore();
     }
     c.restore();
   }
@@ -318,6 +363,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     return true;
   }
   return {open,close,placedUnit,canLeave,showTab,unitTabs,unitSections,paint,down,grab,moving,receive,get current(){return current;},
+    get chooseUnit(){return active?.chooseUnit;},
     get placingUnit(){return current==="Add unit"&&!!active.pick;},
     get aimGroup(){return current==="Place group"?active.aim:undefined;},
     get messageKey(){return active?.messageKey;},

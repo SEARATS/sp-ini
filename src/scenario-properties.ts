@@ -4,7 +4,7 @@ import {conditionList} from "./variable-condition-view";
 import {listField,orderedList} from "./scenario-lists";
 import type {IniSection} from "./ini";
 import {mapColor,missionSuggestions,optionLabel,pretty,recoveryPoints,windDirections} from "./scenario-fields";
-import {scenarioUnit,find,get,kinds,unitPattern,type Scenario} from "./scenario";
+import {missionCount,scenarioDefault,scenarioUnit,find,get,kinds,unitPattern,type Scenario} from "./scenario";
 import {symbolKind,symbolKinds,domains,iconSides,symbolColors} from "./scenario-symbols";
 import type {UnitInfo} from "./scenario-details";
 import {directionDial} from "./scenario-direction";
@@ -15,6 +15,11 @@ export function types(units:UnitInfo[],kind:string) {
   return units.filter(u=>u.kinds?.includes(kind.toLowerCase())).map(u=>({
     value:u.name,label:u.title&&u.title!==u.name?u.title+" · "+u.name:u.name
   })).sort((a,b)=>a.label.localeCompare(b.label));
+}
+
+function variantOptions(info:UnitInfo|undefined,air:boolean):Option[]{
+  return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(air?"squadron":"variant"))
+    .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
 }
 
 export function properties(data:Data,s:IniSection,key:string) {
@@ -43,10 +48,9 @@ export function properties(data:Data,s:IniSection,key:string) {
     const type=scenarioUnit(s)?.shotUnit.toLowerCase();
     const info=catalog.find(u=>u.name.toLowerCase()===type);
     if(/^loadoutvariant$/i.test(key))return (info?.loadouts??[]).map(value=>({value,label:value}));
-    return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(/^variant/i.test(key)?"variant":"squadron"))
-      .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
+    return variantOptions(info,/^squadron/i.test(key));
   }
-  if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_units|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
+  if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_targetunits|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
   if(/_unittypes$/i.test(key))return catalog.map(u=>({value:u.name,label:u.title?u.title+" · "+u.name:u.name}));
   if(/_(enabletriggers|disabletriggers|reactivatetriggers|triggers)$/i.test(key))return doc.sections.filter(t=>/^Trigger\d+$/i.test(t.name)&&s!==t).map(ref);
   if(/^action_objectives(completed|failed|cancel)$/i.test(key))return doc.sections.filter(t=>/_objectives$/i.test(t.name))
@@ -77,7 +81,7 @@ const add=<T extends keyof HTMLElementTagNameMap>(parent:HTMLElement,name:T,text
 };
 // Use native selects for small enums, with a filter for large catalogs. Keep
 // unrecognized tokens available even before a mod has finished indexing.
-export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false,filter=true) {
+export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false,filter=!/^VariantReference$/i.test(title)) {
   const wrap=add(parent,"div");wrap.className="picker";
   const search=filter&&options.length>18&&!locked?add(wrap,"input"):undefined;
   const list=add(wrap,"select");list.ariaLabel=title;list.disabled=locked;
@@ -116,33 +120,79 @@ function choiceEditor(parent:HTMLElement,data:Data,s:IniSection,value:string,loc
   function render(){
     box.replaceChildren();
     const single=simple&&rows.length===1;
-    if(!single)add(box,"small",simple?"Equal chance. Uses the shared variant and loadout.":"Alternatives override the shared variant and loadout. Preview uses the highest weight.");
+    if(!single)add(box,"small",simple?"Equal chance · shared variant and loadout":"Each alternative has its own settings. Preview shows the highest weight.");
     const odds=percentages(rows);
     rows.forEach((r,i)=>{
       const card=add(box,"div");
-      picker(card,"Unit type",options,r.type,v=>{r.type=v;save();if(!single)render();},locked);
+      const type=picker(card,"Unit type",options,r.type,v=>{
+        if(v!==r.type&&!simple){
+          const info=data.catalog.find(u=>u.name.toLowerCase()===v.toLowerCase());
+          const ids=variantOptions(info,air).map(o=>o.value);
+          if(r.variants!=="Random"&&!r.variants.split("/").every(id=>ids.includes(id)))r.variants="Default";
+          if(!info?.loadouts?.includes(r.loadout))r.loadout="Default";
+        }
+        r.type=v;save();if(!single)render();
+      },locked);
       if(single)return;
+      function icon(parent:HTMLElement,name:string,title:string,run:()=>void){
+        const button=add(parent,"button");
+        button.className="codicon codicon-"+name;
+        button.title=button.ariaLabel=title;
+        button.onclick=run;
+        return button;
+      }
+      const filter=type.parentElement.querySelector("input");
+      if(filter){
+        filter.hidden=true;
+        icon(type.parentElement,"search","Filter unit type",()=>{
+          filter.hidden=!filter.hidden;
+          if(!filter.hidden)filter.focus();
+          else {filter.value="";filter.dispatchEvent(new Event("input"));type.focus();}
+        });
+      }
       const grid=add(card,"div");grid.className="choice-fields";
-      function control(label:string,value:string,set:(v:string)=>void,numeric=false){
-        const input=add(add(grid,"label",label),"input");
-        if(numeric){input.type="number";input.step=label==="Weight"?"any":"1";input.min=label==="Weight"?"0":"1";}
-        input.disabled=locked;input.value=value;input.onchange=()=>{if(input.reportValidity()){set(input.value.trim());save();}};
+      function number(parent:HTMLElement,label:string,value:string){
+        const input=add(add(parent,"label",label),"input");
+        input.type="number";input.disabled=locked;input.value=value;input.ariaLabel=label;
         return input;
       }
       if(!simple){
-        control(air?"Squadrons":"Variants",r.variants,v=>r.variants=v).title="Separate alternatives with /";
-        const loads=data.catalog.find(u=>u.name.toLowerCase()===r.type.toLowerCase())?.loadouts;
-        if(loads?.length)picker(add(grid,"label","Loadout"),"Loadout",
-          [...new Set(["Default",...loads])].map(value=>({value,label:value})),r.loadout,v=>{r.loadout=v;save();},locked,false);
-        else control("Loadout",r.loadout,v=>r.loadout=v);
-        control("Weight",String(r.weight),v=>r.weight=+v,true).required=true;
-        if(air||r.count!==undefined)control("Flight count",String(r.count??""),v=>r.count=v?+v:undefined,true).max="12";
+        const info=data.catalog.find(u=>u.name.toLowerCase()===r.type.toLowerCase());
+        const variants=variantOptions(info,air),selected=r.variants.split("/");
+        const defaults=["Default","Random"].map(value=>({value,label:value}));
+        const title=air?"Squadron":"Variant";
+        const next=variants.find(o=>!selected.includes(o.value));
+        selected.forEach((id,j)=>{
+          const line=add(grid,"div");line.className="choice-line";
+          const choices=variants.filter(o=>o.value===id||!selected.includes(o.value));
+          picker(add(line,"label",title),title,selected.length===1?[...defaults,...choices]:choices,id,v=>{
+            selected[j]=v;r.variants=selected.join("/");save();render();
+          },locked,false);
+          if(!locked&&selected.length>1)icon(line,"close","Remove "+id,()=>{
+            selected.splice(j,1);r.variants=selected.join("/");save();render();
+          });
+          if(!locked&&j===0&&next&&variants.some(o=>o.value===id))
+            icon(line,"add","Add "+title.toLowerCase(),()=>{r.variants+="/"+next.value;save();render();});
+        });
+        const loads=[...new Set(["Default",...info?.loadouts??[]])].map(value=>({value,label:value}));
+        picker(add(grid,"label","Loadout"),"Loadout",loads,r.loadout,v=>{r.loadout=v;save();},locked,false);
+        if(air||r.count!==undefined){
+          const count=number(grid,"Flight count",String(r.count??""));
+          count.min="1";count.max="12";
+          count.onchange=()=>{if(count.reportValidity()){r.count=count.value?count.valueAsNumber:undefined;save();}};
+        }
       }
-      add(grid,"output",odds[i]+"%");
-      if(!locked) add(grid,"button",rows.length>1?"Remove":"Use fixed type").onclick=()=>{
+      const footer=add(grid,"div");footer.className="choice-line";
+      if(!simple){
+        const weight=number(footer,"Weight",String(r.weight));
+        weight.required=true;weight.min="0";weight.step="any";
+        weight.onchange=()=>{if(weight.reportValidity()){r.weight=weight.valueAsNumber;save();}};
+      }
+      add(footer,"output",odds[i]+"%");
+      if(!locked)icon(footer,rows.length>1?"trash":"discard",rows.length>1?"Remove alternative":"Use fixed type",()=>{
         if(rows.length>1)rows.splice(i,1);else simple=true;
         save();render();
-      };
+      });
     });
     if(!locked)add(box,"button",simple&&!single?"Set weights":"+ Add alternative").onclick=()=>{
       if(simple){
@@ -160,15 +210,28 @@ function choiceEditor(parent:HTMLElement,data:Data,s:IniSection,value:string,loc
 }
 
 function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean,separator:string) {
+  const weather=/^Weather$/i.test(key);
+  if(weather&&/^None$/i.test(value))value="";
   const selected=new Map(value.split(separator).map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
   const all=new Map(options.map(o=>[o.value.toLowerCase(),o]));
   for(const [id,token] of selected)if(!all.has(id))all.set(id,{value:token,label:token});
-  const list=add(parent,"details");list.className="ref-picker";
-  const summary=add(list,"summary");
-  const refresh=()=>summary.textContent=selected.size?[...selected.keys()].map(id=>all.get(id).label.split(" · ")[0]).join(", "):"Select…";
-  refresh();
-  const search=add(list,"input");search.type="search";search.ariaLabel="Filter "+key;search.placeholder="Filter…";
-  const choices=add(list,"div");choices.className="scroll";
+  const list=weather?parent:add(parent,"details");
+  const summary=weather?undefined:add(list,"summary");
+  const choices=add(list,"div");
+  choices.className=weather?"weather-options":"scroll";
+  function refresh(){
+    if(summary)summary.textContent=selected.size?[...selected.keys()].map(id=>all.get(id).label.split(" · ")[0]).join(", "):"Select…";
+  }
+  if(!weather){
+    list.className="ref-picker";
+    refresh();
+    const search=add(list,"input");search.type="search";search.ariaLabel="Filter "+key;search.placeholder="Filter…";
+    choices.before(search);
+    search.oninput=()=>{
+      const query=search.value.trim().toLowerCase();
+      for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(query);
+    };
+  }
   for(const [id,item] of all) {
     const label=add(choices,"label");label.title=item.value;
     const input=add(label,"input");input.type="checkbox";input.value=item.value;input.checked=selected.has(id);input.disabled=locked;
@@ -183,7 +246,6 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
       refresh();change([...selected.values()].join(separator));
     };
   }
-  search.oninput=()=>{for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());};
 }
 
 export const directionKey=/^(Bearing|Heading|RandomSpawnDirection|(Action_Set)?WindDirection)$/i;
@@ -227,8 +289,31 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
     parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change).root);
     return;
   }
-  const options=properties(data,section,key);
-  if(/^(true|false)$/i.test(value)) {
+  let options=properties(data,section,key);
+  const environment=/^Environment$/i.test(section.name);
+  const mission=/^Mission$/i.test(section.name);
+  if(environment&&/^(Date|Time)$/i.test(key)){
+    const date=/^date$/i.test(key),sep=date?"-":":";
+    const parts=value.split(",").map(t=>t.trim());
+    const widget=document.createElement("input");
+    widget.type=date?"date":"time";widget.ariaLabel=key;widget.disabled=locked;
+    if(parts.length===(date?3:2)&&parts.every(v=>/^\d+$/.test(v)))
+      widget.value=parts.map((v,i)=>String(+v).padStart(date&&!i?4:2,"0")).join(sep);
+    // Preserve nonstandard mod values as text until explicitly changed.
+    if(!value||widget.value){
+      widget.oninput=()=>{if(widget.validity.valid)change(widget.value?widget.value.split(sep).map(Number).join(","):"");};
+      parent.append(widget);return;
+    }
+  }
+  if(environment&&/^FogAmount$/i.test(key))options.unshift({value:"",label:"Automatic"});
+  if(mission&&/_RulesOfEngagement$/i.test(key))options=["Unrestricted","Permissive","Restricted","Nonexistant"].map(value=>({value,label:value==="Nonexistant"?"None":value}));
+  const fallback=mission?scenarioDefault(section.name,key):undefined;
+  if(fallback&&options.length){
+    const option=options.find(o=>o.value===fallback);
+    if(option)option.label+=" (default)";
+    else options.unshift({value:fallback,label:"Default ("+fallback+")"});
+  }
+  if(/^(true|false)$/i.test(value)||environment&&/^(LoadBackgroundData|ConvertTimeToLocal)$/i.test(key)) {
     const box=document.createElement("input");box.type="checkbox";box.checked=/^true$/i.test(value);box.disabled=locked;
     box.ariaLabel=key;row.prepend(box);row.classList.add("flag");
     const caption=row.querySelector("span");
@@ -250,6 +335,19 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
   if(/^(RandomSpawnDirection|StationPosition)$/i.test(key)&&directionPair(parent,key,value,locked,change,apply))return;
   const long=value.length>45||/Waypoints|Description|Message|_Formation\d+$/.test(key);
   const edit=long?add(parent,"textarea"):add(parent,"input");
+  if(mission&&edit instanceof HTMLInputElement){
+    if(fallback!==undefined)edit.placeholder=fallback?"Default ("+fallback+")":"Default";
+    if(missionCount.test(key)||/^Difficulty$|_RelativePositionsScale$/i.test(key)){
+      edit.type="number";edit.min="0";edit.step=/_RelativePositionsScale$/i.test(key)?"any":"1";
+      if(missionCount.test(key))edit.placeholder="0";
+    }
+  }
+  if(edit instanceof HTMLInputElement&&environment&&/^SeaState$/i.test(key)){
+    edit.type="number";edit.min="0";edit.step="1";edit.placeholder="4";
+  }
+  if(edit instanceof HTMLInputElement&&environment&&/^MapInitialZoom$/i.test(key)){
+    edit.type="number";edit.step="any";edit.placeholder="Default";
+  }
   if(edit instanceof HTMLInputElement&&/_(minimumunits|damagethresholdpercent|arearadiusnm|time)$/i.test(key)) {
     edit.type="number";edit.min="0";edit.step=/minimumunits$/i.test(key)?"1":"any";if(/percent$/i.test(key))edit.max="100";
   }

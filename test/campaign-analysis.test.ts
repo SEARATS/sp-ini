@@ -11,7 +11,7 @@ import {completions,diagnostics,inspect} from "../src/features";
 import {parse} from "../src/ini";
 import {unitInfo} from "../src/scenario-index";
 
-test("scenario completions, fixes and the unit picker agree on patched aircraft loadouts",()=>{
+test("scenario completions, fixes and the unit picker agree on unit loadouts",()=>{
   const index=new Catalog();
   index.sourceRanks.set("Workspace",0);
   index.sourceRanks.set("Vanilla",1);
@@ -50,6 +50,11 @@ LoadoutVariant=Strike`;
   assert.ok(!diagnostics(parse(updated),index,uri).some(d=>issues.some(i=>i.code===d.code)));
   add("aircraft/jet.ini","[WeaponSystems]\nAvailableLoadouts=Escort","Workspace");
   assert.equal(index.loadouts.choices("jet").includes("Strike"),false);
+  add("vessels/transport.ini","[General]\nUnitType=Vessel\n[Cargo]\nAvailableLoadouts=Containers,Munitions");
+  add("vessels/escort.ini","[General]\nUnitType=Vessel\n[WeaponSystems]\nAvailableLoadouts=Default,Early,Late");
+  const units=unitInfo(index);
+  assert.deepEqual(units.find(u=>u.name==="transport").loadouts,["Default","Containers","Munitions"]);
+  assert.deepEqual(units.find(u=>u.name==="escort").loadouts,["Default","Early","Late"]);
 });
 
 test("campaign review links the only defeat writer and reversed dates, and skips ambiguous paths",async()=>{

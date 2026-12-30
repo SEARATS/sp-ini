@@ -127,12 +127,35 @@ export function editRoute(value:string,origin:Point|undefined,target:Point|null,
   return parts.length===1 && /^loop$/i.test(parts[0]) ? "" : parts.join("|");
 }
 
-// Clearing a scenario rule must remove the key. For an AND/OR switch,
-// rename in place so spacing, ordering and inline comments survive.
+export const missionCount=/^(?:NumberOf(?:Triggers|CivilianRoutes|PatrolZones|.+(?:Vessels|Submarines|LandUnits|Aircraft|Helicopters|Biologics))|.+_NumberOfFormations)$/i;
+// SceneCreator's load defaults. MapInitialZoom inherits the UI setting.
+export const environmentDefaults={Date:"1970,1,1",Time:"0,0",ConvertTimeToLocal:"False",SeaState:"4",Clouds:"Clear",
+  WindDirection:"N",Weather:"",FogAmount:"",LoadBackgroundData:"False",MapInitialZoom:""};
+export const missionDefaults={Difficulty:"0",PlayerTaskforce:"Player",EnemyTaskforce:"Enemy",NeutralTaskforce:"Neutral"};
+export function scenarioDefault(section:string,key:string,weather=""){
+  const lookup=(table:Record<string,string>)=>table[Object.keys(table).find(name=>name.toLowerCase()===key.toLowerCase())];
+  if(/^environment$/i.test(section)){
+    if(/^LambertMarginNm$/i.test(key))return "1";
+    if(/^fogamount$/i.test(key))return weather.split(",").some(w=>/^fog$/i.test(w.trim()))?"2":"0";
+    return lookup(environmentDefaults);
+  }
+  if(/^mission$/i.test(section))return lookup(missionDefaults)??(missionCount.test(key)?"0":
+    /_RulesOfEngagement$/i.test(key)?"Restricted":/_RelativePositionsScale$/i.test(key)?"1":/_Nation$/i.test(key)?"":undefined);
+  if(/^sides$/i.test(section)&&/^Side\d+MapColor(Night)?$/i.test(key))return "";
+  if(/^relations$/i.test(section)&&(key.includes(",")||/^default$/i.test(key)))return "";
+}
+
+// Only reset explicitly edited properties. An unrelated save must not strip
+// authored defaults or mod-specific values.
 export function scenarioDraftChanges(s:IniSection,drafts:ReadonlyMap<string,string>):Change[] {
   const changes:Change[]=[];
   const byName=new Map([...drafts].map(([key,value])=>[key.toLowerCase(),{key,value}]));
   for(const [key,value] of drafts) {
+    const fallback=scenarioDefault(s.name,key,byName.get("weather")?.value??get(s,"Weather"));
+    if(fallback!==undefined&&(!value||value===fallback)){
+      changes.push({section:s.name,key,value:null});
+      continue;
+    }
     const peer=oppositeKey(key);
     if(peer&&unitPattern.test(s.name)) {
       const other=byName.get(peer.toLowerCase());
@@ -155,7 +178,8 @@ export function editScenario(text:string,changes:Change[]) {
   const doc=parse(text);
   if(!find(doc,"Mission"))throw Error("Edit this file in the text editor.");
   for(const c of changes)if(unitPattern.test(c.section)&&/^type$/i.test(c.key)&&c.value&&/[,|]/.test(c.value))unitChoices(c.value);
-  return editIniSections(text,doc,contentChanges(doc,changes));
+  const normalized=changes.map(c=>/^mission$/i.test(c.section)&&missionCount.test(c.key)&&c.value==="0"?{...c,value:null}:c);
+  return editIniSections(text,doc,contentChanges(doc,normalized));
 }
 
 function backgroundRenumber(section:string,key:string,rename:string) {

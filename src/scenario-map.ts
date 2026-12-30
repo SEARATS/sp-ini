@@ -1,4 +1,5 @@
 import {TacticalIcons,affiliation,iconKey,drawArrow,drawRegion,drawLine,symbolKind,symbolColor,duplicateAnchor} from "./scenario-symbols";
+import {waypointIcon,type OrderIcon} from "./scenario-waypoint-orders";
 import {ChartProjection} from "./scenario-projection";
 import {GeographyLayer} from "./scenario-earth";
 import {get,format,position,placement,route,unitPattern,type Point,type Scenario} from "./scenario";
@@ -20,7 +21,29 @@ function drawPoi(c:CanvasRenderingContext2D,poi:Poi,active:boolean) {
   }
 }
 
-export type Mark=Point & {heading?:number;poi?:Poi;layer?:string;section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
+const orderPaths:Record<OrderIcon,string>={
+  SetTelegraph:"M-5 -3L-2 0L-5 3M0 -3L3 0L0 3",
+  SetWeaponStatus:"M0 -5L4 -3V0Q4 3 0 5Q-4 3 -4 0V-3Z",
+  SetSensors:"M-5 -1Q0 -7 5 -1M-3 1Q0 -2 3 1M0 3V4",
+  AttackAtWaypoint:"M-3.5 0A3.5 3.5 0 1 1 3.5 0A3.5 3.5 0 1 1 -3.5 0M0 -5V-2M0 2V5M-5 0H-2M2 0H5",
+  ReturnToBase:"M-5 -1L0 -5L5 -1M-3 -2V4H3V-2",
+  other:"M0 -4V0M0 3V4"
+};
+const glyphs=new Map<OrderIcon,Path2D>();
+function drawOrder(c:CanvasRenderingContext2D,order:Mark["order"],ink:string,active:boolean){
+  const {icon,count}=order;
+  if(!glyphs.has(icon))glyphs.set(icon,new Path2D(orderPaths[icon]));
+  c.beginPath();c.arc(0,0,active?9:8,0,Math.PI*2);
+  c.fillStyle=active?ink:"#091724";c.fill();
+  c.strokeStyle=active?"#091724":ink;c.stroke();
+  c.lineCap="round";c.lineJoin="round";c.stroke(glyphs.get(icon));
+  if(count>1){
+    c.fillStyle="#091724";c.beginPath();c.arc(7,-7,5,0,Math.PI*2);c.fill();
+    c.strokeStyle=ink;c.beginPath();c.moveTo(4.5,-7);c.lineTo(9.5,-7);c.moveTo(7,-9.5);c.lineTo(7,-4.5);c.stroke();
+  }
+}
+
+export type Mark=Point & {order?:ReturnType<typeof waypointIcon>;heading?:number;poi?:Poi;layer?:string;section:IniSection;key:string;index?:number;unit?:boolean;label?:string};
 export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string) {
   const result:Mark[]=[];
   for(const section of doc.sections) {
@@ -29,7 +52,7 @@ export function marks(doc:Scenario,origin:Point,labelFor:(s:IniSection)=>string)
     if(loc) result.push({...loc.point,section,key:loc.entry.name,unit:true,label:labelFor(section)});
     for(const {name:key,value} of section.keys) {
       if(/^(?:Action_Unit)?Waypoints$/i.test(key) && !/^PatrolZone/i.test(section.name)) {
-        for(const {index,point} of route(value,origin)) if(point) result.push({...point,index,section,key,
+        for(const {index,point,suffix} of route(value,origin)) if(point) result.push({...point,index,section,key,order:waypointIcon(suffix),
           label:/^Action_/i.test(key)&&index===0?(get(section,"Name")||section.name):undefined});
       } else if(/^GeoPoint\d*$|^Center$|_PositionNM$/i.test(key)) {
         if(alias&&/^geopoint$/i.test(key))continue;
@@ -208,7 +231,8 @@ export class Chart extends ChartProjection {
       if(m.poi){drawPoi(c,m.poi,active);c.restore();continue;}
       const ink=/^Action_UnitWaypoints$/i.test(m.key)?"#ffc362":color(m.section),kind=symbolKind(m.section);
       c.setLineDash([]);c.strokeStyle="#091724";c.fillStyle=ink;
-      if(m.unit||kind==="uniticon") {
+      if(m.order)drawOrder(c,m.order,ink,active);
+      else if(m.unit||kind==="uniticon") {
         const heading=m.heading??Number(get(m.section,"Heading"));
         const bearing=m.unit&&Number.isFinite(heading)?this.bearing(m,heading):undefined;
         this.icons.marker(c,iconKey(m.section,side(m.section),classification?.(m.section)),ink,m.unit?21:25,bearing);

@@ -4,6 +4,10 @@
 
 Open a mission INI in **Visual Preview** or run **New Scenario…**. Keep the left hierarchy open to see sections, formations, messages and triggers. The inspector edits the current selection. The **Source** button takes you back to the INI. Apply or discard pending form edits before switching tools.
 
+**Mission** comes first in the hierarchy. **Messages** holds individual popups and a **Translations** subtree for the language sections. Choose a message to edit its formatted fields or open a language section to review all of its keys. The message count excludes translations. Search finds keys and translated text inside collapsed groups.
+
+![The mission hierarchy with a message and its language section visible](https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-hierarchy.png)
+
 ## Set the play area
 
 Use **Fit units** to find the action, **Fit bounds** to see the play area and **Fit all** for context. Zoom out for the globe and back in for the local chart. Hover land to check elevation where terrain data is available. Use the line and circle beside the scale for a distance and a radius. Both measurements can stay on the chart. Remove each with its own ×.
@@ -41,9 +45,15 @@ Use **Remove** until one row remains and **Use fixed type** to return to a singl
 
 ## Set scenario and weather properties
 
-Use **Add property** on the relevant section to expose an unset field. Set `ScenarioAuthor` and `ScenarioType` (Historical or Fictional) in **General**. In **Environment**, include `Fog` in `Weather` before choosing `FogAmount` from 0 to 4. On aircraft and helicopters, `OnboardFuelState` and `CargoFuelState` take whole percentages from 0 to 100. Check both when planning refuelling flights.
+Under **Mission**, select **Environment**. Use the date and time pickers, check local time conversion, and set sea state, wind direction and clouds. Tick the individual weather effects you want. Clear every effect to remove the weather entry on apply. **Automatic** restores the fog default. Leave initial zoom blank to use the game default. Expand **Scenario bounds** at the bottom to inspect map fields.
 
-For each side, set the day and night colors with `Side1MapColor` and `Side1MapColorNight`, replacing 1 with the side number. The preview prefers the night color and falls back to the day color. Set `MissionBriefingMapTheme` to Auto, Light or Dark in the relevant language section. Check marker contrast in both themes.
+Use **Add property** for any extra fields. Set `ScenarioAuthor` and `ScenarioType` (Historical or Fictional) in **General**. In **Environment**, include `Fog` in `Weather` before choosing `FogAmount` from 0 to 4. On aircraft and helicopters, `OnboardFuelState` and `CargoFuelState` take whole percentages from 0 to 100. Check both when planning refuelling flights.
+
+Open **Sides** and use **+ Side** to add another participant. In **Relations**, select a cell to change the relationship for both directions. F means friendly, N neutral and H hostile. Italics indicate an inherited value. Check the player, enemy and neutral assignments in **Mission** separately.
+
+![Weather, day and night colors and the relations grid](https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-settings.png)
+
+The two color pickers set `Side1MapColor` and `Side1MapColorNight`, replacing 1 with the side number. The preview prefers the night color and falls back to the day color. Set `MissionBriefingMapTheme` to Auto, Light or Dark in the relevant language section. Check marker contrast in both themes.
 
 ## Add sides, zones and operations
 
@@ -51,7 +61,7 @@ The **Item** selector in **Add → Unit** also creates non-unit sections. Choose
 
 | Item | What to edit after adding it |
 | --- | --- |
-| Side | Choose a unique ID. Review **Sides**, **Relations** and the player, enemy and neutral assignments in **Mission**. |
+| Side | Choose a unique ID. Review **Sides → Relations** and the player, enemy and neutral assignments in **Mission**. |
 | Formation | Choose a leader and at least one other existing member. Use Stations to adjust the result. |
 | Trigger or Objective | Set conditions, localized labels and outcome actions. [Build a mission objective](logic.md#connect-an-objective-to-the-result). |
 | Zone, Symbol or Anchor | Check side, position and label. Adjust the deployment rectangle, map visibility or aircraft recovery radius for the selected kind. |
@@ -60,7 +70,9 @@ The **Item** selector in **Add → Unit** also creates non-unit sections. Choose
 
 ## Waypoint orders and aircraft launches
 
-Open the selected unit’s waypoints and expand **Orders** for a point. Add a telegraph change, weapon status, sensor change, attack order or return to base. Select the required target, quantity or recovery point. For sensors, leave unaffected channels at **Unchanged**. Choose **Apply orders**, then apply the section. In text mode the route uses pipes between points and slashes between orders at a point.
+Open the selected unit’s waypoints and expand **Orders** for a point. Choose a speed, weapons status or return order. **None** clears that order. Open **Sensors** or **Attack** to edit more detailed orders. Select the required target, quantity or recovery point. For sensors, leave unaffected channels at **Unchanged**. Choose **Apply orders**, then apply the section. In text mode the route uses pipes between points and slashes between orders at a point.
+
+Hover a waypoint on the chart to read its orders. **Triggered route** beside **+ Waypoint** creates a route assigned at a mission time or after another trigger. Toggle **Trigger routes** on the map to show or hide these paths. For attacks coordinated across units, use the [attack planner](traffic.md#plan-an-attack).
 
 For an aircraft or helicopter operation, compare **Launch queue** with the mission clock. Check **SpawnFrom** and the allowed aircraft against the host’s embarked wing. The queue shows scheduled attempts. Activation, readiness and capacity can delay departure.
 
@@ -75,13 +87,13 @@ Choose **3D Edit** for terrain and local placement. Switch between **World** and
 1. In **Group**, search the library. Filter by US, USSR, Saved, Scenarios or Campaigns and by ships, aircraft or ground. Turn off **Hide single ships** to find a one-ship preset. **Hide fictional groups** filters out authored and fictional groups. You can also import `groups.ini`.
 2. Check the source and missing members. An inferred ground site groups nearby units for reuse. Verify its composition against the source mission. Expand a member to adjust its unit ID or variant. Uncheck members you do not need.
 3. Set the side, pattern, spacing and heading. Leave **Start in group** checked to create a mission formation or clear it for independent units. Position the leader on the chart and drag to rotate the preview. Check the whole footprint, then place the group.
-4. To customize offsets after placement, select the formation or multiple units and open **Stations**. Use **Heading up** or **North up**, fit the members and adjust the stations. Check the leader and member offsets before applying. Look in the hierarchy under the owning side to find the group again.
+4. To customize offsets after placement, select the formation or multiple units and open **Stations**. Toggle the arrow or compass for **Heading up** or **North up**. Choose **Fit all stations**, read the range rings and drag a member or enter a range and bearing. Check the leader and member offsets before applying. Look in the hierarchy under the owning side to find the group again.
 
 ## Equipment and ranges
 
 On a placed unit or formation, open **Equipment & ranges**. For a formation, pick the member to edit. Inspect the resolved definition, year, variant, loadout and any overrides. Check mission stores, ready aircraft and launch tasks where available. Restore defaults when an override is present. Confirm the available wing and loadout for each task.
 
-Expand **Nominal ranges**, choose a scope and systems, then **Fit rings**. Wait for equipment resolution. An unresolved definition or missing fixed position can prevent a ring appearing. A nominal ring shows distance only. Terrain, target type, sensors, firing arcs and game behavior affect actual engagements.
+Expand **Nominal ranges**, choose a scope and systems, then **Fit rings**. When a weapon has a published minimum and maximum, check both ends of the range. Wait for equipment resolution. An unresolved definition or missing fixed position can prevent a ring appearing. A nominal ring shows distance only. Terrain, target type, sensors, firing arcs and game behavior affect actual engagements.
 
 ## Draw mission graphics
 

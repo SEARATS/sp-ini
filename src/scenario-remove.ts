@@ -1,9 +1,21 @@
 import {parse} from "./ini";
-import {find,get,unitPattern} from "./scenario";
+import {editScenario,find,get,unitPattern} from "./scenario";
 
 // Inspired by null's reference report. Restrict rewrites to known reference
 // positions. A missed ID after compaction can silently point to another ship.
 export function deletionPlan(text:string,id:string,others:string[]=[]) {
+  return renumber(text,id,others);
+}
+
+// Move a whole generated group in one pass, including references to units that
+// slide down to fill the gap. Never let a newly assigned ID match twice.
+export function transferTraffic(text:string,ids:string[],side:string,kind:string){
+  const plan=renumber(text,ids[0],ids.slice(1),{side,kind});
+  if(plan.blocked.length)throw Error("Review references before moving traffic · "+plan.blocked.join(", "));
+  return plan.result;
+}
+
+function renumber(text:string,id:string,others:string[],destination?:{side:string;kind:string}) {
   const doc=parse(text),parts=unitPattern.exec(id);
   if(!parts||!find(doc,id)||doc.modifiers.length)throw Error("Choose a unit in a complete scenario.");
   const [,side,kind]=parts,prefix=side+kind;
@@ -13,13 +25,23 @@ export function deletionPlan(text:string,id:string,others:string[]=[]) {
   if(!Number.isSafeInteger(count)||family.length!==count||family.some((_,i)=>!find(doc,prefix+(i+1))))
     throw Error("Repair unit numbering first.");
   const moves=new Map<string,string>();
-  const removed=new Set([id,...others]);
+  const selected=new Set([id,...others]);
+  const removed=destination?new Set<string>():selected;
   let skipped=0;
   for(let i=1;i<=count;i++){
-    if(removed.has(prefix+i))skipped++;
+    if(selected.has(prefix+i))skipped++;
     else if(skipped)moves.set(prefix+i,prefix+(i-skipped));
   }
-  if(skipped!==removed.size)throw Error("Choose units of one side and type.");
+  if(skipped!==selected.size)throw Error("Choose units of one side and type.");
+  let targetKey:string,targetCount:number;
+  if(destination){
+    const target=destination.side+destination.kind;
+    targetKey="NumberOf"+target+(destination.kind==="Aircraft"?"":"s");
+    targetCount=Number(get(find(doc,"Mission"),targetKey)??0);
+    const existing=doc.sections.filter(s=>unitPattern.exec(s.name)?.slice(1,3).join("").toLowerCase()===target.toLowerCase());
+    if(existing.length!==targetCount||existing.some((_,i)=>!find(doc,target+(i+1))))throw Error("Repair numbering for "+target+" first.");
+    for(const source of selected)moves.set(source,target+(++targetCount));
+  }
   const ids=[...removed,...moves.keys()];
   const token=new RegExp("(?<![a-z0-9])("+ids.map(x=>x.replace(/[.*+?^$(){}|[\]\\]/g,"\\$&")).join("|")+")(?![a-z0-9])","gi");
   const lines=text.match(/[^\r\n]*(?:\r\n|\n|\r|$)/g),blocked:string[]=[],updates:string[]=[];
@@ -57,6 +79,9 @@ export function deletionPlan(text:string,id:string,others:string[]=[]) {
       let value=String(count-skipped);
       if(!counter) {
         const formation=/_Formation\d+$/i.test(k.name);
+        if(destination&&formation&&k.value.split("|")[0].split(",").some(v=>selected.has(v.trim()))){
+          blocked.push(loc);continue;
+        }
         const refs=formation||/^(?:Action_(?:Target)?Units|Condition_(?:.+_)?Units|AttachedUnits|AttachedAirbases|AllowedTargetForMissiles)$/i.test(k.name);
         const single=/^(HomeBase|RecoveryPoint|SpawnFrom|DespawnAt|PositionRelativeTo|ParentUnit|TargetUnit)$/i.test(k.name);
         if(!refs&&!single){blocked.push(loc);continue;}
@@ -75,7 +100,11 @@ export function deletionPlan(text:string,id:string,others:string[]=[]) {
       updates.push(loc+" → "+value);
     }
   }
-  const result=lines.join("");
+  let result=lines.join("");
+  if(destination)result=editScenario(result,[
+    {section:"Mission",key:targetKey,value:String(targetCount)},
+    ...(count===skipped?[{section:"Mission",key:countKey,value:null}]:[])
+  ]);
   const names=parse(result).sections.map(s=>s.name.toLowerCase());
   if(new Set(names).size!==names.length)throw Error("Renumbering would duplicate a section.");
   return {result,blocked,updates};

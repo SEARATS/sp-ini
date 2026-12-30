@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### Scenario editor
+- **Plan coordinated attacks on the chart** — choose attackers, targets and salvos. Schedule an order or estimate a common arrival time for different missiles. Reopen a saved plan to adjust its triggers.
+- **Preview missile paths in Playback** — scrub through the planned launches and compare estimated arrivals with unit movement.
+- **Organize triggers and messages in the hierarchy** — use + Trigger, drag triggers into named groups and find Translations under Messages just below Mission.
+- **Set waypoint orders and inspect weapon ranges** — see orders on the map, add triggered routes from the unit inspector and check range rings for the selected equipment.
+- **Move and reshape saved traffic groups** — change side or traffic type, close a route into a circuit and review removals before updating the mission.
+- **Edit weather and side relations visually** — set date and time, choose weather effects and adjust day and night colors beside a relations grid.
+- **Preview formations and unit changes** — inspect ground sites, turn a unit with the heading dial and adjust station offsets on a labeled range plot.
+
+### Under the hood
+- **Refresh the illustrated scenario guide** — follow the new planning, waypoint, traffic and trigger workflows in the manual and README.
+
 ## 1.3.0 - 2026-12-28 - Visual trigger logic
 
 ### Scenario editor

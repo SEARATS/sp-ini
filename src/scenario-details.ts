@@ -1,3 +1,4 @@
+import {describeOrder,ordersIn,waypointContext} from "./scenario-waypoint-orders";
 import {deploymentFocus} from "./scenario-focus";
 import {scenarioBounds} from "./scenario-bounds";
 import type {IniSection} from "./ini";
@@ -131,11 +132,16 @@ export function sectionDetail(doc:Scenario,s:IniSection,info?:UnitInfo):Detail {
   return {title,subtitle:join(info?.classification||kinds[kind.toLowerCase()],read("Nation")?.toUpperCase(),side,affiliation==="player"?"Player":affiliation==="enemy"?"Enemy":""),rows,
     note:join(s.name,loc?.legacy?"Legacy position":loc?"GeoPosition":"")};
 }
-export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number,info?:UnitInfo,value=get(s,key)):Detail {
+export function waypointDetail(doc:Scenario,s:IniSection,key:string,index:number,info?:UnitInfo,value=get(s,key),
+  label:(unit:IniSection)=>string=unit=>scenarioLabel(doc,unit)):Detail {
   const wp=route(value,mapCenter(doc))[index];
-  return {title:"Waypoint "+(index+1),subtitle:scenarioLabel(doc,s,info),
-    rows:[["Position",wp?.point&&pointText(wp.point)],["Height / depth",wp?.point?.height],
-      ["Orders",wp?.suffix.split(/[¦/]/).filter(Boolean).join(" · ")]],note:key};
+  const orders=ordersIn(wp?.suffix??""),{speeds}=waypointContext(s);
+  const triggered=/^Action_UnitWaypoints$/i.test(key);
+  const subtitle=triggered?get(s,"Name")||s.name:scenarioLabel(doc,s,info);
+  return {title:"Waypoint "+(index+1)+(orders.length?" · "+count(orders.length,"order"):""),subtitle,
+    rows:[...orders.map(o=>describeOrder(o,doc,label,speeds)),
+      ["Position",wp?.point&&pointText(wp.point)],["Height / depth",wp?.point?.height]],
+    note:triggered?"Triggered route · "+s.name:undefined};
 }
 
 // Shown on labels, so help never obscures the field being edited.

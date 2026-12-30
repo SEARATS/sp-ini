@@ -29,19 +29,37 @@ export function symbolColor(s:IniSection,side:Side,border=false):string {
   return colors[key?.toLowerCase()]||(/^#[\da-f]{6}(?:[\da-f]{2})?$/i.test(key)?key:sides[side]);
 }
 export function iconKey(s:IniSection,side:Side,classification?:string) {
-  return domainKey(unitPattern.exec(s.name)?.[2]||get(s,"Domain")||"surface",side,classification);
+  return domainKey(unitPattern.exec(s.name)?.[2]||get(s,"Domain")||"surface",side,classification,get(s,"Type"));
 }
-export function placementIcon(mission:IniSection,taskforce:string,kind:string,classification?:string){
+export function placementIcon(mission:IniSection,taskforce:string,kind:string,classification?:string,type?:string){
   const side=sideFor(taskforce,get(mission,"PlayerTaskforce"),get(mission,"EnemyTaskforce"));
-  return {key:domainKey(kind,side,classification),ink:sides[side]};
+  return {key:domainKey(kind,side,classification,type),ink:sides[side]};
 }
-function domainKey(kind:string,side:Side,classification?:string){
+// A tracking radar alone doesn't identify a launcher in the group.
+export function airDefenceSystem(type:string){
+  const sa=type.match(/_(?:sam_site_)?sa-?(\d+)(?:_|$)/i);
+  if(sa&&/sam_site_|_launcher|_tel|_sa-?\d+$/i.test(type))return "SA-"+sa[1];
+  if(/_mim-23_launcher/i.test(type))return "HAWK";
+  if(/_rapier_launcher/i.test(type))return "Rapier";
+  if(/_sam_roland_launcher/i.test(type))return "Roland";
+  if(/_sam_site_nike_hercules/i.test(type))return "Nike Hercules";
+  if(/_sam_type81/i.test(type))return "Type 81";
+  if(/_sam_skyguard$/i.test(type))return "Skyguard";
+}
+function domainKey(kind:string,side:Side,classification?:string,type?:string){
   let domain=kind.toLowerCase();
   if(domain==="vessel")domain=/submarine/i.test(classification)?"submarine":"surface";
   if(domain==="aircraft")domain="air";
   if(domain==="submarine"||domain==="subsurface")domain="sub";
   if(domain==="helicopter")return "helo";
-  if(["land","installation","landunit"].includes(domain))return "structure";
+  if(["land","installation","landunit"].includes(domain)){
+    const role=(type??"")+" "+(classification??"");
+    if(/radar|_flaplid|_straightflush|_squarepair|_longtruck|_pathand/i.test(role))return "radar";
+    if(airDefenceSystem(type??"")||/_sam_|\bSAM\b/i.test(role))return "sam";
+    if(/_aaa_|_zsu|bofors|\bAAA\b|anti.aircraft gun/i.test(role))return "aaa";
+    if(/airfield|airbase|airport/i.test(role))return "airbase";
+    return "structure";
+  }
   return ["surface","air","sub"].includes(domain)?side+"_"+domain:domain;
 }
 export function duplicateAnchor(s:IniSection) {

@@ -79,12 +79,34 @@ export function linkEdit(doc:Scenario,edge:Edge,unlink=false):Change[]|{section:
   return [{section:to,key:"Condition_"+id+"_Type",value:action},{section:to,key:"Condition_"+id+"_Triggers",value:from},
     {section:to,key:"ConditionsCompleted",value:(prior?"("+prior+") AND ":"")+"<"+id+">"}];
 }
+export function triggerCount(doc:Scenario){
+  const list=triggers(doc);
+  if(Number(get(find(doc,"Mission"),"NumberOfTriggers")||0)!==list.length||
+    !list.every((_,i)=>find(doc,"Trigger"+(i+1))))throw Error("Check trigger numbering first.");
+  return list.length;
+}
+
+export function triggeredRoute(doc:Scenario,unit:string,waypoints:string,when:number|string):Change[]{
+  if(!unitPattern.test(unit)||!find(doc,unit)||!waypoints)throw Error("Choose a unit and its first waypoint.");
+  const count=triggerCount(doc),section="Trigger"+(count+1);
+  const fields:Record<string,string>={Name:"Route for "+unit,ConditionsCompleted:"<Start>",Action_Units:unit,Action_UnitWaypoints:waypoints};
+  if(typeof when==="number"){
+    if(!Number.isInteger(when)||when<0||when>2147483647)throw Error("Use whole seconds from mission start.");
+    fields.Condition_Start_Type="Time";
+    fields.Condition_Start_Time=String(when);
+  }else{
+    if(!triggers(doc).some(t=>t.name===when))throw Error("Choose an existing trigger.");
+    fields.Condition_Start_Type="TriggerCompleted";
+    fields.Condition_Start_Triggers=when;
+  }
+  return [{section:"Mission",key:"NumberOfTriggers",value:String(count+1)},
+    ...Object.entries(fields).map(([key,value])=>({section,key,value}))];
+}
+
 export function activation(doc:Scenario,units:string[],enabled:boolean,after:string):Change[] {
   if(after&&!triggers(doc).some(s=>s.name===after))throw Error("Choose an existing trigger.");
   if(!units.length||units.some(id=>!unitPattern.test(id)||!find(doc,id)))throw Error("Choose existing units.");
-  const count=Number(get(find(doc,"Mission"),"NumberOfTriggers")||0);
-  const section="Trigger"+(count+1);
-  if(count!==triggers(doc).length||find(doc,section))throw Error("Check trigger numbering.");
+  const count=triggerCount(doc),section="Trigger"+(count+1);
   const values:Record<string,string>={Name:(enabled?"Enable ":"Disable ")+units.join(", "),
     Condition_Start_Type:after?"TriggerCompleted":"OnMissionStart",ConditionsCompleted:"<Start>",
     Action_SetEnabledStatus:String(enabled?"True":"False"),Action_Units:units.join(",")};

@@ -1,15 +1,25 @@
 import {el,action,row,input,pick,numeric,number,applyButton,toggle,type Tool} from "./scenario-toolkit";
-import {scenarioUnit,find,get,placement,mapCenter,unitPattern,type Change,type Scenario} from "./scenario";
+import {scenarioUnit,find,get,placement,mapCenter,unitPattern,type Change,type Point,type Scenario} from "./scenario";
 import {circle} from "./scenario-placement";
-import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment} from "./scenario-equipment";
-import {members} from "./scenario-operations";
-import {pretty,telegraph} from "./scenario-fields";
+import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment,type Ring} from "./scenario-equipment";
+import {describeOrder,orderTitles as titles,waypointContext} from "./scenario-waypoint-orders";
+import {properties} from "./scenario-properties";
+import type {UnitInfo} from "./scenario-details";
+import {pretty} from "./scenario-fields";
 import type {IniSection} from "./ini";
 
 // Inspired by null's force overlays. Use the same resolved systems as the unit inspector.
 const rangeColors={"Air radar":"#6abaff","Surface radar":"#ffce71","Active sonar":"#68eac7","Passive sonar":"#ed8a85",
   "Anti-air":"#cfa2ff","Anti-surface":"#d7e885","ASW":"#9aaaf8","Guns":"#ff8acb"};
 export const ringColor=(category:string)=>rangeColors[category]??"#eee";
+export function rangeText(r:Ring){
+  const nm=(value:number)=>String(+value.toFixed(2));
+  return (r.min?nm(r.min)+"–":"")+nm(r.nm)+" NM";
+}
+export function rangeLines(center:Point,r:Ring):Tool["lines"]{
+  const color=ringColor(r.category);
+  return [{points:circle(center,r.nm),color},...r.min?[{points:circle(center,r.min),color,inner:true}]:[]];
+}
 export function equipmentTool(t:Tool){
   const origin=mapCenter(t.doc);
   const units=t.doc.sections.flatMap(s=>{
@@ -32,7 +42,7 @@ export function equipmentTool(t:Tool){
   const line=row(body),summary=el("small",line);
   const fit=action(line,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points));t.draw();},"","screen-full");
   const controls=el("div",body,"","tool-stack");
-  el("small",body,"Maximum per unit and category. Actual detection and engagement depend on conditions.");
+  el("small",body,"Dotted rings show minimum range. Sensor ranges show the longest reach per role. Actual ranges depend on conditions.");
   const cache=new Map<string,Equipment>(),hidden=new Set<string>();
   let editing:string;
   function refresh(){
@@ -61,10 +71,11 @@ export function equipmentTool(t:Tool){
       t.request({type:"equipmentBatch",sections:missing});
       return;
     }
-    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,points:u.center&&circle(u.center,r.nm)}))??[]);
+    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,
+      key:rows.length===1?r.category+":"+r.name:r.category,lines:u.center?rangeLines(u.center,r):[]}))??[]);
     const available=new Set(rings.map(u=>u.s)).size;
     function paint(){
-      t.lines=rings.filter(u=>u.points&&!hidden.has(u.r.category)).map(u=>({points:u.points,color:ringColor(u.r.category)}));
+      t.lines=rings.flatMap(u=>hidden.has(u.key)?[]:u.lines);
       summary.textContent=!rings.length?"No supported ranges resolved.":rows.length===1&&!rows[0].center?"No fixed position.":
         t.lines.length+" rings"+(rows.length>1?" · "+available+" of "+rows.length+" units with known ranges":"");
       fit.disabled=!t.lines.length;t.draw();
@@ -72,16 +83,18 @@ export function equipmentTool(t:Tool){
     for(const category of Object.keys(rangeColors)){
       const group=rings.filter(u=>u.r.category===category).sort((a,b)=>b.r.nm-a.r.nm);
       if(!group.length)continue;
-      const box=el("div",controls,"","tool-item equipment-range"),line=row(box);
-      const check=toggle(line,category+(rows.length>1?" · "+group.length:""),!hidden.has(category));
-      check.disabled=group.every(u=>!u.center);
-      check.onchange=()=>{if(check.checked)hidden.delete(category);else hidden.add(category);paint();};
-      el("strong",line,group[0].r.nm.toFixed(1)+" NM").style.color=ringColor(category);
-      if(rows.length===1)el("small",box,group[0].r.name).title=group[0].r.source;
-      else {
-        const details=el("details",box);
-        el("summary",details,"Systems");
-        for(const {s,r} of group)el("p",details,t.label(s)+" · "+r.name+" · "+r.nm.toFixed(1)+" NM").title=r.source;
+      for(const {key,r} of rows.length===1?group:group.slice(0,1)){
+        const box=el("div",controls,"","tool-item equipment-range"),line=row(box);
+        const check=toggle(line,category+(rows.length>1?" · "+group.length:""),!hidden.has(key));
+        check.disabled=group.every(u=>!u.center);
+        check.onchange=()=>{if(check.checked)hidden.delete(key);else hidden.add(key);paint();};
+        el("strong",line,rows.length===1?rangeText(r):"Up to "+rangeText({...r,min:undefined})).style.color=ringColor(category);
+        if(rows.length===1)el("small",box,r.title||pretty(r.name)).title=r.name+" · "+r.source;
+        else {
+          const details=el("details",box);
+          el("summary",details,"Systems");
+          for(const {s,r} of group)el("p",details,t.label(s)+" · "+(r.title||pretty(r.name))+" · "+rangeText(r)).title=r.source;
+        }
       }
     }
     paint();
@@ -173,20 +186,36 @@ function equipmentFor(t:Tool,body:HTMLElement,s:IniSection,data:Equipment){
 
 // Keep unknown orders and extra fields byte-for-byte when a neighboring order changes.
 export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:string,index:number,set:(value:string)=>void,
-  resolve:(id:string,handler:(eq:Equipment)=>void)=>void,label:(s:IniSection)=>string) {
+  resolve:(id:string,handler:(eq:Equipment)=>void)=>void,label:(s:IniSection)=>string,catalog:UnitInfo[]) {
   const points=raw.split("|"),[position,...orders]=points[index].split("/");
   const box=el("details",parent,"","tool-orders");
-  el("summary",box,orders.length?orders.map(o=>pretty(o.split(",")[0])).join(" · "):"Orders");
+  const summary=el("summary",box);
+  el("span",summary,"Orders");
+  const count=el("span",summary,"","order-count");
+  const unsaved=el("small",summary,"Pending");
+  const overview=el("div",summary,"","order-overview");
   const body=el("div",box,"","tool-stack");
-  const fresh={SetTelegraph:["3"],SetWeaponStatus:["Tight"],SetSensors:["AirSearch_On","SurfaceSearch_On"],
-    AttackAtWaypoint:["Auto","", "1"],ReturnToBase:[get(s,"RecoveryPoint")||get(s,"HomeBase")||""]};
-  const owner=unitPattern.test(s.name)?s.name:members(s,"Action_Units")[0]||get(s,"SpawnFrom");
+  const {owner,speeds}=waypointContext(s);
   const side=unitPattern.exec(owner)?.[1]||get(s,"Taskforce");
-  const air=/Aircraft|Helicopter/i.test(unitPattern.exec(owner)?.[2]||get(s,"UnitType"));
-  const speeds=air?["Loiter","Cruise","Max",/Helicopter/i.test(owner)?"Emergency":"Afterburner"].map((v,i)=>[String(i+2),v] as [string,string]):
-    Object.keys(telegraph).sort((a,b)=>+a-+b).map(k=>[k,telegraph[k]] as [string,string]);
   const targets=doc.sections.filter(k=>unitPattern.test(k.name)&&unitPattern.exec(k.name)[1]!==side)
     .map(k=>[k.name,label(k)+" · "+k.name] as [string,string]);
+  // Opening a sensor editor should not schedule an order by itself.
+  const scheduled=()=>orders.filter(o=>o!=="SetSensors"||points[index].split("/").includes(o));
+  function describe(){
+    const active=scheduled();
+    count.textContent=active.length?String(active.length):"";
+    unsaved.hidden=points[index]===[position,...active].join("/");
+    const apply=body.querySelector<HTMLButtonElement>(".primary");
+    if(apply)apply.hidden=unsaved.hidden;
+    overview.replaceChildren();
+    for(const order of active){
+      const [title,detail]=describeOrder(order,doc,label,speeds);
+      const line=row(overview);
+      el("span",line,title);
+      el("span",line,detail).title=detail;
+    }
+  }
+  describe();
   const ammo=new Set<string>();
   function populate(){
     for(const ctl of body.querySelectorAll<HTMLSelectElement>("select[data-ammo]")){
@@ -195,19 +224,73 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
   }
   function render(){
     body.replaceChildren();
+    const source=owner&&find(doc,owner)||s;
+    const bases=new Map<string,string>();
+    for(const option of properties({doc,catalog,label},source,"RecoveryPoint")??[]){
+      if(option.value)bases.set(option.value.replace(/^HomeBase:/,""),option.label);
+    }
+    for(const key of ["RecoveryPoint","HomeBase"]){
+      const value=get(source,key);
+      if(value&&!bases.has(value))bases.set(value,value);
+    }
+    const indices=(kind:string)=>orders.flatMap((order,i)=>order.split(",")[0]===kind?[i]:[]);
+    function simple(kind:string,choices:(string|[string,string])[]){
+      const matches=indices(kind);
+      for(const i of matches.length?matches:[-1]){
+        const parts=orders[i]?.split(",")??[kind];
+        const customBase=kind==="ReturnToBase"&&i>=0&&!bases.has(parts[1]);
+        const field=pick(body,titles[kind],[["","None"],...choices],customBase?":custom":parts[1]??"");
+        field.onchange=()=>{
+          if(!field.value){if(i>=0)orders.splice(i,1);}
+          else {
+            parts[1]=field.value===":custom"?"":field.value;
+            orders[i<0?orders.length:i]=parts.join(",");
+          }
+          render();
+          if(field.value===":custom")body.querySelector<HTMLInputElement>('input[aria-label="Recovery point"]')?.focus();
+          else body.querySelector<HTMLSelectElement>('select[aria-label="'+titles[kind]+'"]')?.focus();
+        };
+        if(customBase){
+          const custom=input(body,"Recovery point",parts[1]??"");
+          custom.oninput=()=>{parts[1]=custom.value;orders[i]=parts.join(",");};
+        }
+      }
+    }
+    simple("SetTelegraph",speeds);
+    simple("SetWeaponStatus",["Free","Tight","Hold"]);
+    simple("ReturnToBase",[...bases,[":custom","Custom…"]]);
+    function add(kind:string){
+      orders.push(kind==="SetSensors"?kind:"AttackAtWaypoint,Auto,,1");
+      render();
+      const editors=body.querySelectorAll<HTMLElement>(".tool-item");
+      editors[editors.length-1]?.querySelector<HTMLElement>("input,select")?.focus();
+    }
+    for(const kind of ["SetSensors","AttackAtWaypoint"]){
+      if(indices(kind).length)continue;
+      const line=el("div",body,"","tool-field");
+      line.dataset.order=kind;
+      el("span",line,titles[kind]);
+      const open=action(line,"None",()=>add(kind),"order-none","add");
+      open.title=open.ariaLabel="Add "+titles[kind]+" order";
+    }
     orders.forEach((order,i)=>{
       const parts=order.split(","),kind=parts[0];
+      if(["SetTelegraph","SetWeaponStatus","ReturnToBase"].includes(kind))return;
       const box=el("div",body,"","tool-item"),title=row(box);
-      el("strong",title,pretty(kind));
-      action(title,"×",()=>{orders.splice(i,1);render();}).title="Remove order";
+      box.dataset.order=kind;
+      el("strong",title,titles[kind]||pretty(kind));
+      if(kind==="AttackAtWaypoint"){
+        const plus=action(title,"",()=>add(kind),"","add");
+        plus.title=plus.ariaLabel="Add another attack";
+      }
+      const remove=action(title,"",()=>{orders.splice(i,1);render();},"","trash");
+      remove.ariaLabel=remove.title="Remove "+(titles[kind]||pretty(kind))+" order";
       const values=(j:number,label:string,opts?:(string|[string,string])[])=>{
         const field=opts?pick(box,label,opts,parts[j]??""):input(box,label,parts[j]??"");
         field.oninput=()=>{parts[j]=field.value;orders[i]=parts.join(",");};
         return field;
       };
-      if(kind==="SetTelegraph")values(1,"Telegraph",speeds);
-      else if(kind==="SetWeaponStatus")values(1,"Weapons",["Free","Tight","Hold"]);
-      else if(kind==="SetSensors"){
+      if(kind==="SetSensors"){
         for(const key of ["AirSearch","SurfaceSearch","Sonar","Towed"]){
           const value=parts.find(v=>v.startsWith(key+"_"))?.split("_")[1]||"";
           const f=pick(box,pretty(key),[["","Unchanged"],"On","Off"],value);
@@ -229,19 +312,31 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
         if(!parts[2]||unitPattern.test(parts[2])){values(2,"Target",["",...targets]);values(3,"Quantity");}
         else el("small",box,"Position target · preserved as authored");
         if(parts.length>4)el("small",box,parts.slice(4).join(","));
-      } else if(kind==="ReturnToBase")values(1,"Recovery point");
-      else el("small",box,order);
+      } else el("small",box,order);
     });
-    const line=row(body),type=pick(line,"New order",Object.keys(fresh));
-    action(line,"Add",()=>{orders.push([type.value,...fresh[type.value]].join(","));render();},"","add");
     action(body,"Apply orders",()=>{
-      if(orders.some(o=>/[|\r\n/]/.test(o)||/^AttackAtWaypoint,[^,]*,,/.test(o)||/^AttackAtWaypoint,[^,]*,[^,]*(?:Vessel|Submarine|Aircraft|Helicopter|LandUnit)\d+,/i.test(o)&&!(/^[1-9]\d*$/.test(o.split(",")[3])))) {
+      const active=scheduled();
+      body.querySelector(".tool-warning")?.remove();
+      if(active.some(o=>/^ReturnToBase,\s*(?:,|$)/.test(o))){
+        el("small",body,"Choose a recovery point or select None.","tool-warning");return;
+      }
+      if(active.some(o=>/[|\r\n/]/.test(o)||/^AttackAtWaypoint,[^,]*,,/.test(o)||/^AttackAtWaypoint,[^,]*,[^,]*(?:Vessel|Submarine|Aircraft|Helicopter|LandUnit)\d+,/i.test(o)&&!(/^[1-9]\d*$/.test(o.split(",")[3])))) {
         el("small",body,"Check targets and order separators.","tool-warning");return;
       }
-      points[index]=[position,...orders].join("/");set(points.join("|"));
+      points[index]=[position,...active].join("/");set(points.join("|"));
     },"primary");
+    describe();
   }
-  box.ontoggle=()=>{if(box.open&&!body.childElementCount){
-    render();resolve(owner,eq=>{for(const value of eq?.ammunition??[])ammo.add(value);populate();});
-  }};
+  body.addEventListener("input",describe);
+  body.addEventListener("change",describe);
+  let loaded=false;
+  function load(){
+    if(loaded)return;
+    loaded=true;
+    render();
+    resolve(owner,eq=>{for(const value of eq?.ammunition??[])ammo.add(value);populate();});
+  }
+  box.ontoggle=()=>{
+    if(box.open)load();
+  };
 }

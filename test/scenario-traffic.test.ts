@@ -134,6 +134,52 @@ test("airport suggestions stay out of port lanes and preserve route-specific loo
   }
 });
 
+test("circular traffic closes directly, repeats independently and retains the surviving route",()=>{
+  const points=[{lat:0,lon:0},{lat:0,lon:1},{lat:1,lon:1}];
+  const lane={points,enabled:true,seed:17,count:1,types:["a"],spread:0,circular:true,fromStart:true};
+  const recipe:Recipe={kind:"Trade route",side:"Neutral",unitKind:"Vessel",name:"Circuit",speed:2,altitude:0,
+    routes:[{...lane,loop:false},{...lane,types:["b"],loop:true}]};
+  const text=editTraffic(mission,{recipe});
+  const batch=trafficBatches(parse(text)).get("t1");
+  const units=trafficUnits(batch.recipe);
+  for(const [key,u] of units){
+    const path=route(u.fields.Waypoints).flatMap(w=>w.point?[w.point]:[]);
+    assert.deepEqual(path.map(p=>[p.lat,p.lon]),[[0,1],[1,1],[0,0]]);
+    assert.equal(u.fields.Waypoints.endsWith("|Loop"),key==="r1m0");
+  }
+  const protectedText=text+"\n[Trigger1]\nAction_Units=NeutralVessel2\n";
+  const edited=editTraffic(protectedText,{id:"t1",recipe:{...recipe,routes:recipe.routes.slice(1)},previousRoutes:[1]});
+  assert.match(edited,/Action_Units=NeutralVessel1/);
+  assert.equal(get(find(parse(edited),"NeutralVessel1"),"Type"),"b");
+  assert.throws(()=>editTraffic(edited,{id:"t1",remove:true}),/edits or references/);
+  const removed=editTraffic(text,{id:"t1",remove:true});
+  assert.doesNotMatch(removed,/traffic-v1|traffic-unit|\[NeutralVessel/);
+});
+
+test("moving a saved traffic group carries its references and compacts the old side",()=>{
+  const lane={points:[{lat:0,lon:0},{lat:0,lon:1}],enabled:true,seed:17,count:2,types:["ship"],spread:0,loop:true};
+  const recipe:Recipe={kind:"Trade route",side:"Neutral",unitKind:"Vessel",name:"Passage",speed:2,altitude:0,routes:[lane]};
+  const placed=editTraffic(editTraffic(mission,{recipe}),{recipe:{...recipe,name:"Other"}});
+  const linked=placed+"\n[Trigger1]\nAction_Units=NeutralVessel1,NeutralVessel3\n";
+  const move={id:"t1",recipe:{...recipe,side:"Taskforce1"}};
+  assert.throws(()=>editTraffic(linked.replace("[Mission]","[Mission]\nNeutral_Formation1=NeutralVessel1,NeutralVessel2|LineAhead"),move),/Review references/);
+  const moved=editTraffic(linked,move);
+  const doc=parse(moved);
+  assert.equal(get(find(doc,"Trigger1"),"Action_Units"),"Taskforce1Vessel1,NeutralVessel1");
+  assert.equal(get(find(doc,"Mission"),"NumberOfNeutralVessels"),"2");
+  assert.equal(trafficBatches(doc).get("t2").members.get("r0m0").section,"NeutralVessel1");
+  const air:Recipe={...recipe,unitKind:"Aircraft",kind:"Air corridor",altitude:9000,routes:[{...lane,types:["plane"]}]};
+  const converted=parse(editTraffic(moved,{id:"t1",recipe:air}));
+  assert.equal(get(find(converted,"Mission"),"NumberOfTaskforce1Vessels"),undefined);
+  assert.equal(get(find(converted,"Mission"),"NumberOfNeutralAircraft"),"2");
+  assert.equal(get(find(converted,"Trigger1"),"Action_Units"),"NeutralAircraft1,NeutralVessel1");
+  const unit=find(converted,"NeutralAircraft1");
+  assert.equal(get(unit,"SquadronReference"),"Squadron1");
+  assert.equal(get(unit,"VariantReference"),undefined);
+  assert.equal(get(unit,"Type"),"plane");
+  assert.equal(trafficBatches(converted).get("t1").recipe.kind,"Air corridor");
+});
+
 test("retry only grounded traffic and reproduce the corrected positions after reopening",async()=>{
   const lane={points:[{lat:0,lon:0},{lat:0,lon:1}],enabled:true,seed:37,types:["civ_a","civ_b"],count:3,spread:0};
   const recipe:Recipe={name:"Crossing",kind:"Trade route",side:"Neutral",unitKind:"Vessel",speed:2,altitude:0,routes:[lane]};

@@ -3,16 +3,16 @@ import {parse} from "./ini";
 import {editScenario,find,get,geo,kinds,mapCenter,placement,route,sides,unitPattern,valid,type Change,type Point,type Scenario} from "./scenario";
 import {aisTraffic,generateTraffic,searchMovement,trafficKinds,trafficShape,waterAttempts,type Traffic} from "./scenario-drawing";
 import {measure,spawnBatch,type Spawn} from "./scenario-placement";
-import {deletionPlan} from "./scenario-remove";
+import {deletionPlan,transferTraffic} from "./scenario-remove";
 
 // The game consumes normal units. Keep one recipe per batch and attach stable
 // slots to the sections so renumbering, file moves and sharing preserve identity.
-export type Lane=Pick<Traffic,"points"|"reverse"|"direction"|"count"|"types"|"spread"|"seed"|"fromStart"|"loop"> &
+export type Lane=Pick<Traffic,"points"|"reverse"|"direction"|"count"|"types"|"spread"|"seed"|"fromStart"|"loop"|"circular"> &
   {source?:string;enabled:boolean;ais?:Omit<import("./scenario-hulls").Track,"points">};
 export type Recipe=Pick<Traffic,"kind"|"unitKind"|"altitude"|"maxAltitude"|"speed"|"wander"|"spawn"|"fishingWeights"> &
   {side:string;name:string;routes:Lane[];fishing?:FishingZone;hulls?:Record<string,string>;
     retries?:Record<string,number>;loopVersion?:1|2};
-export type TrafficEdit={id?:string;recipe?:Recipe;replace?:boolean};
+export type TrafficEdit={id?:string;recipe?:Recipe;replace?:boolean;remove?:boolean;previousRoutes?:number[]};
 type Member={section:string;line:number};
 export type Batch={id:string;recipe:Recipe;line:number;members:Map<string,Member>;error?:string};
 const prefix="; @sp-ini:traffic-v1 ";
@@ -26,7 +26,7 @@ function validate(doc:Scenario,r:Recipe){
     ([aisTraffic,"Trade route"].includes(r.kind)&&r.unitKind!=="Vessel")||
     (r.kind==="Air corridor"&&r.unitKind!=="Aircraft"))throw Error("Check traffic settings.");
   for(const lane of r.routes){
-    if(lane.loop!==undefined&&typeof lane.loop!=="boolean")throw Error("Invalid route loop setting.");
+    if([lane.loop,lane.circular].some(v=>v!==undefined&&typeof v!=="boolean"))throw Error("Invalid route loop setting.");
     if(typeof lane.enabled!=="boolean"||!Number.isSafeInteger(lane.seed)||!Number.isFinite(lane.spread)||lane.spread<0||lane.spread>500||
       lane.direction&&!["Forward","Reverse","Both"].includes(lane.direction)||
       lane.reverse!==undefined&&!Array.isArray(lane.reverse))throw Error("Check route settings.");
@@ -156,10 +156,15 @@ function fields(u:Spawn){
 // Keep each route (and its fishing fleet) independent. Reserve places for
 // referenced and hand-edited ships first, then take the nearest unused pairs.
 const lane=(key:string)=>key.split("m")[0].replace(/^f\d+$/,"f");
-function matchTraffic(doc:Scenario,old:Batch,before:Map<string,Spawn>,next:Map<string,Spawn>){
+function matchTraffic(doc:Scenario,old:Batch,before:Map<string,Spawn>,next:Map<string,Spawn>,previousRoutes?:number[]){
   const pairs:{key:string;target:string;distance:number;keep:boolean}[]=[];
   const assignments=new Map<string,string>(),taken=new Set<string>(),required=new Map<string,string>();
   const origin=mapCenter(doc);
+  // Removing a route shifts later indices. Match survivors to their original lanes.
+  const origins=new Map([...next.keys()].map(key=>{
+    const id=lane(key);
+    return [key,previousRoutes&&id!=="f"?"r"+previousRoutes[Number(id.slice(1))]:id];
+  }));
   for(const [key,u] of before){
     const ref=old.members.get(key);
     if(!ref)throw Error("A generated unit is missing. Detach the remaining units before creating a new batch.");
@@ -170,7 +175,7 @@ function matchTraffic(doc:Scenario,old:Batch,before:Map<string,Spawn>,next:Map<s
       doc.sections.some(t=>t!==s&&(token.test(t.name)||t.keys.some(k=>token.test(k.name)||token.test(k.value))));
     if(keep)required.set(key,s.name);
     const point=placement(s,origin)?.point??u.point;
-    for(const [target,ship] of next)if(lane(key)===lane(target)){
+    for(const [target,ship] of next)if(lane(key)===origins.get(target)){
       pairs.push({key,target,keep,distance:measure(point,ship.point).range});
     }
   }
@@ -196,14 +201,23 @@ export function editTraffic(text:string,edit:TrafficEdit){
   if(!r){
     if(!old)throw Error("Select a saved path.");
     const rows=lines();rows[old.line]="";
+    if(edit.remove){
+      const before=trafficUnits(old.recipe);
+      if(before.size!==old.members.size)throw Error("Review the traffic members before deletion.");
+      matchTraffic(doc,old,before,new Map());
+      const ids=[...old.members.values()].map(m=>m.section);
+      const plan=deletionPlan(rows.join(""),ids[0],ids.slice(1));
+      if(plan.blocked.length)throw Error("Resolve references before deleting this group.");
+      return plan.result;
+    }
     for(const m of old.members.values())rows[m.line]="";
     return rows.join("");
   }
   validate(doc,r);
-  if(old&&(r.side!==old.recipe.side||r.unitKind!==old.recipe.unitKind))throw Error("Create a separate batch to change side or unit type.");
+  const transfer=old&&(r.side!==old.recipe.side||r.unitKind!==old.recipe.unitKind);
   const next=trafficUnits(r),before=old?trafficUnits(old.recipe):new Map<string,Spawn>();
   const removed:string[]=[],changes:Change[]=[];
-  const assignments=matchTraffic(doc,old,before,next);
+  const assignments=matchTraffic(doc,old,before,next,edit.previousRoutes);
   for(const [key,u] of before){
     const ref=old.members.get(key),s=find(doc,ref.section),prior=fields(u);
     const target=assignments.get(key),newUnit=next.get(target);
@@ -215,10 +229,14 @@ export function editTraffic(text:string,edit:TrafficEdit){
       newUnit.type=u.type;
       (r.hulls??={})[target]=u.type;
     }
-    for(const [name,value] of Object.entries(fields(newUnit))){
+    const updated:Record<string,string|null>=fields(newUnit);
+    if(u.kind!==newUnit.kind){
+      for(const key of Object.keys(prior))if(!(key in updated))updated[key]=null;
+    }
+    for(const [name,value] of Object.entries(updated)){
       const current=get(s,name)??null;
       if(prior[name]===value||current===value)continue;
-      if(current!==prior[name]&&!edit.replace)throw Error(s.name+" · "+name+" was edited manually. Review before replacing.");
+      if(current!==(prior[name]??null)&&!edit.replace)throw Error(s.name+" · "+name+" was edited manually. Review before replacing.");
       changes.push({section:s.name,key:name,value});
     }
   }
@@ -244,15 +262,18 @@ export function editTraffic(text:string,edit:TrafficEdit){
   }
   doc=parse(text);
   const rows=lines(),record=prefix+id+" "+JSON.stringify(r);
+  const moving:string[]=[];
   if(old){
     const batch=trafficBatches(doc).get(id);
     rows[batch.line]=record+eol;
     for(const [key,m] of batch.members){
+      if(transfer)moving.push(m.section);
       const target=assignments.get(key);
       if(!target)throw Error("Traffic membership changed. Review the group in source.");
       if(key!==target)rows[m.line]=member+id+" "+target+eol;
     }
   }else rows[find(doc,"Mission").line]+=record+eol;
   for(const [name,key] of added)rows[find(doc,name).line]+=member+id+" "+key+eol;
-  return rows.join("");
+  const result=rows.join("");
+  return moving.length?transferTraffic(result,moving,r.side,r.unitKind):result;
 }

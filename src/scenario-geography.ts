@@ -97,11 +97,11 @@ export class Projection {
     return {lon:wrap(this.center.lon+(x-this.width/2)/(this.zoom*60*this.aspect)),
       lat:Math.min(90,Math.max(-90,this.center.lat-(y-this.height/2)/(this.zoom*60)))};
   }
-  fit(points:Point[],origin?:Point) {
+  fit(points:Point[],origin?:Point,maxZoom=15) {
     if(!points.length) {this.center=origin??{lat:0,lon:0};this.zoom=1;return;}
     const base=points[0].lon,xs=points.map(p=>wrap(p.lon-base)),ys=points.map(p=>p.lat);
     this.center={lat:(Math.min(...ys)+Math.max(...ys))/2,lon:wrap(base+(Math.min(...xs)+Math.max(...xs))/2)};
-    this.zoom=Math.max(.02,Math.min(15,(this.width*.76)/(60*this.aspect*(Math.max(...xs)-Math.min(...xs))),
+    this.zoom=Math.max(.02,Math.min(maxZoom,(this.width*.76)/(60*this.aspect*(Math.max(...xs)-Math.min(...xs))),
       (this.height*.76)/(60*(Math.max(...ys)-Math.min(...ys)))));
   }
 }

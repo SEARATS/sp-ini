@@ -29,7 +29,7 @@ header{gap:9px}
 .scenario-add button:not(.current):not(.add-picker){display:none}
 .scenario-add:has(.add-picker:not([hidden])) button:not(.add-picker){border-radius:2px 0 0 2px}
 .scenario-add .add-picker{padding-inline:3px;border-radius:0 2px 2px 0;border-left-color:#fff6}
-@container heading (min-width:34em){
+@container heading (min-width:40em){
  .scenario-add{gap:3px}
  .scenario-add button:not([hidden]):not(.add-picker){display:inline-flex;border-radius:2px}
  .scenario-add .add-picker{display:none}
@@ -59,7 +59,16 @@ nav .unit-group summary small{min-width:0;padding:0 6px;color:var(--subtle)}
 nav small{display:inline-block;min-width:25px}
 nav button.active,nav button.active:hover:not(:disabled){background:var(--vscode-list-activeSelectionBackground,#04395e);color:var(--vscode-list-activeSelectionForeground,#fff)}
 nav button .codicon{float:right;color:var(--subtle)}
-nav .message-entry{border-bottom:1px solid var(--line);padding-bottom:3px}
+nav .trigger-group .codicon-target{vertical-align:middle;margin-right:5px;color:var(--vscode-textLink-foreground)}
+nav summary>button:has(.codicon-new-folder){float:right;width:22px;padding:3px}
+nav summary>button .codicon-new-folder{color:var(--vscode-textLink-foreground,#4daafc)}
+nav .trigger-name{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:6px 10px}
+nav .trigger-name :is(select,input){grid-column:1/-1;min-width:0}
+nav .trigger-name button{padding:4px;text-align:center}
+nav [data-drop=before]{box-shadow:inset 0 2px var(--vscode-focusBorder,#4daafc)}
+nav [data-drop=after]{box-shadow:inset 0 -2px var(--vscode-focusBorder,#4daafc)}
+nav [data-drop=inside]{background:var(--vscode-list-dropBackground,#15456a)}
+nav .mission-entry,nav .message-entry{border-bottom:1px solid var(--line);padding-bottom:3px}
 nav summary:has(>button .codicon-add){line-height:22px;padding:2px 6px 2px 8px}
 nav summary:has(>button .codicon-add) small{min-width:0;padding-right:4px}
 nav summary>button:has(.codicon-add){float:right;width:22px;padding:3px}
@@ -125,13 +134,45 @@ canvas.picking{cursor:crosshair}
 .form label input,.extra input{margin:4px 0}
 .form>select,.form>div>input{margin-bottom:8px}
 .pending{padding:6px 10px;border-bottom:1px solid var(--line)}
-.position label{flex:1;min-width:0}
-.position label:last-child{flex:.7}
-.position .row{margin-bottom:6px}
+.position{container-type:inline-size}
+.position .row,.position .coordinates{margin-bottom:6px}
+.coordinates{display:grid;grid-template-columns:repeat(2,auto minmax(0,1fr));gap:4px 6px;align-items:center}
+.coordinates>label{display:contents}
+.coordinates>label:nth-child(3)>input{grid-column:2/-1}
+.coordinates label input{margin:0;padding-inline:4px;font-variant-numeric:tabular-nums}
+@container (max-width:24em){
+  .coordinates>label>span>span{display:none}
+}
 .position>button{font-size:12px;padding:4px}
 .explain{cursor:help;text-decoration:underline dotted var(--subtle);text-underline-offset:3px}
 .property{margin-bottom:9px}
+.ghost-setting>.row>span{color:var(--subtle)}
+.coordinate-pair{display:grid;grid-template-columns:minmax(4em,1fr) repeat(2,minmax(0,1.35fr));align-items:center;gap:6px;margin-block:8px}
+.coordinate-pair label{display:flex;gap:4px;align-items:center;color:var(--subtle);min-width:0}
+.coordinate-pair input{margin:0;min-width:0;padding-inline:3px;appearance:textfield}
+.coordinate-pair input::-webkit-inner-spin-button{appearance:none}
+.form input:is([type=date],[type=time]){color-scheme:dark}
+.vscode-light .form input:is([type=date],[type=time]){color-scheme:light}
 .form div:has(>.direction-dial){display:grid;grid-template-columns:minmax(0,1fr) 52px;align-items:center;column-gap:10px}
+.form .wind-clouds{
+  display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr) 52px;align-items:center;gap:4px 6px;margin-bottom:9px;
+  >.property,>.property>.row{display:contents}
+  @media(max-width:900px){grid-template-columns:fit-content(40%) minmax(0,1fr) 40px;column-gap:4px}
+  .direction-dial{grid-area:1/3/3/4}
+  .picker{min-width:0}
+  .picker select{margin:0;text-overflow:ellipsis;padding-inline:3px}
+}
+.form .property:has(>.direction-dial):has(>input[aria-label="Heading" i]){
+  grid-template-columns:auto minmax(0,1fr) auto 52px;gap:4px 6px;
+  >.row{display:contents}
+  >.row>button{grid-area:1/3}
+  >.direction-dial{grid-area:1/4}
+  >label{display:contents;font:inherit}
+  >label>input{margin:0}
+  &:has(>label)>.direction-dial{grid-row:1/3}
+  &:not(:has(>.row>button))>input{grid-column:2/4}
+  &:not(:has(>.row>button))>label>input{grid-column:2/4}
+}
 .direction-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
 .direction-pair>div{display:grid;align-items:center;min-height:52px}
 .direction-pair span{font-size:12px;color:var(--subtle)}
@@ -165,6 +206,8 @@ canvas.picking{cursor:crosshair}
 .form .ref-picker{border:1px solid var(--line);margin:3px 0 0;padding:0 6px;background:var(--vscode-input-background,#313131)}
 .form .ref-picker summary{font-size:12px;font-weight:400;text-transform:none;letter-spacing:0;overflow-wrap:anywhere;padding:5px 0}
 .form .ref-picker .scroll{max-height:156px}
+.weather-options{display:grid;grid-template-columns:max-content 1fr;column-gap:1.25em;margin-top:3px}
+.form .weather-options label{display:flex;gap:6px;align-items:center;min-height:24px}
 .form .ref-picker label:not([hidden]){display:flex;gap:6px;align-items:center;margin:5px 0;overflow-wrap:anywhere}
 .form .ref-picker label[hidden]{display:none}
 .form .ref-picker input[type=checkbox]{flex:none}
@@ -197,6 +240,18 @@ canvas.picking{cursor:crosshair}
 .trigger-definition .delete-condition{flex:none;color:var(--subtle);padding:2px;margin-right:3px}
 .trigger-definition .delete-condition:hover{color:var(--vscode-errorForeground,#f88)}
 .trigger .trigger-definition[open]{padding-bottom:1px}
+/* Fit each scalar using its current text, including the selected option.
+   A flow root drops below the floats when it needs the full line. */
+@supports (field-sizing:content){
+  .property:has(>.scalar-value){
+    display:flow-root;container-type:inline-size;margin-bottom:6px;
+    >.row{display:contents}
+    >.row>span{float:left;min-width:4.3em;max-width:calc(100% - 5em);margin-right:4px;line-height:2.2em}
+    >.row>button{float:right;height:2.2em;margin-left:2px}
+    >.scalar-value{display:flow-root;min-width:fit-content}
+    >.scalar-value>:is(input,select){field-sizing:content;min-width:6em;max-width:100cqi;padding-inline:3px;margin:0;text-overflow:ellipsis}
+  }
+}
 @container (min-width:16em){
   .trigger-definition>.property:not([hidden]):has(>input,>.picker>select:only-child,>.ref-picker:not([open])){
     display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr) auto;align-items:center;gap:5px;margin-bottom:6px;
@@ -273,6 +328,14 @@ canvas.picking{cursor:crosshair}
 .property .row button:last-child{opacity:.5}
 .property .row button:hover{opacity:1}
 .extra{padding:14px 0;display:block}
+@supports (field-sizing:content){
+  .property-pair:has(>div>input:only-child,>div>.picker:only-child>select:only-child){
+    display:flex;flex-wrap:wrap;gap:6px;margin:4px 0;
+    >input,>div{flex:1 1 max-content;min-width:7em;max-width:100%}
+    input,select{field-sizing:content;margin:0}
+    >input{width:auto}
+  }
+}
 @media(max-width:900px){main{grid-template-columns:155px minmax(0,1fr) 252px}.bar label:first-of-type{margin-left:0}.hint{font-size:11px}}
 main.no-list{grid-template-columns:0 minmax(0,1fr) clamp(290px,25vw,390px)}
 main.no-inspector{grid-template-columns:clamp(188px,17vw,310px) minmax(0,1fr) 0}
@@ -349,9 +412,18 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .poi-new{display:grid;gap:10px}
 .unit-choices { display:grid; gap:6px; min-width:0 }
 .unit-choices>div { min-width:0 }
-.unit-choices>div:has(.choice-fields) { padding:8px; background:var(--vscode-editorWidget-background); border:1px solid var(--vscode-widget-border) }
-.unit-choices .choice-fields { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:6px; align-items:center; margin-top:6px }
-.unit-choices .choice-fields label { min-width:0; color:var(--vscode-descriptionForeground) }
+.unit-choices>div:has(.choice-fields){padding:8px;background:var(--vscode-editorWidget-background,#202020);border:1px solid var(--vscode-widget-border,var(--line));border-radius:3px}
+.unit-choices>div:has(.choice-fields)>.picker,.choice-line{display:flex;align-items:center;gap:4px;min-width:0}
+.unit-choices>div:has(.choice-fields)>.picker{flex-wrap:wrap}
+.unit-choices>div:has(.choice-fields)>.picker>select,.choice-line label{flex:1;min-width:0}
+.unit-choices>div:has(.choice-fields) :is(input,select){margin:0;text-overflow:ellipsis;padding-inline:4px}
+.unit-choices .choice-fields{display:grid;gap:5px;margin-top:6px}
+.unit-choices .choice-fields label{display:grid;grid-template-columns:6em minmax(0,1fr);align-items:center;gap:4px;min-width:0;color:var(--vscode-descriptionForeground)}
+.unit-choices .choice-fields .picker{min-width:0}
+.unit-choices .choice-line output{margin:0 3px 0 auto}
+.unit-choices button.codicon{padding:3px;color:var(--subtle)}
+.unit-choices button.codicon-add{color:var(--vscode-textLink-foreground,#75beff)}
+.unit-choices button.codicon-trash:hover{color:var(--vscode-errorForeground,#f88)}
 .unit-choices output { font-variant-numeric:tabular-nums; color:var(--vscode-textLink-foreground) }
 
 .truth-panel{display:block;margin-top:12px;padding:12px 0 8px;border-top:1px solid var(--line);min-width:0}
@@ -365,6 +437,27 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .truth-panel table.angled th:not(:last-child)>*{position:absolute;bottom:4px;z-index:2}
 .truth-panel th button:hover{text-decoration:underline}
 .truth-scroll{overflow:auto}
+.side-row{display:grid;grid-template-columns:minmax(6em,1fr) 3em auto 3em auto;gap:4px;align-items:end;margin:0 0 8px}
+.side-row label{min-width:0;color:var(--subtle);font-size:12px}
+.side-row label input{display:block;margin:3px 0 0;min-width:0;width:100%;height:28px}
+.side-row input[type=color]{padding:2px;cursor:pointer}
+.side-row button{padding:3px;height:28px}
+.relation-grid .truth-heading select{width:auto;margin:0 0 6px}
+.truth-panel.relation-grid table :is(th,td):last-child{position:relative;border-left:0}
+.relation-grid table th{white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+.relation-grid table th:first-child{position:sticky;z-index:1;left:0;text-align:left;background:var(--panel)}
+.relation-grid .relation-cell{container-type:inline-size;position:relative}
+.relation-grid table select{font-size:12px;padding:3px 1px;margin:0;color:transparent!important}
+.relation-grid td select option{color:var(--vscode-dropdown-foreground,#ccc);background:var(--vscode-dropdown-background,#333)}
+.relation-grid .relation-symbol{position:absolute;inset:50% 12px auto 0;transform:translateY(-50%);pointer-events:none}
+.relation-grid .inherited+.relation-symbol{font-style:italic}
+@container (max-width:65px){
+  .relation-grid .relation-symbol span:last-child{display:none}
+}
+.relation-grid .inherited{font-style:italic}
+.relation-grid select[data-relation=friendly],.relation-grid select[data-relation=friendly]+span{color:var(--vscode-charts-green,#73d99d)}
+.relation-grid select[data-relation=hostile],.relation-grid select[data-relation=hostile]+span{color:var(--vscode-charts-red,#ff827b)}
+.relation-grid small{display:block;margin-top:6px}
 .truth-panel table{table-layout:fixed;width:100%;border-spacing:0;font-variant-numeric:tabular-nums;text-align:center;font-size:12px}
 .truth-panel :is(th,td){padding:4px 2px;border-bottom:1px solid var(--line)}
 .truth-panel td{color:var(--subtle)}

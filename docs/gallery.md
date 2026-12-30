@@ -72,13 +72,21 @@ Press **Ctrl+Shift+P** and choose **Sea Power INI: Open Local Mod…** or **Sea 
 
 [![Finding local mods and setting up Coastal Patrol with Git initialization selected][new-project]][new-project]
 
-## Campaign stills
+## Scenario and campaign stills
 
-Open either image at full size to inspect the details from the [campaign walkthrough](../README.md#linear-campaign-editor).
+Select an image to inspect the [scenario editor](../README.md#scenario-editor) or [campaign editor](../README.md#linear-campaign-editor) at full size.
 
-| Plan on the chart | Position a unit in 3D |
+| Coordinate arrivals | Edit two traffic routes |
 | --- | --- |
-| [![Plan on the chart][scenario-map]][scenario-map] | [![Position a unit in 3D][scenario-3d]][scenario-3d] |
+| [![Attack planner][attack-planner]][attack-planner] | [![Saved traffic group][traffic-group]][traffic-group] |
+
+| Mission and messages | Weather and side relations |
+| --- | --- |
+| [![Translations under Messages][scenario-hierarchy]][scenario-hierarchy] | [![Environment and Sides][scenario-settings]][scenario-settings] |
+
+| Inspect range rings | Position a unit in 3D |
+| --- | --- |
+| [![Inspect range rings][scenario-map]][scenario-map] | [![Position a unit in 3D][scenario-3d]][scenario-3d] |
 
 | Read trigger conditions | Edit a newspaper headline |
 | --- | --- |
@@ -99,8 +107,12 @@ Open either image at full size to inspect the details from the [campaign walkthr
 [obj-inspection]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/obj-inspection.png
 [preview-definition]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/preview-definition.png
 [scenario-3d]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/scenario-3d.png
-[scenario-map]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/scenario-map.png
-[scenario-triggers]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/scenario-triggers.png
+[scenario-map]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-map.png
+[attack-planner]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-attack-planner.png
+[traffic-group]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-traffic-groups.png
+[scenario-hierarchy]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-hierarchy.png
+[scenario-settings]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-settings.png
+[scenario-triggers]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-triggers.png
 [sensor-source]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/sensor-source.gif
 [sphere-colliders]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/sphere-colliders.png
 [system-hover]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/system-hover.png

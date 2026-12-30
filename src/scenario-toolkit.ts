@@ -1,17 +1,21 @@
 import type {UnitInfo} from "./scenario-details";
 import type {IniSection} from "./ini";
-import type {Change,Point,Scenario} from "./scenario";
+import type {Point,Scenario} from "./scenario";
 import type {Fleet} from "./scenario-placement";
 import type {Equipment} from "./scenario-equipment";
 import type {Chart} from "./scenario-map";
 import {directionDial,type DialOptions} from "./scenario-direction";
 
-export type Edit=Change[]|{trigger:import("./scenario-triggers").TriggerEdit}|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
+export type Edit=import("./scenario-attacks").AttackEdit|{triggerTree:import("./scenario-triggers").TriggerTree}|{trigger:import("./scenario-triggers").TriggerEdit}|{traffic:import("./scenario-traffic").TrafficEdit}|{section:string;source:string};
 export interface Tool {
   dispose?:()=>void;
   cancelGesture?:()=>boolean;
   messageKey?:string;
   newTrigger?:()=>void;
+  chooseUnit?:(id:string)=>void;
+  orderEquipment?:(id:string,handler:(eq:Equipment)=>void)=>void;
+  attackPlan?:import("./scenario-attacks").AttackPlan;
+  previewAttack?:(start:number,edits:import("./scenario-attacks").AttackEdit)=>void;
   newItem?:{kind:string;side?:string};
   presets?:Fleet[];
   canLeave?:()=>boolean;
@@ -34,7 +38,7 @@ export interface Tool {
   status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
   pick?:(p:Point,heading?:number)=>void;finish?:()=>void;back?:()=>void;
   aim?:(p?:Point,heading?:number)=>void;
-  lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number}[];
+  lines:{points:Point[];color?:string;closed?:boolean;inner?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number;icon?:{key:string;ink:string}}[];
   roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;
   drag?:(p:Point,index:number,snap?:boolean)=>void;
 }

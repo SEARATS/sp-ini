@@ -78,6 +78,12 @@ class UnitView {
     }
     return this.root;
   }
+  previewHeading(heading:number) {
+    // Keep the latest turn even while the first model is still loading.
+    if(!this.job)return;
+    this.placement.heading=heading;
+    this.stage?.previewHeading(heading);
+  }
   picture() {
     const job=this.job;
     if(!job.picture||this.ready)return;
@@ -141,6 +147,7 @@ export class UnitPreviews {
       catalog:new UnitView("catalog",this.terrain)};
   }
   get stage(){return this.views.inspector.stage;}
+  previewHeading(heading:number){this.views.inspector.previewHeading(heading);}
 
   thumbnail(catalogId:string,appearance:string){
     const ticket=++this.sequence;

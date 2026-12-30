@@ -95,13 +95,31 @@ Open a mission INI and choose **Visual Preview**. To start from scratch, run **S
 
 Select a unit on the chart or in the list to see its orders, waypoints and model. Right-click the map to add a unit. Zoom out to see the globe.
 
-### Place a formation and preview a mission
+### Plan an attack and preview arrivals
 
-Choose **+ Group**, pick a formation and set the spacing. Drag on the chart to turn the whole formation, then choose **Place group**.
+Select a unit and open **Attack planner**. Pick attackers and targets on the chart. Choose **Order time** to issue an order at a given mission second, or **Time on target** to coordinate several missile types against one target. **Playback** previews estimated flight paths before you save.
 
-To add civilian traffic, choose **+** beside **Neutral**, draw a trade route and press **Enter**. Choose **Generate group**, then use **Playback** to see where the ships cross paths. [Reopen the group](docs/manual/traffic.md#change-a-saved-group) to adjust the route or ship count.
+[![Two attackers using different missiles, a saved attack reopened for a timing change and the estimated arrivals in Playback][attack-planner]][attack-planner]
 
-[![Rotating and placing a four-ship formation off New York, drawing a trade route and playing back the mission][scenario-editor-demo]][scenario-editor-demo]
+Choose **Create attack** to write the timed triggers. Reopen a coordinated attack with the pencil beside its name in **Triggers**. [How timing and updates work](docs/manual/traffic.md#plan-an-attack).
+
+### Place a formation and set orders
+
+Choose **+ Group**, set the spacing and drag on the chart to turn the formation. After placement, select a member and add a waypoint. Expand **Orders** to change its weapon status. Open **Equipment & ranges** and choose **Fit rings** to see its nominal coverage.
+
+[![Rotating a formation off New York, setting Weapons Tight at a waypoint and fitting range rings][scenario-editor-demo]][scenario-editor-demo]
+
+### Edit civilian traffic
+
+Choose **+ Traffic** or the **+** beside **Neutral**. Draw a route, press **Enter** and choose **Generate group**. [Reopen a saved group](docs/manual/traffic.md#change-a-saved-group) to change its side, adjust individual routes or try a different traffic type.
+
+[![Changing the count and circuit on two routes, moving the group to another side, previewing a fishing area and converting the routes to air corridors][traffic-groups]][traffic-groups]
+
+### Set weather and side relations
+
+Under **Mission**, open **Environment** to set the clock, wind and weather. Open **Sides** to choose day and night colors and set each pair of sides to friendly, neutral or hostile.
+
+[![Environment controls alongside the side colors and relations grid][scenario-settings]][scenario-settings]
 
 ### Inspect a unit in 3D
 
@@ -111,9 +129,11 @@ Choose **3D Edit** to move or rotate the selection in **World** or **Local** spa
 
 ### Triggers
 
-Choose **Triggers** in the section list. Give each condition a name, then use **When** to combine them. Drag a condition between groups to change which tests must pass. Switch on **Text mode** to see the resulting `ConditionsCompleted` expression and edit the whole trigger as INI.
+Choose **+ Trigger** on the toolbar. In a narrow window, open the arrow beside **Add** and choose **Trigger**. Use the folder button beside **Triggers** to organize entries, then drag them into groups. Grouping changes the list order without changing when triggers fire.
 
-[![Moving a condition between groups and checking ConditionsCompleted in Text mode][trigger-editing]][trigger-editing]
+Open **Logic** to follow connections, edit AND, OR and NOT gates and check the truth table. Review **Simplify logic** when available, then apply or discard the proposed change.
+
+[![Grouping triggers, connecting logic gates and checking the simplified expression against its truth table][trigger-editing]][trigger-editing]
 
 **Affected units** lists the targets of unit actions. Actions that enable other triggers or set campaign variables have their own controls.
 
@@ -161,7 +181,10 @@ For an existing campaign XML or XAML file, choose **Open Event Editor**. Select 
 [Open the screenshot gallery](docs/gallery.md) for ship models, camera setup, source navigation, aircraft loadouts, local mods and campaign stills.
 
 [flight-deck-paths]: https://raw.githubusercontent.com/SEARATS/sp-media/dd817b6d7f5e874fb5245f832a1a46c7b8f3e4eb/sp-ini/docs/screenshots/flight-deck-paths.png
-[scenario-editor-demo]: https://raw.githubusercontent.com/SEARATS/sp-media/ac712079f2265f25460f13ab1a256cb21cde07a9/sp-ini/docs/screenshots/scenario-editor.gif
+[attack-planner]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-attack-planner.gif
+[scenario-editor-demo]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-editor.gif
+[traffic-groups]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-traffic.gif
+[scenario-settings]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-settings.png
 
 [campaign-diagnostics]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-diagnostics.png
 [campaign-persistence]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-persistence.png
@@ -177,4 +200,4 @@ For an existing campaign XML or XAML file, choose **Open Event Editor**. Select 
 [launcher-part]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/launcher-part.gif
 [mesh-cutout]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/mesh-cutout.png
 [ship-inspection]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/ship-inspection.png
-[trigger-editing]: https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/trigger-editing.gif
+[trigger-editing]: https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/trigger-editing.gif
