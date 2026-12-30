@@ -536,6 +536,17 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       const stagedSources=new Map<number,Map<string,IniSource>>();
       function cancel() { pending?.cancel(); pending?.dispose(); pending = undefined; clearTimeout(timer); timer=undefined; }
+      async function chooseOwner(ids:unknown[]) {
+        const items=[];
+        for (const id of new Set(ids)) {
+          if (typeof id!=="string") continue;
+          const source=sources.get(id);
+          if (source) items.push({label:"["+source.header+"]",description:source.detail,id,source});
+        }
+        if (!items.length) return;
+        const selected=await vscode.window.showQuickPick(items,{placeHolder:"Open a system that uses this collider"});
+        if (selected && sources.get(selected.id)===selected.source) await reveal(selected.id);
+      }
       async function reveal(id: string) {
         const source=sources.get(id);
         if (!source) return;
@@ -843,7 +854,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           return;
         }
         if (message.type === "openEntityPart") {
-          if (typeof message.id==="string") void reveal(message.id).catch(e=>vscode.window.showErrorMessage(e.message));
+          const action=Array.isArray(message.choices) ? chooseOwner(message.choices) :
+            typeof message.id==="string" ? reveal(message.id) : undefined;
+          void action?.catch(e=>vscode.window.showErrorMessage(e.message));
           return;
         }
         if (message.type !== "ready" && message.type !== "selectEntity") return;

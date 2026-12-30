@@ -504,6 +504,9 @@ test("referenced colliders use their owners' colors and replace markers only whi
   const byId = new Map(parts.map(part=>[part.id,part]));
   const ordered = hoverStack(["C","LockerBox","A","coll_hull1a","B","B","C"].map(hit),byId);
   assert.deepEqual(ordered.map(p=>p.id),["b","lockerbox","a","coll_hull1a","c"]);
+  const emitter = {id:"smoke",name:"Smoke",resource:"",position:[0,0,0] as [number,number,number],speed:0,systems:[]};
+  assert.deepEqual(hoverStack(["C","A"].map(hit),byId,emitter).map(p=>p.id),["a","smoke","c"]);
+  assert.deepEqual(hoverStack([],byId,emitter),[emitter]);
   applyDisplay(model,categories,new Set(["b"]),settings);
   assert.equal(widgets.get("object:sensorsystem1").layers.mask,0);
   assert.ok(widgets.get("object:weaponsystem1").layers.isEnabled(previewLayer.widget));

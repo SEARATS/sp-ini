@@ -25,7 +25,7 @@ function geometryLabel(part: EntityPart) {
 const hoverPriority: Record<PreviewColor,number> = { weapon:0, sensor:2, flight:2, magazine:2, object:2, hull:3, unassigned:4, collider:4 };
 
 // Three returns triangles nearest first. A stable sort keeps that order within a priority.
-export function hoverStack(hits: readonly {object:Object3D}[], parts: ReadonlyMap<string,Inspectable>): Inspectable[] {
+export function hoverStack(hits: readonly {object:Object3D}[], parts: ReadonlyMap<string,Inspectable>, emitter?:Inspectable): Inspectable[] {
   const ranked = new Map<Inspectable,number>();
   let mesh: Inspectable;
   for (const {object} of hits) {
@@ -40,6 +40,8 @@ export function hoverStack(hits: readonly {object:Object3D}[], parts: ReadonlyMa
     }
     else mesh ??= part;
   }
+  // Emitter bounds and trails can cover a whole mast. Keep precise markers reachable.
+  if (emitter) ranked.set(emitter,2.25);
   if (!ranked.size) return mesh ? [mesh] : [];
   return [...ranked.entries()].sort((a,b)=>a[1]-b[1]).map(([part])=>part);
 }
@@ -80,7 +82,7 @@ export function nearbyFlightWidgets(widgets:Iterable<Object3D>, parts:ReadonlyMa
   return hits.sort((a,b)=>a.pixels-b.pixels || a.depth-b.depth);
 }
 
-export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCamera, model: () => Object3D, widgets:()=>Iterable<Object3D>, open: (id: string) => void,
+export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCamera, model: () => Object3D, widgets:()=>Iterable<Object3D>, open: (id: string | string[]) => void,
   select: (id: string) => void, highlight: (ids:string[])=>void, inMode: (id:string)=>boolean,
   particleAt:(pointer:Vector2,width:number,height:number)=>string | undefined,fit?:ReturnType<typeof colliderInspector>) {
   const tip = document.querySelector<HTMLElement>("#part-tip");
@@ -95,21 +97,24 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
   let scheduled = 0, press: PointerEvent;
   let documentUri: string;
 
-  function firstOwner(part:Inspectable) {
+  function owners(part:Inspectable) {
     return ("referencedBy" in part ? part.referencedBy || [] : []).map(name=>parts.get("object:"+name.toLowerCase()))
       .filter((owner):owner is EntityObject=>!!owner && "group" in owner && inMode(owner.id))
-      .sort((a,b)=>hoverPriority[objectColor(a.group)]-hoverPriority[objectColor(b.group)])[0];
+      .sort((a,b)=>hoverPriority[objectColor(a.group)]-hoverPriority[objectColor(b.group)]);
   }
   function targetId(hits:Inspectable[],shift:boolean) {
     if (fit) return shift ? hits.find(part=>"collider" in part && !part.collider)?.id : hits[0]?.id;
     if (shift) return hits.find(part=>"collider" in part && part.collider)?.id;
     const first=hits[0];
-    return first && (firstOwner(first)?.id ?? first.id);
+    if (!first) return;
+    const targets=owners(first);
+    return targets.length>1 ? targets.map(part=>part.id) : targets[0]?.id ?? first.id;
   }
   function hint(hits:Inspectable[]) {
     if (fit && fit.details.has(hits[0]?.id)) return modifier+"+click to open collider"+(hits.length>1 ? " · Shift+click to open visual mesh" : "");
-    if (!hits.some(part=>"collider" in part && part.collider)) return openHint;
-    return openHint+" · Shift+click: collider";
+    const action=!fit && hits[0] && owners(hits[0]).length>1 ? modifier+"+click to choose system" : openHint;
+    if (!hits.some(part=>"collider" in part && part.collider)) return action;
+    return action+" · Shift+click: collider";
   }
   function arcText(obj:EntityObject) {
     return [obj.viewArcs && "ViewArcs="+obj.viewArcs,obj.firingArcs && "FiringArcs="+obj.firingArcs,obj.elevationArc && "ElevationArc="+obj.elevationArc].filter(Boolean);
@@ -134,8 +139,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     if (!parts.size || !model()) return [];
     const rect = canvas.getBoundingClientRect();
     pointer.set((event.clientX-rect.left)/rect.width*2-1, 1-(event.clientY-rect.top)/rect.height*2);
-    const emitter=!fit && parts.get(particleAt(pointer,rect.width,rect.height));
-    if (emitter) return [emitter];
+    const emitter=fit ? undefined : parts.get(particleAt(pointer,rect.width,rect.height));
     ray.setFromCamera(pointer,camera);
     ray.params.Line.threshold = 0;
     const exact=ray.intersectObject(model(),true).filter(({object})=>{
@@ -148,10 +152,13 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
         .find(part=>part && "collider" in part && !part.collider);
       return [collider,visual].filter(Boolean);
     }
-    if (exact.some(({object})=>object.userData.deckPoint || object.userData.routeKind)) return hoverStack(exact,parts);
-    return hoverStack([...nearbyFlightWidgets(widgets(),parts,camera,pointer,rect.width,rect.height),...exact],parts);
+    if (exact.some(({object})=>object.userData.deckPoint || object.userData.routeKind)) return hoverStack(exact,parts,emitter);
+    return hoverStack([...nearbyFlightWidgets(widgets(),parts,camera,pointer,rect.width,rect.height),...exact],parts,emitter);
   }
+  let hovered: PointerEvent, stack: Inspectable[] = [], pressedId: string;
   function hide() {
+    hovered=undefined;
+    stack=[];
     cancelAnimationFrame(scheduled);
     tip.hidden = true;
     canvas.classList.remove("source-link");
@@ -163,14 +170,33 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
     scheduled = requestAnimationFrame(()=>{
       const hits = hitsAt(event);
       if (!hits.length) { hide(); return; }
-      highlight("collider" in hits[0] && hits[0].collider ? hits.filter(part=>"collider" in part && part.collider).map(part=>part.id) : [hits[0].id]);
-      tip.textContent = hits.map(description).join("\n\n")+"\n"+hint(hits);
-      tip.scrollTop = 0;
-      tip.hidden = false;
-      tip.style.left = Math.max(0,Math.min(event.clientX+12,innerWidth-tip.offsetWidth))+"px";
-      tip.style.top = Math.max(0,Math.min(event.clientY+14,innerHeight-tip.offsetHeight))+"px";
-      canvas.classList.toggle("source-link", !!((event.ctrlKey || event.metaKey || event.shiftKey) && targetId(hits,event.shiftKey)));
+      if (hovered && stack[0] && hits.length===stack.length && stack.every(part=>hits.includes(part))) {
+        const index=hits.indexOf(stack[0]);
+        hits.push(...hits.splice(0,index));
+      }
+      hovered=event;
+      stack=hits;
+      show(event,hits);
     });
+  });
+  function show(event:PointerEvent,hits:Inspectable[]) {
+    highlight("collider" in hits[0] && hits[0].collider ? hits.filter(part=>"collider" in part && part.collider).map(part=>part.id) : [hits[0].id]);
+    const cycle=!fit && hits.length>1 ? "[ / ] Cycle "+hits.length+" parts\n" : "";
+    tip.textContent = hits.map(description).join("\n\n")+"\n"+cycle+hint(hits);
+    tip.scrollTop = 0;
+    tip.hidden = false;
+    tip.style.left = Math.max(0,Math.min(event.clientX+12,innerWidth-tip.offsetWidth))+"px";
+    tip.style.top = Math.max(0,Math.min(event.clientY+14,innerHeight-tip.offsetHeight))+"px";
+    canvas.classList.toggle("source-link", !!((event.ctrlKey || event.metaKey || event.shiftKey) && targetId(hits,event.shiftKey)));
+  }
+  window.addEventListener("keydown",event=>{
+    if (!hovered || fit || stack.length<2 || event.ctrlKey || event.metaKey || event.altKey ||
+        event.defaultPrevented || (event.key!=="[" && event.key!=="]") ||
+        (event.target instanceof Element && event.target.closest("input,textarea,select,[contenteditable]"))) return;
+    event.preventDefault();
+    if (event.key==="]") stack.push(stack.shift());
+    else stack.unshift(stack.pop());
+    show(hovered,stack);
   });
   canvas.addEventListener("wheel",event=>{
     if (tip.hidden || !event.altKey || tip.scrollHeight <= tip.clientHeight) return;
@@ -181,6 +207,7 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
   canvas.addEventListener("pointerleave",hide);
   canvas.addEventListener("pointercancel",()=>{press=undefined;hide();});
   canvas.addEventListener("pointerdown",event=>{
+    pressedId=hovered && Math.hypot(event.clientX-hovered.clientX,event.clientY-hovered.clientY)<=2 ? stack[0]?.id : undefined;
     hide(); press=undefined;
     if (event.button !== 0) return;
     press=event;
@@ -189,11 +216,14 @@ export function inspectEntity(canvas: HTMLCanvasElement, camera: PerspectiveCame
   canvas.addEventListener("click",event=>{
     if (event.button !== 0 || !press || Math.hypot(press.clientX-event.clientX,press.clientY-event.clientY)>4) return;
     // The click event can round CSS coordinates that pointerdown preserved.
-    const hits=hitsAt(press), part=hits[0];
+    const hits=hitsAt(press);
+    const index=hits.findIndex(hit=>hit.id===pressedId);
+    if (index>0) hits.push(...hits.splice(0,index));
+    const part=hits[0];
     press=undefined;
     if (event.ctrlKey || event.metaKey || event.shiftKey) {
       const id=targetId(hits,event.shiftKey);
-      if (id) { select(event.shiftKey ? id : part.id); open(id); }
+      if (id) { select(event.shiftKey && typeof id==="string" ? id : part.id); open(id); }
     }
     else if (fit) fit.inspect(part?.id);
     else select(part?.id);
