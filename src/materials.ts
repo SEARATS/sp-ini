@@ -244,10 +244,14 @@ class Materials {
     return baseTint(doc) ? diffusePreview(image,doc,false,this.separateTint && /\.ini$/i.test(file.rel)) : image;
   }
 
+  diffuseMap(maps:ReturnType<Materials["maps"]>) {
+    const candidates = ["_basemap","_basecolormap","_maintex"].map(name => maps.find(m => m.key.name.toLowerCase() === name && m.key.value));
+    return candidates.find(m=>m?.file) ?? candidates.find(Boolean);
+  }
+
   async diffuse(file, catalog) {
     const {doc,maps} = await this.materialData(file,catalog);
-    const candidates = ["_basemap","_basecolormap","_maintex"].map(name => maps.find(m => m.key.name.toLowerCase() === name && m.key.value));
-    const main = candidates.find(m=>m?.file) ?? candidates.find(Boolean);
+    const main = this.diffuseMap(maps);
     const declared = maps.some(m => /^_(maintex|basemap|basecolormap)$/i.test(m.key.name) && m.key.value);
     return diffusePreview(await this.mapImage(main), doc, !declared, this.separateTint && /\.ini$/i.test(file.rel));
   }

@@ -31,9 +31,12 @@ export async function partDiffuse(entry:IniEntry, doc:ReturnType<typeof parse>, 
   return {image,missing};
 }
 
-export async function appearanceTexture(override:string, catalog:Catalog, materials:Materials, stock:StockAssets) {
+export function appearanceFile(override:string,catalog:Catalog) {
   const paths = /\.(png|jpe?g|tga|dds)$/i.test(override) ? [override] : [".png",".jpg",".jpeg",".tga",".dds"].map(ext=>override+ext);
-  const loose = catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
+  return catalog.ordered(paths.flatMap(p=>catalog.assets.get(normalize(p)) || []))[0]?.file;
+}
+export async function appearanceTexture(override:string, catalog:Catalog, materials:Materials, stock:StockAssets) {
+  const loose = appearanceFile(override,catalog);
   return catalog.withPacked(loose,()=>materials.texture(loose),async()=>{
     const packed = await stock.read("Texture2D",path.parse(override).name,override.replace(/\.(png|jpe?g|tga|dds)$/i,""));
     if (packed) return decode(packed);

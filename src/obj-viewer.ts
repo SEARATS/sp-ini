@@ -725,10 +725,14 @@ function showModelSources(choices: ModelSourceChoice[]) {
   selectedSources = Object.fromEntries(choices.filter(c=>c.selected).map(c=>[c.key,c.selected]));
   const sources = document.querySelector<HTMLDetailsElement>("#model-sources");
   sources.hidden = !choices.length;
+  const bundle=sources.querySelector<HTMLButtonElement>("#export-unit-obj");
+  bundle.hidden=!choices.some(c=>/\.obj$/i.test(c.files.find(f=>!c.selected||f.id===c.selected)?.label??""));
+  bundle.onclick=()=>vscode.postMessage({type:"exportUnitObj"});
   sources.querySelector("ul").replaceChildren(...choices.map(choice=>{
     const item = document.createElement("li");
     if (choice.files.length === 1) {
-      item.textContent = choice.key + " · " + choice.files[0].label;
+      const label=choice.files[0].label;
+      item.textContent = choice.key.toLowerCase()===label.toLowerCase() ? label : choice.key + " · " + label;
     } else {
       const label = document.createElement("label");
       label.append(choice.key);
