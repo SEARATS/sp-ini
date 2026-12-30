@@ -321,7 +321,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           <section id="kit-matches" hidden><h4>Mesh Browser</h4><div></div></section>
           <small role="status"></small>
         </div>
-      </section></div>` : ""}
+      </section>
+      <details id="system-links" hidden><summary>System links</summary></details></div>` : ""}
       <div id="part-tip" role="tooltip" hidden></div>
       <details id="outline" ${fitPage ? "hidden" : "open"}><summary>Model hierarchy</summary>
       <div id="entity-pickers" hidden>

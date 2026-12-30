@@ -1,3 +1,4 @@
+import {readSystemLinks,type SystemLinks} from "./system-links";
 import type {PreviewColor} from "./preview-colors";
 import { colliderLists, field, parse, sectionDetail, type IniSection, type IniSource } from "./ini";
 import { submodelOrder } from "./submodel-order";
@@ -28,6 +29,7 @@ export type ObjectGroup = "Sensors" | "Weapons" | "Decoys" | "Combat systems" | 
 export const deckZoneTypes=["Deck","Runway","Parking","NoPark"] as const;
 type DeckZoneType=typeof deckZoneTypes[number];
 export interface EntityObject {
+  connections?:SystemLinks;
   zone?: {type:DeckZoneType; points:Vector[]};
   id: string; name: string; group: ObjectGroup; system?: string; source?: IniSource;
   anchor?: string; position?: Vector; heading?:number; placement: string;
@@ -457,6 +459,7 @@ export function entityObjects(doc: ReturnType<typeof parse>, parts: EntityPart[]
       firingArcs:group==="Weapons" ? field(section,"firingarcs")?.value : undefined,
       elevationArc:group==="Weapons" ? field(section,"elevationarc")?.value : undefined,
       system:field(section,"systemname")?.value || field(section,"type")?.value,placement:"No spatial reference"};
+    if(["Sensors","Weapons","Decoys","Magazines"].includes(group))obj.connections=readSystemLinks(section,systemMeshKey);
     const zoneIndex = /^deckzone(\d+)$/i.exec(section.name);
     if (zoneIndex) {
       if (!Number.isInteger(zoneCount) || Number(zoneIndex[1])<1 || Number(zoneIndex[1])>zoneCount) continue;
