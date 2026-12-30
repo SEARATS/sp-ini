@@ -21,7 +21,7 @@ import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
 import {referenceLocked} from "./reference-access";
 import { readBlendPreview } from "./blend-export";
-import { needsFbxReader, readFbx } from "./fbx-reader";
+import { needsFbxReader, packPreview, readFbx } from "./fbx-reader";
 import { flatten, sceneHierarchy, type ModelNode } from "./hierarchy";
 import { objExportHierarchy } from "./export-plan";
 import { modelTags } from "./model-tags";
@@ -414,7 +414,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             const file = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
             const scene = blend || fallback || needsFbxReader(file) ? readFbx(file) : undefined;
             const roots = sceneHierarchy(scene ?? readFbx(file,"counts"));
-            await panel.webview.postMessage({ ...message, revision: current, scene, nodes:fbxOutline(roots) });
+            await panel.webview.postMessage({ ...message, revision: current, scene:scene && packPreview(scene), nodes:fbxOutline(roots) });
             if (revision === current) {
               void updateModelTags(roots);
             }

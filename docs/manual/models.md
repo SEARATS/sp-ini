@@ -10,7 +10,7 @@ Use your own source files or ones you have permission to redistribute. The kit b
 | --- | --- |
 | OBJ | Open **Preview OBJ**. Compare shaded and wireframe views. Fold object and group blocks in source and follow named objects to their lines. Check the adjacent MTL and texture paths. |
 | FBX | Inspect the hierarchy, parent transforms and pivots. Binary and ASCII models are supported. Pick the parent that contains the parts you intend to export. |
-| BLEND | Set `seapowerIni.blenderPath` if detection fails. **Preview Blender Scene** shows the saved static scene. Save in Blender to refresh. Check procedural materials and animation separately in Blender. |
+| BLEND | Windows detection checks PATH, Program Files and the current user’s Programs folder. Set `seapowerIni.blenderPath` to the executable to select a specific version. **Preview Blender Scene** shows the saved static scene. Save in Blender to refresh. Check procedural materials and animation separately in Blender. |
 
 Check object scale and origin with one known dimension before generating a whole ship. An OBJ carries model-space vertices. Its exported offsets start at zero. FBX and Blender use local hierarchy positions. Inspect a child under a rotated parent before applying offsets throughout a rig.
 
