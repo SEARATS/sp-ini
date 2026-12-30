@@ -1,6 +1,17 @@
 import test from "node:test";
+import {campaignTest} from "../src/event-render";
 import assert from "node:assert/strict";
 import {pageElements,pageEdits,bodyKey,campaignResource,imageKey,encodeXml} from "../src/event-xml";
+
+test("event previews distinguish missing campaign flags from false flags",()=>{
+  const exists=campaignTest("{Binding CampaignVariables[UK01Defeat].Exists}","True");
+  const lost=campaignTest("{Binding CampaignVariables[UK01Defeat].Bool}","False");
+  assert.equal(lost.name,"UK01Defeat");
+  assert.deepEqual([undefined,false,true].map(exists.matches),[false,true,true]);
+  assert.deepEqual([undefined,false,true].map(lost.matches),[false,true,false]);
+  assert.equal(campaignTest("{Binding CampaignVariables[X].Bool, Converter=Other}","True"),undefined);
+  assert.equal(campaignTest("{Binding CampaignVariables[X].Bool}","Maybe"),undefined);
+});
 
 const original=[
   '<?xml version="1.0"?>',
