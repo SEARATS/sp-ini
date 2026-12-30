@@ -8,7 +8,7 @@ Open the unit INI and choose **Visual Preview**. Use the entity and variant sele
 
 ![A destroyer with its hierarchy, weapon coverage and collider inspection visible](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/ship-inspection.png)
 
-- Select a weapon system to inspect its position and firing arcs. Hover a part for identification. **Ctrl+click** opens its source section. **Shift+click** a collider to open the collider definition. Check parent orientation before changing an arc.
+- Select a weapon system to inspect its position and firing arcs. Hover a part for identification. With overlapping markers, press **[** or **]** to cycle through the parts under the pointer before clicking. **Ctrl+click** opens its source section. If several systems share a collider, choose which system to open. **Shift+click** a collider to open the collider definition. Check parent orientation before changing an arc.
 - Follow a mesh, material or sensor from the text editor by hovering or opening the reference. The radar example uses the selected side's reaction time. Gold markers show sample checks during rotation. Adjust [sensor hover settings](reference.md#sensor-hovers) or enable **Sync Settings With Game**.
 - On aircraft, compare the bare model and each **Loadout**. Check stores from the nose, side and underside. Under **Animations**, select multiple clips, enable **Finish together** and scrub through the whole motion. Check gear clearance and wing sweep between endpoints. [Aircraft examples](../gallery.md#aircraft)
 - Use **Flight** to inspect routes and recovery points on a carrier. [Edit flight deck](flight-decks.md) opens a separate plan view for authoring.

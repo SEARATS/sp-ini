@@ -13,6 +13,8 @@ $listener.Start()
 try { $port = $listener.LocalEndpoint.Port } finally { $listener.Stop() }
 $env:SP_INI_CDP_PORT = $port
 $debugArgs = @("--remote-debugging-port=$port")
+# The stock fixture owns this empty workspace and disposable profile. Leave external mirrors alone.
+if (!$Mirror) { $debugArgs += '--disable-workspace-trust' }
 if ($Mirror) {
     $workspace = (Resolve-Path -LiteralPath (Join-Path $Mirror 'Sea Power.code-workspace')).Path
     $source = Join-Path $Mirror 'Unity/ExportedProject/Assets/StreamingAssets/original'

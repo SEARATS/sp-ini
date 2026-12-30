@@ -222,7 +222,8 @@ function highlight(ids:string[]) {
 }
 const openPart=(id:string)=>vscode.postMessage({type:"openEntityPart",id});
 const fitTool=colliderInspector(draw,frameSelected,openPart);
-const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],openPart,id=>selectObject(id,true),highlight,
+const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],
+  id=>Array.isArray(id) ? vscode.postMessage({type:"openEntityPart",choices:id}) : openPart(id),id=>selectObject(id,true),highlight,
   id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height),fitTool);
 function selectObject(id: string | undefined, reveal: boolean) {
   if (presenting) return;

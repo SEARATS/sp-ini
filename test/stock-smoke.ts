@@ -2,6 +2,7 @@
 import * as vscode from "vscode";
 import assert from "node:assert/strict";
 import * as fs from "node:fs";
+import { previewColors } from "../src/preview-colors";
 import { renderedModel } from "../scripts/gallery/webview";
 function checkPreviewControls() {
   const canvas = document.querySelector("canvas[aria-label]") as HTMLCanvasElement;
@@ -125,7 +126,7 @@ export const run = async () => {
       return "verified controls";
     });
     await selectedSection(/^\[SensorSystem2\]$/i);
-    await renderedModel(port,async()=>{
+    await renderedModel(port,async(sensor:number[])=>{
       const canvas = document.querySelector<HTMLCanvasElement>('canvas[aria-label*="spruance"]');
       const meshes = document.querySelector<HTMLInputElement>("#meshes"), colliders = document.querySelector<HTMLInputElement>("#colliders");
       if (!canvas || !meshes || !colliders) return "waiting for Spruance";
@@ -144,7 +145,7 @@ export const run = async () => {
       const rect=canvas.getBoundingClientRect();
       for (let y=0;y<sample.height;y++) for (let x=0;x<sample.width;x++) {
         const i=4*(y*sample.width+x);
-        if (pixels[i+3]<240 || pixels[i+2]<180 || pixels[i+2]-pixels[i]<80) continue;
+        if (pixels[i+3]<240 || sensor.some((v,c)=>Math.abs(pixels[i+c]-v)>16)) continue;
         candidates++;
         const pos={clientX:rect.left+x+0.5,clientY:rect.top+y+0.5,bubbles:true};
         canvas.dispatchEvent(new PointerEvent("pointermove",pos));
@@ -159,7 +160,7 @@ export const run = async () => {
         if (selected?.title.startsWith(header+"\n")) return "verified controls";
       }
       return "Marker samples: "+candidates+"; last hover: "+lastHit+"; selected: "+document.querySelector(".selected-object")?.textContent;
-    });
+    },previewColors.sensor.match(/[\da-f]{2}/gi).map(hex=>parseInt(hex,16)));
     outcomes.push("Verified the three INI trees, marker visibility, viewport picking and sensor source navigation");
     await renderedModel(port,()=>{
       const row=[...document.querySelectorAll<HTMLElement>("#outline [title]")].find(e=>e.title.startsWith("[VLS_Module_Fwd_L_1]\nMesh="));
@@ -286,13 +287,19 @@ export const run = async () => {
     await vscode.workspace.fs.writeFile(editFile,Buffer.from(doc.getText()));
     const editDoc=await vscode.workspace.openTextDocument(editFile);
     await vscode.commands.executeCommand("seapower-ini.previewEntity",editFile);
-    await renderedModel(port,()=>{
+    await renderedModel(port,async()=>{
       const canvas=document.querySelector<HTMLCanvasElement>('canvas[aria-label*="spruance-preview-edits"]');
       const row=document.querySelector<HTMLElement>('[data-part-id="coll_mk41_1"]');
-      if (!canvas || !row) return "waiting for editable ship";
+      if (!canvas || !row || !document.querySelector("[role=status]")?.textContent.includes("Drag to orbit")) return "waiting for editable ship";
+      // Compare the same instant on both sides of the edit, including rotating radars.
+      for (const key of ["animations","particles","aircraft"]) {
+        const toggle=document.querySelector<HTMLInputElement>("#"+key);
+        if (toggle?.checked) toggle.click();
+      }
       row.closest("details").open=true;
       row.dataset.testIdentity="before";
       canvas.dataset.oldTitle=row.title;
+      await new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(resolve)));
       canvas.dispatchEvent(new WheelEvent("wheel",{deltaY:-330,cancelable:true}));
       document.querySelector("#meshWireframe").dispatchEvent(new Event("change"));
       canvas.dataset.orbit=canvas.toDataURL();
@@ -310,7 +317,8 @@ export const run = async () => {
       if (!canvas || !row || row.title===canvas.dataset.oldTitle) return "waiting for source line update";
       document.querySelector("#meshWireframe").dispatchEvent(new Event("change"));
       return row.dataset.testIdentity==="before" && row.closest("details").open && canvas.toDataURL()===canvas.dataset.orbit ?
-        "verified controls" : "camera or outline reset on comment edit";
+        "verified controls" : row.dataset.testIdentity!=="before" ? "outline replaced on comment edit" :
+          !row.closest("details").open ? "outline collapsed on comment edit" : "view changed on comment edit";
     });
     await insert(editDoc.positionAt(editDoc.getText().length),"\n[CombatSystem999]\nSystemName=PreviewTest\n");
     await renderedModel(port,()=>{
@@ -339,7 +347,8 @@ export const run = async () => {
       if (!filter.checked || target.value!=="@qualifying") return "expected all qualifying meshes by default";
       const filtered=target.options.length;
       const label=filter.closest("label").textContent;
-      if (fit.querySelector("#fit-note").textContent) return "unexpected batch note";
+      const note=fit.querySelector("#fit-note").textContent;
+      if (note && note!=="Shape draft only. Registration, parent and references are unchanged.") return "unexpected batch note";
       const count=fit.querySelectorAll("#fit-proposals button").length;
       if (count && count!==fit.querySelector("textarea").value.split("\n\n").length) return "incomplete batch draft";
       filter.click();
