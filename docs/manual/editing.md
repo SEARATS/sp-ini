@@ -41,7 +41,7 @@ When a finding is intentional, **Suppress Diagnostic on This Line** adds a comme
 ## Control what the editor sees
 
 1. Open your own mod as the first workspace folder. In **Adjust Imports**, choose **Add import…** for a donor. Use **Add to workspace** when you also want Explorer and workspace text search.
-2. Check **Used by analysis**. Direct references originate in your project, indirect ones in dependencies. Ambiguous results have equal priority. Open an example and verify which file wins. Change the search order or narrow the sources if necessary.
+2. Check **Used by analysis**. Direct references originate in your project, indirect ones in dependencies. Ambiguous results have equal priority. Expand the counts and follow a file and line number to open the reference beside the list. An indirect example shows a path from your mod through the donor INIs. Check ambiguous references before relying on a particular donor. Change the search order or narrow the sources if necessary.
 3. Clear **Static analysis** on a donor to see which dependencies your project needs. Navigation and previews can still resolve it. A preview that works with these settings can therefore coexist with a missing-reference warning.
 4. Keep reference access read-only for vanilla and subscribed files. **Enable Read-Only Reference Previews in Workspace** sets workspace file protection patterns and enables preview tabs. Use **Access → Editable** only for a folder you intend to maintain.
 

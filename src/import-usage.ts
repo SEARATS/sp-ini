@@ -5,7 +5,12 @@ import type {Materials} from "./materials";
 import type {MeshFiles} from "./meshes";
 import {isMesh,reference,referenceContext,tokens} from "./references";
 
-export interface ImportUsage {direct:number; indirect:number; ambiguous:number; examples:string[]}
+interface ImportExample {
+  kind:"direct"|"indirect"|"ambiguous";
+  steps:{uri:string;label:string;line:number}[];
+  value:string;
+}
+export interface ImportUsage {direct:number; indirect:number; ambiguous:number; examples:ImportExample[]}
 
 function projectOwner(project:string,donors:string[]) {
   const key=(p:string)=>process.platform==="win32" ? p.toLowerCase() : p;
@@ -43,9 +48,25 @@ export async function importUsage(project:string,donors:string[],catalog:Catalog
   opened:Iterable<string>,cancelled:()=>boolean) {
   const usage=new Map<string,ImportUsage>(),owner=projectOwner(project,donors);
   const queue:CatalogFile[]=[],seen=new Set<string>();
-  function enqueue(file:CatalogFile) {
+  // First visit is a shortest definite trail from the project. Keep one parent per INI.
+  type Origin={file:CatalogFile;line:number};
+  const parent=new Map<string,Origin>();
+  function enqueue(file:CatalogFile,via?:Origin) {
     const id=uriKey(file.uri);
-    if (/\.ini$/i.test(file.rel) && !seen.has(id)) {seen.add(id);queue.push(file);}
+    if (/\.ini$/i.test(file.rel) && !seen.has(id)) {
+      seen.add(id);
+      if (via) parent.set(id,via);
+      queue.push(file);
+    }
+  }
+  function trail(origin:Origin) {
+    const steps:ImportExample["steps"]=[];
+    for (let step=origin;step;step=parent.get(uriKey(step.file.uri))) {
+      const {file,line}=step,dir=owner(file.full);
+      const label=path.relative(dir===project ? project : path.dirname(dir),file.full);
+      steps.push({uri:file.uri,line,label});
+    }
+    return steps.reverse();
   }
   for (const file of catalog.filesByUri.values()) if (/\.ini$/i.test(file.rel) && owner(file.full)===project) enqueue(file);
   for (const uri of opened) if (uri.startsWith("file:")) {
@@ -63,15 +84,21 @@ export async function importUsage(project:string,donors:string[],catalog:Catalog
       for (const ref of matches) targets.add(ref.file.full ? owner(ref.file.full) : from);
       for (const dir of targets) {
         if (!dir || dir===from || dir===project) continue;
-        const used=usage.get(dir) ?? {direct:0,indirect:0,ambiguous:0,examples:[]};
+        const used:ImportUsage=usage.get(dir) ?? {direct:0,indirect:0,ambiguous:0,examples:[]};
         const kind=targets.size>1 ? "ambiguous" : from===project ? "direct" : "indirect";
         used[kind]++;
-        if (used.examples.length<4) used.examples.push(path.relative(from===project ? project : path.dirname(from),file.full)+" · line "+(line+1)+" · "+value);
+        // Keep at least one of each kind even when the first four matches were direct.
+        const examples=used.examples;
+        if (examples.length<4) examples.push({kind,steps:trail({file,line}),value});
+        else if (!examples.some(e=>e.kind===kind)) {
+          const duplicate=examples.findIndex((e,i)=>examples.findIndex(other=>other.kind===e.kind)!==i);
+          examples[duplicate]={kind,steps:trail({file,line}),value};
+        }
         usage.set(dir,used);
       }
       // Follow definite INI dependencies once, including links between files in a donor.
       if (matches.length && matches.every(ref=>ref.file.uri===matches[0].file.uri) && matches[0].file.full && owner(matches[0].file.full))
-        enqueue(matches[0].file);
+        enqueue(matches[0].file,{file,line});
     }
     for (const mod of doc.modifiers.filter(m=>/^(alias|copy|extend|prepend)$/.test(m.name))) {
       for (const t of tokens(mod.args,mod.argsStart)) {
