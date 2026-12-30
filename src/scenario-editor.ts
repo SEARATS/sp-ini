@@ -4,7 +4,7 @@ import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
 import {campaignReadOnly} from "./campaign-editor";
-import {parse} from "./ini";
+import {parse,unitKind} from "./ini";
 import {autoMarker,backgroundSettings,editPois,fileKind,isPoiFile,syncAutoLayers,type ScenarioMap,type Poi} from "./scenario-poi";
 import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
 import type {PreviewRequest} from "./entity-selection";
@@ -395,6 +395,11 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         const roster=await vscode.workspace.openTextDocument(file);
         const choices=orderOfBattle(parse(roster.getText())).rows.filter(r=>!role||r.side===(role==="player"?1:2)).flatMap(oobChoices);
         return web.postMessage({type:"oob",file:file.path.split("/").at(-1),choices});
+      } else if(msg.type==="unitCard"&&!layer) {
+        if(doc.version!==msg.version)throw Error("The scenario changed. Select the unit again.");
+        const section=parse(doc.getText()).sections.find(s=>s.name===msg.section);
+        if(!unitKind(section))throw Error("Choose a mission unit to open its card.");
+        await vscode.commands.executeCommand("seapower-ini.previewUnitCard",doc.uri,{entity:section.name});
       } else if(msg.type==="unitSource"&&!layer) {
         const uri=await server<string>("seapower/scenarioUnitSource",{name:msg.name,source:msg.source});
         if(!uri)throw Error("That definition is no longer in the unit catalog.");

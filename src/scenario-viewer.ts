@@ -1032,6 +1032,10 @@ function paste(p?:Point,copy=copied) {
   else mode(add,"Choose a location for the copy");
 }
 const trafficMember=(s:IniSection)=>generated(doc,s.line);
+function showUnitCard(s:IniSection) {
+  if (pending || unapplied()) return;
+  api.postMessage({type:"unitCard",section:s.name,version});
+}
 function unitMenu(e:MouseEvent,s:IniSection) {
   e.preventDefault();
   if(unapplied()||pending)return;
@@ -1044,6 +1048,7 @@ function unitMenu(e:MouseEvent,s:IniSection) {
     {title:editing?"Show on chart":"Edit in 3D",run:()=>editing?back.click():enter.click(),disabled:!duplicate},
     {title:"Plan attack…",run:()=>openTool("Attack planner")},
     {title:"Preview orders…",run:()=>openTool("Playback")},
+    {title:"Open Unit Card",run:()=>showUnitCard(s),disabled:!scenarioUnit(s)},
     {title:"Equipment & ranges…",run:()=>openTool("Equipment & ranges")},
     {title:"Formation stations…",run:()=>openTool("Stations")},
     ...trafficMember(s)?[{title:"Edit generated traffic…",run:()=>openTool("Traffic")}]:[],
@@ -1627,6 +1632,12 @@ function inspect(keep=false) {
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
     else {inspect(true);paintMap();}},"discard");
   const box=el("div",panel,"","scroll form");
+  if(!layer&&scenarioUnit(original)) {
+    const card=button(heading,"Open Unit Card",()=>showUnitCard(original),"book",false);
+    card.id="open-unit-card";
+    card.title="Open Unit Card for "+section;
+    card.style.marginLeft="auto";
+  }
   if(!mapItem(original))sectionMode(heading,box,original);
   if(!layer&&unitPattern.test(section))bench.unitTabs(panel,box,openTool);
   if(editing&&preview)viewport.append(preview);
