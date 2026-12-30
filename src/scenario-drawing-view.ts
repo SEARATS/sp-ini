@@ -472,9 +472,11 @@ export function trafficTool(t:Tool){
     const batch=old?next.get(id):[...next.values()].find(b=>!saved.has(b.id));
     const retained=new Set([...batch.members.keys()].map(key=>key.replace(/^r(\d+)m/,(_,i)=>"r"+previousRoutes?.[i]+"m")));
     const delta=old?[...old.members.keys()].filter(k=>!retained.has(k)).length:0;
-    if(delta&&!run.dataset.review){
+    const moving=old&&(old.recipe.side!==recipe.side||old.recipe.unitKind!==recipe.unitKind);
+    if((delta||moving)&&!run.dataset.review){
       run.dataset.review="true";run.ariaLabel=run.title=run.lastChild.textContent="Confirm";
-      t.status("Removes "+delta+" generated units and renumbers later units. Confirm to apply.");return;
+      t.status([moving?"Move group to "+recipe.side+" ("+recipe.unitKind+").":"",
+        delta?"Remove "+delta+" generated units.":"","Confirm to update unit IDs and references."].filter(Boolean).join(" "));return;
     }
     const focus=(batch.members.get("r"+active+"m0")??[...batch.members.values()][0])?.section;
     t.commit({traffic:edit},focus);
@@ -650,6 +652,7 @@ export function trafficTool(t:Tool){
     alt.value=unit.value==="Aircraft"?"20000":air?"500":unit.value==="Submarine"?"-100":"0";
     speed.value=air?"3":"2";spawnSettings();reset();
   };
+  side.onchange=preview;
   civil.onchange=reset;search.oninput=refresh;
   // Areas can share an outline. Route types have independent lane collections.
   function drawingKey(type:string){
@@ -657,7 +660,7 @@ export function trafficTool(t:Tool){
     return trafficShape(type)==="route"?type:trafficShape(type);
   }
   const drawing=()=>({points:points.slice(),reverse,source,editingBack,drawing:!!t.pick});
-  const settingsDraft=()=>({lanes,active,fish,boats:fishCount.value,expanded:ais.box.open,
+  const settingsDraft=()=>({lanes,active,previousRoutes,fish,boats:fishCount.value,expanded:ais.box.open,
     types:[...selected],civil:civil.checked,unit:unit.value,count:count.value,seed:seed.value,
     width:width.value,direction:direction.value,alt:alt.value,topHeight:topHeight.value,speed:speed.value,wander:wander.checked});
   const drawings=new Map<string,ReturnType<typeof drawing>>();
@@ -681,14 +684,32 @@ export function trafficTool(t:Tool){
       drawings.set(drawingKey(previous),drawing());
       drafts.set(previous,settingsDraft());
     }
+    const draft=drafts.get(kind.value);
+    const converting=batches.value&&previous&&!draft;
+    const carryRoutes=converting&&lanes[active]&&trafficShape(previous)==="route"&&trafficShape(kind.value)==="route"&&kind.value!==aisTraffic;
+    if(converting&&!drawings.has(drawingKey(kind.value))&&kind.value!==aisTraffic){
+      const next=drawing();
+      if(centered())next.points=next.points.slice(0,1);
+      drawings.set(drawingKey(kind.value),{...next,source:undefined,reverse:undefined,editingBack:false});
+    }
     previous=kind.value;
     restoreDrawing();
-    const draft=drafts.get(kind.value);
+    // Retain route slots for matching, but suggestions and unit pools belong to the old mode.
+    if(carryRoutes){
+      previousRoutes=previousRoutes?.slice();
+      preset();
+      lanes=lanes.map(l=>({...l,source:undefined,ais:undefined,types:[...selected]}));
+      fish=undefined;
+      useLane(active);
+      return;
+    }
+    if(draft)previousRoutes=draft.previousRoutes;
+    else if(converting)previousRoutes=previousRoutes?.slice(active,active+1);
     lanes=draft?.lanes??[];active=draft?.active??0;fish=draft?.fish;
     circular.checked=!!lanes[active]?.circular;
     loop.checked=lanes[active]?.loop??true;
     fishCount.value=draft?.boats??"2";direction.value=draft?.direction??"Both";
-    ais.box.open=kind.value===aisTraffic&&(draft?.expanded??!batches.value);
+    ais.box.open=kind.value===aisTraffic&&(draft?.expanded??(!batches.value||!!converting));
     chosen.scrollTop=0;preset(draft);preview();
   };
   batches.onchange=()=>{
@@ -706,7 +727,7 @@ export function trafficTool(t:Tool){
     name.value="";
     count.value="8";seed.value="17";wander.checked=true;
     if(!selectedBatch)side.value=defaultSide;
-    kind.value=r?.kind||trafficKinds[0];kind.disabled=side.disabled=!!selectedBatch;
+    kind.value=r?.kind||trafficKinds[0];kind.disabled=side.disabled=t.locked;
     kind.onchange(new Event("change"));
     original.checked=replace.checked=false;
     original.parentElement.hidden=replace.parentElement.hidden=detach.hidden=!selectedBatch;
@@ -717,7 +738,7 @@ export function trafficTool(t:Tool){
     t.status("");
     if(selectedBatch?.error){t.status(selectedBatch.error);run.disabled=true;return;}
     if(!r)return;
-    name.value=r.name;unit.value=r.unitKind;unit.disabled=true;side.value=r.side;
+    name.value=r.name;unit.value=r.unitKind;unit.disabled=t.locked||r.kind!=="Spawn area";side.value=r.side;
     alt.value=String(r.altitude);speed.value=String(r.speed);wander.checked=r.wander!==false;
     spawnSettings();
     topHeight.value=String(r.maxAltitude??r.altitude);

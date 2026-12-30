@@ -3,7 +3,7 @@ import {parse} from "./ini";
 import {editScenario,find,get,geo,kinds,mapCenter,placement,route,sides,unitPattern,valid,type Change,type Point,type Scenario} from "./scenario";
 import {aisTraffic,generateTraffic,searchMovement,trafficKinds,trafficShape,waterAttempts,type Traffic} from "./scenario-drawing";
 import {measure,spawnBatch,type Spawn} from "./scenario-placement";
-import {deletionPlan} from "./scenario-remove";
+import {deletionPlan,transferTraffic} from "./scenario-remove";
 
 // The game consumes normal units. Keep one recipe per batch and attach stable
 // slots to the sections so renumbering, file moves and sharing preserve identity.
@@ -214,7 +214,7 @@ export function editTraffic(text:string,edit:TrafficEdit){
     return rows.join("");
   }
   validate(doc,r);
-  if(old&&(r.side!==old.recipe.side||r.unitKind!==old.recipe.unitKind))throw Error("Create a separate batch to change side or unit type.");
+  const transfer=old&&(r.side!==old.recipe.side||r.unitKind!==old.recipe.unitKind);
   const next=trafficUnits(r),before=old?trafficUnits(old.recipe):new Map<string,Spawn>();
   const removed:string[]=[],changes:Change[]=[];
   const assignments=matchTraffic(doc,old,before,next,edit.previousRoutes);
@@ -229,10 +229,14 @@ export function editTraffic(text:string,edit:TrafficEdit){
       newUnit.type=u.type;
       (r.hulls??={})[target]=u.type;
     }
-    for(const [name,value] of Object.entries(fields(newUnit))){
+    const updated:Record<string,string|null>=fields(newUnit);
+    if(u.kind!==newUnit.kind){
+      for(const key of Object.keys(prior))if(!(key in updated))updated[key]=null;
+    }
+    for(const [name,value] of Object.entries(updated)){
       const current=get(s,name)??null;
       if(prior[name]===value||current===value)continue;
-      if(current!==prior[name]&&!edit.replace)throw Error(s.name+" · "+name+" was edited manually. Review before replacing.");
+      if(current!==(prior[name]??null)&&!edit.replace)throw Error(s.name+" · "+name+" was edited manually. Review before replacing.");
       changes.push({section:s.name,key:name,value});
     }
   }
@@ -258,15 +262,18 @@ export function editTraffic(text:string,edit:TrafficEdit){
   }
   doc=parse(text);
   const rows=lines(),record=prefix+id+" "+JSON.stringify(r);
+  const moving:string[]=[];
   if(old){
     const batch=trafficBatches(doc).get(id);
     rows[batch.line]=record+eol;
     for(const [key,m] of batch.members){
+      if(transfer)moving.push(m.section);
       const target=assignments.get(key);
       if(!target)throw Error("Traffic membership changed. Review the group in source.");
       if(key!==target)rows[m.line]=member+id+" "+target+eol;
     }
   }else rows[find(doc,"Mission").line]+=record+eol;
   for(const [name,key] of added)rows[find(doc,name).line]+=member+id+" "+key+eol;
-  return rows.join("");
+  const result=rows.join("");
+  return moving.length?transferTraffic(result,moving,r.side,r.unitKind):result;
 }

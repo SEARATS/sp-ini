@@ -156,6 +156,30 @@ test("circular traffic closes directly, repeats independently and retains the su
   assert.doesNotMatch(removed,/traffic-v1|traffic-unit|\[NeutralVessel/);
 });
 
+test("moving a saved traffic group carries its references and compacts the old side",()=>{
+  const lane={points:[{lat:0,lon:0},{lat:0,lon:1}],enabled:true,seed:17,count:2,types:["ship"],spread:0,loop:true};
+  const recipe:Recipe={kind:"Trade route",side:"Neutral",unitKind:"Vessel",name:"Passage",speed:2,altitude:0,routes:[lane]};
+  const placed=editTraffic(editTraffic(mission,{recipe}),{recipe:{...recipe,name:"Other"}});
+  const linked=placed+"\n[Trigger1]\nAction_Units=NeutralVessel1,NeutralVessel3\n";
+  const move={id:"t1",recipe:{...recipe,side:"Taskforce1"}};
+  assert.throws(()=>editTraffic(linked.replace("[Mission]","[Mission]\nNeutral_Formation1=NeutralVessel1,NeutralVessel2|LineAhead"),move),/Review references/);
+  const moved=editTraffic(linked,move);
+  const doc=parse(moved);
+  assert.equal(get(find(doc,"Trigger1"),"Action_Units"),"Taskforce1Vessel1,NeutralVessel1");
+  assert.equal(get(find(doc,"Mission"),"NumberOfNeutralVessels"),"2");
+  assert.equal(trafficBatches(doc).get("t2").members.get("r0m0").section,"NeutralVessel1");
+  const air:Recipe={...recipe,unitKind:"Aircraft",kind:"Air corridor",altitude:9000,routes:[{...lane,types:["plane"]}]};
+  const converted=parse(editTraffic(moved,{id:"t1",recipe:air}));
+  assert.equal(get(find(converted,"Mission"),"NumberOfTaskforce1Vessels"),undefined);
+  assert.equal(get(find(converted,"Mission"),"NumberOfNeutralAircraft"),"2");
+  assert.equal(get(find(converted,"Trigger1"),"Action_Units"),"NeutralAircraft1,NeutralVessel1");
+  const unit=find(converted,"NeutralAircraft1");
+  assert.equal(get(unit,"SquadronReference"),"Squadron1");
+  assert.equal(get(unit,"VariantReference"),undefined);
+  assert.equal(get(unit,"Type"),"plane");
+  assert.equal(trafficBatches(converted).get("t1").recipe.kind,"Air corridor");
+});
+
 test("retry only grounded traffic and reproduce the corrected positions after reopening",async()=>{
   const lane={points:[{lat:0,lon:0},{lat:0,lon:1}],enabled:true,seed:37,types:["civ_a","civ_b"],count:3,spread:0};
   const recipe:Recipe={name:"Crossing",kind:"Trade route",side:"Neutral",unitKind:"Vessel",speed:2,altitude:0,routes:[lane]};
