@@ -41,17 +41,19 @@ test("stdio connects to one editor session and rejects stale or hidden panels", 
     args:["--import","tsx","src/preview-stdio.ts"],env:{SP_INI_SESSION:session.token}});
   await client.connect(transport);
   assert.deepEqual((await client.listTools()).tools.map(t=>t.name).sort(),
-    ["capture_preview","list_parts","list_previews","measure_clearance","select_loadout"]);
+    ["capture_preview","list_parts","list_previews","measure_clearance","preview_stats","select_loadout"]);
   const call=(name:string,args={})=>client.callTool({name,arguments:{preview:"1",...args}});
   assert.match(JSON.stringify(await client.callTool({name:"list_previews"})),/test.ini/);
   assert.deepEqual((await call("capture_preview")).content,[{type:"image",mimeType:"image/png",data:"iVBORw0KGgo="}]);
   assert.deepEqual(calls,[{type:"capture",view:"current",focus:undefined}]);
   assert.ok((await call("capture_preview",{view:"wrong"})).isError);
+  await call("preview_stats");
+  assert.deepEqual(calls.at(-1),{type:"stats"});
   ready=false;
   assert.ok((await call("list_parts")).isError);
   visible=false;
   assert.ok((await call("select_loadout",{loadout:"Pair"})).isError);
   panels.clear();
   assert.ok((await call("list_parts")).isError);
-  assert.equal(calls.length,1);
+  assert.equal(calls.length,2);
 });

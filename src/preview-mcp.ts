@@ -10,7 +10,7 @@ const target={preview:id.describe("Window-local ID returned by list_previews")};
 const views=["current","front","rear","left","right","top","underside","quarter"] as const;
 export type Capture = {view:typeof views[number];focus?:string};
 export type Action = {type:"capture"} & Capture | {type:"clearance";first:string;second:string} |
-  {type:"select";loadout:string} | {type:"parts"};
+  {type:"select";loadout:string} | {type:"parts"} | {type:"stats"};
 export interface LivePreview {
   info():{file:string;visible:boolean;ready:boolean;entity?:string;loadout?:string;loadouts:string[]};
   run(action:Action):Promise<unknown>;
@@ -39,6 +39,8 @@ export function previewServer(previews:Map<string,LivePreview>) {
       if(typeof data!=="string" || !data.startsWith("iVBOR")) throw Error("Preview did not return a PNG.");
       return {content:[{type:"image" as const,mimeType:"image/png",data}]};
     });
+  server.registerTool("preview_stats",{description:"Sample a frame in the visible editor preview. Reports CPU submission time, load milestones, draw calls, triangles, texture count, mesh bytes and largest parts. Unavailable values are null.",inputSchema:target,annotations:read},
+    async({preview})=>text(await run(preview,{type:"stats"})));
   server.registerTool("measure_clearance",{description:"Minimum triangle surface distance between two mesh part IDs in the current pose, in scene units. Zero indicates contact or intersection, not penetration depth.",inputSchema:{...target,first:id,second:id},annotations:read},
     async({preview,first,second})=>text(await run(preview,{type:"clearance",first,second})));
   return server;

@@ -9,6 +9,8 @@
 5. Use `list_parts` to get fresh part IDs after a change. Pass two IDs as `first` and `second` to `measure_clearance`. The minimum triangle surface distance uses scene units. Zero means contact or intersection. This does not measure penetration or test solid containment.
 6. Call `capture_preview` for a PNG. Use the current camera or choose front, rear, left, right, top, underside or quarter. Named views can frame a part by its `focus` ID without moving your camera.
 
+7. Call `preview_stats` with the preview ID to measure one editor frame and list the five largest mesh parts. Durations are milliseconds. Mesh bytes count shared geometry buffers once. Unavailable values are null.
+
 The relay connects to the running window through a local pipe. The viewer reuses its scene and textures. The client receives images and metadata without raw meshes or textures. Anyone with the private `SP_INI_SESSION` key can access previews in that window. Keep the configuration out of source control. Run **Stop Preview MCP** or close the window to disconnect clients. Copy a fresh configuration after restarting.
 
 ## Saved-file language tools
