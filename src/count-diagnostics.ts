@@ -83,7 +83,10 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
   for (const [name, keys] of sections) {
     if (keys.some(k => k.repeated || k.name.includes("{"))) continue;
     if (group==="linear campaign" && name==="missions" && !partial && !doc.modifiers.length) {
-      const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
+      // Localized fragments may repeat [MissionN]. They occupy one numbered
+      // slot and have their own duplicate-section diagnostic.
+      const headers=[...new Map(doc.sections.map(s=>[s.name.toLowerCase(),s])).values()]
+        .map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       issues.push(...compareList(keys,{count:"NumberOfMissions",item:"Mission",keys:/^mission([1-9]\d*)$/i},false,headers));
     } else if (name === "flightdeck") {
       const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
