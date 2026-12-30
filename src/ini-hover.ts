@@ -1,5 +1,7 @@
 import {campaignKeys} from "./campaign-fields";
-import {family,type Catalog} from "./catalog";
+import {family,uriKey,type Catalog} from "./catalog";
+import type {Materials} from "./materials";
+import {entityDocument} from "./entity-selection";
 import {field,isColliderDeclaration,isPlacementField,sectionDetail,type IniEntry,type IniSection,type parse} from "./ini";
 import {unitHints} from "./unit-hints";
 import {isSystemAssociation} from "./section-targets";
@@ -67,7 +69,53 @@ export function sectionDetails(doc:Doc,s:IniSection,hasPreview=false) {
   return [heading+" · "+keys.length+(keys.length===1 ? " property" : " properties"),...fields.map(describe)].join("  \n");
 }
 
-export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:Catalog) {
+export const hasBase=(doc:Doc)=>doc.modifiers.some(m=>/^(alias|copy|extend|prepend)$/.test(m.name));
+
+function sourceLink(entry:IniEntry,catalog:Catalog) {
+  const {uri,line}=entry.source;
+  const file=catalog.filesByUri.get(uriKey(uri));
+  const label=(file ? file.source+" · "+file.rel : uri.split("/").at(-1))+" · "+(line+1);
+  if(!uri.startsWith("file:"))return code(label);
+  const url=new URL(uri);
+  url.hash="L"+(line+1)+","+(entry.start+1);
+  return "["+label.replace(/[\\`*_[\]<>]/g,"\\$&")+"](<"+url.href+">)";
+}
+
+// Describe the preview resolver's actual choice, including reversed precedence
+// for prepend. The game may have a different set of active mods.
+async function propertyOrigin(doc:Doc,uri:string,entry:IniEntry,catalog:Catalog,materials:Materials) {
+  if(!entry.section || !hasBase(doc) || entry.repeated)return "";
+  const layers:IniSection[][]=[];
+  const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials,undefined,undefined,{uris:[],layers})
+    .catch(()=>undefined);
+  if (!effective) return "The preview could not resolve this definition’s base file.";
+  const matches=(s:IniSection)=>s.name.toLowerCase()===entry.section.name.toLowerCase();
+  const key=entry.name.toLowerCase();
+  const winner=field(effective.sections.find(matches),key);
+  if(!winner?.source)return "";
+  const others=layers.flatMap(sections=>sections.filter(matches).flatMap(s=>s.keys.filter(k=>
+    k.name.toLowerCase()===key && k.source!==winner.source)));
+  if(!others.length)return "";
+  const row=(k:IniEntry)=>code(k.value.length>100?k.value.slice(0,99)+"…":k.value)+" · "+sourceLink(k,catalog);
+  const lines=["**Preview uses** "+row(winner),...others.slice(0,5).map(k=>"Overridden · "+row(k))];
+  if(others.length>5)lines.push("And "+(others.length-5)+" more definitions");
+  return lines.join("  \n");
+}
+
+export function inheritedSources(section:IniSection,uri:string,catalog:Catalog) {
+  const groups=new Map<string,IniEntry[]>();
+  for(const k of section.keys) {
+    if(!k.source || uriKey(k.source.uri)===uriKey(uri))continue;
+    if(!groups.has(k.source.uri))groups.set(k.source.uri,[]);
+    groups.get(k.source.uri).push(k);
+  }
+  return [...groups.values()].slice(0,5).map(keys=>{
+    const names=keys.slice(0,4).map(k=>code(k.name)).join(", ");
+    return "Inherited from "+sourceLink(keys[0],catalog)+"  \n"+names+(keys.length>4?" +"+(keys.length-4):"");
+  }).join("\n\n");
+}
+
+export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:Catalog,materials?:Materials) {
   const tail=doc.lines[entry.line].slice(entry.valueStart+entry.value.length).trimStart();
   const comment=tail.replace(/^(?:\/\/|;|#)\s*/,"").replace(/sp-ini-ignore.*$/i,"").trim();
   const group=family(uri,doc),rule=valueRule(group,entry.section?.name,entry.name,catalog,entry.section);
@@ -75,6 +123,8 @@ export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:
   const unit=units.map(h=>h.label).join(", ");
   const indexed=catalog.schemas(entry.section?.name ?? "",group).map(s=>s.keys.get(entry.name.toLowerCase())).find(Boolean);
   const rows=[code(entry.name+"="+entry.value)+(unit ? " · "+unit : "")];
+  const origin=materials && await propertyOrigin(doc,uri,entry,catalog,materials);
+  if(origin)rows.push(origin);
   const mod=entry.section && catalog.dllMods.key(group,entry.section.name,entry.name,entry.section);
   const enabled=mod && catalog.dllMods.enabled(mod.profile);
   const item=mod && !enabled && !indexed?.stock ? undefined : indexed;
@@ -83,7 +133,7 @@ export async function propertyDetails(doc:Doc,uri:string,entry:IniEntry,catalog:
   const description=comment || item?.comment || help;
   if(description) rows.push(description.replace(/[\\\x60*_{}[\]()<>#!|]/g,"\\$&"));
   if(rule) rows.push((rule.inferred ? "Vanilla examples use " : "Expected ")+expected(rule.type)+".");
-  if(item?.example && item.example!==entry.value) rows.push("Example from "+code(item.file.rel)+" · "+code(item.example));
-  else if (!rule && !description && entry.section) rows.push("Defined in "+code("["+entry.section.name+"]")+" on line "+(entry.line+1)+".");
+  if(!origin && item?.example && item.example!==entry.value) rows.push("Example from "+code(item.file.rel)+" · "+code(item.example));
+  else if (!origin && !rule && !description && entry.section) rows.push("Defined in "+code("["+entry.section.name+"]")+" on line "+(entry.line+1)+".");
   return markdown(rows.join("\n\n"));
 }

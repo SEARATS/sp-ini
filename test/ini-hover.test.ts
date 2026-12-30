@@ -10,9 +10,32 @@ import {primitiveHover} from "../src/colliders";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {symbols} from "../src/features";
-import {propertyDetails,sectionDetails} from "../src/ini-hover";
+import {propertyDetails,sectionDetails,inheritedSources,code} from "../src/ini-hover";
+import {entityDocument} from "../src/entity-selection";
+import {Materials} from "../src/materials";
 import {hoverCamera,sectionImage} from "../src/section-preview";
 import type {EntityPart,EntityScene} from "../src/entity-model";
+
+test("preview hovers explain base overrides and link to the authored lines",async()=>{
+  const catalog=new Catalog(), uri="file:///mod/vessels/variant.ini",base="file:///mod/vessels/base%20ship.ini";
+  const source=parse("[Physics]\nMaxSpeed=28\nLength=140");
+  catalog.add({uri:base,rel:"vessels/base ship.ini",source:"Workspace"},source);
+  const reader=new Materials(()=>source);
+  for (const directive of ["copy","prepend"]) {
+    const text="#!"+directive+" vessels/base ship.ini\n[Physics]\nMaxSpeed=32",doc=parse(text);
+    const hover=(await propertyDetails(doc,uri,doc.entries[0],catalog,reader)).contents.value;
+    const winner=directive==="copy"?"32":"28";
+    assert.ok(hover.includes("**Preview uses** "+code(winner)));
+    assert.ok(hover.includes("base%20ship.ini#L2,1"));
+    assert.ok(hover.includes("variant.ini#L3,1"));
+    const effective=await entityDocument(text,uri,catalog,reader);
+    const links=inheritedSources(effective.sections[0],uri,catalog);
+    assert.match(links,/Length/);
+    assert.equal(links.includes("MaxSpeed"),directive==="prepend");
+  }
+  const broken=parse("#!copy vessels/missing.ini\n[Physics]\nMaxSpeed=32");
+  assert.match((await propertyDetails(broken,uri,broken.entries[0],catalog,reader)).contents.value,/could not resolve/);
+});
 
 test("sensor ViewArcs hover draws three diagrams and supports text-only previews",()=>{
   const section=parse("[SensorSystem1]\nViewArcs=-65,65|-15,45").sections[0];

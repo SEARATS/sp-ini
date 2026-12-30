@@ -59,7 +59,7 @@ import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from
 import {arcField,arcHover,sensorArcHover} from "./arc-hover";
 import {sectionImage} from "./section-preview";
 import {particleField,particleDetails} from "./entity-particles";
-import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown} from "./ini-hover";
+import {sectionDetails,sectionHeading,code as iniCode,propertyDetails,markdown,hasBase,inheritedSources} from "./ini-hover";
 import { entityAssets, reusePreviewAsset } from "./entity-assets";
 import { entityDocument, paintTexture, readEntityDefinition, selectEntity, type PreviewRequest } from "./entity-selection";
 import { searchRadarRpm } from "./entity-spins";
@@ -1043,7 +1043,10 @@ connection.onHover(async (p,token) => {
     return arcHover(section,options.imagePreviews!==false);
   }
   const emitter=(overKey || overValue) && /^particles$/i.test(entry.section?.name) ? particleField(entry.name) : undefined;
-  if (overKey && !emitter) return propertyDetails(doc,uri,entry,catalog);
+  if (overKey && !emitter) {
+    if(hasBase(doc))await building;
+    return propertyDetails(doc,uri,entry,catalog,materials);
+  }
   let header=emitter ? entry.section : doc.sections.find(s=>s.line===line && character>=s.start-1 && character<=s.start+s.name.length);
   if (overValue && (isSystemAssociation(entry.name) || missionLink.test(entry.name) || /^(?:mount|parent|submodel\d+|associated(?:elevators|launchpoints|recoverypoints))$/i.test(entry.name) ||
       /^submodels$/i.test(entry.section?.name))) {
@@ -1061,7 +1064,7 @@ connection.onHover(async (p,token) => {
     const describe=(image?:string,stats?:string)=>{
       if (emitter) return markdown([sectionHeading(section),iniCode(emitter+"="+(field(section,emitter.toLowerCase())?.value ?? "")),image,stats].filter(Boolean).join("\n\n"));
       const [heading,...rows]=sectionDetails(effective,section,!!image).split("\n");
-      return markdown([heading.trimEnd(),image,stats ?? rows.join("\n"),link].filter(Boolean).join("\n\n"));
+      return markdown([heading.trimEnd(),image,stats ?? rows.join("\n"),inheritedSources(section,uri,catalog),link].filter(Boolean).join("\n\n"));
     };
     if (options.imagePreviews===false || !effective.sections.some(s=>/^models$/i.test(s.name))) return describe();
     const stop=new AbortController(),listener=token.onCancellationRequested(()=>stop.abort());
@@ -1121,9 +1124,15 @@ connection.onHover(async (p,token) => {
     const packed = await stockHover(stock,materials,doc,uri,entry,catalog,options.imagePreviews !== false);
     if (packed) return packed;
   }
-  if (header) return markdown(sectionDetails(doc,header));
+  if (header) {
+    if(!hasBase(doc))return markdown(sectionDetails(doc,header));
+    await building;
+    const effective=await entityDocument(doc.lines.join("\n"),uri,catalog,materials).catch(()=>doc);
+    const section=effective.sections.find(s=>s.name.toLowerCase()===id) ?? header;
+    return markdown([sectionDetails(effective,section),inheritedSources(section,uri,catalog)].filter(Boolean).join("\n\n"));
+  }
   const refs = exact(await context(p));
-  if (!refs.length) return overValue ? propertyDetails(doc,uri,entry,catalog) : null;
+  if (!refs.length) return overValue ? propertyDetails(doc,uri,entry,catalog,materials) : null;
   const first = refs[0];
   const lines = [first.name + (first.example ? "=" + first.example : ""), ...refs.map(ref => ref.detail || source(ref))];
   return { contents: { kind: "plaintext" as const, value: lines.join("\n") } };
