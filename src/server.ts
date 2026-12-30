@@ -154,9 +154,9 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],page
   return {missions,variableFiles,problems,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
 });
 let maps:ScenarioMaps;
-connection.onRequest("seapower/scenarioMap",async ({uri,source,terrain,background,buffers})=>{
+connection.onRequest("seapower/scenarioMap",async ({uri,source,terrain,background,buffers,extra})=>{
   await building;
-  return maps?.map(uri,source,terrain,background,new Map(buffers));
+  return maps?.map(uri,source,terrain,background,new Map(buffers),extra);
 });
 connection.onRequest("seapower/scenarioTerrain",async grid=>{
   await building;

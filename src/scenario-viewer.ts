@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {siteInspector} from "./scenario-site-inspector";
 import {siteReview} from "./scenario-site-view";
 import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario,position} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
@@ -272,6 +273,7 @@ let layer:{filename:string;kind:PoiKind},terrain:string;
 const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw,plan=>{
   try {send(plan());} catch(e) {notice.textContent=e.message;}
 },()=>{mapButton.setAttribute("aria-expanded","false");openTool("Play area");},reviewLocations);
+const siteCard=siteInspector(viewport,msg=>api.postMessage(msg),draw,move=>mode(move,move?"Pick a local site position":""));
 let siteDialog:HTMLDialogElement;
 function reviewLocations() {
   if(!overlays.data||unapplied())return;
@@ -281,7 +283,9 @@ function reviewLocations() {
     if(source)api.postMessage({type:"poiSource",uri:r.layer.uri,line:r.line});
     else if(r.layer===overlays.own)choose(r.name,true);
     else if(visible.has(r.layer.uri)&&(!bounds||bounds.contains(r.point))) {
-      map.center={lat:r.point.lat,lon:r.point.lon};map.zoom=Math.max(map.zoom,5);draw();
+      map.center={lat:r.point.lat,lon:r.point.lon};map.zoom=Math.max(map.zoom,5);
+      if(!layer)siteCard.show(r.layer,r.point);
+      draw();
     } else api.postMessage({type:"openLayer",uri:r.layer.uri,name:r.name});
   });
 }
@@ -292,7 +296,7 @@ const mapButton=button(bar,"Map layers",()=>{
 canvas.addEventListener("pointerdown",()=>{overlays.panel.hidden=true;mapButton.setAttribute("aria-expanded","false");});
 const showPoi=el("label",bar),poiToggle=el("input",showPoi);
 poiToggle.type="checkbox";poiToggle.checked=saved?.layers[5]??true;
-showPoi.append("POIs");poiToggle.onchange=draw;
+showPoi.append("POIs");poiToggle.onchange=()=>{siteCard.close();};
 showPoi.title="Show or hide map overlays in the editor. Use Map layers to change mission files.";
 function openPoint(m:Mark) {
   api.postMessage({type:"openLayer",uri:m.layer,name:m.poi.name});
@@ -735,7 +739,7 @@ function draw() {
         poi:{...port.poi,...exit,title:"Port exit"}});
     }
   }
-  if(poiToggle.checked)visible.push(...overlays.marks);
+  if(poiToggle.checked)visible.push(...overlays.marks.map(siteCard.preview));
   paintMap();
 }
 let frame=0,settle=0;
@@ -917,7 +921,7 @@ canvas.onpointerdown=e=>{
     canvas.setPointerCapture(e.pointerId);
     return;
   }
-  if(mark?.layer||label?.layer)return openPoint(mark||label);
+  if(candidate?.layer)return layer?openPoint(candidate):siteCard.show(overlays.layer(candidate.layer),candidate.poi);
   if(label) return choose(label.section.name);
   if(!location)return;
   if(mark) choose(mark.section.name);
@@ -1118,6 +1122,7 @@ canvas.oncontextmenu=e=>{
     const source=overlays.layer(mark.layer);
     const override=layer&&source?.target===overlays.own?.target&&!locked&&!find(doc,mark.poi.name);
     menu.show(e,mark.label,[
+      ...layer?[]:[{title:"Inspect site…",run:()=>siteCard.show(source,mark.poi)}],
       {title:"Open location in layer",run:()=>openPoint(mark)},
       ...override?[{title:"Override position in "+layer.filename,run:()=>send([
         {section:mark.poi.name,key:"Location",value:geo(mark)}
@@ -2202,6 +2207,7 @@ window.addEventListener("message",({data})=>{
     return;
   }
   if(bench.receive(data))return;
+  if(data.type==="siteDestination"||data.type==="siteSaved")return siteCard.receive(data);
   if(data.type==="mapError"){notice.textContent=data.error;return;}
   if(data.type==="map") {
     const value=data.data;
@@ -2216,6 +2222,7 @@ window.addEventListener("message",({data})=>{
     }
     siteDialog?.close();
     overlays.receive(value,data.current);
+    siteCard.refresh(value.layers);
     overlays.update(bounds,doc,!!layer,locked);
     if(layer&&doc) {
       const empty=!items.length;

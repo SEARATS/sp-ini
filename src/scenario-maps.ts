@@ -61,7 +61,7 @@ export class ScenarioMaps {
     }
     return this.readers.get(source.id);
   }
-  async map(uri:string,preferred?:string,previousTerrain?:string,background?:[string,string][],buffers=new Map<string,string>()):Promise<ScenarioMap> {
+  async map(uri:string,preferred?:string,previousTerrain?:string,background?:[string,string][],buffers=new Map<string,string>(),extra:string[]=[]):Promise<ScenarioMap> {
     const all=await this.list(),vanilla=all.find(s=>s.vanilla);
     const full=fileURLToPath(uri);
     const owner=all.filter(s=>within(s.dir,full)).sort((a,b)=>b.dir.length-a.dir.length)[0];
@@ -90,6 +90,12 @@ export class ScenarioMaps {
         current={full,uri,rel,source:"Editor"};
       }
       if(current&&!files.includes(current))files.push(current);
+    }
+    // A new override belongs to the open scenario until discovery catches up.
+    // Only its supplied text is eligible, never a filesystem read.
+    for(const uri of extra)if(background&&buffers.has(uri)) {
+      const full=fileURLToPath(uri);
+      if(!files.some(f=>path.relative(f.full,full)===""))files.push({uri,full,rel:"campaigns/"+path.basename(full),source:"Local override"});
     }
     // Only read catalogued files from disk. A new layer can arrive as an
     // editor buffer before the catalog knows about its path.

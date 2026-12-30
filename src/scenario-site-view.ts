@@ -15,7 +15,10 @@ export function siteReview(data:ScenarioMap,visible:Set<string>,bounds:Bounds,he
   const close=add(top,"button","","codicon codicon-close");
   close.title=close.ariaLabel="Close";close.onclick=()=>dialog.close();
   const controls=add(dialog,"div","","row");
-  const scope=add(controls,"select"),search=add(controls,"input");
+  const scope=add(controls,"select"),kind=add(controls,"select"),search=add(controls,"input");
+  kind.ariaLabel="Site type";kind.add(new Option("All types",""));
+  const kinds=new Set(data.layers.flatMap(l=>l.points.flatMap(p=>p.kinds)));
+  for(const k of [...kinds].sort())kind.add(new Option(k,k));
   scope.ariaLabel="Layers";
   for(const text of ["Visible layers","All loaded layers"])scope.add(new Option(text));
   search.type="search";search.ariaLabel=search.placeholder="Find a site, country or file";
@@ -34,7 +37,8 @@ export function siteReview(data:ScenarioMap,visible:Set<string>,bounds:Bounds,he
   });
   function render() {
     const q=search.value.toLowerCase().trim();
-    const matches=rows.filter(r=>!q||[r.name,r.point?.title,r.point?.nation,r.layer.file,r.problem,r.hint].some(s=>s?.toLowerCase().includes(q)));
+    const matches=rows.filter(r=>(!kind.value||(r.point?.kinds??[r.layer.kind]).some(k=>k===kind.value))&&
+      (!q||[r.name,r.point?.title,r.point?.nation,r.layer.file,r.problem,r.hint].some(s=>s?.toLowerCase().includes(q))));
     buttons.forEach((b,i)=>{
       const type=types[i];
       const count=type==="All"?matches.length:matches.filter(r=>category(r)===type).length;
@@ -67,7 +71,7 @@ export function siteReview(data:ScenarioMap,visible:Set<string>,bounds:Bounds,he
     cancel.hidden=false;
     const sample=data.terrain?heights:async()=>undefined;
     await sampleSites(rows,sample,signal,(done,count)=>{
-      progress.textContent=done===count?count+" positions reviewed":"Sampling terrain · "+done+" / "+count;
+      progress.textContent=done===count?(count===1?"1 position reviewed":count+" positions reviewed"):"Sampling terrain · "+done+" / "+count;
       if(!done||done===count)render();
     });
     if(!signal.aborted)cancel.hidden=true;
@@ -79,7 +83,7 @@ export function siteReview(data:ScenarioMap,visible:Set<string>,bounds:Bounds,he
     render();
   };
   dialog.onclose=()=>{controller.abort();dialog.remove();};
-  search.oninput=render;scope.onchange=run;
+  search.oninput=render;kind.onchange=render;scope.onchange=run;
   dialog.showModal();void run();
   return dialog;
 }

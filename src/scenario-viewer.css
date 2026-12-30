@@ -385,6 +385,13 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 @media(prefers-reduced-motion:reduce){.unit-status.loading:before{animation:none}}
 @media(max-height:500px){.sp-detail .unit-visual{height:62px}}
 
+.site-inspector{position:absolute;left:10px;top:10px;z-index:6;width:min(324px,calc(100% - 20px));padding:12px;max-height:calc(100% - 20px);overflow:auto;background:var(--panel);border:1px solid var(--line);border-radius:4px;box-shadow:0 3px 14px #0005}
+.site-inspector:not([hidden]){display:grid;gap:8px}
+.site-inspector .row{flex-wrap:wrap;gap:4px}
+.site-inspector .row>strong{flex:1;overflow-wrap:anywhere}
+.site-inspector small{color:var(--subtle);overflow-wrap:anywhere}
+.site-inspector .row:nth-child(3) button{color:var(--vscode-textLink-foreground,#50afff);padding-left:0;overflow:hidden;text-overflow:ellipsis}
+.site-inspector .problem{color:var(--vscode-errorForeground,#f88)}
 .site-review{width:min(650px,94vw);max-height:86vh;background:var(--panel);color:inherit;border:1px solid var(--line);padding:14px}
 .site-review[open]{display:flex;flex-direction:column;gap:8px}
 .site-review::backdrop{background:#0006}
