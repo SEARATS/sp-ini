@@ -35,6 +35,25 @@ test("diagnostic repairs preserve comments and avoid guessing counts across gaps
   assert.deepEqual(repairs(text+"\nCollider4=b","count-too-large"),[]);
 });
 
+test("repair contiguous lists together without changing gaps, comments, repeated keys or suppressed counts",()=>{
+  const uri="file:///mod/vessels/carrier.ini",catalog=new Catalog();
+  const source=["[Colliders]","NumberOfColliders=0 // keep","Collider1=Hull","MeshCollider1=Deck",
+    "[FlightDeck] ; carrier","[LaunchPoint1]","[LaunchPoint2]","[RecoveryPoint1]",
+    "[Models]","NumberOfSubModels=1","SubModel1=Bridge","SubModel3=Radar",
+    "[DeckZone1]","NumberOfPoints=2 ; sp-ini-ignore count-too-large","Point1=4,0,1",
+    "[DeckZone2]","NumberOfPoints=2","Point1=1,0,1","Point1=2,0,1"].join("\r\n");
+  const doc=parse(source),document=TextDocument.create(uri,"seapower-ini",7,source);
+  const issue=diagnostics(doc,catalog,uri).find(d=>d.code==="count-too-small"&&d.range.start.line===5);
+  const [single,all]=diagnosticFixes(document,doc,catalog,issue,false);
+  const result=source.replace("carrier","carrier\r\nNumberOfLaunchPoints=2");
+  assert.equal(TextDocument.applyEdits(document,single.edit.changes[uri]),result);
+  assert.equal(all.title,"Update 5 list counts in this file");
+  assert.equal(TextDocument.applyEdits(document,all.edit.changes[uri]),result
+    .replace("NumberOfColliders=0","NumberOfColliders=1")
+    .replace("[Colliders]","[Colliders]\r\nNumberOfMeshColliders=1")
+    .replace("LaunchPoints=2","LaunchPoints=2\r\nNumberOfRecoveryPoints=1\r\nNumberOfDeckZones=2"));
+});
+
 test("each missing flight-deck index can be removed or defined with its count",()=>{
   const uri="file:///mod/vessels/carrier.ini",catalog=new Catalog();
   const text=["[FlightDeck]","NumberOfLaunchPoints=8 // deck count","[RecoveryPoint1]",
