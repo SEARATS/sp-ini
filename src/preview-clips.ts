@@ -4,11 +4,11 @@ import {timedElevatorClip} from "./elevator-motion";
 import {poseTracks} from "./entity-viewer";
 
 export function previewClips(lifts:EntityElevator[],nodes:Map<string,Group>,aircraftClips:EntityScene["aircraftClips"]=[]) {
-  const clips:{label:string;duration:number;ids:string[];sample:(time:number)=>void}[]=[];
+  const clips:{label:string;duration:number;ids:string[];tracks:DoorTrack[];sample:(time:number)=>void}[]=[];
   function add(label:string,tracks:DoorTrack[]) {
     const duration=Math.max(0,...tracks.map(track=>track.steps.at(-1).time));
     const ids=tracks.map(t=>t.part).filter(id=>nodes.has(id));
-    if (duration>0 && ids.length) clips.push({label,duration,ids,sample:t=>poseTracks(nodes,tracks,t)});
+    if (duration>0 && ids.length) clips.push({label,duration,ids,tracks:tracks.filter(t=>nodes.has(t.part)),sample:t=>poseTracks(nodes,tracks,t)});
   }
   for (const {label,tracks} of aircraftClips) add(label,tracks);
   const seen=new Set<string>();
@@ -48,6 +48,12 @@ export function clipTimeline(nodes:Map<string,Group>,selected:Clip[]) {
   const restore=snapshotPose(nodes,selected.flatMap(clip=>clip.ids));
   return {
     duration,restore,
+    keyframes(sync:boolean) {
+      return selected.flatMap(clip=>clip.tracks.map(track=>({
+        part:track.part,label:clip.label,
+        keys:track.steps.map(step=>({step,time:sync ? step.time/clip.duration*duration : step.time}))
+      })));
+    },
     sample(seconds:number,sync:boolean) {
       const time=Math.max(0,Math.min(seconds,duration));
       for (const clip of selected) {

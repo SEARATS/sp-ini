@@ -363,7 +363,18 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               <label id="clip-sync-row" hidden><input type="checkbox" id="clip-sync">Finish together</label>
             </div>
             <input type="range" id="scrub" aria-label="Animation position" min="0" step="any" value="0">
-            <button id="clip-play">Play</button> <button id="clip-reset">Reset</button> <output id="clip-time"></output>
+            <div class="clip-bar">
+              <button id="clip-prev" title="Previous keyframe" aria-label="Previous keyframe"><i class="codicon codicon-chevron-left"></i></button>
+              <button id="clip-play">Play</button>
+              <button id="clip-next" title="Next keyframe" aria-label="Next keyframe"><i class="codicon codicon-chevron-right"></i></button>
+              <button id="clip-reset">Reset</button>
+              <output id="clip-time"></output>
+            </div>
+            <details id="clip-keys" open>
+              <summary>Keyframes</summary>
+              <div id="clip-rows"></div>
+              <div id="clip-pose"></div>
+            </details>
           </div>
         </div>
         <button id="present">Presentation mode · Esc to exit</button>

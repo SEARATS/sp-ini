@@ -35,6 +35,8 @@ Open `aircraft/usn_f-14a.ini` and find `AvailableLoadouts` under `[WeaponSystems
 
 When changing a loadout in your own aircraft, check the name in the available list, the matching sections for each affected hardpoint system, the station assignments, rack suffixes and date-dependent ammunition references. Keep untouched loadouts available. Check the service date, ready-up and cooldown settings. Preview the new combination with gear extended and retracted. Test the actual stores, loadout name and rearming in a mission.
 
+Expand **Inspect model** and choose a clip under **Animations**. Under **Keyframes**, click a diamond to pause at the authored position and rotation. Click a track name to frame the part. **Ctrl+click** opens the part definition. Use the arrows beside **Play** to step through distinct key times across all selected tracks. **Finish together** stretches the shorter clips for comparison. The key details show the original clip time when it differs. **Reset** restores the model.
+
 [Compare loadouts and animation clips](../gallery.md#aircraft)
 
 ## Trace a definition

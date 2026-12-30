@@ -19,7 +19,24 @@ body.entity {
 .entity #clip-picker summary { padding:4px 0; }
 .entity #clip-picker[aria-disabled=true] summary { color:var(--muted); cursor:default; }
 .entity #scrub { display:block; margin:6px 0; accent-color:var(--vscode-progressBar-background); }
-.entity #clip-time { font-variant-numeric:tabular-nums; }
+.entity .clip-bar { display:flex; align-items:center; flex-wrap:wrap; gap:4px; }
+.entity .clip-bar button i.codicon { margin-right:0; }
+.entity .clip-bar button:disabled { opacity:.45; }
+.entity #clip-time { margin-left:auto; font-size:12px; font-variant-numeric:tabular-nums; }
+.entity #clip-keys { margin:6px 0; }
+.entity #clip-rows { max-height:clamp(96px,calc(100vh - 570px),240px); overflow:auto; padding:3px 10px 3px 0; }
+.entity #clip-rows > div { display:grid; grid-template-columns:40% 1fr; gap:12px; align-items:center; }
+.entity #clip-rows > div:hover { background:var(--vscode-list-hoverBackground); }
+.entity #clip-rows button { background:transparent; border:0; padding:3px; font-size:12px; cursor:pointer; text-align:left; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.entity #clip-rows .key-lane { position:relative; height:24px; }
+.entity .key-lane::before, .entity .key-lane::after { content:""; position:absolute; pointer-events:none; }
+.entity .key-lane::before { top:50%; left:0; right:0; border-top:1px solid var(--vscode-descriptionForeground); opacity:.55; }
+.entity .key-lane::after { top:0; bottom:0; left:var(--playhead); border-left:1px solid var(--vscode-textLink-foreground); }
+.entity #clip-rows .key-lane button { position:absolute; top:50%; transform:translate(-50%,-50%); width:14px; height:20px; min-width:0; padding:0; }
+.entity .key-lane button::before { content:""; display:block; width:7px; height:7px; margin:auto; transform:rotate(45deg); background:var(--vscode-foreground); }
+.entity .key-lane button:is(:hover,:focus-visible,[aria-current])::before { background:var(--vscode-textLink-foreground); width:9px; height:9px; }
+.entity #clip-pose { white-space:pre-line; font-size:12px; line-height:1.5; font-variant-numeric:tabular-nums; color:var(--muted); }
+.entity #clip-pose:not(:empty) { padding:5px; border-top:1px solid var(--line); }
 .entity #mirror-controls { display:flex; gap:5px; margin:6px 0; }
 .entity #mirror-axis { flex:1; min-width:0; }
 .entity #inspection { margin:6px 0; }
