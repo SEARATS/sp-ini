@@ -3,11 +3,11 @@ import {randomUUID} from "node:crypto";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
-import {rosterFormations,rosterScales} from "./roster-formations";
 import {campaignReadOnly} from "./campaign-editor";
 import {parse} from "./ini";
 import {autoMarker,backgroundSettings,editPois,fileKind,isPoiFile,syncAutoLayers,type ScenarioMap,type Poi} from "./scenario-poi";
 import {orderOfBattle,oobChoices,oobFiles} from "./campaign-oob";
+import {rosterFormations,rosterScales} from "./roster-formations";
 import type {PreviewRequest} from "./entity-selection";
 import {gameCliPath} from "./open-in-game";
 import {replaceSection} from "./scenario-text";
@@ -423,8 +423,8 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         await refresh("",msg.focus,true);
       }
     } catch(e) {
-      if(msg.type==="generationRoster")return web.postMessage({type:"generationRoster",error:e.message});
       if(msg.type==="openOob")return web.postMessage({type:"oob",error:e.message});
+      if(msg.type==="generationRoster")return web.postMessage({type:"generationRoster",error:e.message});
       await refresh(e.message);
     }
     finally {applying=false;}

@@ -1,7 +1,7 @@
 import "./scenario-viewer.css";
-import {generatedFormation} from "./scenario-generation";
 import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
+import {generatedFormation} from "./scenario-generation";
 import {writeAttack,readAttack,attackField,attackTarget,type AttackEdit,type AttackPlan} from "./scenario-attacks";
 import {scenarioDocument,mapItem,mapError} from "./scenario-content";
 import "./direction-dial.css";
@@ -469,6 +469,7 @@ function showPending() {
   const row=panel.querySelector<HTMLElement>(".pending");
   row.hidden=!hasDraft();
   if(row.hidden) notice.textContent="";
+  if(generation)paintMap();
 }
 function validForm() {
   const invalid=panel.querySelector<HTMLInputElement>(":is(input,select):invalid:not(.extra *, .trigger-add *, .unit-stations *)");
@@ -1318,7 +1319,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
   for(const i of [lat,lon,h]) {
     i.readOnly=locked;i.oninput=()=>{
       positionDraft=lat.value===format(loc.point.lat)&&lon.value===format(loc.point.lon)&&h.value===loc.point.height?undefined:{lat:lat.value,lon:lon.value,height:h.value};
-      showPending();if(generation)paintMap();
+      showPending();
     };
     i.onkeydown=e=>{if(e.key==="Enter"&&positionDraft)panel.querySelector<HTMLButtonElement>(".pending button").click();};
   }
@@ -1826,10 +1827,10 @@ function inspect(keep=false) {
     const fallback=!layer?scenarioDefault(section,name,current("Weather")):undefined;
     const clear=fallback!==undefined&&(!value||value===fallback)||unit&&variableKey.test(name)&&!value;
     if(clear?!original:value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
-    if(unit&&/^dynamicgeneration/i.test(name))generation?.refresh();
     if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
     if(trigger&&/^(ConditionsCompleted|Condition_Type)$/i.test(name))updateTruth?.(current("ConditionsCompleted"),current("Condition_Type"));
     if(/^Action_(Units|TargetUnits|AttackAmmunition)$/i.test(name))refreshAttack?.();
+    if(unit&&/^dynamicgeneration/i.test(name))generation?.refresh();
   }
   const dependent=new Map<string,HTMLElement>();
   function renderField(k:{name:string;value:string},container?:HTMLElement,titleOverride?:string) {
