@@ -107,7 +107,8 @@ export function taxiChart(canvas:HTMLCanvasElement,redraw:()=>void) {
     return best;
   }
   let heading:Vector;
-  function paint(layout:TaxiLayout,path:TaxiPath,selected:Handle,route:(p:TaxiPath)=>Vector[],pending:Vector[],bend?:Bend,overlay?:DeckOverlay) {
+  function paint(layout:TaxiLayout,path:TaxiPath,selected:Handle,route:(p:TaxiPath)=>Vector[],pending:Vector[],bend?:Bend,overlay?:DeckOverlay,
+    trip?:{from:string;to:string;legs:TaxiPath[]}) {
     const ratio=devicePixelRatio||1;
     if (canvas.width!==Math.round(w()*ratio)) canvas.width=Math.round(w()*ratio);
     if (canvas.height!==Math.round(h()*ratio)) canvas.height=Math.round(h()*ratio);
@@ -142,7 +143,9 @@ export function taxiChart(canvas:HTMLCanvasElement,redraw:()=>void) {
       ctx.closePath();ctx.fillStyle=color+(active?"44":"17");ctx.fill();
       ctx.strokeStyle=color+(active?"ff":"88");ctx.lineWidth=active?2:1;ctx.stroke();
     });
-    if (overlay?.mode!=="Air paths") for (const p of layout.paths) if (p!==path) trace(route(p),!path && !overlay,overlay?undefined:p.name);
+    if (overlay?.mode!=="Air paths") for (const p of layout.paths) if (p!==path && !trip?.legs.includes(p))
+      trace(route(p),!path && !overlay && !trip,overlay||trip?undefined:p.name);
+    if(trip)for(const leg of trip.legs)trace(route(leg),true,leg.name);
     if (path) trace(route(path),!bend,path.name);
     const labels:{x:number;y:number;right:number}[]=[];
     function dot(p:Vector,handle:Handle,label:string,color:string,on:boolean) {
@@ -170,6 +173,13 @@ export function taxiChart(canvas:HTMLCanvasElement,redraw:()=>void) {
         dot(overlay.approach,undefined,"Landing","#91e6b7",false);
       }
       pts.forEach((p,index)=>dot(p,{path:"series",index},overlay.labels?.[index]??String(index+1),bright,index===overlay.index));
+      redraw();return;
+    }
+    if(trip) {
+      const start=layout.nodes.find(n=>n.name===trip.from),end=layout.nodes.find(n=>n.name===trip.to);
+      if(start)dot(trip.legs.length?route(trip.legs[0])[0]:start.positions[primary(start)],undefined,start.name,gold,true);
+      if(end)dot(end.positions[primary(end,true)],undefined,end.name,"#91e6b7",false);
+      for(const leg of trip.legs.slice(1))dot(route(leg)[0],undefined,leg.from,bright,false);
       redraw();return;
     }
     for (const node of layout.nodes) {
