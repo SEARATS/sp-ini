@@ -1242,10 +1242,18 @@ function positionForm(parent:HTMLElement,s:IniSection) {
   const head=el("div",box,"","row");
   el("strong",head,loc.legacy?"Legacy position":"GeoPosition");
   button(head,"Center on unit",()=>{map.center=loc.point;if(editing)previews.stage?.view("Perspective");draw();},"target",false);
-  const row=el("div",box,"","row");
-  const coord=(label:string,value:string)=>input(el("label",row,label),value,label);
-  const lat=coord("Latitude",positionDraft?.lat??format(loc.point.lat)),lon=coord("Longitude",positionDraft?.lon??format(loc.point.lon)),
-    h=coord(/submarine/i.test(section)?"Depth":"Height",positionDraft?.height??loc.point.height);
+  const row=el("div",box,"","coordinates");
+  function coord(name:"Latitude"|"Longitude",value:string){
+    const label=el("label",row);
+    const caption=el("span",label,name.slice(0,3));
+    caption.title=name;
+    el("span",caption,name.slice(3));
+    return input(label,value,name);
+  }
+  const lat=coord("Latitude",positionDraft?.lat??format(loc.point.lat));
+  const lon=coord("Longitude",positionDraft?.lon??format(loc.point.lon));
+  const vertical=/submarine/i.test(section)?"Depth":"Height";
+  const h=input(el("label",row,vertical),positionDraft?.height??loc.point.height,vertical);
   for(const i of [lat,lon,h]) {
     i.readOnly=locked;i.oninput=()=>{
       positionDraft=lat.value===format(loc.point.lat)&&lon.value===format(loc.point.lon)&&h.value===loc.point.height?undefined:{lat:lat.value,lon:lon.value,height:h.value};

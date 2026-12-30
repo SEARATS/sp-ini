@@ -125,9 +125,15 @@ canvas.picking{cursor:crosshair}
 .form label input,.extra input{margin:4px 0}
 .form>select,.form>div>input{margin-bottom:8px}
 .pending{padding:6px 10px;border-bottom:1px solid var(--line)}
-.position label{flex:1;min-width:0}
-.position .row:has(>label:nth-child(3)) label:last-child{flex:.7}
-.position .row{margin-bottom:6px}
+.position{container-type:inline-size}
+.position .row,.position .coordinates{margin-bottom:6px}
+.coordinates{display:grid;grid-template-columns:repeat(2,auto minmax(0,1fr));gap:4px 6px;align-items:center}
+.coordinates>label{display:contents}
+.coordinates>label:nth-child(3)>input{grid-column:2/-1}
+.coordinates label input{margin:0;padding-inline:4px;font-variant-numeric:tabular-nums}
+@container (max-width:24em){
+  .coordinates>label>span>span{display:none}
+}
 .position>button{font-size:12px;padding:4px}
 .explain{cursor:help;text-decoration:underline dotted var(--subtle);text-underline-offset:3px}
 .property{margin-bottom:9px}
