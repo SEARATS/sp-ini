@@ -14,6 +14,10 @@ Open the unit INI and choose **Visual Preview**. Use the entity and variant sele
 - Use **Flight** to inspect routes and recovery points on a carrier. [Edit flight deck](flight-decks.md) opens a separate plan view for authoring.
 - Turn on `seapowerIni.entityPreview.checkLods` for a lower-detail check. Inspect **Preview notes** for missing levels and large size changes. Disable the check when repeated refreshes are slow.
 
+### Find parts sharing a resource
+
+Search the hierarchy for a name or a partial value. For instance, enter `material:usn_parts` to see where changing that material could affect other parts. Narrow a query with `mesh:`, `system:`, `section:` or `source:` (the INI filename). **Enter** and **Shift+Enter** select the next and previous results. **Only matches** temporarily hides other parts, keeping your manual visibility choices. Clear the search with **Esc** to return.
+
 ## Read a unit from the hull outward
 
 For a worked example, open `vessels/usn_ddg_kidd.ini` as a reference. Compare the following layers before changing an attachment in your own unit.

@@ -34,6 +34,7 @@ import { inspectEntity } from "./entity-inspect";
 import {placeSystemArcs,systemArcs} from "./system-arcs";
 import { Vector3, Texture, TextureLoader, Box3, BoxGeometry, Color, Group, LoadingManager, Mesh, MeshBasicMaterial, MeshPhongMaterial, SRGBColorSpace, PerspectiveCamera, Scene, Sphere, WebGLRenderer } from "three";
 import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lighting";
+import {hierarchySearch} from "./hierarchy-search";
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
@@ -45,29 +46,7 @@ const fit = document.querySelector("button");
 const canvas = document.querySelector("canvas");
 const outline = document.querySelector<HTMLDetailsElement>("#outline");
 const search = document.querySelector<HTMLInputElement>("#tree-search");
-const priorExpansion = new Map<HTMLDetailsElement,boolean>();
-function filterHierarchy() {
-  if (!search) return;
-  const query = search.value.trim().toLowerCase();
-  const items = outline.querySelectorAll<HTMLLIElement>("li[data-search]");
-  for (const item of Array.from(items).reverse()) {
-    const branch = item.querySelector<HTMLDetailsElement>(":scope > details");
-    const childMatches = branch?.querySelector(":scope > ul > li:not(.filtered-out):not([hidden])");
-    item.classList.toggle("filtered-out", !item.dataset.search.includes(query) && !childMatches);
-    if (!branch) continue;
-    if (query && !priorExpansion.has(branch)) priorExpansion.set(branch,branch.open);
-    branch.open = (query && !!childMatches) || (priorExpansion.get(branch) ?? branch.open);
-  }
-  if (!query) priorExpansion.clear();
-}
-search?.addEventListener("input", filterHierarchy);
-search?.addEventListener("keydown", event => {
-  if (event.key === "Escape" && search.value) {
-    event.stopPropagation();
-    search.value = "";
-    filterHierarchy();
-  }
-});
+const matches = search && hierarchySearch(search,outline,id=>selectObject(id,true),updateDisplay);
 const textureSelect = document.querySelector<HTMLSelectElement>("#missing-texture");
 let missingTextureColor: MissingTextureColor = "grey";
 textureSelect.onchange = () => vscode.postMessage({type:"setMissingTextureColor", value:textureSelect.value});
@@ -704,7 +683,11 @@ function updateDisplay() {
   updateRows.forEach(update => update());
   if (model) {
     if (presenting) applyDisplay(model,categories,hidden,{...settings,meshes:true,meshColored:false,meshWireframe:false,elevatorStyle:"shaded",colliders:false,objects:false,deckZones:false});
-    else applyDisplay(model, categories, excluded.size ? new Set([...hidden,...excluded]) : hidden, {...settings, missingTextureColor});
+    else {
+      const mask=matches?.hidden;
+      const invisible=mask||excluded.size ? new Set([...hidden,...excluded,...(mask??[])]) : hidden;
+      applyDisplay(model,categories,invisible,{...settings,missingTextureColor});
+    }
     if (sun.castShadow) renderer.shadowMap.needsUpdate = true;
     draw();
   }
@@ -798,6 +781,7 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     if (search) item.dataset.search = fullPath.toLowerCase();
     label.title = fullPath;
     if (node.entityId) {
+      item.dataset.entity=node.entityId;
       inspector.link(label,node.entityId);
       objectLabels.set(node.entityId,label);
       label.addEventListener("click",event=>{
@@ -913,8 +897,7 @@ function showOutline(nodes: OutlineNode[], note = "", uri?: string, preserve=fal
     return {item, subtree};
   }
   outline.querySelector(":scope > ul").replaceChildren(...rows(nodes,"",0).map(row => row.item));
-  priorExpansion.clear();
-  if (search?.value) filterHierarchy();
+  matches?.update(active?.scene,true);
   if (preserve) outline.scrollTop=scroll;
   updateDisplay();
 }
@@ -1004,7 +987,7 @@ function render() {
       camera.layers.enable(previewLayer.arc);
       for (const [id,{guides}] of arcGuides) {
         for (const {line,color} of guides) {
-          line.visible=!hidden.has(id) && !excluded.has(id);
+          line.visible=!hidden.has(id) && !excluded.has(id) && !matches?.hidden?.has(id);
           line.material.color.setHex(color).multiplyScalar(arcGuides.has(pickedObject) && pickedObject!==id ? 0.45 : 1);
           line.renderOrder=pickedObject===id ? 13 : 12;
         }
@@ -1190,6 +1173,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
       if (pickedObject) selectObject(pickedObject,false);
     } else {
       inspector.refreshLinks(outline);
+      matches?.update(next);
     }
     focusTraffic();
     showArcValues();
