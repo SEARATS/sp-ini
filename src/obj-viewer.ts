@@ -1,6 +1,7 @@
 import {capturePreview,clearance} from "./preview-measure";
 import {waitForTextures} from "./entity-viewer";
 import {kitDrop} from "./kit-drop";
+import {shotComposer} from "./shot-composer";
 import {screenshotControls} from "./screenshot-camera";
 import {colliderInspector} from "./collider-inspector";
 import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
@@ -642,6 +643,8 @@ let comparing:string[]=[];
 const comparisonGold=selectionGold.clone().multiplyScalar(6);
 let presenting=false;
 let shotName:string;
+const composer=document.body.classList.contains("shot-plan")?
+  shotComposer(()=>startPresentation(),endPresentation,draw,message=>vscode.postMessage(message)):undefined;
 const shots=screenshotControls(
   (extent,direction)=>fitExtent(bounds.clone().union(extent),direction),draw);
 canvas.addEventListener("dblclick",event=>{
@@ -667,22 +670,24 @@ if (water) {
   window.addEventListener("keydown",event=>{
     if (!presenting) return;
     event.stopImmediatePropagation();
-    if (event.key==="Escape") {
-      presenting=false;
-      shotName=undefined;
-      canvas.style.pointerEvents="";
-      editor?.suspend(false);
-      document.body.classList.remove("presenting");
-      resize();
-      updateDisplay();
-    }
+    if (event.key==="Escape") endPresentation();
   },true);
+}
+function endPresentation() {
+  composer?.close();
+  presenting=false;
+  shotName=undefined;
+  canvas.style.pointerEvents="";
+  editor?.suspend(false);
+  document.body.classList.remove("presenting");
+  resize();
+  updateDisplay();
 }
 function startPresentation(shot?:string) {
   if (!active) return;
   presenting=true;
   shotName=shot;
-  if (shot) canvas.style.pointerEvents="none";
+  if (shot||composer?.active) canvas.style.pointerEvents="none";
   (document.activeElement as HTMLElement)?.blur();
   editor?.suspend(true);
   document.body.classList.add("presenting");
@@ -939,11 +944,12 @@ function render() {
   renderer.clear();
   camera.layers.set(previewLayer.mesh);
   waterline();
-  const throughShot=shotName && shots.camera(shotName);
+  const frame=presenting&&composer?.frame();
+  const throughShot=frame?.camera||(shotName && shots.camera(shotName));
   if (throughShot) {
-    const {innerWidth:w,innerHeight:h}=window;
+    const w=frame?.width??window.innerWidth,h=frame?.height??window.innerHeight;
     const height=Math.min(h,w/throughShot.aspect),width=height*throughShot.aspect;
-    const x=(w-width)/2,y=(h-height)/2;
+    const x=(w-width)/2,y=window.innerHeight-h+(h-height)/2;
     renderer.setClearAlpha(1);
     renderer.clear();
     renderer.setClearAlpha(0);
@@ -952,7 +958,7 @@ function render() {
     renderer.clear();
     renderer.setViewport(x,y,width,height);
     try {renderDaylight(renderer,scene,throughShot);}
-    finally {renderer.setScissorTest(false);renderer.setViewport(0,0,w,h);}
+    finally {renderer.setScissorTest(false);renderer.setViewport(0,0,window.innerWidth,window.innerHeight);}
     return;
   }
   // Keep the surface's texture, cutout mask and lighting intact.
@@ -1466,6 +1472,7 @@ window.addEventListener("message", ({ data }) => {
   if (data.type === "entityLoading" || data.type === "entityError") {
     if (data.type==="entityError" && data.version!==streamVersion) return;
     if (data.version<streamVersion) return;
+    composer?.clear();
     taxiButton.hidden=true;
     palette?.({type:"kitCancel"});
     releaseClip();
@@ -1536,8 +1543,12 @@ window.addEventListener("message", ({ data }) => {
     appearanceLabel.hidden = appearanceSelect.hidden = !data.appearances.length;
     return;
   }
+  if (data.type==="shotResult") {composer?.result(data.error);return;}
   if (data.type==="shotUpdate") {
-    if (model && data.version===streamVersion) shots.update(data.shots,model.position);
+    if (model && data.version===streamVersion) {
+      shots.update(data.shots,model.position);
+      composer?.update(data.shots,model.position,data.shotRevision);
+    }
     return;
   }
   if (data.type === "entityScene") {
@@ -1572,6 +1583,7 @@ window.addEventListener("message", ({ data }) => {
         taxiButton.title=data.taxiError || (taxiData?.helicopter?"Edit the helicopter refuelling connection":"Edit taxiways, refuelling points, deck operations and zones");
         editor?.ready(data.version,data.editable,data.scene.parts,active.view.nodes,pickedObject);
         shots.update(data.shots,model.position);
+        composer?.update(data.shots,model.position,data.shotRevision);
       }
     });
     else { document.body.classList.remove("loading"); status.textContent = "The entity preview needs WebGL 2."; report(false); }

@@ -6,7 +6,7 @@ import {showMaterialPreview} from "./material-editor";
 import {isPoiFile} from "./scenario-poi";
 import {showScenarioEditor} from "./scenario-editor";
 import {isScenarioPreview,isMaterialPreview} from "./visual-preview";
-import {screenshotViews,shotUnits,unitCameras,type ShotView} from "./screenshot-views";
+import {cameraEdits,screenshotViews,shotUnits,unitCameras,type ShotView} from "./screenshot-views";
 import {kitInsertion,type kitTarget} from "./kit-insert";
 import type {KitHit} from "./kit-assembly-search";
 import type {PlacedMember} from "./kit-assembly-placement";
@@ -622,7 +622,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
             catch (error) {taxiError=error.message;}
           }
           if (!await panel.webview.postMessage({type:"entityScene",scene,entity,version,documentUri:request.uri,
-            taxi,taxiError,shots:views,editable:[...editable.keys()]})) stagedSources.delete(version);
+            taxi,taxiError,shots:views,shotRevision:shotPlan.standalone&&!referenceLocked(document.uri)?documentVersion:undefined,editable:[...editable.keys()]})) stagedSources.delete(version);
         } catch (error) {
           if (!token.isCancellationRequested) await panel.webview.postMessage({type:"entityError",version,message:error.message});
         }
@@ -677,6 +677,19 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           return;
         }
         if (fitPage && !["entityRendered","openEntityPart","ready","selectEntity"].includes(message.type)) return;
+        if (message.type==="applyShot") {
+          try {
+            if(!panel.active||!ready()||!shotPlan.standalone||message.shotRevision!==document.version||
+               document.isClosed||referenceLocked(document.uri)||!unitCameras(shotPlan.views,entity).some(v=>v.name===message.name))
+              throw Error("This plan changed or is read-only. Check the current camera in source.");
+            const edits=cameraEdits(document.getText(),message.name,message.values);
+            const edit=new vscode.WorkspaceEdit();
+            for(const c of edits)edit.replace(document.uri,new vscode.Range(c.line,c.start,c.line,c.start+c.length),c.value);
+            if(edits.length&&!await vscode.workspace.applyEdit(edit))throw Error("Could not update the screenshot plan.");
+            void panel.webview.postMessage({type:"shotResult"});
+          } catch(error){void panel.webview.postMessage({type:"shotResult",error:error.message});}
+          return;
+        }
         if (message.type==="applyTaxi") {
           try {
             if (!panel.active || !ready() || message.version!==serial || document.isClosed ||
@@ -858,7 +871,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
               JSON.stringify(shotUnits(next.views))===JSON.stringify(shotUnits(shotPlan.views))) {
             shotPlan=next;
             editVersion=document.version;
-            void panel.webview.postMessage({type:"shotUpdate",version:serial,shots:views});
+            void panel.webview.postMessage({type:"shotUpdate",version:serial,shots:views,shotRevision:referenceLocked(document.uri)?undefined:document.version});
             return;
           }
         }
