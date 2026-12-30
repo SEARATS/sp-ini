@@ -70,6 +70,10 @@ The **Item** selector in **Add → Unit** also creates non-unit sections. Choose
 
 ## Waypoint orders and aircraft launches
 
+Check each leg's distance, course, speed and elapsed time under its coordinates. Times start at departure and use the unit's telegraph or an estimated speed until a waypoint changes it. A stop leaves later arrivals unknown. Loop totals cover the first pass through the listed points. Triggers, turns and formation keeping can change the result in **Playback**.
+
+Drag a waypoint's coordinates onto another row to move the point and its orders together. Alternatively, focus the coordinates and press **Alt+Up** or **Alt+Down**. Procedural entries separate sections that can be reordered.
+
 Open the selected unit’s waypoints and expand **Orders** for a point. Choose a speed, weapons status or return order. **None** clears that order. Open **Sensors** or **Attack** to edit more detailed orders. Select the required target, quantity or recovery point. For sensors, leave unaffected channels at **Unchanged**. Choose **Apply orders**, then apply the section. In text mode the route uses pipes between points and slashes between orders at a point.
 
 Hover a waypoint on the chart to read its orders. **Triggered route** beside **+ Waypoint** creates a route assigned at a mission time or after another trigger. Toggle **Trigger routes** on the map to show or hide these paths. For attacks coordinated across units, use the [attack planner](traffic.md#plan-an-attack).

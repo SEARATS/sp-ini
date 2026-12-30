@@ -15,6 +15,9 @@ import {savedLayout,scenarioMessages,triggeredRoute,triggers} from "./scenario-l
 import {workbench,addModes,type AddMode,type View} from "./scenario-workbench";
 import {addSearch,pick,numeric,number as readNumber,type Tool} from "./scenario-toolkit";
 import {waypointOrders} from "./scenario-equipment-view";
+import {routeEstimate} from "./scenario-playback";
+import {clock} from "./scenario-playback-view";
+
 import {formationChoices,moveUnits,type Fleet} from "./scenario-placement";
 import {offsetPoints,playable,suggestedArea} from "./scenario-drawing";
 import {projectedArea} from "./scenario-drawing-view";
@@ -46,7 +49,7 @@ import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from
 import {sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {chartRuler} from "./scenario-ruler";
-import {scenarioUnit,copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {scenarioUnit,copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,reorderWaypoint,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;addMode?:typeof addModes[number]["label"];center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
@@ -923,7 +926,7 @@ canvas.onpointermove=e=>{
     if(!marker)elevationTip(e,location);
     else if(e.buttons||e.pointerType==="touch")hover.hide();
     else hover.show(canvas,marker,()=>marker.poi?poiTip(marker.poi,overlays.layer(marker.layer)?.file??layer?.filename):marker.index===undefined?detailsFor(marker.section):
-      detailView(waypointDetail(doc,marker.section,marker.key,marker.index,infoFor(marker.section),undefined,labelFor)),{x:e.clientX,y:e.clientY});
+      waypointTip(marker.section,marker.key,marker.index),{x:e.clientX,y:e.clientY});
     return;
   }
   if(!drag.active && Math.hypot(x-drag.x,y-drag.y)<4)return;
@@ -1317,6 +1320,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     i.readOnly=locked;i.oninput=()=>{
       positionDraft=lat.value===format(loc.point.lat)&&lon.value===format(loc.point.lon)&&h.value===loc.point.height?undefined:{lat:lat.value,lon:lon.value,height:h.value};
       showPending();
+      refreshItinerary();
     };
     i.onkeydown=e=>{if(e.key==="Enter"&&positionDraft)panel.querySelector<HTMLButtonElement>(".pending button").click();};
   }
@@ -1347,6 +1351,31 @@ function orderEquipment(id:string,handler:(eq:Equipment)=>void){
     api.postMessage({type:"orderEquipment",version,ticket:key,sections:[id]});
   }
 }
+function itinerary(s:IniSection,raw:string,pending:boolean) {
+  if(!pending)return routeEstimate(s,raw,origin,infoFor(s));
+  const unit={...s,keys:s.keys.map(k=>({...k,value:drafts.get(k.name)??k.value}))};
+  let start:Point;
+  if(positionDraft) {
+    const {lat,lon}=positionDraft;
+    if(!lat.trim()||!lon.trim()||!(Math.abs(+lat)<=90&&Math.abs(+lon)<=180))return;
+    start={lat:+lat,lon:+lon};
+  }
+  return routeEstimate(unit,raw,origin,infoFor(unit),start,drafts.get("Telegraph")??get(unit,"Telegraph"));
+}
+function legText(leg:ReturnType<typeof routeEstimate>["legs"][number]) {
+  return leg.range.toFixed(1)+" NM · "+String(Math.round(leg.bearing)%360).padStart(3,"0")+"° · "+leg.knots.toFixed(1)+" kt";
+}
+function waypointTip(s:IniSection,key:string,index:number,draft?:string) {
+  const detail=waypointDetail(doc,s,key,index,infoFor(s),draft,labelFor);
+  if(/^waypoints$/i.test(key)) {
+    const leg=itinerary(s,draft??get(s,key),draft!==undefined)?.legs[index];
+    if(leg)detail.rows.push(["Inbound leg",legText(leg)],["Est. elapsed",leg.seconds===undefined?"Stopped":"+"+clock(Math.round(leg.seconds))]);
+  }
+  return detailView(detail);
+}
+function refreshItinerary() {
+  panel.querySelector(".route-list")?.dispatchEvent(new Event("estimate"));
+}
 function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,value:string)=>void) {
   const section=s.name,list=el("details",parent);list.open=true;
   const heading=el("summary",list,/^Waypoints$/i.test(key)?"Waypoints":"Action route");
@@ -1358,8 +1387,38 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
     if(!hasDraft())return send([{section,key,value:next||null}]);
     stage(key,next);showPending();render(next);
   };
+  let dragged:number;
+  function move(raw:string,from:number,to:number) {
+    if(from===to)return;
+    try {set(reorderWaypoint(raw,origin,from,to));}
+    catch(e){notice.textContent=e.message;}
+  }
+  function estimate() {
+    const summary=body.querySelector<HTMLElement>(".route-estimate");
+    if(!summary)return;
+    const plan=itinerary(s,drafts.get(key)??get(s,key),true);
+    summary.hidden=!plan;
+    if(plan) {
+      summary.textContent=(plan.unsupported?"Partial route":plan.loop?"First pass":"Route")+" · "+plan.total.toFixed(1)+" NM";
+      summary.title="Elapsed time from departure at constant speed per leg. Excludes triggers, steering and formation changes."+
+        (plan.estimated?" Uses a fallback speed or telegraph setting.":"");
+      const end=plan.legs.at(-1).seconds;
+      el("span",summary,end===undefined?"Stopped":"≈ "+clock(Math.round(end)));
+    }
+    for(const row of body.querySelectorAll<HTMLElement>(".leg-estimate")) {
+      const leg=plan?.legs[Number(row.dataset.index)];
+      row.hidden=!leg;
+      if(!leg)continue;
+      row.textContent=legText(leg);
+      el("span",row,leg.seconds===undefined?"—":"+"+clock(Math.round(leg.seconds)));
+      row.title=summary.title;
+    }
+  }
+  body.addEventListener("estimate",estimate);
   function render(raw:string) {
     body.replaceChildren();
+    const timed=unitPattern.test(section)&&/^Waypoints$/i.test(key);
+    if(timed)el("div",body,"","route-estimate");
     heading.querySelector(".remove-route")?.remove();
     const loop=/\|Loop$/i.test(raw);
     for(const {point,index} of route(raw,origin)) {
@@ -1373,8 +1432,29 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
         if(editing){if(unapplied())return;editing=false;inspect(true);}
         map.center=point;draw();
       },"location");
-      hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s),raw,labelFor)));
+      hover.bind(waypoint,()=>waypointTip(s,key,index,raw));
+      if(timed)el("div",body,"","leg-estimate").dataset.index=String(index);
       if(!locked) {
+        waypoint.draggable=true;
+        waypoint.title+=" · Drag to reorder or press Alt+↑ / Alt+↓";
+        waypoint.setAttribute("aria-keyshortcuts","Alt+ArrowUp Alt+ArrowDown");
+        waypoint.ondragstart=e=>{dragged=index;e.dataTransfer.effectAllowed="move";e.dataTransfer.setData("text/plain",geo(point));};
+        waypoint.ondragend=()=>{dragged=undefined;body.querySelector(".drop-point")?.classList.remove("drop-point");};
+        row.ondragover=e=>{
+          if(dragged===undefined||dragged===index)return;
+          e.preventDefault();row.classList.add("drop-point");
+        };
+        row.ondragleave=e=>{if(!row.contains(e.relatedTarget as Node))row.classList.remove("drop-point");};
+        row.ondrop=e=>{
+          if(dragged===undefined)return;
+          e.preventDefault();row.classList.remove("drop-point");
+          move(raw,dragged,index);dragged=undefined;
+        };
+        waypoint.onkeydown=e=>{
+          if(!e.altKey||!["ArrowUp","ArrowDown"].includes(e.key))return;
+          e.preventDefault();e.stopPropagation();
+          move(raw,index,index+(e.key==="ArrowUp"?-1:1));
+        };
         button(row,"Reposition",()=>{
           if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
         },"move",false);
@@ -1382,6 +1462,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
         waypointOrders(body,doc,s,raw,index,set,orderEquipment,labelFor,catalog.units);
       }
     }
+    if(timed)estimate();
     if(!locked) {
       const actions=el("div",body,"","route-actions");
       button(actions,"Waypoint",()=>{
@@ -1810,6 +1891,7 @@ function inspect(keep=false) {
     const fallback=!layer?scenarioDefault(section,name,current("Weather")):undefined;
     const clear=fallback!==undefined&&(!value||value===fallback)||unit&&variableKey.test(name)&&!value;
     if(clear?!original:value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
+    if(unit&&/^(Telegraph|Type)$/i.test(name))refreshItinerary();
     if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
     if(trigger&&/^(ConditionsCompleted|Condition_Type)$/i.test(name))updateTruth?.(current("ConditionsCompleted"),current("Condition_Type"));
     if(/^Action_(Units|TargetUnits|AttackAmmunition)$/i.test(name))refreshAttack?.();
@@ -2217,6 +2299,7 @@ window.addEventListener("message",({data})=>{
     if(active)visualFor("inspector",find(doc,selected));
     if(editing)updateTools();
     hover.refresh();
+    refreshItinerary();
     // A catalog refresh must not replace a station plot or activation rule being edited.
     if(!hasDraft()&&!panel.contains(document.activeElement)&&panel.querySelector("details")&&
       !panel.querySelector(".unit-stations[open],.activation-add"))inspect(true);
