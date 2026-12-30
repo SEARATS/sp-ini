@@ -8,6 +8,11 @@ class Limit extends Error {}
 type Pair={key:string;value:string|number|boolean};
 type Unlock={completedMissions?:number[];persistentEquals?:Pair[];variablesAND?:string;variablesOR?:string;variablesMission?:number};
 type State={done:bigint;open:bigint;spent:bigint;vars:Values;loss?:number;last?:number;previous?:State};
+export type CampaignTrace={
+  states:number;
+  limited:boolean;
+  paths:Record<number,{id:number;failed:boolean}[]>;
+};
 type Link={mission?:number;key:IniEntry;label:string};
 export type Finding={id:number;key:IniEntry;code:string;message:string;links?:Link[];severity?:Severity};
 const keyOf=(s:IniSection,...names:string[])=>names.map(n=>field(s,n)).find(Boolean)??s.keys[0];
@@ -98,7 +103,20 @@ function objectiveConflicts(e:Entry,findings:Finding[]) {
 
 export function executeCampaign(doc:Doc,graph:CampaignGraph,missions:Map<number,Doc>,cancelled=()=>false) {
   const findings:Finding[]=[],reachable=new Set<number>(),withoutFailure=new Set<number>();
-  const result={findings,reachable,withoutFailure,states:0,limited:false};
+  // The breadth-first search already has a predecessor chain for every
+  // reached state. Only materialize its steps for the campaign webview.
+  const examples=new Map<number,State>();
+  function trace():CampaignTrace {
+    const paths:CampaignTrace["paths"]={};
+    for(const [id,example] of examples) {
+      const steps:CampaignTrace["paths"][number]=[];
+      for(let st=example;st.previous;st=st.previous)
+        steps.push({id:st.last,failed:st.previous.done===st.done});
+      paths[id]=steps.reverse();
+    }
+    return {states:result.states,limited:result.limited,paths};
+  }
+  const result={findings,reachable,withoutFailure,states:0,limited:false,trace};
   const bits=new Map(graph.entries.map(({id},i)=>[id,1n<<BigInt(i)]));
   const sections=new Map(doc.sections.map(s=>[s.line,s]));
   if(!graph.canAnalyze||graph.entries.some(n=>n.warnings.some(w=>/^Invalid|^Missing Mission\d/.test(w))||n.type==="Mission"&&!missions.has(n.id)))return result;
@@ -161,6 +179,8 @@ export function executeCampaign(doc:Doc,graph:CampaignGraph,missions:Map<number,
         const {bit,node,model}=e,id=node.id;
         if(!(st.open&bit)||st.done&e.expires)continue;
         available=true;
+        // Prefer a path without defeats even if a retry is found first.
+        if(!reachable.has(id)||(!st.loss&&!withoutFailure.has(id)))examples.set(id,st);
         reachable.add(id);
         if(!st.loss)withoutFailure.add(id);
         else if(!losses.has(id))losses.set(id,st);

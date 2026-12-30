@@ -146,12 +146,13 @@ connection.onRequest("seapower/campaignPreviews",async({uri,files,events=[],page
   const file=index.filesByUri.get(uriKey(uri));
   const campaign=dirty.get(uriKey(uri))??openIni(uri)??(file&&await materials.readIni(file));
   const checked=indexes.checked;
+  let trace:import("./campaign-execution").CampaignTrace;
   const problems=campaign&&!cancelled()&&(!file||!indexes.excludes(file.full))?
     await campaignProblems(campaign,uri,checked,async f=>loaded.get(f.uri)??materials.readIni(f),
-      (doc,src)=>diagnostics(doc,checked,src,missing,index,options.exportPrecision),cancelled):[];
+      (doc,src)=>diagnostics(doc,checked,src,missing,index,options.exportPrecision),cancelled,value=>{trace=value;}):[];
   const fleet=campaign&&!cancelled()?campaignUnits(campaign,
     new Map(variableFiles.map(f=>[f.file,loaded.get(f.uri)])),variableFiles,unitInfo(index)):undefined;
-  return {missions,variableFiles,problems,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
+  return {missions,variableFiles,problems,trace,fleet,...campaignEventFiles(index,uri,cancelled()?[]:events,cancelled()?[]:pageFiles)};
 });
 let maps:ScenarioMaps;
 connection.onRequest("seapower/scenarioMap",async ({uri,source,terrain,background,buffers})=>{

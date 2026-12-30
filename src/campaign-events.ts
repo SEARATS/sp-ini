@@ -10,6 +10,7 @@ export type CampaignRequest={uri:string;files:string[];events:EventLink[];pageFi
 export type CampaignResponse={
   missions:Record<string,MissionPreview>;
   problems?:CampaignProblem[];
+  trace?:import("./campaign-execution").CampaignTrace;
   variableFiles?:VariableFile[];
   fleet?:Fleet;
   pageUris?:[string,string][];
