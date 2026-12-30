@@ -93,6 +93,18 @@ export function containingGame(uri: string): string | undefined {
   }
 }
 
+// VS Code file URIs can supply c:\ where Steam supplies C:\. Preserve
+// discovery order and distinct source roles, but visit each installation once.
+function distinctDirectories(dirs: Iterable<string>) {
+  const paths=new Map<string,string>();
+  for (const dir of dirs) {
+    if (!dir) continue;
+    const full=path.resolve(dir), key=process.platform==="win32" ? full.toLowerCase() : full;
+    if (!paths.has(key)) paths.set(key,full);
+  }
+  return paths.values();
+}
+
 async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], documentGames: string[] = [], watchParents?: Set<string>) {
   const search = options.search || {}, result: ContentRoot[] = [];
   const workspaces = folders.filter(f => f.uri.startsWith("file:")).map(f => fileURLToPath(f.uri));
@@ -152,10 +164,10 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
     for (const match of vdf.matchAll(/"path"\s*"([^"]+)"/gi)) libraries.add(match[1].replaceAll("\\\\", "\\"));
   }
   const explicit = options.gameDirectory || process.env.SEA_POWER_DIR;
-  const games = explicit ? [explicit] : [...new Set([
+  const games = explicit ? [explicit] : distinctDirectories([
     ...documentGames, ...folders.map(folder=>containingGame(folder.uri)).filter(Boolean),
     ...[...libraries].map(dir => path.join(dir, "steamapps/common/Sea Power"))
-  ])];
+  ]);
   const vanilla = [];
   const workshops = new Set(options.workshopDirectories || []);
   for (const game of games) {
@@ -171,7 +183,7 @@ async function roots(options: SearchOptions = {}, folders: {uri:string}[] = [], 
   await addUserMods();
   if (search.workshop !== false) {
     for (const lib of libraries) workshops.add(path.join(lib, "steamapps/workshop/content/1286220"));
-    for (const dir of workshops) {
+    for (const dir of distinctDirectories(workshops)) {
       watchParents?.add(dir);
       const items=(await children(dir)).filter(item=>item.isDirectory() && /^\d+$/.test(item.name));
       const titles=await Promise.all(items.map(item=>fs.readFile(path.join(dir,item.name,"_info.ini"),"utf8").then(workshopTitle,()=>"")));
