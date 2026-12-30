@@ -13,6 +13,8 @@ Start with a saved, enabled local mod. Confirm the game sees the intended versio
 | Check a save during development | With the Hotreload companion active, save a supported INI and check the status bar for the result. Open Problems for reported errors. A stale status means the extension has no recent game heartbeat. Check `Player.log` and reload in game when needed. |
 | Test a campaign | Start a fresh campaign for defaults. Try victory, failure, retry, alternate branches and losses. Compare with a saved run. Check the ship that actually deploys at each anchor. |
 
+Click **Hotreload** in the status bar or run **Show Hotreload Results…** to review the last 32 confirmed saves from this editor session. Search by filename or error. Pick a result to open its source. A reported location is used only while the saved file is current. A new companion session clears the list. Older companions may report only a heartbeat.
+
 **Hotreload and the Game Bridge work independently.** Enable one copy of the [Hotreload companion](https://steamcommunity.com/sharedfiles/filedetails/?id=3848094519) and its required mods. Open the unit in the Encyclopedia and save a local INI, OBJ, MTL or image. The watcher skips Workshop sources. A disposable test scenario can set `PreviewUnit` under `[Hotreload]`. Rebuilding can discard runtime state. For direct launch and camera batches use [Sea Power CLI and its Game Bridge](https://github.com/SEARATS/sp-cli). **Open in Game** resolves the unit by name in active content. It does not send unsaved text.
 
 **Before sharing**, reopen the mod from a clean workspace and repeat the test with only the declared dependencies. Check another language, a missing optional donor and a mission with traffic or late reinforcements where relevant.

@@ -7,6 +7,7 @@ import {registerLocalMods} from "./local-mod-picker";
 import {registerRestrictedEditing} from "./restricted-editing";
 import {registerManual} from "./manual";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
+import {showReloads} from "./hotreload-history";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
 import {basename,relative} from "node:path";
@@ -101,6 +102,9 @@ function watchCompanion(context:vscode.ExtensionContext) {
   const item=vscode.window.createStatusBarItem("seapower-ini.hotreload",vscode.StatusBarAlignment.Left,0);
   item.name="Sea Power Hotreload";
   const files=new SavedFiles();
+  let heartbeat="offline";
+  item.command="seapower-ini.showReloads";
+  context.subscriptions.push(vscode.commands.registerCommand(item.command,()=>showReloads(heartbeat,files)));
   const diagnostics=vscode.languages.createDiagnosticCollection("Sea Power Hotreload");
   context.subscriptions.push(diagnostics,
     vscode.workspace.onDidCloseTextDocument(doc=>diagnostics.delete(doc.uri)),
@@ -133,6 +137,7 @@ function watchCompanion(context:vscode.ExtensionContext) {
     if (session!==frame.session) diagnostics.clear();
     if (session!==frame.session || (latest && latest.expires<Date.now())) latest=undefined;
     session=frame.session;
+    heartbeat=state;
     const results=files.collect(frame);
     for (const receipt of results) {
       const doc=vscode.workspace.textDocuments.find(d=>d.uri.scheme==="file" && d.uri.fsPath===receipt.path);
@@ -153,6 +158,7 @@ function watchCompanion(context:vscode.ExtensionContext) {
     }
     item.text=latest?.text ?? "$(sync) Hotreload "+state;
     item.tooltip=latest?.tooltip ?? (state==="stale" ? "No recent heartbeat from Sea Power." : "Hotreload companion status. See Player.log for details.");
+    item.tooltip+="\nClick to review recent saves and game errors.";
     if (state==="offline" && vscode.window.activeTextEditor?.document.languageId!=="seapower-ini") item.hide();
     else item.show();
   };

@@ -26,8 +26,10 @@ test("a reload must match the latest save, path, timestamp and session exactly o
   files.save(session,path.replace("Port","Other"),record.modified,stamp-700);
   assert.deepEqual(files.collect(frame,stamp),[{...record,path}]);
   assert.deepEqual(files.collect(frame,stamp),[]);
+  assert.deepEqual(files.results,[{...record,path}]);
   files.save(session,path,record.modified,stamp-700);
   assert.deepEqual(files.collect({...frame,session:"b".repeat(32)},stamp),[]);
+  assert.deepEqual(files.results,[]);
   assert.deepEqual(files.collect(frame,stamp),[]);
 });
 
