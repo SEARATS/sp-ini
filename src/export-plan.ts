@@ -1,5 +1,7 @@
 import { assignPaths, defaultRole, flatten, generate, snippet, type ModelNode, type Role, type PrimitiveCollider } from "./hierarchy";
 import type { ExportPreferences } from "./mesh-sidecar";
+import { flightFields, type FlightBinding } from "./flight-surfaces";
+import { parse } from "./ini";
 import type { MeshBounds } from "./export-rig";
 import { colliderType, tagOverride, type MeshTags } from "./mesh-names";
 import { meshFlagMatcher } from "./mesh-flags";
@@ -64,7 +66,9 @@ export function exportRows(nodes: ModelNode[], tags?: MeshTags, rules?: unknown)
 /** Export all scene roots, including single-part models. INI section names must be unique. */
 export const exportRoot="/!export-scene";
 export function planExport(model: string, roots: ModelNode[], enabled: ReadonlySet<ExportCategory>,
-    overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = [], precision?: number, preferences:ExportPreferences = {}) {
+    overrides: ReadonlyMap<string, ExportChoice>, original?: string, distances: readonly number[] = [], primitives:PrimitiveCollider[] = [], precision?: number,
+    preferences:ExportPreferences & {flightControls?:readonly FlightBinding[]} = {}) {
+  const controls=preferences.flightControls??[],meshes=new Map<string,string>();
   const reserved = new Set(flatten(roots).map(n => n.name.toLowerCase()));
   const used = new Set(["visibleparent", "models", "colliders", "submodels"]), roles: Record<string, Role> = {};
   let count = 0;
@@ -115,6 +119,7 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
       }
       used.add(name.toLowerCase());
     }
+    if(controls.length&&role==="Submodel"&&category==="Mesh"&&node.mesh)meshes.set(node.path,name);
     return {...node, name, mesh:category === "Helper" ? "" : reference, children:node.children.map(prepare)};
   }
   const scene: ModelNode = {name:"VisibleParent", mesh:"", path:exportRoot, id:"", position:[0,0,0], children:roots.map(prepare)};
@@ -124,13 +129,31 @@ export function planExport(model: string, roots: ModelNode[], enabled: ReadonlyS
   count += damage.size + hitboxes.length;
   const renames = new Map<string,string>();
   const variants = {renames,lod, damage:[...damage], fields:modelFields,primitives:hitboxes,primaryPath};
-  const text = count ? snippet(model, scene, roles, variants, precision, preferences) : "";
+  // Resolve bindings after each generation. A target may reserve names that
+  // were free in the clipboard snippet. Keep aircraft settings outside the
+  // regenerated mesh region so later mesh-only exports cannot erase them.
+  function bind(ini:string) {
+    if(!controls.length)return ini;
+    const names=new Map([...meshes].map(([path,name])=>[path,renames.get(path)??name]));
+    const fields=flightFields(controls,names);
+    const existing=parse(ini).sections.filter(s=>/^FlightControls$/i.test(s.name));
+    if(existing.length) {
+      // An extra limit or side would make the saved rig differ from the preview.
+      const actual=existing[0].keys.map(k=>k.name+"="+k.value);
+      if(existing.length===1&&actual.length===fields.length&&fields.every(row=>actual.includes(row)))return ini;
+      throw Error("The target already has [FlightControls]. Review the generated bindings separately to keep existing controls.");
+    }
+    const eol=ini.includes("\r\n")?"\r\n":"\n";
+    return ini+(ini.endsWith("\n")?"":eol)+eol+["[FlightControls]",...fields,""].join(eol);
+  }
+  const text = bind(count ? snippet(model, scene, roles, variants, precision, preferences) : "");
+  const surfaceNames=controls.map(b=>renames.get(b.path)??meshes.get(b.path));
   if (original !== undefined) renames.clear();
-  const after = original === undefined ? undefined : generate(original, model, scene, roles, variants, precision, preferences);
+  const after = original === undefined ? undefined : bind(generate(original, model, scene, roles, variants, precision, preferences));
   const primary = modelFields.get("ResourcesMesh"), wreck = modelFields.get("ResourcesDamagedMesh");
   let note = primary && wreck && wreck.toLowerCase() !== primary.toLowerCase() + "_d" ?
     "Sea Power looks for " + primary + "_d as the primary damage mesh." : "";
   if (/\.obj$/i.test(model) && new Set(roots.map(n=>n.name)).size<roots.length)
     note=[note,"Repeated OBJ names share geometry in the game preview. Rename the objects to keep their meshes separate."].filter(Boolean).join(" ");
-  return {count, text, after, note, renames};
+  return {count, text, after, note, renames, surfaceNames};
 }

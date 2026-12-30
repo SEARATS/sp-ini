@@ -4,7 +4,7 @@ import { Box3, BufferGeometry, Float32BufferAttribute, Group, LineBasicMaterial,
   LineSegments, LoadingManager, Mesh, PerspectiveCamera, Points, PointsMaterial, Scene, Sphere, Vector3, WebGLRenderer } from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { exportRigScene } from "./entity-model";
-import { assembledEntity, entityGeometry } from "./entity-viewer";
+import { assembledEntity, entityGeometry, transform } from "./entity-viewer";
 import { applyDisplay, previewLayer } from "./preview-display";
 import type { RigAssets } from "./export-rig";
 
@@ -20,6 +20,8 @@ export function createRigViewer(canvas: HTMLCanvasElement, assets: RigAssets) {
   const names = new Map(assets.names), geometry = assets.geometry.map(entityGeometry);
   const shared = new Set(geometry), manager = new LoadingManager(), bounds = new Sphere();
   let model: Group, framed = false, links = true;
+  let view:ReturnType<typeof assembledEntity>,rig:ReturnType<typeof exportRigScene>;
+  let restore:(()=>void)|undefined;
 
   function draw() {
     if (!canvas.clientWidth || !canvas.clientHeight) return;
@@ -30,7 +32,7 @@ export function createRigViewer(canvas: HTMLCanvasElement, assets: RigAssets) {
     camera.layers.set(previewLayer.collider);
     renderer.render(scene, camera);
     camera.layers.set(previewLayer.mesh);
-    if (links) { renderer.clearDepth(); renderer.render(guides, camera); }
+    if (links&&!restore) { renderer.clearDepth(); renderer.render(guides, camera); }
   }
   function fit() {
     if (bounds.isEmpty()) return;
@@ -57,7 +59,7 @@ export function createRigViewer(canvas: HTMLCanvasElement, assets: RigAssets) {
       for (const material of [object.material].flat()) material.dispose();
     });
     if (model) scene.remove(model);
-    model = undefined;
+    model = undefined;view=undefined;rig=undefined;restore=undefined;
     guides.clear();
     bounds.makeEmpty();
   }
@@ -68,11 +70,23 @@ export function createRigViewer(canvas: HTMLCanvasElement, assets: RigAssets) {
   return {
     fit,
     showLinks(value: boolean) { links = value; draw(); },
+    deflect(name:string,axis:string,base:number|undefined,offset:number) {
+      restore?.();restore=undefined;
+      const part=name&&rig?.parts.find(p=>p.id===name.toLowerCase());
+      if(part) {
+        const node=view.nodes.get(part.id),i="XYZ".indexOf(axis);
+        const rotation=part.rotation.slice() as typeof part.rotation;
+        rotation[i]=(base??rotation[i])+offset;
+        transform(node,part.position,rotation);
+        restore=()=>transform(node,part.position,part.rotation);
+      }
+      draw();
+    },
     update(ini: string) {
       clear();
       if (!ini) { draw(); return ""; }
-      const rig = exportRigScene(ini, names);
-      const view = assembledEntity(rig, manager, geometry);
+      rig = exportRigScene(ini, names);
+      view = assembledEntity(rig, manager, geometry);
       model = view.model;
       scene.add(model);
       applyDisplay(model, new Map(rig.parts.map(p => [p.id,p.collider])), new Set(),

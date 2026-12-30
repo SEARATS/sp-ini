@@ -6,11 +6,44 @@ import manifest from "../package.json";
 import { meshFlagSetting } from "../src/mesh-flags";
 import { modelTags } from "../src/model-tags";
 import { orderHierarchy } from "../src/mesh-order";
+import type { FlightBinding } from "../src/flight-surfaces";
+import { field,parse } from "../src/ini";
 
 const all = new Set(exportCategories);
 const flags = manifest.contributes.configuration.properties[meshFlagSetting].default;
 const node = (name: string, mesh: string, x: number, children: ModelNode[] = []): ModelNode =>
   ({id:name, name, mesh, path:"", position:[x,0,0], children});
+
+test("flight controls resolve the exported section and leave other aircraft meshes alone",()=>{
+  const nodes=assignPaths(["a4_aileron_l","a4_aileron_r","stabilator","flap_l","wing"].map(name=>node(name,name,0)));
+  const flightControls:FlightBinding[]=[
+    {surface:"Aileron",path:nodes[0].path,min:30,max:-30,side:"Left",axis:"X",base:0},
+    {surface:"Elevator",path:nodes[2].path},
+    {surface:"Aileron",path:nodes[1].path,side:"Right"}
+  ];
+  const run=(original?:string)=>planExport("a4.obj",nodes,all,new Map(),original,[],[],undefined,{flightControls});
+  const {text}=run();
+  const doc=parse(text),section=(name:string)=>doc.sections.find(s=>s.name===name);
+  const controls=section("FlightControls");
+  assert.equal(field(controls,"numberofailerons").value,"2");
+  assert.equal(field(controls,"numberofelevators").value,"1");
+  for(const [i,key] of ["aileron1","aileron2","elevator1"].entries()) {
+    const name=field(controls,key+"_model").value;
+    assert.equal(field(section(name),"mesh").value,nodes[i].mesh);
+  }
+  assert.match(text,/Aileron1_Model=Left_Aileron\nAileron1_RotationAxis=X\nAileron1_Side=Left\nAileron1_MinAngle=30\nAileron1_MaxAngle=-30\nAileron1_BaseAngle=0/);
+  assert.ok(section("Left_Flap")&&section("wing"));
+  assert.equal(controls.keys.filter(k=>k.name.endsWith("_Model")).length,3);
+  const target=run("[Aircraft]\r\n").after;
+  assert.equal(run(target).after,target);
+  assert.throws(()=>run(target+"\r\nAileron2_BaseAngle=7\r\n"),/already has/);
+  assert.throws(()=>run("[FlightControls]\nNumberOfAilerons=1"),/already has/);
+  flightControls[2].path=nodes[0].path;
+  assert.throws(()=>run(),/already assigned/);
+  flightControls[2].path=nodes[1].path;
+  flightControls[2].axis="X\nExtra=True";
+  assert.throws(()=>run(),/Check the flight control/);
+});
 
 test("regeneration keeps donor identity and preserves divider-like mesh names",()=>{
   const roots=objExportHierarchy("o -fin\no -fin",new Map());

@@ -35,6 +35,14 @@ Check object scale and origin with one known dimension before generating a whole
 
 For the smaller hierarchy generator, choose a parent and set each child to **Submodel**, **Collider** or **Skip**. File mode offers an undoable diff. Clipboard mode leaves numbering and insertion to you.
 
+## Bind aircraft controls
+
+In **Export INI Data…**, keep each moving part as a **Mesh** and expand **Aircraft flight controls**. Add an aileron, elevator, rudder, speedbrake, spoileron or elevon, then choose its mesh. The order of the rows within each type determines the numbering. Ailerons, spoilerons and elevons can specify a side. Flaps use separate animations.
+
+Check each axis in **Rig preview**. Select a control and drag the slider between its minimum and maximum deflections. Double-click to return to zero. Mirrored surfaces can have reversed limits. Leave the base angle blank to use the model's rotation. This checks pivots and travel only.
+
+Under **Planned INI**, check that each `_Model` points to the exported submodel section. The exporter keeps `[FlightControls]` outside the generated mesh block so refreshing meshes preserves the controls. If your target already has different controls, use **Back to generated INI** and compare the bindings before adding them by hand.
+
 ## Diagnose a broken import
 
 - **Parts displaced twice** — compare baked OBJ positions with the INI offsets. For a hierarchy, check whether a transform was applied at both parent and child.

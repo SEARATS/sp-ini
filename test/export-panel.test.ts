@@ -61,4 +61,12 @@ test("an open export panel rejects stale plans and recovers after model and side
   assert.doesNotMatch(current.preview,/First/);
   await receive({type:"copy",generation:current.generation});
   assert.deepEqual(copies,[current.preview]);
+  const modelRow=messages.findLast(m=>m.type==="reloaded").rows.find(r=>r.name==="Second");
+  await receive({type:"selection",categories:["Mesh"],roles:[[modelRow.path,"Mesh"]],request:1,
+    flightControls:[{surface:"Elevator",path:modelRow.path,min:-20,max:20}]});
+  const aircraft=messages.at(-1);
+  assert.equal(aircraft.error,"");
+  assert.match(aircraft.preview,/Elevator1_Model=Second/);
+  await receive({type:"copy",generation:aircraft.generation});
+  assert.equal(copies.at(-1),aircraft.preview);
 });
