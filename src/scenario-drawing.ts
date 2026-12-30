@@ -21,16 +21,17 @@ export type SpawnOptions={shape?:SpawnShape;placement?:"Random"|"Grid";heightNm?
   searchLegs?:number;searchSpacingNm?:number;
   repeats:boolean;randomVariant:boolean;fuel:boolean;movement:typeof spawnMovements[number]};
 export type Traffic={spawn?:SpawnOptions;fishingWeights?:FishingWeights;kind:string;points:Point[];count:number;types:string[];seed:number;spread:number;altitude:number;speed:number;unitKind:string;wander?:boolean;
-  direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean;maxAltitude?:number;loop?:boolean};
+  direction?:"Both"|"Forward"|"Reverse";reverse?:Point[];fromStart?:boolean;maxAltitude?:number;loop?:boolean;circular?:boolean};
 
-function lane(points:Point[],offset:number){
+function lane(points:Point[],offset:number,circular=false){
+  if(circular&&points.length>2&&measure(points[0],points.at(-1)).range<.001)points=points.slice(0,-1);
   if(points.length<2||points.slice(1).some((p,i)=>measure(p,points[i]).range<.001))throw Error("Separate adjacent route points.");
-  if(!offset)return points;
+  if(!offset)return circular?points.slice():points;
   // A vessel keeps the same signed cross-track offset through bends. Bisect
   // incoming and outgoing bearings to avoid doubling the spread at a corner.
   return points.map((p,i)=>{
-    const incoming=i?measure(p,points[i-1]).bearing+180:undefined;
-    const outgoing=i+1<points.length?measure(p,points[i+1]).bearing:undefined;
+    const incoming=i||circular?measure(p,points.at(i-1)).bearing+180:undefined;
+    const outgoing=i+1<points.length||circular?measure(p,points[(i+1)%points.length]).bearing:undefined;
     const bearing=incoming===undefined?outgoing:outgoing===undefined?incoming:incoming+wrap(outgoing-incoming)/2;
     return destination(p,offset,bearing+90);
   });
@@ -237,7 +238,9 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
       const back=o.direction==="Reverse"||both&&i%2===1;
       const pathPoints=back?(o.reverse??[...points].reverse()):points;
       const lateral=(2*random()-1)*spread;
-      const track=lane(pathPoints,lateral);
+      const track=lane(pathPoints,lateral,o.circular);
+      // Include the closing leg when distributing traffic without altering the authored path.
+      if(o.circular)track.push(track[0]);
       // Old recipes inferred looping from direction and return channels.
       loop=o.loop??(both&&!o.reverse);
       const legs=track.slice(1).map((p,j)=>measure(track[j],p));
@@ -250,7 +253,10 @@ export function generateTraffic(o:Traffic,retry?:(i:number)=>number,legacyLoops=
       while(leg<legs.length-1&&distance>=legs[leg].range)distance-=legs[leg++].range;
       point=destination(track[leg],distance,legs[leg].bearing);
       path=track.slice(leg+1);
-      if(loop){
+      if(o.circular){
+        path.push(...track.slice(1,leg+1));
+        if(!loop&&measure(path.at(-1),point).range>.001)path.push(point);
+      }else if(loop){
         if(o.reverse?.length){
           const inbound=lane(back?points:o.reverse,lateral);
           for(const p of [...inbound,...track.slice(0,leg+1)]){
