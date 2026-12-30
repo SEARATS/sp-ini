@@ -6,7 +6,7 @@ import {coursePreview} from "../src/scenario-drawing";
 import {measure,rad} from "../src/scenario-placement";
 import {missionArea,suggestions} from "../src/scenario-passages";
 import {shipping} from "../src/scenario-shipping";
-import {editTraffic,trafficBatches,trafficUnits,waterPlacement,type Recipe} from "../src/scenario-traffic";
+import {trafficSamples,editTraffic,trafficBatches,trafficUnits,waterPlacement,type Recipe} from "../src/scenario-traffic";
 import {aisReader} from "../src/scenario-ais";
 import {matchHull} from "../src/scenario-hulls";
 
@@ -132,6 +132,16 @@ test("airport suggestions stay out of port lanes and preserve route-specific loo
     assert.ok(+u.height>=5000&&+u.height<=18000);
     assert.equal(u.fields.Waypoints.endsWith("|Loop"),key.startsWith("r0"));
   }
+});
+
+test("terrain checks cover distant legs, bends and starts within a fleet-wide budget",()=>{
+  const path=[{lat:0,lon:179.99},{lat:0,lon:-178},{lat:0,lon:-177.99}];
+  const samples=trafficSamples(path,8);
+  assert.deepEqual(samples.slice(0,3),path);
+  assert.equal(samples.length,8);
+  assert.ok(samples.slice(3).every(p=>p.lon< -178&&p.lon> -180));
+  assert.deepEqual(trafficSamples([path[0]],8),[path[0]]);
+  assert.equal(trafficSamples(Array(100).fill(path).flat(),8).length,8);
 });
 
 test("circular traffic closes directly, repeats independently and retains the surviving route",()=>{
