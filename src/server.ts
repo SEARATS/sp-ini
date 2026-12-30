@@ -717,9 +717,9 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
   await stage?.("Resolving model sources…");
   const sources = await entityResourceSources(doc,sourceUri,catalog,request.modelSources,options.blenderPath);
-  if (request.objBundle) return unitObjPlan(doc,sourceUri,catalog,meshes,reader,paint,sources);
   const menu={...choices,loadout,loadouts,modelSources:sources.choices};
   if (!request.render) return menu;
+  if (request.objBundle) return unitObjPlan(doc,sourceUri,catalog,meshes,reader,paint,sources);
   if (selecting && !token.isCancellationRequested)
     await connection.sendProgress(progress,request.progressToken,{kind:"choices",choices:menu});
   const abort = new AbortController();
