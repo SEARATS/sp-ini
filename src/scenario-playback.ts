@@ -16,6 +16,41 @@ export type Cue={s:IniSection;seconds:number;gated:boolean;launch:boolean;target
 type Order={seconds:number;enabled?:boolean;setting?:number;path?:Path};
 export type Plan={section:IniSection;start:State;changes:Order[];speeds:number[];steering?:UnitInfo["steering"];air:boolean;estimated:boolean};
 
+// Keep the sweep separate from the playback animation. Long formation previews
+// populate steering checkpoints as they advance, so give the map time to repaint.
+export async function separation(a:Track,b:Track,end:number,cues:Cue[],signal:AbortSignal){
+  const step=Math.ceil(end/1200)||1;
+  const times=new Set([0,end]);
+  for(let s=step;s<end;s+=step)times.add(s);
+  for(const {seconds,targets} of cues)if(seconds>=0&&seconds<=end&&
+    (targets.includes(a.section.name)||targets.includes(b.section.name))){
+    times.add(seconds);
+    if(seconds>=1)times.add(seconds-1);
+  }
+  const samples:{seconds:number;range?:number}[]=[];
+  let closest:{seconds:number;range:number}|undefined;
+  let start=performance.now();
+  function sample(seconds:number){
+    const p=a.at(seconds),q=b.at(seconds);
+    const range=p.enabled&&q.enabled?measure(p.point,q.point).range:undefined;
+    if(range!==undefined&&(!closest||range<closest.range))closest={seconds,range};
+    return {seconds,range};
+  }
+  for(const seconds of [...times].sort((x,y)=>x-y)){
+    if(signal.aborted)return;
+    samples.push(sample(seconds));
+    if(performance.now()-start>10){
+      await new Promise(resolve=>setTimeout(resolve,0));
+      start=performance.now();
+    }
+  }
+  if(closest&&step>1){
+    const center=closest.seconds;
+    for(let s=Math.max(0,center-step);s<=Math.min(end,center+step);s++)sample(s);
+  }
+  return {samples,closest,step};
+}
+
 const setting=(value:string)=>/^(?:-1|[0-5])$/.test(value?.trim())?+value:undefined;
 const yes=(value:string)=>/^true$/i.test(value);
 

@@ -1,10 +1,10 @@
 import {action,el,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {attackTarget,ammoKey,salvoKey,attackTimer,flight,type Flight} from "./scenario-attacks";
 import {members} from "./scenario-operations";
-import {destination} from "./scenario-placement";
+import {destination,measure} from "./scenario-placement";
 import type {Equipment} from "./scenario-equipment";
 import {get,find} from "./scenario";
-import {simulation,type Cue,type Sample} from "./scenario-playback";
+import {simulation,separation,type Cue,type Sample} from "./scenario-playback";
 import type {Mark} from "./scenario-map";
 import type {Ring} from "./scenario-equipment";
 import {pretty} from "./scenario-fields";
@@ -75,6 +75,56 @@ export function playbackTool(t:Tool,start?:number){
   const follow=toggle(actions,"Follow"),trail=toggle(actions,"5 min trail",true);
   action(actions,"Center",()=>choose(focus.value,true),"","target");
   const overlay=pick(t.body,"Range overlay",["Off"]);
+  const compare=pick(t.body,"Compare with",[]);
+  compare.parentElement.hidden=sim.tracks.size<2;
+  const panel=el("div",t.body,"","tool-stack playback-comparison");
+  const live=el("strong",panel);
+  const plot=el("div",panel,"","playback-plot");
+  const graph=el("canvas",plot),cursor=el("i",plot);
+  graph.width=840;graph.height=164;
+  const legend=el("small",panel);
+  const closest=action(panel,"Closest",()=>{},"","target");
+  let sweep:AbortController;
+  const atCursor=(e:MouseEvent)=>Math.round(e.offsetX/graph.clientWidth*+seek.max);
+  graph.onmousemove=e=>graph.title="Seek to +"+clock(atCursor(e));
+  graph.onclick=e=>jump(atCursor(e));
+  async function compareRoutes(){
+    sweep?.abort();
+    const a=sim.tracks.get(focus.value),b=sim.tracks.get(compare.value),end=+seek.max;
+    panel.hidden=!b;
+    if(!b)return;
+    plot.hidden=closest.hidden=true;
+    if(end>86400){legend.textContent="Choose 24 hours or less to plot separation.";return;}
+    legend.textContent="Comparing routes…";
+    const {signal}=sweep=new AbortController();
+    const result=await separation(a,b,end,cues,signal);
+    if(!result||signal.aborted)return;
+    const {samples,closest:best,step}=result;
+    if(!best){legend.textContent="No samples with both units active.";return;}
+    const ctx=graph.getContext("2d"),w=graph.width,h=graph.height;
+    const peak=Math.max(.01,...samples.map(s=>s.range??0));
+    const x=(s:number)=>w*s/end,y=(r:number)=>h-8-(h-16)*r/peak;
+    ctx.clearRect(0,0,w,h);
+    ctx.strokeStyle="#63c6f1";ctx.lineWidth=4;ctx.beginPath();
+    let drawing=false;
+    for(const s of samples){
+      if(s.range===undefined){drawing=false;continue;}
+      if(drawing)ctx.lineTo(x(s.seconds),y(s.range));else ctx.moveTo(x(s.seconds),y(s.range));
+      drawing=true;
+    }
+    ctx.stroke();
+    ctx.beginPath();ctx.arc(x(best.seconds),y(best.range),8,0,Math.PI*2);
+    ctx.fillStyle="#ffbf62";ctx.fill();
+    plot.hidden=closest.hidden=false;
+    legend.textContent="0–"+peak.toFixed(2)+" NM · "+step+" s samples · horizontal";
+    closest.lastChild.textContent="Closest · "+best.range.toFixed(2)+" NM at +"+clock(best.seconds);
+    closest.title=closest.ariaLabel=closest.textContent;
+    closest.onclick=()=>{
+      follow.checked=false;
+      jump(best.seconds);
+      t.map.fit([a.at(best.seconds).point,b.at(best.seconds).point]);t.draw();
+    };
+  }
   const notes=el("details",t.body);
   el("summary",notes,"Preview assumptions");
   el("p",notes,"Independent routes use straight legs at nominal speeds. Formations estimate turns, acceleration and station keeping. The slowest active ship limits the group’s speed. Units hold at the final waypoint unless looping. Units without a route keep their initial course and speed.");
@@ -154,6 +204,15 @@ export function playbackTool(t:Tool,start?:number){
     info.textContent=wp?.commands.map(token=>pretty(token.split(",")[0])).join(" · ")||
       (current.enabled?current.point.lat.toFixed(3)+"°, "+current.point.lon.toFixed(3)+"°":id);
     t.lines=[];t.dots=[];
+    const other=frames.get(compare.value);
+    if(other){
+      cursor.style.left=elapsed/+seek.max*100+"%";
+      if(current.enabled&&other.enabled){
+        const {range,bearing}=measure(current.point,other.point);
+        live.textContent=range.toFixed(2)+" NM apart"+(range>.001?" · bearing "+Math.round(bearing)%360+"°":"");
+        t.lines.push({points:[current.point,other.point],color:"#63c6f1"});
+      }else live.textContent="Waiting for both units";
+    }
     if(paths.checked)for(const f of flights){
       if(elapsed<f.launch||elapsed>f.impact+5||f.warning)continue;
       const progress=Math.min(1,(elapsed-f.launch)/Math.max(.001,f.impact-f.launch));
@@ -205,8 +264,13 @@ export function playbackTool(t:Tool,start?:number){
     const unit=sim.tracks.get(id);
     if(!unit)return;
     if(equipmentId!==id){
+      const other=compare.value===id?equipmentId:compare.value;
+      compare.replaceChildren(new Option("Off",""));
+      for(const opt of Array.from(focus.options))if(opt.value!==id)compare.add(new Option(opt.text,opt.value));
+      compare.value=other||"";
       equipmentId=id;
       focus.value=id;rings=[];overlay.disabled=true;overlay.replaceChildren(new Option("Off","Off"));
+      compareRoutes();
       t.request({type:"equipmentBatch",sections:[id]});
     }
     if(pan)t.map.center=unit.at(elapsed).point;
@@ -228,7 +292,7 @@ export function playbackTool(t:Tool,start?:number){
     overlay.disabled=!rings.length;
   };
   t.catalogLoaded=()=>{sim=simulation(t.doc,t.catalog);updateFlights();populate(focus.value);};
-  t.playback={focus:"",choose,dispose:()=>playing(false),
+  t.playback={focus:"",choose,dispose:()=>{sweep?.abort();playing(false);},
     fit:()=>{follow.checked=false;t.map.fit([...frames.values()].filter(f=>f.enabled).map(f=>f.point));t.draw();},
     scene:(marks,routes)=>{
     const result:Mark[]=[];
@@ -245,7 +309,8 @@ export function playbackTool(t:Tool,start?:number){
     return result;
   }};
   seek.oninput=()=>jump(+seek.value);
-  span.onchange=()=>{scale();jump(Math.min(elapsed,+span.value));};
+  compare.onchange=()=>{compareRoutes();render();};
+  span.onchange=()=>{scale();compareRoutes();jump(Math.min(elapsed,+span.value));};
   focus.onchange=()=>choose(focus.value,true);
   paths.onchange=follow.onchange=trail.onchange=overlay.onchange=render;
   const cue=start===undefined?undefined:cues.find(c=>c.seconds===start&&c.s.name===t.selected)??cues.find(c=>c.seconds===start);

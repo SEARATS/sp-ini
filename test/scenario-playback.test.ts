@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
 import {measure} from "../src/scenario-placement";
-import {simulation} from "../src/scenario-playback";
+import {simulation,separation} from "../src/scenario-playback";
 import {steering,telegraphKnots} from "../src/scenario-speeds";
 import {triggerTree,triggerPlan,saveTriggerTree} from "../src/scenario-triggers";
 import {attackTimer,commonWeapons,createAttack,flight,schedule,writeAttack,readAttack} from "../src/scenario-attacks";
@@ -11,6 +11,22 @@ import {starter,find,get,editScenario} from "../src/scenario";
 const speeds=telegraphKnots(parse("[Physics]\nTelegraphVelocities=-5,0,3,6,12,23,28"),"vessel");
 const catalog=new Map([["test",{name:"test",kinds:["vessel"],speeds}]]);
 const vessel="[Taskforce1Vessel1]\nType=test\nGeoPosition=0,179.9,0\nHeading=90\nTelegraph=3\n";
+
+test("playback compares active tracks across the date line and honors short activation windows",async()=>{
+  const second="[Taskforce1Vessel2]\nType=test\nGeoPosition=0,-179.9,0\nHeading=270\nTelegraph=3\n";
+  const compare=(extra="",signal=new AbortController().signal)=>{
+    const sim=simulation(parse(starter+vessel+second+extra),catalog);
+    return separation(sim.tracks.get("Taskforce1Vessel1"),sim.tracks.get("Taskforce1Vessel2"),7200,sim.cues,signal);
+  };
+  const pass=await compare();
+  assert.ok(Math.abs(pass.closest.seconds-1800)<5);
+  assert.ok(pass.closest.range<.005);
+  assert.equal((await compare("Disabled=True")).closest,undefined);
+  const brief=await compare("Disabled=True\n[Trigger1]\nCondition_Type=Time\nCondition_Time=31\nAction_Units=Taskforce1Vessel2\nAction_SetEnabledStatus=True\n"+
+    "[Trigger2]\nCondition_Type=Time\nCondition_Time=33\nAction_Units=Taskforce1Vessel2\nAction_SetEnabledStatus=False\n");
+  assert.equal(brief.closest.seconds,32);
+  assert.equal(await compare("",AbortSignal.abort()),undefined);
+});
 
 test("route playback crosses the date line, executes speed orders, loops and rewinds without drift",()=>{
   const text=starter+vessel+"Waypoints=geo,0,-179.9,0¦SetTelegraph,2|geo,0,179.9,0/SetTelegraph,3|Loop\n";
