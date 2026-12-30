@@ -71,6 +71,8 @@ The editor tries to reuse nearby existing units on the route and prioritizes ref
 
 Open **Playback** from the toolbar, **Preview orders…** from a unit or the play icon beside an event in **Logic → Timeline**. Select a time span, play at 1× to 1200×, pause or scrub backward. Choose a tracked unit, follow or center it, show its trail and compare moving range overlays. Check the mission clock and time to the next waypoint.
 
+Choose **Compare with** to plot horizontal separation from a second unit. Click the plot to seek, or choose **Closest** to frame the pair at their estimated closest pass. Gaps indicate inactive units. Playback samples the selected time span and checks the nearest interval at one-second resolution. Fast passes can fall between samples. Shorten the span for a finer check. The plot ignores altitude and depth.
+
 The preview is read-only. Closing restores authored positions. It estimates turns, speed changes and station keeping, including slower group members. Direct unconditional timers can change activation, routes and speed. Conditional events and launch attempts can appear as markers. Combat, AI decisions, pathfinding, randomized starts and spawned flights require an in-game test.
 
 ---
