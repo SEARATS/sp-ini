@@ -1902,7 +1902,7 @@ function inspect(keep=false) {
         label.addEventListener("lostpointercapture",showPending);
         if(parent===headingSlot&&elevation)label.append(elevation);
       }
-      else if(!part&&label.childElementCount===2&&row.childElementCount===1){
+      else if(!part&&!parent.classList.contains("wind-clouds")&&label.childElementCount===2&&row.childElementCount===1){
         const field=label.lastElementChild;
         if(field instanceof HTMLInputElement)el("div",label,"","scalar-value").append(field);
         else if(field.matches(".picker:has(>select:only-child)"))field.classList.add("scalar-value");
@@ -1974,7 +1974,13 @@ function inspect(keep=false) {
   }
   const setting=(name:string)=>s.keys.find(k=>k.name.toLowerCase()===name.toLowerCase())??
     {name,value:/^FogAmount$/i.test(name)?"":scenarioDefault(section,name)??""};
-  for(const name of defaults)renderField(setting(name));
+  for(const name of defaults){
+    if(name==="WindDirection"){
+      const pair=el("div",details,"","wind-clouds");
+      renderField(setting(name),pair);
+      renderField(setting("Clouds"),pair);
+    }else if(name!=="Clouds")renderField(setting(name));
+  }
   if(missionSection){
     const settings=el("details",box);
     el("summary",settings,"Task force settings");

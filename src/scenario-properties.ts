@@ -210,18 +210,28 @@ function choiceEditor(parent:HTMLElement,data:Data,s:IniSection,value:string,loc
 }
 
 function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean,separator:string) {
-  if(/^Weather$/i.test(key)&&/^None$/i.test(value))value="";
+  const weather=/^Weather$/i.test(key);
+  if(weather&&/^None$/i.test(value))value="";
   const selected=new Map(value.split(separator).map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
   const all=new Map(options.map(o=>[o.value.toLowerCase(),o]));
   for(const [id,token] of selected)if(!all.has(id))all.set(id,{value:token,label:token});
-  const list=add(parent,"details");list.className="ref-picker";
-  const summary=add(list,"summary");
-  if(/^weather$/i.test(key))list.open=true;
-  const refresh=()=>summary.textContent=selected.size?[...selected.keys()].map(id=>all.get(id).label.split(" · ")[0]).join(", "):"Select…";
-  refresh();
-  const search=add(list,"input");search.type="search";search.ariaLabel="Filter "+key;search.placeholder="Filter…";
-  if(/^weather$/i.test(key))search.hidden=true;
-  const choices=add(list,"div");choices.className="scroll";
+  const list=weather?parent:add(parent,"details");
+  const summary=weather?undefined:add(list,"summary");
+  const choices=add(list,"div");
+  choices.className=weather?"weather-options":"scroll";
+  function refresh(){
+    if(summary)summary.textContent=selected.size?[...selected.keys()].map(id=>all.get(id).label.split(" · ")[0]).join(", "):"Select…";
+  }
+  if(!weather){
+    list.className="ref-picker";
+    refresh();
+    const search=add(list,"input");search.type="search";search.ariaLabel="Filter "+key;search.placeholder="Filter…";
+    choices.before(search);
+    search.oninput=()=>{
+      const query=search.value.trim().toLowerCase();
+      for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(query);
+    };
+  }
   for(const [id,item] of all) {
     const label=add(choices,"label");label.title=item.value;
     const input=add(label,"input");input.type="checkbox";input.value=item.value;input.checked=selected.has(id);input.disabled=locked;
@@ -236,7 +246,6 @@ function multiple(parent:HTMLElement,key:string,options:Option[],value:string,ch
       refresh();change([...selected.values()].join(separator));
     };
   }
-  search.oninput=()=>{for(const row of choices.querySelectorAll("label"))row.hidden=!row.textContent.toLowerCase().includes(search.value.trim().toLowerCase());};
 }
 
 export const directionKey=/^(Bearing|Heading|RandomSpawnDirection|(Action_Set)?WindDirection)$/i;
