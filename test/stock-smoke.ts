@@ -515,9 +515,15 @@ export const run = async () => {
     await vscode.commands.executeCommand("workbench.action.quickOpenSelectNext");
     await vscode.commands.executeCommand("workbench.action.acceptSelectedQuickOpenItem");
     await analysis;
+    // Releases add or remove lines above this duplicate. Keep the assertion on the actual property.
+    const helicopter=vscode.Uri.joinPath(ini,"../../aircraft/usn_sh-2f.ini");
+    const duplicate="RotorsIdleLoopAudioFadeInTime";
+    const lines=fs.readFileSync(helicopter.fsPath,"utf8").split(/\r?\n/);
+    const repeated=lines.findLastIndex(line=>line.trimStart().startsWith(duplicate+"="));
+    assert.ok(repeated>lines.findIndex(line=>line.trimStart().startsWith(duplicate+"=")));
     const hasStockProblem=()=>vscode.languages.getDiagnostics().some(([uri,issues])=>
       /Sea Power_Data\/StreamingAssets\/original\/aircraft\/usn_sh-2f\.ini$/i.test(uri.path) &&
-      issues.some(d=>d.range.start.line===598 && d.message.includes("RotorsIdleLoopAudioFadeInTime")));
+      issues.some(d=>d.range.start.line===repeated && d.message.includes(duplicate)));
     for (let i=0;i<240 && !hasStockProblem();i++) await new Promise(resolve=>setTimeout(resolve,250));
     assert.ok(hasStockProblem(),"The vanilla scan should publish unopened SH-2F diagnostics to Problems");
     outcomes.push("Ran vanilla analysis and found the unopened SH-2F duplicate in Problems");

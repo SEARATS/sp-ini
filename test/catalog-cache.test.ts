@@ -29,7 +29,11 @@ test("persistent documents survive restarts and replay in current source order a
   cache=new CatalogCache(dir);
   roots.reverse();
   const index=new Catalog();
-  const restored=await buildCatalog(roots,undefined,{index,excludes:file=>file===files[0]},cache);
+  const stages:string[]=[];
+  const restored=await buildCatalog(roots,undefined,{index,excludes:file=>file===files[0]},cache,
+    (label,done,total)=>stages.push([label,done,total].join(" ")));
+  assert.ok(stages.includes("Reading Mod 0 2"));
+  assert.equal(stages.at(-1),"Resolving references 2 2");
   assert.equal(cache.hits,2);
   assert.deepEqual(restored,await buildCatalog(roots));
   assert.deepEqual([...index.kitParts.values()].map(p=>p.mesh),["Part1"]);

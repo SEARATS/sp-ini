@@ -5,7 +5,7 @@ import * as fs from "node:fs/promises";
 import * as path from "node:path";
 import { pathToFileURL } from "node:url";
 import {excludedDirectory} from "./content-files";
-import { buildCatalog, Catalog, family,submodelNames } from "./catalog";
+import { buildCatalog, Catalog, family,submodelNames, type IndexProgress } from "./catalog";
 import {entityDocument,readEntityDefinition} from "./entity-selection";
 import {Materials} from "./materials";
 import {sensorAxes} from "./sensor-arcs";
@@ -26,10 +26,10 @@ import { analysisScope, roots, type ContentRoot, type SearchOptions } from "./ro
 import {MissingEntries,type MissingSettings} from "./missing-entries";
 import type { Diagnostic } from "vscode-languageserver";
 
-export async function analysisIndexes(content:ContentRoot[],options:SearchOptions,project?:string,folders:string[]=[],cache?:CatalogCache) {
+export async function analysisIndexes(content:ContentRoot[],options:SearchOptions,project?:string,folders:string[]=[],cache?:CatalogCache,progress?:IndexProgress) {
   const scope=analysisScope(options,project,content,folders);
   const filtered=scope.active ? {index:new Catalog(options.dllMods),excludes:scope.excludes} : undefined;
-  const full=await buildCatalog(content,options.dllMods,filtered,cache);
+  const full=await buildCatalog(content,options.dllMods,filtered,cache,progress);
   return {full,checked:filtered?.index ?? full,excludes:scope.excludes};
 }
 type Indexes=Awaited<ReturnType<typeof analysisIndexes>>;
@@ -152,7 +152,7 @@ async function* analysisFiles(directory: string,excludes:(dir:string)=>boolean):
 }
 
 export async function analyze(args: string[], settings: SearchOptions & {missingEntries?:MissingSettings; exportPrecision?:number}, report: (file: string, issues: Diagnostic[]) => void,
-  cancelled = () => false, workspaceIndex?:Indexes,stockReader?:StockAssets) {
+  cancelled = () => false, workspaceIndex?:Indexes,stockReader?:StockAssets,progress?:IndexProgress) {
   const vanilla = args.length === 1 && args[0] === "--vanilla";
   if (!vanilla && (!args.length || args.some(a => a.startsWith("--"))))
     throw Error("Usage: pnpm run analyze --vanilla | <project-directory> [...]");
@@ -161,7 +161,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
   const content = vanilla || !workspaceIndex ? await roots(search, directories.map(d => ({uri:pathToFileURL(d).href}))) : [];
   if (vanilla) directories = content.filter(r => r.source === "Vanilla").map(r => r.dir);
   if (!directories.length) throw Error("Cannot find the vanilla original directory. Set seapowerIni.gameDirectory in VS Code or SEA_POWER_DIR in the terminal.");
-  const index=(!vanilla && workspaceIndex) || await analysisIndexes(content,search,directories[0],directories);
+  const index=(!vanilla && workspaceIndex) || await analysisIndexes(content,search,directories[0],directories,undefined,progress);
   const resolver=new Materials(()=>undefined);
   const meshes=new MeshFiles(), missing=new MissingEntries(settings.missingEntries);
   const seen = new Set<string>(), totals = [0,0,0,0,0];
@@ -174,6 +174,7 @@ export async function analyze(args: string[], settings: SearchOptions & {missing
       for await (const file of analysisFiles(directory,index.excludes)) {
         if (cancelled()) throw Error("Analysis cancelled.");
         if (seen.has(file)) continue;
+        progress?.(path.basename(file),seen.size);
         seen.add(file);
         let text: string;
         try { text = await fs.readFile(file, "utf8"); }

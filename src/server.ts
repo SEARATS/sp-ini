@@ -258,6 +258,10 @@ async function recheckScanned(revision:number) {
   }
 }
 
+function indexStatus(value:import("./content-index").IndexStatus) {
+  if (watchContent) void connection.sendNotification("seapower/indexStatus",value);
+}
+
 function refresh(paths?:string[]) {
   // Scan results can depend on any indexed file, even when their own INI
   // is untouched. Never restore a snapshot from a previous catalog on close.
@@ -273,8 +277,16 @@ function refresh(paths?:string[]) {
   }
   changes.add(paths);
   if (!building) building = (async () => {
-    let summary;
+    const started=performance.now();
+    let summary, last=-Infinity;
+    const progress=(label:string,done?:number,total?:number)=>{
+      const now=performance.now();
+      if (now-last<200) return;
+      last=now;
+      indexStatus({stage:"working",label,done,total});
+    };
     do {
+      progress("Finding content");
       catalogCache.useChanges(changes.take());
       // Register before walking the catalog so a file arriving during a build
       // queues another pass. Include containers even before a mod exists.
@@ -295,7 +307,7 @@ function refresh(paths?:string[]) {
             throw Error("A project search root resolves outside the MCP workspace.");
         }
       }
-      const nextIndexes=await analysisIndexes(content,options,local[0],local,catalogCache);
+      const nextIndexes=await analysisIndexes(content,options,local[0],local,catalogCache,watchContent ? progress : undefined);
       const vanilla = content.find(r => r.source === "Vanilla");
       if (changes.pending) continue;
       const directory = vanilla && path.resolve(vanilla.dir, "../..");
@@ -313,9 +325,14 @@ function refresh(paths?:string[]) {
       const {pending,failed}=meshes.previewCache.resources.verification;
       if (pending || failed) connection.console.info("Preview verification: "+pending+" queued, "+failed+" failed since startup.");
       connection.console.info(summary);
+      indexStatus({stage:"ready",files:total,units:next.units.size,skipped:next.skipped,
+        duration:performance.now()-started,reused:catalogCache.hits,sources:[...next.counts]});
     } while (!summary);
     return summary;
-  })().finally(() => { building = undefined; });
+  })().catch(error=>{
+    indexStatus({stage:"failed",error:String(error)});
+    throw error;
+  }).finally(() => { building = undefined; });
   return building;
 }
 
@@ -736,6 +753,12 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   }
   finally { listener.dispose(); }
 });
+connection.onRequest("seapower/indexFiles",async (source:string)=>{
+  if (!watchContent || typeof source!=="string") return [];
+  await building;
+  return [...catalog.filesByUri.values()].filter(file=>file.source===source && /\.ini$/i.test(file.rel))
+    .map(({uri,rel})=>({uri,rel})).sort((a,b)=>a.rel.localeCompare(b.rel));
+});
 connection.onRequest("seapower/rebuild", params => {
   if (params) {
     if (JSON.stringify(options.imports)!==JSON.stringify(params.options.imports) || JSON.stringify(folders.map(f=>f.uri))!==JSON.stringify(params.folders.map(f=>f.uri))) {
@@ -764,18 +787,27 @@ connection.onNotification("seapower/exportPrecision", (precision: number) => {
   parsed.forEach((_,uri) => void publish(uri));
   if (lastScanScope !== undefined) void scan(lastScanScope).catch(error=>connection.console.warn(String(error)));
 });
-connection.onRequest("seapower/analyze", ({vanilla}: {vanilla: boolean}, token) => scan(vanilla, token));
-async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean}) {
+connection.onRequest("seapower/analyze", ({vanilla,progressToken}: {vanilla:boolean;progressToken?:string},token)=>scan(vanilla,token,progressToken));
+async function scan(vanilla:boolean, token?: {isCancellationRequested:boolean},progressToken?:string) {
   lastScanScope = vanilla;
   await building;
   const revision = ++scanRevision;
   const cancelled = () => token?.isCancellationRequested || revision !== scanRevision;
   const targets = vanilla ? ["--vanilla"] : folders.filter(f=>f.uri.startsWith("file:")).map(f=>fileURLToPath(f.uri));
   const next = new Map<string, PublishDiagnosticsParams>();
+  const type=new ProgressType<string>();
+  let last=-Infinity;
+  const progress=(label:string,done?:number,total?:number)=>{
+    const now=performance.now();
+    if (cancelled() || now-last<250) return;
+    last=now;
+    const prefix=total ? done+" / "+total+" · " : done!==undefined ? done+" checked · " : "";
+    void connection.sendProgress(type,progressToken,prefix+label).catch(e=>connection.console.warn(String(e)));
+  };
   const {summary} = await analyze(targets, options, (file, diagnostics) => {
     const uri=pathToFileURL(file).href;
     next.set(uriKey(uri),{uri,diagnostics});
-  }, cancelled,indexes,stock);
+  }, cancelled,indexes,stock,progressToken ? progress : undefined);
   if (cancelled()) return;
   if (options.pullDiagnostics) return {summary,issues:[...next.values()].flatMap(({uri,diagnostics})=>
     diagnostics.map(({range,severity,code,message})=>({uri,range,severity,code,message})))};
