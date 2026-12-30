@@ -1,6 +1,8 @@
 import type {UnitInfo} from "./scenario-details";
 import {parse} from "./ini";
 import {newOob,standardRosters,orderOfBattle,type OobStyle,type OrderOfBattle,oobChoices,oobPools,oobGroup,type OobGroup,type OobRow} from "./campaign-oob";
+import {rosterFormationForm} from "./roster-formation-form";
+import type {RosterFormation} from "./roster-formations";
 import type {OobState} from "./oob-editor";
 
 function node<K extends keyof HTMLElementTagNameMap>(tag:K,label="",cls="") {
@@ -150,7 +152,7 @@ export function oobView(post:(message:object)=>void) {
     heading(row?title(row.unit):"Add unit");
     const target=select(groups.map(g=>[g.section,groupTitle(g)]),"Roster section");
     if(!row&&!draft)target.add(new Option("New OPFOR pool…","new"));
-    target.value=row?.section||group||groups[0]?.section||"new";
+    target.value=row?.section||(group==="formations"?"":group)||groups[0]?.section||"new";
     field(inspector,"Roster section",target);
     const custom=node("div","","oob-stack"),nation=node("input"),pool=select(oobPools.map(k=>[k,k]),"Pool");
     nation.value=battle.enemy||groups.find(g=>g.nation)?.nation||"";
@@ -214,9 +216,26 @@ export function oobView(post:(message:object)=>void) {
     }
     inspector.append(bar);
   }
+  let formationEditor:ReturnType<typeof rosterFormationForm>;
+  function openFormation(original?:RosterFormation){
+    formationEditor=rosterFormationForm(state,original,title,formation=>{
+      send("edit",{formation,addFormation:!original});
+    });
+  }
   function render() {
     rows.replaceChildren();
     const filter=search.value.toLowerCase().trim();
+    if(group===""||group==="formations"){
+      let heading=false;
+      for(const f of state.formations??[]){
+        if(filter&&![f.id,f.id.replaceAll("_"," "),f.nation,...f.stations.map(s=>s.types)].join(" ").toLowerCase().includes(filter))continue;
+        if(!heading){rows.append(node("h3","Generated formations"));heading=true;}
+        const entry=button("",()=>openFormation(f));
+        entry.append(node("span",f.id.replaceAll("_"," ")),node("small",
+          [f.nation,f.pattern,f.stations.length+" stations",f.duplicates.length?"Repeated keys":""].filter(Boolean).join(" · ")));
+        entry.title="DynamicGenerationFormation="+f.id;rows.append(entry);
+      }
+    }
     let section="";
     for(const row of state.battle?.rows??[]) {
       if(group&&group!==row.section)continue;
@@ -237,8 +256,15 @@ export function oobView(post:(message:object)=>void) {
   function receive(msg:{state?:OobState;error?:string;units?:UnitInfo[];note?:string}) {
     if(msg.units) {
       units=new Map(msg.units.map(u=>[u.name.toLowerCase(),u]));
+      if(formationEditor?.dialog.open)formationEditor.dialog.dispatchEvent(new Event("catalog"));
       if(state){if(!creating)render();inspector.querySelector<HTMLInputElement>("input[list]")?.dispatchEvent(new Event("catalog"));}
       return;
+    }
+    if(formationEditor?.dialog.open&&pending){
+      if(msg.error){
+        formationEditor.error.textContent=msg.error;
+        formationEditor.apply.disabled=false;
+      }else formationEditor.dialog.close();
     }
     pending=false;root.inert=false;feedback.textContent=msg.error||msg.note||"";
     if(!msg.state)return;
@@ -254,10 +280,13 @@ export function oobView(post:(message:object)=>void) {
     actions.append(node("span","Player · "+(refs.player||"None")),node("span","OPFOR · "+(refs.opfor||"None")));
     if(file) {
       const categories=select([["","All sections"],...battle.groups.map(g=>[g.section,groupTitle(g)])],"Filter roster section");
-      if(!battle.groups.some(g=>g.section===group))group="";
+      const opfor=!!state.formations?.length||battle.groups.some(g=>g.side===2);
+      if(opfor)categories.add(new Option("Generated formations","formations"),1);
+      if(![...categories.options].some(o=>o.value===group))group="";
       categories.value=group;categories.onchange=()=>{group=categories.value;active="";render();summary();};
       filters.append(categories,search);
       if(!state.locked&&battle.groups.length)filters.append(button("Add unit",()=>{active="";edit();},true));
+      if(opfor&&!state.locked&&battle.groups.length)filters.append(button("+ Formation",()=>openFormation()));
       filters.append(button("Overview",()=>{active="";render();summary();}));
     }
     render();

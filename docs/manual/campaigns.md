@@ -74,13 +74,22 @@ The last number in each term is the award. In the fuel term, `5` is the threshol
 
 Open **Roster**. The standard tabs are `enemy_theater_roster.ini` and `player_task_force_roster.ini`. An absent file can be created on first edit. Use **+** for another file.
 
-- **Enemy roster** holds persistent and reusable units and aircraft pools by nation.
+- **Enemy roster** holds persistent and reusable units, aircraft pools by nation and generated formations.
 - **Task force** holds player ships, submarines, helicopters, aircraft and loadout prices.
 - **SP.ini** combines both sides and opposing pools in one file.
 
 Choose a pool, add a unit, then add variants or squadrons. Verify names as they resolve. Use the raw field for entries with specialized tags. Check which roster the campaign actually assigns to each side. Changing the assignment updates the campaign reference and leaves the existing files in place. A saved roster can also seed [scenario placement](scenarios.md#add-a-unit).
 
 ![Editing eligible destroyer variants in a roster](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/campaign-roster.png)
+
+## Build an opposing formation
+
+Open **Roster → enemy_theater_roster.ini** and choose a generated formation, or use **+ Formation**. These are groups the mission generator can place in a single slot. A mission unit refers to the formation ID with `DynamicGenerationFormation`. This is separate from a reinforcement preset.
+
+1. Pick a nation, a minimum number of stations and Loose or Circle. Place stations on the plot or enter X and Z in nautical miles. Circle uses the game's spacing but still needs valid offsets to read the stations.
+2. Select a station and choose a type from the roster. Enter a variant to narrow the choice. Use **Alternative** to allow another type. Blank types allow any eligible candidate. Tags narrow the selection. Shared custom fields use `key,value|key,value`. Station fields override the shared keys.
+3. Compare difficulty presets. The generator scales the highest station number and applies the minimum. Grey stations exceed the limit. The remaining number is an upper bound. Losses and the available pool can prevent the group from spawning. Removing a station leaves other station numbers intact.
+4. **Apply** updates the open roster. Use **Save roster** to write it. If the editor reports repeated keys, review the source before changing those fields.
 
 ## Track a unit across missions
 

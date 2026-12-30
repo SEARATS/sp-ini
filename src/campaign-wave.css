@@ -61,6 +61,16 @@
 .wave-grid>label:nth-child(3){flex:1 0 68px}
 .wave-checks{margin-top:10px;gap:12px}
 .wave-view .warning,.wave-dialog .warning{color:var(--warn)}
+.roster-formation .wave-grid>label:last-child{flex:2 1 190px}
+.roster-formation .wave-grid>span{flex:2 1 180px;align-self:center}
+.roster-formation .wave-item .wave-grid label{display:flex;align-items:center;gap:6px}
+.roster-formation .wave-item .wave-grid label span{white-space:nowrap}
+.roster-formation .wave-item .wave-grid input{flex:1;min-width:0}
+.roster-formation .wave-line{flex-wrap:wrap;margin-top:8px}
+.roster-formation .wave-line small{flex:1 1 150px}
+.roster-formation .wave-stations .excluded{opacity:.58}
+.roster-formation .wave-stations>div>div>div{grid-template-columns:minmax(0,1fr) repeat(2,minmax(56px,18%))}
+.roster-formation .wave-stations>div>div{max-height:275px}
 .wave-stations{margin-top:16px}
 .wave-stations>summary{cursor:pointer;font-weight:600}
 .wave-stations>div{display:grid;grid-template-columns:38% minmax(0,1fr);gap:12px;margin:8px 0;align-items:start}
