@@ -335,6 +335,9 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option>${/\.ini$/i.test(uri.path) ? '<option value="colored" selected>Colored</option>' : ""}</select></div>
       <div class="render-controls"><label><input id="colliders" aria-label="Colliders" type="checkbox" checked>Colliders</label>
       <select id="colliderWireframe" aria-label="Collider render mode"><option value="shaded">Shaded</option><option value="wireframe" selected>Wireframe</option></select></div>
+      <label for="light-preset">Lighting</label><select id="light-preset"><option value="day">Daylight</option><option value="dusk">Low sun</option><option value="night">Night</option></select>
+      <label for="light-angle">Light angle <output id="light-degrees" for="light-angle">0°</output></label><input style="min-width:0;width:100%;margin:0" type="range" id="light-angle" min="-180" max="180" step="5" value="0">
+      <label title="Cool reflected light beneath decks and overhangs"><input type="checkbox" id="ocean-light">Ocean lighting</label><button id="reset-light">Reset lighting</button>
       <label for="missing-texture">Missing texture</label><select id="missing-texture"><option value="black">Black</option><option value="magenta">Magenta</option><option value="grey" selected>Grey</option></select>
       <div class="render-controls" hidden><label><input id="objects" type="checkbox" aria-label="Show object markers" checked>Object markers</label></div>
       <div id="camera-filter" hidden><label><input id="show-cameras" type="checkbox" checked>Show cameras</label></div>
