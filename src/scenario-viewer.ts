@@ -1,5 +1,5 @@
 import "./scenario-viewer.css";
-import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario} from "./scenario";
+import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario,position} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
 import {writeAttack,readAttack,attackField,attackTarget,type AttackEdit,type AttackPlan} from "./scenario-attacks";
 import {scenarioDocument,mapItem,mapError} from "./scenario-content";
@@ -700,6 +700,18 @@ function draw() {
   remember();
   visible=items.filter(m=>/^Action_UnitWaypoints$/i.test(m.key)?triggerRoutes.checked||m.section.name===selected:
     m.poi||m.unit||(m.index!==undefined?layers[0]:symbolKind(m.section)?layers[3]:layers[1]).checked);
+  if(layer) {
+    const port=visible.find(m=>m.section.name===selected);
+    const draft=(key:string)=>position(drafts.get(port.section.keys.find(k=>k.name.toLowerCase()===key.toLowerCase())?.name??key));
+    const location=port&&draft("Location");
+    if(location)visible[visible.indexOf(port)]={...port,...location};
+    const exit=port&&(draft("EgressPointLocation")??position(get(port.section,"EgressPointLocation")));
+    if(exit) {
+      const handle=drag?.mark?.key==="EgressPointLocation"?drag.mark:undefined;
+      visible.push(handle??{...port,...exit,key:"EgressPointLocation",label:"Exit",
+        poi:{...port.poi,...exit,title:"Port exit"}});
+    }
+  }
   if(poiToggle.checked)visible.push(...overlays.marks);
   paintMap();
 }
@@ -1625,7 +1637,7 @@ function inspect(keep=false) {
   apply.className="primary";apply.disabled=locked||!!conflict;
   button(pendingRow,"Discard",()=>{drafts.clear();relationDrafts.clear();positionDraft=undefined;sectionDraft=undefined;notice.textContent="";
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
-    else {inspect(true);paintMap();}},"discard");
+    else {inspect(true);draw();}},"discard");
   const box=el("div",panel,"","scroll form");
   if(!mapItem(original))sectionMode(heading,box,original);
   if(!layer&&unitPattern.test(section))bench.unitTabs(panel,box,openTool);
@@ -1663,11 +1675,12 @@ function inspect(keep=false) {
     const own=overlays.own;
     if(locked&&own?.vanilla)
       button(box,"Extend in a local mod…",()=>api.postMessage({type:"extendLayer",uri:own.uri,name:s.name}),"new-file");
-    poiProperties(box,s,layer.kind,current,(k,v)=>{stage(k,v);showPending();},locked,key=>{
+    poiProperties(box,s,layer.kind,current,(k,v)=>{stage(k,v);showPending();draw();},locked,key=>{
       mode(p=>{
-        stage(key,movedPoi(current(key),p));inspect(true);
+        stage(key,movedPoi(current(key),p));inspect(true);draw();
       },"Pick "+pretty(key));
-    });
+    },()=>{map.fit(visible.filter(m=>!m.layer&&m.section.name===section));draw();},overlays.references,
+      (uri,name)=>{if(!unapplied())api.postMessage({type:"openLayer",uri,name});});
     return;
   }
   if(trigger){
@@ -2165,7 +2178,7 @@ window.addEventListener("message",({data})=>{
     const previous=overlays.own?.uri;
     overlays.receive(value,data.current);
     overlays.update(bounds,doc,!!layer,locked);
-    if(layer&&locked&&previous!==overlays.own?.uri&&!hasDraft())inspect(true);
+    if(layer&&previous!==overlays.own?.uri&&!hasDraft())inspect(true);
     if(!addPoint)mode();
     draw();return;
   }

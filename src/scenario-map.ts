@@ -179,6 +179,17 @@ export class Chart extends ChartProjection {
       }
     }
     c.restore();
+    const exit=points.find(m=>m.key==="EgressPointLocation");
+    if(exit) {
+      const port=points.find(m=>m.section===exit.section&&m.key==="Location");
+      if(port) {
+        const a=this.project(port),b=this.project(exit);
+        if(!a.hidden&&!b.hidden) {
+          c.save();c.beginPath();c.moveTo(a.x,a.y);c.lineTo(b.x,b.y);
+          c.setLineDash([5,4]);c.strokeStyle="#ffcf79";c.lineWidth=2;c.stroke();c.restore();
+        }
+      }
+    }
     this.labels=[];
     const priority=(m:Mark)=>m.layer?-1:Number(m.section.name===selected)*4+Number(!!m.unit)*2+Number(m.index===undefined);
     const ordered:Mark[]=[],occupied:number[][]=[];
@@ -194,7 +205,7 @@ export class Chart extends ChartProjection {
     const named=new Set<IniSection>();
     for(const m of ordered) {
       const {x,y}=this.project(m),active=!m.layer&&m.section.name===selected;
-      if(!m.label || named.has(m.section) || (!labels&&!active) || x<0 || x>w || y<0 || y>h) continue;
+      if(!m.label || named.has(m.section)&&m!==exit || (!labels&&!active) || x<0 || x>w || y<0 || y>h) continue;
       const kind=symbolKind(m.section);
       // Uncaptioned arrows and icons are already identified by their shape.
       if(kind&&kind!=="label"&&!active&&(m.label===m.section.name||kind==="threatarrow"&&m.label.startsWith("Threat arrow · ")))continue;
@@ -227,6 +238,10 @@ export class Chart extends ChartProjection {
     for(const m of ordered.slice().reverse()) {
       const {x,y}=this.project(m),active=!m.layer&&m.section.name===selected;
       c.save();c.translate(x,y);c.lineWidth=1.5;
+      if(m===exit) {
+        c.rotate(Math.PI/4);c.fillStyle="#112638";c.strokeStyle="#ffcf79";c.lineWidth=2;
+        c.fillRect(-6,-6,12,12);c.strokeRect(-6,-6,12,12);c.restore();continue;
+      }
       if(active&&m.index===undefined) {c.strokeStyle="#fff";c.beginPath();c.arc(0,0,13,0,Math.PI*2);c.stroke();}
       if(m.poi){drawPoi(c,m.poi,active);c.restore();continue;}
       const ink=/^Action_UnitWaypoints$/i.test(m.key)?"#ffc362":color(m.section),kind=symbolKind(m.section);
