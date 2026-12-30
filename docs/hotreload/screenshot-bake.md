@@ -9,6 +9,12 @@ Visual Preview works without running the game. For standalone plans, use the Ent
 
 Each run creates a fresh folder containing ordered PNGs at the requested aspect ratios and a `manifest.json` with each shot's settings, dimensions and time. The batch stops on a failed selection or capture. Already completed images remain on disk. Cancelling stops new requests. The current game action may finish.
 
+## Compare two runs
+
+Run **Sea Power INI · Compare Screenshot Batches…** on Windows and pick the baseline folder first, then the new batch. After a bake, **Compare with Baseline…** uses the new batch automatically. The totals show captured versus requested shots, so a partial run stays visible. The tool never writes to either folder. Choose a different baseline explicitly for the next comparison.
+
+The list matches names across reordered plans. Select a shot to compare its settings and images. For equal resolutions, the percentage counts decoded pixels with a channel change. Black pixels in the difference image match. Weather, a moving radar and changes to the HUD can all produce legitimate differences. **Hide identical shots** keeps missing files and changed settings visible.
+
 ## Shot settings
 
 Use one optional `[ScreenshotDefaults]` before the first shot. Each `[Screenshot.name]` inherits those values independently. Names can contain letters, digits, hyphens and underscores. Use up to 128 shots per batch.

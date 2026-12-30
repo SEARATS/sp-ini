@@ -6,6 +6,7 @@ import {gameCliPath,gameUnit,openInGame} from "./open-in-game";
 import {registerLocalMods} from "./local-mod-picker";
 import {registerRestrictedEditing} from "./restricted-editing";
 import {registerManual} from "./manual";
+import {reviewBatches} from "./batch-review";
 import {bakeScreenshots,screenshotTemplate} from "./screenshot-bake";
 import {readCompanionStatus,SavedFiles} from "./companion-status";
 import {gameProblems} from "./companion-problems";
@@ -198,8 +199,12 @@ function registerGamePreview(context:vscode.ExtensionContext) {
           try { return await bakeScreenshots(cli,uri.fsPath,folder.fsPath,abort.signal); }
           finally { subscription.dispose(); }
         });
-        if (result && await vscode.window.showInformationMessage(`Saved ${result.count} screenshot(s) in ${result.output}`,"Open Folder"))
-          await vscode.env.openExternal(vscode.Uri.file(result.output));
+        if(result){
+          const action=await vscode.window.showInformationMessage(`Saved ${result.count} screenshot(s) in ${result.output}`,
+            "Open Folder","Compare with Baseline…");
+          if(action==="Open Folder")await vscode.env.openExternal(vscode.Uri.file(result.output));
+          if(action==="Compare with Baseline…")await reviewBatches(context,result.output);
+        }
         return;
       }
       await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Opening "+unit+" in Sea Power…"},
@@ -210,6 +215,7 @@ function registerGamePreview(context:vscode.ExtensionContext) {
     } finally { busy=false; }
   }
   context.subscriptions.push(
+    vscode.commands.registerCommand("seapower-ini.compareBatches",()=>reviewBatches(context)),
     vscode.commands.registerCommand("seapower-ini.openInGame",(resource?:vscode.Uri)=>run(resource,false)),
     vscode.commands.registerCommand("seapower-ini.bakeScreenshots",(resource?:vscode.Uri)=>run(resource,true)));
 }
