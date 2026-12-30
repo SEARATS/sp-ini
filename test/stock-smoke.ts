@@ -342,6 +342,14 @@ export const run = async () => {
       if (fit.querySelector("#fit-note").textContent) return "unexpected batch note";
       const count=fit.querySelectorAll("#fit-proposals button").length;
       if (count && count!==fit.querySelector("textarea").value.split("\n\n").length) return "incomplete batch draft";
+      if (count) {
+        const check=fit.querySelector<HTMLInputElement>("#fit-proposals input"),all=fit.querySelector<HTMLInputElement>("#fit-all");
+        const text=fit.querySelector("textarea"),original=text.value;
+        check.click();
+        if (text.value!==original.split("\n\n").slice(1).join("\n\n")) return "unchecked collider still included";
+        all.click();
+        if (text.value!==original) return "failed to restore collider draft";
+      }
       filter.click();
       if (target.value!=="@qualifying") return "filter changed the default selection";
       if (!label.endsWith("(1%) ("+(target.options.length-filtered)+")") || filter.closest("label").textContent!==label)
