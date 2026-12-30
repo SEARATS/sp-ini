@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { constants } from "node:fs";
-import { access, lstat, mkdtemp, readFile, readdir, rename, rm, rmdir } from "node:fs/promises";
+import { access, stat, lstat, mkdtemp, readFile, readdir, rename, rm, rmdir } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, delimiter, dirname, extname, isAbsolute, join } from "node:path";
 
@@ -11,15 +11,25 @@ export async function findBlender(configured?: string) {
   const windows = process.platform === "win32";
   const executable = windows ? "blender.exe" : "blender";
   const candidates = (process.env.PATH ?? "").split(delimiter).filter(isAbsolute).map(dir => join(dir, executable));
-  if (windows && process.env.ProgramFiles) {
-    const root = join(process.env.ProgramFiles, "Blender Foundation");
-    const versions = await readdir(root).catch(() => [] as string[]);
-    versions.sort((a,b) => b.localeCompare(a, undefined, {numeric:true}));
-    candidates.push(...versions.filter(v => /^Blender \d/i.test(v)).map(v => join(root, v, executable)));
+  if (!configured && windows) {
+    // The Windows installer also offers an install for the current user.
+    // Preserve the existing PATH and machine-wide precedence.
+    const local=process.env.LOCALAPPDATA;
+    for(const parent of [process.env.ProgramFiles,local && join(local,"Programs")]){
+      if(!parent||!isAbsolute(parent))continue;
+      const root = join(parent, "Blender Foundation");
+      const versions = await readdir(root).catch(() => [] as string[]);
+      versions.sort((a,b) => b.localeCompare(a, undefined, {numeric:true}));
+      candidates.push(...versions.filter(v => /^Blender \d/i.test(v)).map(v => join(root, v, executable)));
+    }
   }
   if (process.platform === "darwin") candidates.push("/Applications/Blender.app/Contents/MacOS/Blender");
   for (const file of configured ? [configured] : candidates) {
-    if (isAbsolute(file) && await access(file, constants.X_OK).then(() => true, () => false)) return file;
+    if (!isAbsolute(file)) continue;
+    try {
+      await access(file, constants.X_OK);
+      if ((await stat(file)).isFile()) return file;
+    } catch { /* Try the next installation. */ }
   }
   throw Error("Blender executable not found. Set Sea Power INI: Blender Path to the full path to Blender.");
 }

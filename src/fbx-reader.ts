@@ -17,6 +17,30 @@ export interface FbxScene {
   materials: {name: string; color: number[]; path: string; content?: Uint8Array}[];
 }
 
+/** VS Code can truncate later buffers in large webview messages. Keep the
+ * preview's typed views, but give them a single transferable backing store. */
+export function packPreview(scene: FbxScene) {
+  let size = 0;
+  for (const mesh of scene.meshes) {
+    size += mesh.positions.byteLength + mesh.normals.byteLength + mesh.uvs.byteLength + mesh.indices.byteLength + mesh.slots.byteLength;
+  }
+  for (const material of scene.materials) size += material.content?.byteLength ?? 0;
+  const buffer = new ArrayBuffer(size);
+  let offset = 0;
+  function copy<T extends Float32Array | Uint32Array | Uint8Array>(view: T) {
+    const View = view.constructor as new (buffer: ArrayBuffer, offset: number, length: number) => T;
+    const result = new View(buffer, offset, view.length);
+    result.set(view);
+    offset += view.byteLength;
+    return result;
+  }
+  // All geometry is 32-bit. Append unaligned images last.
+  const meshes = scene.meshes.map(m => ({...m, positions:copy(m.positions), normals:copy(m.normals),
+    uvs:copy(m.uvs), indices:copy(m.indices), slots:copy(m.slots)}));
+  const materials = scene.materials.map(m => m.content ? {...m, content:copy(m.content)} : m);
+  return {...scene, meshes, materials};
+}
+
 interface ReaderExports extends WebAssembly.Exports {
   memory: WebAssembly.Memory;
   _initialize(): void;

@@ -61,5 +61,8 @@ export function previewFbx(scene: FbxScene, base: string, manager: LoadingManage
     return [source.index, group];
   }));
   for (const source of scene.nodes) (nodes.get(source.parent) ?? axes).add(nodes.get(source.index));
+  // The viewer measures bounds before the first render. Static FBX matrices
+  // bypass Three's automatic dirty flags, including the unit conversion.
+  root.updateMatrixWorld(true);
   return root;
 }
