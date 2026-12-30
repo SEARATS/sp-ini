@@ -11,7 +11,29 @@ input,select{min-width:0;padding:2px 7px;background:var(--vscode-input-backgroun
 header input{flex:1 1 155px}
 select{flex:1 1 170px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground)}
 :focus-visible{outline:1px solid var(--focus);outline-offset:1px}
-main{flex:1;min-height:0;overflow:auto;padding:0 max(clamp(16px,4vw,36px),calc((100% - 800px)/2)) 40px;overflow-wrap:anywhere;scroll-padding:18px}
+.reader{display:flex;flex:1;min-height:0}
+.sections{flex:0 0 218px;overflow:auto;padding:18px 8px;border-right:1px solid var(--edge);background:var(--vscode-sideBar-background)}
+.sections strong{display:block;margin:0 10px 10px;color:var(--subtle);text-transform:uppercase;font-size:.87em}
+.sections button{display:block;text-align:left;width:100%;line-height:1.35;padding:6px 10px}
+.sections button.subsection{padding-left:24px;font-size:.95em}
+@media(min-width:880px){
+  .sections:not([hidden])+main{padding-inline:max(24px,calc((100% - 1018px)/2))}
+}
+.sections button:hover{background:var(--vscode-list-hoverBackground)}
+.sections button[aria-current=true]{color:var(--vscode-list-activeSelectionForeground);background:var(--vscode-list-activeSelectionBackground)}
+.sections select{display:none}
+@media(max-width:879px){
+  .reader{flex-direction:column}
+  .sections{flex:none;padding:4px 12px 7px;background:var(--vscode-editorWidget-background);border:0;border-bottom:1px solid var(--edge)}
+  .sections strong,.sections div{display:none}
+  .sections select{display:block;width:100%}
+}
+.copy-example{justify-self:start;color:var(--vscode-textLink-foreground);display:flex;align-items:center;gap:5px}
+.copy-example:hover{background:var(--vscode-toolbar-hoverBackground)}
+pre:has(+ .copy-example){margin-bottom:0}
+pre+.copy-example{margin-left:auto}
+tr.found{background:var(--vscode-editor-findMatchHighlightBackground,var(--vscode-list-activeSelectionBackground));outline:1px solid var(--focus);outline-offset:-1px}
+main{min-width:0;flex:1;min-height:0;overflow:auto;padding:0 max(clamp(16px,4vw,36px),calc((100% - 800px)/2)) 40px;overflow-wrap:anywhere;scroll-padding:18px}
 main:focus{outline:none}
 h1,h2,h3{font-weight:600;line-height:1.28}
 h1{font-size:1.65em;margin:1.1em 0 .55em}
@@ -31,7 +53,7 @@ pre code{padding:0}
 .table{width:100%;overflow:auto}
 table{width:100%;border-collapse:collapse;font-size:.97em}
 th,td{padding:8px 10px;text-align:left;vertical-align:top;border-bottom:1px solid var(--edge)}
-th{color:var(--subtle);font-weight:600}
+th{color:var(--subtle);font-weight:600;white-space:nowrap}
 td:first-child{min-width:9em}
 td img{min-width:130px;margin:0}
 td:has(>a:only-child){min-width:10em}

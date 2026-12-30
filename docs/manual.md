@@ -4,7 +4,7 @@
 
 **New to modding?** [Build a small mission in a local mod](manual/first-mod.md). You can finish that exercise with the installed game, an editor and a few stock units. You can leave Blender and the game bridge until you need them.
 
-In **VS Code** or **VSCodium**, press **Ctrl+Shift+P** and run **Sea Power INI: Open Manual**. You can also choose **Manual** in Sea Power Projects. Search by task, button name or INI key. The chapters and interactive examples work offline. Screenshots and GIFs load from GitHub when you open the relevant section.
+In **VS Code** or **VSCodium**, press **Ctrl+Shift+P** and run **Sea Power INI: Open Manual**. You can also choose **Manual** in Sea Power Projects. Search by task, button name or INI key. Open a reference result to highlight the matching command or setting. Jump between sections using the chapter outline or the dropdown in a narrow editor. **Copy INI** copies the example as shown, including any changes to interactive examples. The chapters and interactive examples work offline. Screenshots and GIFs load from GitHub when you open the relevant section.
 
 ## Find a task
 
