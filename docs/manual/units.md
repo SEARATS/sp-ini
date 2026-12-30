@@ -6,6 +6,10 @@
 
 Open the unit INI and choose **Visual Preview**. Use the entity and variant selectors to pick the exact configuration. Check **Model sources** if a mod and vanilla define the same item. Orbit and zoom, use **Fit model** to recover a lost view, then expand the hierarchy. Toggle meshes, colliders and objects independently. Hiding an item in this view leaves the INI unchanged.
 
+### Find parts sharing a resource
+
+Search the hierarchy for a name or a partial value. For instance, enter `material:usn_parts` to see where changing that material could affect other parts. Narrow a query with `mesh:`, `system:`, `section:` or `source:` (the INI filename). **Enter** and **Shift+Enter** select the next and previous results. **Only matches** temporarily hides other parts, keeping your manual visibility choices. Clear the search with **Esc** to return.
+
 ![A destroyer with its hierarchy, weapon coverage and collider inspection visible](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/ship-inspection.png)
 
 - Select a weapon system to inspect its position and firing arcs. Hover a part for identification. **Ctrl+click** opens its source section. **Shift+click** a collider to open the collider definition. Check parent orientation before changing an arc.

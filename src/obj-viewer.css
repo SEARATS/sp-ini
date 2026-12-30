@@ -119,6 +119,11 @@ body.entity {
 .entity #outline .render-branch > select { height: 24px; align-self: start; margin-top: 2px; }
 .entity #outline li > span.row { padding: 2px 5px; }
 .entity .tree-search { position: relative; display: block; margin: 10px 0 8px; }
+.entity .tree-matches{display:flex;align-items:center;flex-wrap:wrap;margin:-4px 0 6px;gap:3px;font-size:12px}
+.entity .tree-matches label{display:flex;align-items:center;gap:4px;margin-left:auto}
+.entity .tree-matches button{padding:2px;background:none;color:inherit;display:flex;border:none;align-items:center}
+.entity .tree-matches button:hover{background:var(--vscode-toolbar-hoverBackground)}
+.entity .tree-reason{display:block;margin:0 0 4px 24px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:var(--vscode-textLink-foreground)}
 .entity .tree-search i { position: absolute; left: 7px; top: 6px; color: var(--muted); }
 .entity .tree-search input {
   width: 100%;
