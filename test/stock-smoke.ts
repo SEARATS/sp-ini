@@ -427,7 +427,8 @@ export const run = async () => {
       const sensor=document.querySelector<HTMLButtonElement>('[data-topic="sensors/sps-40/"]');
       if (!sensor) return "waiting for sensor link";
       sensor.click();
-      if (document.querySelector<HTMLElement>("#entry").hidden || document.querySelector("#entry-title").textContent!=="SPS-40")
+      if (document.querySelector<HTMLElement>("#entry").hidden || !document.querySelector("#entry-title").textContent ||
+          document.querySelector("#entry-id").textContent!=="SPS-40" || !document.querySelector("#entry-source").textContent.includes("systems/sensors.ini"))
         return "sensor detail missing";
       document.querySelector<HTMLButtonElement>("#entry-source").click();
       return "verified controls";

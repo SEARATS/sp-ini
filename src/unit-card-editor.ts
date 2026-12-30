@@ -52,6 +52,15 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
         }
       }
       const messages=web.onDidReceiveMessage(async message=>{
+        if (message.type==="copyId") {
+          if (message.revision!==revision || !Object.hasOwn(topics,message.topic)) return;
+          const id=topics[message.topic].id;
+          try {
+            await vscode.env.clipboard.writeText(id);
+            vscode.window.setStatusBarMessage("Copied "+id,1800);
+          } catch {void vscode.window.showWarningMessage("Could not copy the ID. Select it on the card and copy manually.");}
+          return;
+        }
         if (message.type==="compatibility") {
           if (message.revision!==revision || !Object.hasOwn(topics,message.topic)) return;
           const topic=topics[message.topic],token=pending?.token;
@@ -152,6 +161,10 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       [role=tabpanel] dl>div{display:flex;align-items:baseline;gap:8px;padding:5px 8px;margin:0 0 2px;background:#232528}
       [role=tabpanel] dd{display:flex;flex-wrap:wrap;gap:2px 10px;min-width:0;overflow-wrap:anywhere}
       #mount-list{margin-top:12px}#description{margin:10px 0 0;white-space:pre-line}
+      #entry h2{margin:0 0 6px;font-size:18px;overflow-wrap:anywhere}
+      .entry-identifier{display:flex;align-items:center;flex-wrap:wrap;gap:6px 10px;color:#b8bec4}
+      #entry-id{font-family:var(--vscode-editor-font-family);padding:3px 6px;background:#1c1d20;color:#e2e5e8;user-select:all;overflow-wrap:anywhere}
+      #entry-source{overflow-wrap:anywhere}
       .entry-link,.back{appearance:none;font:inherit;text-align:left;background:none;border:0;padding:0;color:var(--vscode-textLink-foreground);cursor:pointer}
       .entry-link{color:#bbd6ea}.entry-link:hover,.entry-link:focus-visible,.back:hover{text-decoration:underline}
       #entry details{margin-top:14px;border-top:1px solid #53565b;padding-top:10px}
@@ -168,7 +181,9 @@ export function registerUnitCard(context:vscode.ExtensionContext, request:Reques
       @container(max-width:420px){.identity{grid-template-columns:auto minmax(0,1fr)}figure{grid-column:1/-1;grid-row:2}.names{grid-column:2;grid-row:1}}
       @media(forced-colors:active){[role=tab][aria-selected=true]{border-top:2px solid Highlight}}
       </style></head><body><main><nav hidden><label>Unit<select id="entity"></select></label><label><span id="appearance-label"></span><select id="appearance"></select></label></nav>
-      <button class="back" id="back-unit" hidden>Back to unit</button><section id="entry" hidden><button class="back" id="back-entry">Back</button><h2 id="entry-title"></h2><p id="entry-kind"></p><p id="entry-description"></p><dl id="entry-facts"></dl><button class="entry-link" id="entry-source">Open source INI</button>
+      <button class="back" id="back-unit" hidden>Back to unit</button><section id="entry" hidden><button class="back" id="back-entry">Back</button><h2 id="entry-title"></h2><div class="entry-identifier">
+        <span id="entry-kind"></span><code id="entry-id"></code><button class="entry-link" id="copy-id">Copy ID</button>
+      </div><p id="entry-description"></p><dl id="entry-facts"></dl><button class="entry-link" id="entry-source">Open source INI</button>
         <details id="definition" hidden><summary>Definition analysis</summary>
           <p id="definition-counts"></p><ul id="definition-files"></ul>
         </details>

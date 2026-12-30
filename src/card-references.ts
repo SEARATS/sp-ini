@@ -10,6 +10,7 @@ type Domain="ammunition"|"sensors"|"weapons"|"aircraft"|"decoys";
 interface Topic {
   analysis?:{files:{uri:string;label:string;origin:string;count:number}[];
     sections:number;properties:number;inherited:number;incomplete:boolean};
+  location?:string;
   title:string; domain:Domain; id:string; description?:string; source?:IniSource; appearance?:string;
   facts:{label:string;value:string}[];
 }
@@ -46,6 +47,8 @@ export class CardReferences {
       if (!definition) return;
       topic.source=domain==="aircraft" ? {uri:ref.file.uri,line:ref.line,header:definition.name} :
         definition.source || {uri:ref.file.uri,line:definition.line,header:definition.name};
+      const file=this.catalog.filesByUri.get(uriKey(topic.source.uri));
+      if (file) topic.location=file.source+" · "+file.rel+" · "+(topic.source.line+1);
       const value=(name:string,section:IniSection=definition)=>field(section,name.toLowerCase())?.value;
       const fact=(label:string,v:string)=>{if(v) topic.facts.push({label,value:v});};
       const type=value("Type") || value("UnitType") || value("ModuleType");

@@ -70,6 +70,10 @@ function showDetail() {
     }));
   }
   el("#entry-title").textContent=topic.title;
+  el("#entry-id").textContent=topic.id;
+  el("#copy-id").title="Copy "+topic.id+" for use in an INI";
+  el("#entry-source").textContent=topic.location ?? "Open source INI";
+  el("#entry-source").title="Open source INI";
   el("#entry-kind").textContent=({ammunition:"Ammunition",weapons:"Mount",sensors:"Sensor",decoys:"Decoy",aircraft:"Aircraft"})[topic.domain];
   el("#entry-description").textContent=topic.description || "";
   rows("#entry-facts",topic.facts.map(f=>({label:f.label,values:[{text:f.value}]})));
@@ -80,6 +84,7 @@ el("#back-entry").onclick=()=>{
   else el<HTMLElement>('[role="tab"][aria-selected="true"]').focus();
 };
 el("#entry-source").onclick=()=>post("source",detail);
+el("#copy-id").onclick=()=>post("copyId",detail);
 el("#back-unit").onclick=()=>post("back");
 function rows(id:string,items:CardRow[]) {
   const list=el(id);

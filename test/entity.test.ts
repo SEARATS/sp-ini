@@ -449,6 +449,8 @@ test("card reach uses the preferred ammunition definition and links each role to
   assert.deepEqual(ranges.map(r=>[r.label,Math.round(r.nm),r.topic]),[
     ["Air search",10,radar.topic],["Anti-air",9,first.topic],["Anti-surface",16,second.topic]]);
   assert.equal(refs.topics[first.topic].source.uri,override);
+  assert.equal(refs.topics[first.topic].location,"Workspace · ammunition/first.ini · 1");
+  assert.equal(refs.topics[radar.topic].location,"Vanilla · systems/sensors.ini · 1");
   assert.deepEqual(refs.topics[radar.topic].source,{uri:sensor,line:0,header:"Example"});
 });
 
