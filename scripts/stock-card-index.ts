@@ -9,8 +9,8 @@ import {Materials} from "../src/materials";
 import {MeshFiles} from "../src/meshes";
 import {StockAssets} from "../src/stock-assets";
 import {KitAssets} from "../src/kitbash-assets";
-import {trackedAssemblies} from "../src/kitbash-assemblies";
-import {baseMesh,meshDetail,meshRole,meshRoles,title,stockCardKey} from "../src/kitbash-results";
+import {trackedAssemblies,assemblyCardKey} from "../src/kitbash-assemblies";
+import {starterParts,defaultMeshFilters,title,stockCardKey} from "../src/kitbash-results";
 import {type StockIndex,type StarterLists} from "../src/stock-index";
 
 async function bake(data:string,stock:StockAssets) {
@@ -27,7 +27,15 @@ async function bake(data:string,stock:StockAssets) {
     (await assets.get({id,kind:assembly?"subassemblyGeometryThumbnail":"thumbnail"})).cardBlur ?? null;
   const lists:StarterLists={hulls:[],aircraft:[],ground:[],statics:[],munitions:[],parts:[],assemblies:[]};
   const dictionaries={Vessels:"vessel_names",Aircraft:"aircraft_names",Ammunition:"ammunition_names","Land units":"land_units_names"};
-  const seen=new Set<string>();
+  // Resolve the same profiles (including model-only assets) the live
+  // browser uses before starting any expensive thumbnail work.
+  const {entries,metrics}=await assets.modelInventory();
+  for (const part of parts) Object.assign(part,metrics[part.id]);
+  const inventory=[...parts,...entries];
+  const models=starterParts(inventory);
+  const stacks=new Set<string>();
+  const stackNear=defaultMeshFilters().stackNear;
+  console.log("Submeshes:",models.length,"previews selected from",inventory.filter(p=>p.role==="Submodel").length,"references");
   let processed=0;
   for (const part of parts) {
     if (++processed%2000===0) console.log(processed,"of",parts.length,"catalog entries");
@@ -39,14 +47,14 @@ async function bake(data:string,stock:StockAssets) {
       const label=names?.get("default")?.split(",")[0] || part.donor;
       const caption=names?.get("type")?.split(",").at(-1)?.trim() || part.donor;
       lists[tab].push([label,caption,await card(part.id),stockCardKey(part)]);
-    } else if (meshDetail(part.mesh)===baseMesh && meshRole(part)===meshRoles[0]) {
-      const key=stockCardKey(part);
-      if (seen.has(key)) continue;
-      seen.add(key);
-      lists.parts.push([title(part),part.donor,await card(part.id),key]);
     }
   }
-  for (const group of trackedAssemblies(parts)) {
+  for (const part of models)
+    lists.parts.push([title(part),part.donor,await card(part.id),stockCardKey(part)]);
+  for (const group of trackedAssemblies(inventory)) {
+    const key=assemblyCardKey(group,stackNear);
+    if (stacks.has(key)) continue;
+    stacks.add(key);
     const first=group.members[0].part;
     lists.assemblies.push([group.name,first.donor,await card(first.id,true),stockCardKey(first,true)]);
   }

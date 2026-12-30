@@ -1,9 +1,9 @@
-import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage,gridCapacity,stockCardKey} from "./kitbash-results";
+import {type Rules,meshRoles,baseMesh,meshDetail,compare,title,shuffleRank,matchesRule,compareParts,filterParts,stackCards,cardPage,gridCapacity,stockCardKey,defaultMeshFilters} from "./kitbash-results";
 import {drawCardPreview,type CardBlur} from "./preview-blur";
 import {ThumbnailQueue} from "./thumbnail-queue";
 import {meshStacks} from "./kitbash-stacks";
 import type {ThumbnailUpdate} from "./thumbnail-progress";
-import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags} from "./kitbash-assemblies";
+import {assemblyMembers,meshAssembly,trackedAssemblies,assemblyMetadata,matchesTags,assemblyCardKey} from "./kitbash-assemblies";
 import {meshPartTags,meshCategories} from "./kitbash-category";
 import {geometryTags,shapeDistance} from "./kitbash-profile";
 import {inventoryParts,libraryParts} from "./kitbash-inventory";
@@ -35,9 +35,9 @@ const legacyLods=[hideLod1 && "LOD1",hideLod2 && "LOD2"].filter(Boolean);
 if (previous.category) for (const mode of ["include","exclude"] as const) {
   previous.category[mode]=previous.category[mode].flatMap(tag=>tag==="Buildings" ? ["Terrain buildings","Static installations"] : [tag]);
 }
-const state:State={assemblyType:emptyRules(),memberTypes:emptyRules(),stackNear:true,category:emptyRules(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),meshRole:{include:[meshRoles[0]],exclude:[]},meshDetail:legacyLods.length ? {include:[],exclude:legacyLods} : {include:[baseMesh],exclude:[]},advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},donorTypes:{include:family?[family]:[],exclude:[]},reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
+const state:State={assemblyType:emptyRules(),memberTypes:emptyRules(),...defaultMeshFilters(),vanillaOnly:true,shapeTags:emptyRules(),systemTags:emptyRules(),...(legacyLods.length && {meshDetail:{include:[],exclude:legacyLods}}),advanced:false,include:[],exclude:[],tab:"hulls",query:"",sources:{include:source?[source]:[],exclude:[]},classes:{include:hullClass?[hullClass]:[],exclude:[]},donorTypes:{include:family?[family]:[],exclude:[]},reference:"",page:0,seed:crypto.getRandomValues(new Uint32Array(1))[0],order:"name",descending:["size","count"].includes(previous?.order),...previous};
 if (!state.categoryDefaultsApplied) {
-  if (!state.category.include.length && !state.category.exclude.length) state.category.exclude=["Countries","VFX"];
+  if (!state.category.include.length && !state.category.exclude.length) state.category=defaultMeshFilters().category;
 }
 if (state.categoryDefaultsApplied!==2) {
   if (!state.category.include.includes("Collider") && !state.category.exclude.includes("Collider")) state.category.exclude.push("Collider");
@@ -435,8 +435,8 @@ function drawStarter() {
   state.page=page;
   header();
   $("workspace").innerHTML='<div class="library-title"><h2>'+tabLabel()+'</h2></div>'+
-    '<div class="result-bar"><span>'+ring("Indexing")+' <span id="index-progress">'+indexLabel+'</span> · Vanilla previews</span>'+pageControls(pages)+'</div>'+
-    '<div class="cards">'+visible.map(([name,caption])=>'<article class="card"><div class="plate"><img alt=""></div>'+
+    '<div class="result-bar"><span>'+ring("Indexing")+' <span id="index-progress">'+indexLabel+'</span> · '+num(rows.length)+' vanilla cards</span>'+pageControls(pages)+'</div>'+
+    '<div class="cards">'+visible.map(([name,caption])=>'<article class="card" title="'+esc(name+' · '+caption)+'"><div class="plate"><img alt=""></div>'+
       '<div class="card-text"><strong>'+esc(name)+'</strong><span>'+esc(caption)+'</span></div></article>').join("")+'</div>';
   observeGrid();
   $("workspace").querySelectorAll<HTMLImageElement>(".plate img").forEach((img,i)=>{
@@ -492,7 +492,7 @@ function drawCards() {
     }) : [];
     if (!cached() && missing.length) void measureAssemblies(missing,run);
     const totals=new Map<string,number>();
-    const cardKey=(g:typeof groups[number])=>state.stackNear && g.stack ? g.stack : g.members[0].part.id;
+    const cardKey=(g:typeof groups[number])=>assemblyCardKey(g,!!state.stackNear);
     const cards=new Map<string,typeof groups>();
     for (const g of groups) {
       if (g.stack) totals.set(g.stack,(totals.get(g.stack)??0)+1);

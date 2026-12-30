@@ -13,6 +13,14 @@ export function meshRole(part:KitPart) {
   return meshRoles[0];
 }
 export const baseMesh="Base mesh";
+export function defaultMeshFilters() {
+  return {
+    stackNear:true,
+    meshRole:{include:[meshRoles[0]],exclude:[]} as Rules,
+    meshDetail:{include:[baseMesh],exclude:[]} as Rules,
+    category:{include:[],exclude:["Countries","VFX","Collider"]} as Rules
+  };
+}
 export function meshDetail(name:string) {
   const level=/(?:^|[/_. -])lod[_ -]?(\d+)(?=$|[/_. -])/i.exec(name);
   return level ? "LOD"+Number(level[1]) : baseMesh;
@@ -91,6 +99,25 @@ export function stackCards(filteredParts:KitPart[],state:{tab:string;order:strin
   const groups=new Map(stacks.map(rows=>[rows[0].id,rows]));
   const cards=state.tab==="parts"?stacks.map(rows=>rows[0]):filteredParts;
   return {cards,groups,duplicateCounts};
+}
+
+/** Select the initial cards without dropping hidden or stacked inventory members. */
+export function starterParts(parts:KitPart[]) {
+  const any:Rules={include:[],exclude:[]};
+  const defaults={...defaultMeshFilters(),...any,tab:"parts",reference:"",classes:any,
+    donorTypes:any,systemTags:any,shapeTags:any,order:"name",descending:false,seed:0};
+  const pool=parts.filter(p=>p.role==="Submodel" && p.source==="Vanilla");
+  const filtered=filterParts(pool,defaults,false,[],new WeakMap());
+  filtered.sort((a,b)=>compareParts(a,b,defaults));
+  const {cards}=stackCards(filtered,defaults);
+  // Non-leaf references can still share the same portable asset key.
+  const seen=new Set<string>();
+  return cards.filter(part=>{
+    const key=stockCardKey(part);
+    if(seen.has(key))return false;
+    seen.add(key);
+    return true;
+  });
 }
 
 // Keep at least 24 cards and include the last partially visible row.
