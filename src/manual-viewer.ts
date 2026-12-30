@@ -26,8 +26,16 @@ for(const t of document.querySelectorAll<HTMLTemplateElement>("template[data-pag
     const name=h.textContent;
     h.id=name.toLowerCase().replace(/[^\p{L}\p{N} _-]/gu,"").replaceAll(" ","-");
     let body="";
-    for(let next=h.nextElementSibling;next&&!next.matches(headings);next=next.nextElementSibling)
-      body+=" "+next.textContent;
+    for(let next=h.nextElementSibling;next&&!next.matches(headings);next=next.nextElementSibling){
+      if(file==="manual/reference.md" && next.matches("table")){
+        for(const row of next.querySelectorAll<HTMLTableRowElement>("tbody tr")){
+          const cells=Array.from(row.cells,c=>c.textContent.trim());
+          const key=row.querySelector("code")?.textContent||cells.slice(0,2).join("-");
+          row.id=h.id+"-"+key.toLowerCase().replace(/[^a-z0-9_-]+/g,"-");
+          topics.push({name:cells[0],title:name,target:file+"#"+row.id,body:cells.slice(1).join(" · ")});
+        }
+      }else body+=" "+next.textContent;
+    }
     topics.push({name,title,target:file+"#"+h.id,body:body.trim().replace(/\s+/g," ")});
   }
 }
@@ -116,6 +124,54 @@ function examples(file:string){
 type Location={target:string;scroll:number};
 const previous:Location[]=[],next:Location[]=[];
 let current:Location;
+const sections=document.querySelector<HTMLElement>(".sections");
+const links=sections.querySelector("div"),jump=sections.querySelector("select");
+let outline:HTMLElement[]=[];
+function followSection(){
+  if(!outline.length)return;
+  const {top,bottom}=main.getBoundingClientRect();
+  const match=main.querySelector("tr.found")?.getBoundingClientRect();
+  const position=match && match.top>=top && match.top<bottom ? match.top : top+25;
+  const active=outline.slice().reverse().find(h=>h.getBoundingClientRect().top<=position)??outline[0];
+  if(links.querySelector("[aria-current=true]")?.getAttribute("aria-controls")===active.id)return;
+  jump.value=active.id;
+  for(const link of links.children)link.setAttribute("aria-current",String(link.getAttribute("aria-controls")===active.id));
+}
+function outlineFor(file?:string){
+  outline=file&&file!==home?[...main.querySelectorAll<HTMLElement>(headings)]:[];
+  sections.hidden=outline.length<2;
+  links.replaceChildren();jump.replaceChildren();
+  if(sections.hidden)return;
+  const go=(id:string)=>visit(file+"#"+id);
+  for(const h of outline){
+    const text=h.matches("h1")?"Overview":h.textContent;
+    const link=document.createElement("button");
+    link.textContent=text;link.setAttribute("aria-controls",h.id);link.classList.toggle("subsection",h.matches("h3"));
+    link.onclick=()=>go(h.id);
+    links.append(link);
+    jump.add(new Option(text,h.id));
+  }
+  jump.onchange=()=>go(jump.value);
+  jump.selectedIndex=-1;
+}
+main.addEventListener("scroll",followSection);
+function copyButtons(){
+  for(const block of main.querySelectorAll<HTMLElement>("pre > code.language-ini,aside.rule > code")){
+    const copy=document.createElement("button");
+    copy.className="copy-example";copy.setAttribute("aria-live","polite");copy.textContent="Copy INI";
+    copy.onclick=async()=>{
+      try{await navigator.clipboard.writeText(block.textContent);copy.textContent="Copied";}
+      catch{
+        const range=document.createRange();range.selectNodeContents(block);
+        const selection=window.getSelection();selection.removeAllRanges();selection.addRange(range);
+        copy.textContent="Press Ctrl+C";
+      }
+      setTimeout(()=>copy.textContent="Copy INI",1800);
+    };
+    (block.parentElement.matches("pre")?block.parentElement:block).after(copy);
+  }
+}
+
 function showResults(query:string){
   const terms=query.toLowerCase().trim().split(/\s+/);
   const matches=topics.filter(t=>{
@@ -146,30 +202,41 @@ function showResults(query:string){
   }
 }
 function render(location:Location){
+  const sameChapter=current && !current.target.startsWith("?") && current.target.split("#")[0]===location.target.split("#")[0];
   current=location;
   button("back").disabled=!previous.length;
   button("forward").disabled=!next.length;
-  main.replaceChildren();
+  if(!sameChapter)main.replaceChildren();
+  else main.querySelector("tr.found")?.classList.remove("found");
   const {target,scroll}=location;
   if(target.startsWith("?")){
-    select.value="";
+    outlineFor();select.value="";
     search.value=target.slice(1);
     showResults(search.value);
   }else{
     const [file,hash]=target.split("#");
     select.value=file;
     search.value="";
-    main.append(pages.get(file).cloneNode(true));
-    examples(file);
-    for(const table of main.querySelectorAll("table")){
-      const wrap=document.createElement("div");wrap.className="table";
-      table.replaceWith(wrap);wrap.append(table);
+    if(!sameChapter){
+      main.append(pages.get(file).cloneNode(true));
+      examples(file);
+      copyButtons();outlineFor(file);
+      for(const table of main.querySelectorAll("table")){
+        const wrap=document.createElement("div");wrap.className="table";
+        table.replaceWith(wrap);wrap.append(table);
+      }
     }
     main.focus({preventScroll:true});
     api.postMessage({topic:target});
-    if(hash&&scroll===undefined)document.getElementById(hash)?.scrollIntoView();
+    const anchor=hash&&document.getElementById(hash);
+    if(anchor){
+      const row=anchor.matches("tr");
+      if(row)anchor.classList.add("found");
+      if(scroll===undefined)anchor.scrollIntoView({block:row?"center":"start"});
+    }else if(scroll===undefined)main.scrollTop=0;
   }
   if(scroll!==undefined||!target.includes("#"))main.scrollTop=scroll??0;
+  followSection();
 }
 function here(){return {...current,scroll:main.scrollTop};}
 function visit(target:string){

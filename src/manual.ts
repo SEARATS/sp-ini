@@ -54,7 +54,14 @@ export function registerManual(context:vscode.ExtensionContext) {
           <select aria-label="Chapter"></select>
           <input type="search" aria-label="Search manual" placeholder="Search manual…" autocomplete="off">
         </header>
-        <main tabindex="-1"></main>
+        <div class="reader">
+          <div class="sections" hidden>
+            <strong>In this chapter</strong>
+            <div role="navigation" aria-label="Sections"></div>
+            <select aria-label="Jump to section"></select>
+          </div>
+          <main tabindex="-1"></main>
+        </div>
         ${Buffer.from(pages).toString("utf8")}
         <script nonce="${nonce}" src="${asset("manual-viewer.js")}"></script></body></html>`;
     } catch(error) {view.dispose();throw error;}
