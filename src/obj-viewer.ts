@@ -23,6 +23,7 @@ import { meshMoveButtons } from "./mesh-move-buttons";
 import { colliderType, type MeshTags } from "./mesh-names";
 import { applyDisplay, placeAircraftMarker, previewLayer, type DisplaySettings } from "./preview-display";
 import { assembledEntity, bindEntitySpins, elevatorClips, entityBounds, entityGeometry, entityTexture, patchEntity, poseDoors, poseElevator } from "./entity-viewer";
+import {previewStats} from "./preview-stats";
 import { doorDuration,type HangarDoors,type EntityObject,type EntityScene } from "./entity-model";
 import { EntityStream } from "./entity-stream";
 import { particlePreview,pickEmitter } from "./particle-preview";
@@ -1104,10 +1105,10 @@ function showStream(refit=false) {
     frame();
   } else paintStream();
 }
-function clearStream() {
-  restoreOrbit?.();
+function clearStream(transfer=false) {
+  if(!transfer)restoreOrbit?.();
   restoreOrbit=undefined;
-  stream?.dispose();
+  stream?.dispose(transfer);
   stream=undefined;
   if (model) model.visible=true;
   streamFramed=false;
@@ -1208,12 +1209,8 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     if (staged && staged.model!==model) dispose(staged.model);
     if (current===revision) { document.body.classList.remove("loading"); status.textContent=error.message; }
   } finally {
-    if (incoming) {
-      if (!staged || staged.model!==model) restoreOrbit?.();
-      restoreOrbit=undefined;
-      incoming.dispose(!!staged && staged.model===model);
-      stream=undefined;
-      if (model) model.visible=true;
+    if (incoming && incoming===stream) {
+      clearStream(!!staged && staged.model===model);
       paintStream();
     }
   }
@@ -1375,6 +1372,9 @@ taxiButton.onclick=()=>{
     ()=>{taxi=undefined;editor?.suspend(false);draw();},active.view.nodes.get("models"));
   draw();
 };
+const metrics=previewStats(()=>!stream&&!taxi&&!document.body.classList.contains("loading")&&active ? {
+  preview:active,renderer,key:JSON.stringify([active.id,selectedAppearance,selectedLoadout,selectedSources])
+}:undefined,render,id=>selectObject(id,true));
 let fbxUri: string;
 window.addEventListener("message", ({ data }) => {
   if (data.type==="taxiResult") {taxi?.result(data.error);return;}
@@ -1386,6 +1386,7 @@ window.addEventListener("message", ({ data }) => {
         if(!current || !controls || stream || streamVersion!==data.version) throw Error("Preview is loading.");
         if(action.type==="capture") await waitForTextures(current.view.textures);
         if(current!==active || streamVersion!==data.version) throw Error("Preview changed. Retry.");
+        if(action.type==="stats"){respond({result:metrics.sample()});return;}
         const result=action.type==="capture"
           ? capturePreview(renderer,scene,camera,bounds,current.view.nodes,action,render)
           : clearance(current.view.nodes,action.first,action.second);
@@ -1476,6 +1477,7 @@ window.addEventListener("message", ({ data }) => {
     clearStream();
     if (controls) paintStream();
     revision++;
+    metrics.start(data.type==="entityLoading");
     document.body.classList.toggle("loading", data.type === "entityLoading");
     status.textContent = data.message || (model ? "Refreshing entity…" : "Reading entity catalogue…");
     if (data.type==="entityLoading" && controls && !model && data.parts && settings.colliders) {
@@ -1508,6 +1510,7 @@ window.addEventListener("message", ({ data }) => {
       const stage=chunk.kind==="texture"?"Applying texture":part?.collider?"Loading collider":"Loading mesh";
       status.textContent=stage+" · "+(part?.name??chunk.part)+" · "+streamedMeshes+" meshes · "+streamedTextures+" textured";
       const visible=stream.append(chunk,settings,hidden,retained);
+      if(chunk.kind==="geometry"&&part&&!part.collider)metrics.mesh();
       if (visible) showStream(chunk.part==="models");
       else if (streamFramed) paintStream();
     }
@@ -1565,6 +1568,7 @@ window.addEventListener("message", ({ data }) => {
     if (controls) void loadEntity(data.entity,data.scene,data.documentUri,stream).then(applied=>{
       report(!!applied);
       if (applied && data.version===streamVersion) {
+        metrics.ready();
         taxiData=data.taxi;
         taxiButton.textContent=taxiData?.helicopter||taxiData?.newDeck&&taxiData.hifr?"Edit refuelling":taxiData?.newDeck?"Add flight deck":"Edit flight deck";
         taxiButton.hidden=!data.taxi && !data.taxiError;

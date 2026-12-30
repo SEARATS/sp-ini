@@ -22,7 +22,16 @@ body.entity {
 .entity #clip-time { font-variant-numeric:tabular-nums; }
 .entity #mirror-controls { display:flex; gap:5px; margin:6px 0; }
 .entity #mirror-axis { flex:1; min-width:0; }
-.entity #inspection { margin:6px 0; }
+.entity #inspection, .entity #preview-stats { margin:6px 0; }
+#preview-stats table { width:100%; border-spacing:0 3px; font-size:0.92em; }
+#preview-stats :is(table,span) { font-variant-numeric:tabular-nums; }
+#preview-stats td+td { text-align:right; }
+#preview-stats :is(tr:first-child,td:last-child,small) { color:var(--muted); }
+#preview-stats strong { display:block; margin:8px 0 4px; }
+#preview-stats div button:hover { background:var(--vscode-list-hoverBackground); }
+#preview-stats div button { border:0; padding:3px 0; background:transparent; width:100%; display:flex; gap:6px; text-align:left; overflow-wrap:anywhere; justify-content:space-between; color:var(--vscode-textLink-foreground); }
+#preview-stats div button span { color:var(--vscode-foreground); }
+#preview-stats > button { margin-top:6px; }
 .entity:has(#collider-fit) { --inspector-width:clamp(300px,34vw,420px); }
 .entity #collider-fit {
   position:fixed; inset:0 auto 0 0; width:var(--inspector-width); box-sizing:border-box;

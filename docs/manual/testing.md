@@ -2,6 +2,12 @@
 
 [Manual](../manual.md) · [Reference](reference.md)
 
+## Measure the editor preview
+
+Open **Performance** in a unit's Visual Preview. Use **Sample frame** before and after hiding a group or turning off overlays. The previous column follows the same entity, variant, loadout and source choices. Select one of the five largest meshes to find its part in the hierarchy.
+
+**First mesh** measures arrival of the first streamed surface. **Assembled** ends when the webview applies the full model. Both start with the loading message and can include cached results. A dash means no measurement was available. **Submit frame** times the CPU work to issue a frame. Draw calls and triangles include the active passes and overlays. Mesh buffers count distinct source geometry arrays once, including hidden parts. Textures count renderer allocations. GPU time, driver memory and in-game performance are outside these measurements.
+
 ## Test in Sea Power
 
 Start with a saved, enabled local mod. Confirm the game sees the intended version and dependency order. The game uses its own active content. A successful editor lookup alone cannot establish which definition the game will load.

@@ -367,6 +367,10 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           </div>
         </div>
         <button id="present">Presentation mode · Esc to exit</button>
+      </details>
+      <details id="preview-stats"><summary>Performance</summary>
+        <div aria-live="polite"></div>
+        <button type="button">Sample frame</button>
       </details>` : ""}
       <p></p><p id="sidecar-error" role="status" hidden></p><details id="entity-warnings" hidden><summary></summary><div></div></details>
       ${entityView ? '<label class="tree-search"><i class="codicon codicon-search" aria-hidden="true"></i><input id="tree-search" type="search" placeholder="Filter hierarchy…" aria-label="Filter hierarchy"></label>' : ""}
