@@ -69,7 +69,9 @@ To adjust an existing primitive, choose **Edit parts** and select it from **Coll
 
 In **Collider Fit**, **Ctrl+click** on a fit opens the collider definition. **Shift+click** follows the overlapping visual mesh when available. These shortcuts differ from the ordinary unit view.
 
-**Open Collider Fit** on the unit. Isolate a candidate and compare the original outline with the fitted primitive. Check the extra volume at corners, decks and adjacent compartments. A box-shaped outline may still come from a mesh. Follow the source and check its definition. Review hull and moving parts especially carefully. Use **Replace Mesh Collider with Fitted Primitive** only after checking the change, then inspect the resulting section and repeat the visual check.
+**Open Collider Fit** on the unit. Each checked row contributes one primitive to the batch. Clear the header checkbox to start with an empty draft. Click a name to inspect a single fit, then return to **All qualifying meshes** to recover your selection. Adjusting tolerance narrows your manual selection. Widening it restores previously checked meshes. The near-perfect filter affects the dropdown only.
+
+Compare the original outline with the fitted primitive. Check the extra volume at corners, decks and adjacent compartments. A box-shaped outline may still come from a mesh. Follow the source and check its definition. Review hull and moving parts especially carefully. Use **Replace Mesh Collider with Fitted Primitive** only after checking the change, then inspect the resulting section and repeat the visual check.
 
 **Find Similar Meshes** helps compare candidates. For verified duplicates, **Normalize Mesh References…** can redirect references and adjust transforms. Review each edit for placement, orientation and material. Keep distinct meshes if they serve different roles. Recheck the preview before removing anything from your own asset folder.
 

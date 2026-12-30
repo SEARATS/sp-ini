@@ -52,6 +52,10 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
   overlay.matrixAutoUpdate=false;
   let rows:Row[]=[],names:string[]=[],pending:number,skipped=0,selected:string;
   const proposals=document.getElementById("fit-proposals");
+  const selectAll=panel.querySelector<HTMLInputElement>("#fit-all");
+  // Follow the tolerance until a manual selection is made. Preserve it across
+  // individual inspections and never silently include newly eligible parts.
+  let included:Set<string>|undefined;
   const all="@qualifying";
   let qualifying:Row[]=[],current:Row[]=[];
   const overlays=new Map<Group,Mesh>();
@@ -70,7 +74,6 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     });
     overlay.clear();
     overlays.clear();
-    proposals.replaceChildren();
     current=[];
   }
   function wire(group:Group,id:string,shape:BufferGeometry,color:number,sphere=false) {
@@ -103,26 +106,47 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
       line.quaternion.copy(p.rotation);
       line.scale.copy(p.size);
     }
-    if (batch) {
-      const button=document.createElement("button"),extra=document.createElement("span");
-      button.textContent=part.name+" → "+fit.best.type;
-      extra.textContent="+"+percent(delta);
-      button.append(extra);
-      button.title=part.meshName+"\n"+details.get(part.id)+"\nClick to inspect · Ctrl/Cmd+click to open INI";
-      button.onclick=event=>event.ctrlKey || event.metaKey ? open(part.id) : focus(part.id);
-      proposals.append(button);
-    } else status.textContent=(parts.length===1 ? parts[0].type : parts.length+" boxes")+" · "+percent(delta)+" extra volume";
+    if (!batch) status.textContent=shape+" · "+percent(delta)+" extra volume";
     return colliderDraft(part.name,parts,names);
   }
+  function choices() {
+    proposals.replaceChildren(...qualifying.map(({part,fit,surface})=>{
+      const row=document.createElement("div"),check=document.createElement("input");
+      check.type="checkbox";check.checked=!included || included.has(part.id);
+      check.setAttribute("aria-label","Include "+part.name+" in draft");
+      check.onchange=()=>{
+        included??=new Set(qualifying.map(r=>r.part.id));
+        if (check.checked) included.add(part.id);else included.delete(part.id);
+        preview();
+      };
+      const button=document.createElement("button"),extra=document.createElement("span");
+      const triangles=(surface.geometry.index ?? surface.geometry.getAttribute("position")).count/3;
+      button.textContent=part.name+" → "+fit.best.type;
+      extra.textContent="+"+percent(fit.delta);
+      button.append(extra);
+      button.title=[part.meshName,triangles+" triangles",part.hullCollider && "Hull collider",part.kinematic && "Kinematic mesh",
+        "Click to inspect · Ctrl/Cmd+click to open INI"].filter(Boolean).join("\n");
+      button.onclick=event=>event.ctrlKey || event.metaKey ? open(part.id) : focus(part.id);
+      row.append(check,button);
+      return row;
+    }));
+  }
+  selectAll.onchange=()=>{
+    included=selectAll.checked ? undefined : new Set();
+    choices();preview();
+  };
   function preview() {
     clear();
     selected=list.value;
     const batch=selected===all;
-    current=batch ? qualifying : rows.filter(r=>r.part.id===selected);
+    current=batch ? qualifying.filter(r=>!included || included.has(r.part.id)) : rows.filter(r=>r.part.id===selected);
+    selectAll.hidden=!batch || !qualifying.length;
+    selectAll.checked=current.length>0 && current.length===qualifying.length;
+    selectAll.indeterminate=current.length>0 && current.length<qualifying.length;
     mode.parentElement.hidden=batch || !current.length;
     proposals.hidden=!batch;
     go.hidden=batch || !current[0]?.part.source;
-    status.textContent=batch ? current.length+" suggested changes" : "";
+    status.textContent=batch ? current.length+" of "+qualifying.length+" in draft" : "";
     draft.value=current.map(row=>showRow(row,batch)).join("\n\n");
     const part=!batch && current[0]?.part;
     note.textContent=[part?.kinematic && "Kinematic mesh.",part?.hullCollider && "Hull collider.",
@@ -144,6 +168,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     controls.hidden=!rows.length;
     const batch=new Option("All qualifying meshes ("+qualifying.length+")",all);
     list.replaceChildren(batch,...visible.map(({part,fit})=>new Option(part.name+" · "+fit.best.type+" +"+percent(fit.delta),part.id)));
+    choices();
     list.value=visible.some(r=>r.part.id===selected) ? selected : all;
     preview();
   }
@@ -167,7 +192,7 @@ export function colliderInspector(draw:()=>void,frame:(node:Group,...others:Grou
     window.clearTimeout(pending);
     pending=undefined;
     clear();
-    rows=[];qualifying=[];skipped=0;
+    rows=[];qualifying=[];skipped=0;included=undefined;proposals.replaceChildren();
     summary.textContent=error || "Loading model…";
     matchCount.textContent="";
     message.hidden=true;
