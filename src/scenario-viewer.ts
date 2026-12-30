@@ -145,8 +145,12 @@ function openAdd(next:AddMode){
   if(!bench.showTab(next.tool))return openTool(next.tool,next.tool==="Traffic"?map.center:undefined);
   addMode=next;updateAddButtons();remember();
 }
-const addButtons=addModes.map(mode=>{
-  const b=button(additions,"Add "+mode.label.toLowerCase(),()=>openAdd(mode),"add",false);
+const toolbarModes=[...addModes,{label:"Trigger"}] as const;
+const addButtons=toolbarModes.map(mode=>{
+  const b=button(additions,"Add "+mode.label.toLowerCase(),()=>{
+    if(mode.label==="Trigger")openTool("Add unit",undefined,undefined,{kind:"Trigger"});
+    else openAdd(mode);
+  },"add",false);
   b.className="primary";
   b.append(mode.label);
   return b;
@@ -154,7 +158,7 @@ const addButtons=addModes.map(mode=>{
 const chooseAdd=button(additions,"Choose what to add",()=>{
   const rect=additions.getBoundingClientRect();
   menu.show(new MouseEvent("contextmenu",{clientX:rect.left,clientY:rect.bottom}),"Add to scenario",
-    addModes.map((mode,i)=>({title:mode.label,shortcut:mode===addMode?"✓":"",run:()=>addButtons[i].click()})));
+    toolbarModes.map((mode,i)=>({title:mode.label,shortcut:mode===addMode?"✓":"",run:()=>addButtons[i].click()})));
 },"chevron-down",false);
 chooseAdd.className="primary add-picker";
 chooseAdd.setAttribute("aria-haspopup","menu");
@@ -164,7 +168,7 @@ function updateAddButtons(){
   addButtons.forEach((b,i)=>{
     b.hidden=!!layer&&i!==0;
     b.disabled=locked;
-    b.classList.toggle("current",layer?i===0:addModes[i]===addMode);
+    b.classList.toggle("current",layer?i===0:toolbarModes[i]===addMode);
   });
   if(layer){
     addButtons[0].lastChild.textContent="Location";
@@ -542,22 +546,6 @@ function outline() {
     const summary=el("summary",folder,name);el("small",summary,String(count));
     return {folder,summary};
   }
-  if(!layer&&(!group.selectedIndex||group.value==="Mission"||group.value==="Messages")){
-    const {keys,languages}=scenarioMessages(doc);
-    const all=!q||"messages".includes(q);
-    const matches=all?keys:keys.filter(key=>searchable(key).includes(q)||languages.some(lang=>searchable(get(lang,key)||"").includes(q)));
-    if(all||matches.length){
-      const {folder,summary}=branch("Messages",matches.length);
-      folder.className="message-entry";
-      if(!locked)summary.prepend(button(summary,"New message",()=>openTool("New message"),"add",false));
-      for(const key of matches){
-        const entry=button(folder,key,()=>openTool({message:key}));
-        entry.dataset.message=key;
-        if(key===bench.messageKey)entry.setAttribute("aria-current","true");
-      }
-      if(!matches.length)el("small",folder,"No messages yet");
-    }
-  }
   let order:TriggerTree;
   const triggerNames=new Map<string,string>();
   if(!layer)try{
@@ -569,15 +557,34 @@ function outline() {
   for(const s of doc.sections) {
     if(!layer&&/^(MapContent|MapSave)$/i.test(s.name)||mergeRelations&&/^relations$/i.test(s.name))continue;
     const unit=!layer&&unitPattern.exec(s.name);
-    const category=layer?poiKindsFor(s,layer.kind).join(" + "):unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
+    const translation=!layer&&/^Language_/i.test(s.name);
+    const category=layer?poiKindsFor(s,layer.kind).join(" + "):translation?"Messages":unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
       /^(CivilianRoute|PatrolZone)|_WeaponSystem/i.test(s.name)?"Operations":
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(layer&&group.selectedIndex>0&&!category.includes(group.value))continue;
     if(!layer&&(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category)) continue;
-    if(q && ![s.name,s===mergeRelations&&"relations",labelFor(s),triggerNames.get(s.name),groupByUnit.get(s.name.toLowerCase())?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
-    const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
+    if(q && ![s.name,translation&&"translations messages",s===mergeRelations&&"relations",labelFor(s),triggerNames.get(s.name),groupByUnit.get(s.name.toLowerCase())?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
+    const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(translation?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
+  }
+  let messages:HTMLDetailsElement;
+  if(!layer&&(!group.selectedIndex||group.value==="Messages")){
+    const {keys,languages}=scenarioMessages(doc);
+    const all=!q||"messages".includes(q);
+    const matches=all?keys:keys.filter(key=>searchable(key).includes(q)||languages.some(lang=>searchable(get(lang,key)||"").includes(q)));
+    if(all||matches.length||groups.has("Translations")){
+      const {folder,summary}=branch("Messages",matches.length);
+      messages=folder;
+      folder.className="message-entry";
+      if(!locked)summary.prepend(button(summary,"New message",()=>openTool("New message"),"add",false));
+      for(const key of matches){
+        const entry=button(folder,key,()=>openTool({message:key}));
+        entry.dataset.message=key;
+        if(key===bench.messageKey)entry.setAttribute("aria-current","true");
+      }
+      if(!matches.length&&!groups.has("Translations"))el("small",folder,"No messages yet");
+    }
   }
   const forces=layer?[]:sides(doc);
   const neutral=(get(find(doc,"Mission"),"NeutralTaskforce")||"Neutral").toLowerCase();
@@ -591,6 +598,13 @@ function outline() {
     order?.some(item=>typeof item!=="string"&&!item.ids.length&&matchesEmpty(item)))groups.set("Triggers",[]);
   for(const [name,sections] of groups) {
     const {folder,summary}=branch(name,sections.length);
+    if(!layer&&name==="Mission"){
+      tree.prepend(folder);
+      if(!messages)folder.classList.add("mission-entry");
+    }else if(messages&&name==="Translations"){
+      folder.className="unit-group";
+      messages.append(folder);
+    }
     if(!locked&&!layer&&name.toLowerCase()===neutral&&forces.includes(name)){
       summary.prepend(button(summary,"Add traffic to "+name,()=>openTool("Traffic",map.center),"add",false));
     }else if(!locked&&!layer&&(name==="Triggers"||forces.includes(name))){
