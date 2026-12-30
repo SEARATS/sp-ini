@@ -57,6 +57,31 @@ function highlighted(text:string,terms:string[]) {
   return span;
 }
 
+function entryCells(row:HTMLTableRowElement,item:Item,ids:number[],entries:Map<number,string>) {
+  const byEntry=new Map<number,VariableRow[]>();
+  for(const use of item.uses){
+    const id=use.entry??0;
+    if(!byEntry.has(id))byEntry.set(id,[]);
+    byEntry.get(id).push(use);
+  }
+  for(const id of ids){
+    const cell=row.insertCell(),uses=byEntry.get(id);
+    if(!uses)continue;
+    cell.dataset.entry=String(id);
+    const heading=id?"#"+id+" "+(entries.get(id)??""):"Outside numbered entries";
+    const labels:string[]=[];
+    for(const role of ["Default","Write","Read"]){
+      const matches=uses.filter(u=>u.role===role);
+      if(!matches.length)continue;
+      const values=[...new Set(matches.map(u=>u.value).filter(Boolean))];
+      labels.push(role+(values.length?" · "+values.join(", "):""));
+      cell.append(el("span","var-"+role.toLowerCase()+"-mark",role[0]));
+    }
+    cell.title=[heading,item.name,...labels].join("\n");
+    cell.setAttribute("aria-label",cell.title);
+  }
+}
+
 export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void,
     change:(edit:Request,revision:number)=>void) {
   const root=el("div","var-view"),left=el("div","var-left"),right=el("div","var-right");
@@ -76,14 +101,16 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
   let groups=new Map<string,string>(),revision=0,locked=true,revealNext=false;
   const views=el("div","var-layout");
   views.setAttribute("role","group");views.setAttribute("aria-label","Variable view");
-  const treeButton=action("Tree","list-tree",()=>switchView(false));
-  const listButton=action("List","list-flat",()=>switchView(true));
-  views.append(treeButton,listButton);
-  let flat=false,revealInTree=false;
-  function switchView(list:boolean) {
-    if(flat===list)return;
-    flat=list;
-    render(true,!flat&&revealInTree);reveal();
+  const treeButton=action("Tree","list-tree",()=>switchView("tree"));
+  const listButton=action("List","list-flat",()=>switchView("list"));
+  const matrixButton=action("Matrix","table",()=>switchView("matrix"));
+  views.append(treeButton,listButton,matrixButton);
+  let layout:"tree"|"list"|"matrix"="tree",revealInTree=false;
+  function switchView(view:typeof layout) {
+    if(layout===view)return;
+    layout=view;
+    scroll.scrollLeft=0;
+    render(false,layout==="tree"&&revealInTree);reveal();
   }
   const searchClosed=new Set<string>(),collapse=el("button");
   collapse.hidden=true;
@@ -271,11 +298,11 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
     modal.close();selected=reply.renamed??editedName;
     if(reply.renamed||editKind==="create"){search.value="";revealNext=true;}
     if(editKind==="create"){scope.value="";usage.selectedIndex=0;pendingEntry=undefined;}
-    if(editKind==="group") {flat=false;mode.value="custom";render(false,true);reveal();}
+    if(editKind==="group") {layout="tree";mode.value="custom";render(false,true);reveal();}
   }
 
   let inspected:Item;
-  function inspect(item:Item) {
+  function inspect(item:Item,entry?:number) {
     inspected=item;
     right.replaceChildren();right.scrollTop=0;
     if(!item)return;
@@ -290,10 +317,11 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
       const extend=action("Add to missions","add",()=>create(item));
       extend.className="var-extend";right.append(extend);
     }
-    const values=[...new Set(item.writes.map(r=>r.value).filter(Boolean))];
+    const scoped=(uses:VariableRow[])=>entry===undefined?uses:uses.filter(r=>(r.entry??0)===entry);
+    const values=[...new Set(scoped(item.writes).map(r=>r.value).filter(Boolean))];
     if(values.length) {
       const line=el("div","var-values");
-      line.append(el("span","stats","Values set"),mono(values.join("  ·  ")));right.append(line);
+      line.append(el("span","stats","Written values and changes"),mono(values.join("  ·  ")));right.append(line);
     }
     function group(label:string,uses:VariableRow[],expand=true) {
       if(!uses.length)return;
@@ -332,9 +360,17 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
       }
       right.append(area);
     }
-    group("Defaults",item.defaults,item.defaults.length<=3||item.values.length>1);
-    group("Writes",item.writes);
-    group("Reads",item.reads);
+    if(entry!==undefined){
+      const reset=action("Show all uses","clear-all",()=>{
+        body.querySelector(".var-picked")?.classList.remove("var-picked");
+        inspect(item);
+      });
+      reset.className="var-extend";
+      right.append(reset);
+    }
+    group("Defaults",scoped(item.defaults),entry!==undefined||item.defaults.length<=3||item.values.length>1);
+    group("Writes",scoped(item.writes));
+    group("Reads",scoped(item.reads));
   }
 
   function render(keepInspector=false,showSelection=false) {
@@ -353,8 +389,30 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
       th.querySelector("i").className="codicon codicon-arrow-"+(asc?"up":"down");
     }
     const active=rows.find(v=>v.name===selected)??(keepInspector&&rows.includes(inspected)?inspected:rows[0]);
+    const flat=layout!=="tree",matrix=layout==="matrix";
     treeButton.setAttribute("aria-pressed",String(!flat));
-    listButton.setAttribute("aria-pressed",String(flat));
+    listButton.setAttribute("aria-pressed",String(layout==="list"));
+    matrixButton.setAttribute("aria-pressed",String(matrix));
+    table.classList.toggle("var-matrix",matrix);
+    const ids=matrix?[...new Set(rows.flatMap(v=>v.uses.map(u=>u.entry??0)))].sort((a,b)=>a-b):[];
+    if(matrix){
+      hint.lastChild.textContent="D Default   ·   W Write   ·   R Read   ·   Select a cell for its sources or a heading for the graph.";
+      head.replaceChildren(headers.get("name"));
+      for(const id of ids){
+        const th=el("th"),label=id?"#"+id:"File";
+        if(id){
+          const button=el("button","",label);
+          button.title="Show "+label+" "+(entries.get(id)??"")+" in graph";
+          button.setAttribute("aria-label",button.title);
+          button.onclick=()=>jump(id);
+          th.append(button);
+        }else{
+          th.textContent=label;
+          th.title="Uses outside numbered campaign entries";
+        }
+        head.append(th);
+      }
+    }else head.replaceChildren(...headers.values());
     mode.hidden=flat;
     const tree=variableTree(rows,flat?"flat":mode.value,groups,sort,asc);
     const folded=query?searchClosed:closed;
@@ -378,7 +436,7 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
     info.textContent=rows.length===data.length?String(data.length):rows.length+" / "+data.length;
     table.setAttribute("role",flat?"grid":"treegrid");
     const prior=body.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.key:undefined;
-    body.replaceChildren();if(!keepInspector||inspected!==active)inspect(active);
+    body.replaceChildren();if(matrix||!keepInspector||inspected!==active)inspect(active);
     empty.hidden=!!rows.length;
     empty.textContent=data.length?"No variables match these filters.":"No campaign variables found.";
     const elements=new Map<Branch,HTMLTableRowElement>();
@@ -414,25 +472,37 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
           row.focus({preventScroll:true});render(true);
         };
       } else {
-        const v=node.item,type=row.insertCell(),value=row.insertCell();
+        const v=node.item;
         const glyph=icon(({Boolean:"symbol-boolean",Number:"symbol-number",Text:"symbol-string"})[v.type]??"symbol-variable");
         line.append(glyph,highlighted(node.display,terms));name.title=v.name;
         name.setAttribute("aria-label",v.name);
-        type.textContent=v.type==="Unknown"?"—":v.type;
-        value.append(mono(v.values.length>2?v.values.length+" values":v.values.join(" / ")||"—"));
-        value.title=v.values.join(", ")||"No explicit default found";
         row.dataset.kind=v.type;
-        for(const count of [v.writes.length,v.reads.length]) {
-          const cell=row.insertCell();cell.textContent=String(count);if(!count)cell.className="var-zero";
+        if(matrix) {
+          entryCells(row,v,ids,entries);
+        }else{
+          const type=row.insertCell(),value=row.insertCell();
+          type.textContent=v.type==="Unknown"?"—":v.type;
+          value.append(mono(v.values.length>2?v.values.length+" values":v.values.join(" / ")||"—"));
+          value.title=v.values.join(", ")||"No explicit default found";
+          for(const count of [v.writes.length,v.reads.length]) {
+            const cell=row.insertCell();cell.textContent=String(count);if(!count)cell.className="var-zero";
+          }
         }
         row.setAttribute("aria-selected",String(active===v));
         if(active===v)current=row;
-        row.onclick=()=>{
+        row.onclick=e=>{
           body.querySelector('[aria-selected="true"]')?.setAttribute("aria-selected","false");
           for(const ancestor of body.querySelectorAll(".var-ancestor"))ancestor.classList.remove("var-ancestor");
           for(let p=node.parent;p;p=p.parent)elements.get(p).classList.add("var-ancestor");
           selected=v.name;revealInTree=flat||!!query;
-          row.setAttribute("aria-selected","true");inspect(v);row.focus({preventScroll:true});
+          row.setAttribute("aria-selected","true");
+          body.querySelector(".var-picked")?.classList.remove("var-picked");
+          const cell=matrix&&(e.target as HTMLElement).closest("td[data-entry]");
+          if(cell){
+            cell.classList.add("var-picked");
+            inspect(v,Number(cell.getAttribute("data-entry")));
+          }else inspect(v);
+          row.focus({preventScroll:true});
         };
       }
       row.onfocus=()=>{
@@ -441,6 +511,18 @@ export function variableView(open:(row:VariableRow)=>void,jump:(id:number)=>void
         row.tabIndex=0;
       };
       row.onkeydown=e=>{
+        if(matrix&&(e.key==="ArrowLeft"||e.key==="ArrowRight")){
+          e.preventDefault();
+          const cells=[row.cells[0],...row.querySelectorAll<HTMLTableCellElement>("td[data-entry]")];
+          const current=cells.findIndex(c=>c.classList.contains("var-picked"));
+          const next=cells[Math.max(0,current)+(e.key==="ArrowLeft"?-1:1)];
+          if(next){
+            next.click();
+            if(next===row.cells[0])scroll.scrollLeft=0;
+            else next.scrollIntoView({block:"nearest",inline:"nearest"});
+          }
+          return;
+        }
         const branch="path" in node;
         const index=row.sectionRowIndex;
         let target:HTMLTableRowElement;
