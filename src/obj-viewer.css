@@ -162,6 +162,28 @@ body.entity {
   max-height:calc(100vh - 80px);
   overflow:auto;
 }
+.entity #system-links {
+  flex:none; box-sizing:border-box; max-width:min(330px,calc(100vw - 36px));
+  background:var(--surface); border:1px solid var(--line); border-radius:6px;
+  padding:6px 10px; overflow-wrap:anywhere;
+}
+#system-links[open] { width:330px; }
+#system-links summary { cursor:pointer; }
+#system-links select { margin:6px 0; width:100%; }
+#system-links > div { overflow:auto; max-height:48vh; }
+#system-links > div > div {
+  display:grid; grid-template-columns:minmax(70px,35%) 1fr auto; align-items:center;
+  padding:4px 0; gap:4px;
+}
+#system-links strong { display:block; border-top:1px solid var(--line); padding:8px 0 3px; margin-top:6px; }
+#system-links span { color:var(--muted); }
+#system-links button {
+  border:none; background:none; color:var(--vscode-textLink-foreground); cursor:pointer;
+  padding:0; text-align:left; height:auto; white-space:normal; overflow-wrap:anywhere;
+}
+#system-links > div > button { display:block; padding:4px 0; }
+#system-links button:hover { text-decoration:underline; }
+#system-links .unlinked { color:var(--vscode-editorWarning-foreground); }
 .entity #transform {
   flex:none;
   background: var(--surface);

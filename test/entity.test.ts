@@ -6,6 +6,7 @@ import { Materials } from "../src/materials";
 import { entityObjects, entityParts, expandEntityIni } from "../src/entity-model";
 import { selectEntity, paintTexture, entityDocument } from "../src/entity-selection";
 import { assembledEntity, bindEntitySpins, entityBounds, patchEntity, poseElevator } from "../src/entity-viewer";
+import {systemIndex} from "../src/system-links";
 import { entitySpins } from "../src/entity-spins";
 import { elevatorTravel } from "../src/elevator-travel";
 import { Box3, BoxGeometry, Group, LoadingManager, Mesh, MeshBasicMaterial, PerspectiveCamera, Vector2, Vector3 } from "three";
@@ -18,6 +19,40 @@ import {StockAssets} from "../src/stock-assets";
 import {placeSystemArcs,systemArcs} from "../src/system-arcs";
 import {resolveSensorArcs} from "../src/sensor-arcs";
 import { entityModes, excludedOverlays } from "../src/entity-mode";
+
+test("systems share sensors and magazines without treating a mesh-name hint as a section link",()=>{
+  const doc=parse(`[Models]
+ResourcesMesh=Ground
+[Submodels]
+Submodel1=Launcher
+Submodel2=Scanner
+[Launcher]
+Mesh=Tube
+[Scanner]
+Mesh=Dish
+[SensorSystem1]
+Mount=Dummy
+Radar=Dish
+[WeaponSystem1]
+Mount=Launcher
+AssociatedSensors=SensorSystem1,SensorSystem2
+AssociatedMagazine=Shared
+[WeaponSystem2]
+AssociatedSensors=sensorsystem1
+AssociatedMagazine=Shared
+[Shared]
+Ammunition1=Example
+Ammunition1_Count=18`);
+  const parts=entityParts(doc,new Set()).map(p=>p.part);
+  const objects=entityObjects(doc,parts),index=systemIndex({objects,parts});
+  assert.deepEqual([...index.incoming.get("object:shared")],["object:weaponsystem1","object:weaponsystem2"]);
+  assert.equal(index.incoming.get("object:sensorsystem1").size,2);
+  assert.deepEqual(objects.find(o=>o.name==="Shared").connections.stores,[{name:"Example",count:"18"}]);
+  assert.deepEqual([...index.neighbors.get("object:weaponsystem1")],["launcher","object:sensorsystem1","object:shared"]);
+  assert.equal(index.meshNames.get("dish"),"scanner");
+  assert.equal(index.incoming.has("scanner"),false);
+  assert.equal(systemIndex({parts:[...parts,{...parts[2],id:"other"}],objects}).meshNames.get("dish"),undefined);
+});
 
 test("a distant dummy mount does not change the hull framing or overlay scale",()=>{
   const model=new Group(), hull=new Mesh(new BoxGeometry(0.25,0.7,2.53));

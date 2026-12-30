@@ -14,6 +14,14 @@ Open the unit INI and choose **Visual Preview**. Use the entity and variant sele
 - Use **Flight** to inspect routes and recovery points on a carrier. [Edit flight deck](flight-decks.md) opens a separate plan view for authoring.
 - Turn on `seapowerIni.entityPreview.checkLods` for a lower-detail check. Inspect **Preview notes** for missing levels and large size changes. Disable the check when repeated refreshes are slow.
 
+## Trace a system
+
+Expand **System links** in Visual Preview. Choose a sensor, weapon, decoy or magazine, or select its mount or collider in the hierarchy. Follow a link to select the other end. **Source** opens the selected section.
+
+For example, try `land_units/wp_sam_site_sa-2.ini`. Choose **WeaponSystem1**, follow **SensorSystem3**, then use **Used by** to see the launchers that name this sensor. Return to a launcher and open its magazine to check the ammunition and count. The inventory comes from the unit definition. A mission can override it.
+
+**Unlinked** means the preview has no corresponding section. **Mesh only** offers a unique mesh-name match for inspection. Check the INI before changing a reference. Only explicit section links count toward **Used by**.
+
 ## Read a unit from the hull outward
 
 For a worked example, open `vessels/usn_ddg_kidd.ini` as a reference. Compare the following layers before changing an attachment in your own unit.

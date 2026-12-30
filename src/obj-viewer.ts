@@ -7,6 +7,7 @@ import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
 import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
 import {updatedParts} from "./preview-transforms";
+import {systemLinksView} from "./system-links-view";
 import {submodelEditor} from "./submodel-editor";
 import {editTaxiways} from "./taxi-editor";
 import type {TaxiLayout} from "./taxiways";
@@ -134,7 +135,7 @@ function focusTraffic() {
 }
 function refreshConnections(force=false) {
   const anchor=network?.links.has(hoveredWidget) ? hoveredWidget : pickedObject;
-  const related=network?.related(anchor);
+  const related=links?.related(anchor)??network?.related(anchor);
   if (!force && related===connectedObjects) return;
   connectedObjects=related;
   for (const label of elevatorPanel.querySelectorAll<HTMLElement>("[data-elevator]"))
@@ -220,6 +221,7 @@ function highlight(ids:string[]) {
   if (renderer) render();
 }
 const openPart=(id:string)=>vscode.postMessage({type:"openEntityPart",id});
+const links=systemLinksView(id=>selectObject(id,true),openPart,()=>{refreshConnections(true);draw();});
 const fitTool=colliderInspector(draw,frameSelected,openPart);
 const inspector = inspectEntity(canvas,camera,()=>model,()=>active?.view.widgets.values() ?? [],openPart,id=>selectObject(id,true),highlight,
   id=>!excluded.has(id),(pointer,width,height)=>pickEmitter(particles,camera,pointer,width,height),fitTool);
@@ -230,6 +232,7 @@ function selectObject(id: string | undefined, reveal: boolean) {
   if (editor && !editor.pick(id)) return;
   comparing=[];
   pickedObject=id;
+  links?.render(id);
   focusTraffic();
   showArcValues();
   for (const label of objectLabels.values()) label.classList.toggle("selected-object",label === selected);
@@ -1153,6 +1156,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     fitEntityShadows(sun,model);
     initializedEntity=id;
     active={id,scene:next,view};
+    links?.update(next);
     fitTool?.scan(next.parts,view.surfaces);
     document.getElementById("water-controls").hidden=!next.hull;
     const key=JSON.stringify([id,next.flightDeck,next.elevators,next.objects?.filter(o=>o.route || o.zone).map(o=>[o.id,o.route,o.zone])]);
@@ -1191,6 +1195,7 @@ async function loadEntity(id:string, next:EntityScene, documentUri:string, incom
     } else {
       inspector.refreshLinks(outline);
     }
+    links?.render(pickedObject);
     focusTraffic();
     showArcValues();
     changed();
