@@ -12,7 +12,12 @@ export interface PreviewRequest {uri: string; text: string; entity?: string; app
   shotUnit?:string; shotVariant?:number;
 }
 
-export interface DefinitionTrace {uris:string[]; incomplete?:boolean}
+export interface DefinitionTrace {
+  uris:string[];
+  incomplete?:boolean;
+  // Only source hovers need the layers before merging discards overridden keys.
+  layers?:IniSection[][];
+}
 export async function readEntityDefinition(file:{uri:string}, catalog:Catalog, materials:Materials,trace?:DefinitionTrace) {
   const doc = await materials.readIni(file);
   if (!doc?.modifiers.some(m=>/^(copy|alias|extend|prepend)$/.test(m.name))) return doc;
@@ -24,6 +29,7 @@ export async function readEntityDefinition(file:{uri:string}, catalog:Catalog, m
 
 export async function entityDocument(text: string, uri: string, catalog: Catalog, materials: Materials, ancestors = new Set<string>(), copySources?: string[], trace?:DefinitionTrace) {
   const doc = expandEntityIni(text, uri);
+  trace?.layers?.push(doc.sections);
   const base = doc.modifiers.find(m => /^(alias|copy|extend|prepend)$/.test(m.name));
   if (!base) return doc;
   const key = normalize(base.args.trim());

@@ -30,7 +30,7 @@ Open **Problems** with **Ctrl+Shift+M** and select a finding. Read the message, 
 | Duplicate key | Matching values warn. Conflicting values error. Decide which assignment belongs in this section. |
 | Unknown or ignored entry | Check the section header, spelling and whether a code mod owns the field. |
 | Unresolved reference | Follow the folder and filename, then check the ID inside the referenced file. For a model, check both the root file and the object name. |
-| Missing property or section | Check the unit type and effective inherited definition. Compare a working unit of that type before adding a default. |
+| Missing property or section | Hover the section header to see inherited keys and jump to their source. Hover a property name to compare the preview value with any overrides. Check the unit type before adding a default. |
 | Unexpected value, count or range | Check the accepted enum, units, numbering and the list the count describes. Inspect directional arcs in the preview. |
 | Scenario or campaign finding | Follow the referenced section, inspect the target and test a branch. Some fixes convert several positions or change multiple files. |
 
