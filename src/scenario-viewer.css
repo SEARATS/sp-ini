@@ -407,9 +407,11 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .map-layers .row small{padding:0 4px;font-variant-numeric:tabular-nums}
 .map-layers .row button{padding:4px}
 .poi-location label{min-width:0;flex:1}
-.poi-property{display:flex;align-items:center;justify-content:space-between;margin:9px 0 4px}
+.form .poi-property{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:9px 0 4px}
 .poi-property button{color:var(--vscode-textLink-foreground,#50afff)}
 .poi-new{display:grid;gap:10px}
+.poi-flags{display:flex;gap:6px 12px;flex-wrap:wrap}
+.form .poi-flags label{display:flex;align-items:center;gap:4px}
 .unit-choices { display:grid; gap:6px; min-width:0 }
 .unit-choices>div { min-width:0 }
 .unit-choices>div:has(.choice-fields){padding:8px;background:var(--vscode-editorWidget-background,#202020);border:1px solid var(--vscode-widget-border,var(--line));border-radius:3px}

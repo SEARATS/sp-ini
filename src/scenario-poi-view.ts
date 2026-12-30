@@ -3,8 +3,9 @@ import {geo,get,position,type Change,type Point,type Scenario} from "./scenario"
 import type {Bounds} from "./scenario-bounds";
 import type {Mark} from "./scenario-map";
 import {autoLayerPlan,autoLayers,backgroundChanges,backgroundEnabled,backgroundFiles,backgroundSettings,layersByPriority,loadBackground,
-  poiKinds,pointOfInterest,type Poi,type PoiKind,type ScenarioMap} from "./scenario-poi";
+  pointOfInterest,type Poi,type PoiKind,type ScenarioMap} from "./scenario-poi";
 import {detailView} from "./editor-hover";
+import {measure} from "./scenario-placement";
 import {groupedTree} from "./grouped-tree";
 
 export function poiMark(p:Poi,section?:IniSection,layer?:string):Mark {
@@ -180,6 +181,15 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
     receive(value:ScenarioMap,uri:string){data=value;current=uri;},
     get name(){return data?.sources.find(s=>s.id===data.source)?.name;},
     get own(){return data?.layers.find(l=>l.uri===current);},
+    references(key:string,value:string) {
+      const names=new Set(value.split(",").map(t=>t.trim().toLowerCase()).filter(Boolean));
+      const links:{uri:string;name:string}[]=[];
+      for(const l of layersByPriority(data?.layers??[])) {
+        if((l.kind+"s").toLowerCase()!==key.toLowerCase())continue;
+        for(const p of l.points)if(names.delete(p.name.toLowerCase()))links.push({uri:l.uri,name:p.name});
+      }
+      return links;
+    },
     layer:(uri:string)=>data?.layers.find(l=>l.uri===uri)};
 }
 
@@ -198,13 +208,22 @@ export function locationFields(parent:HTMLElement,value:string,locked:boolean,ch
 }
 
 export function poiProperties(box:HTMLElement,s:IniSection,kind:PoiKind,current:(key:string)=>string,
-    stage:(key:string,value:string)=>void,locked:boolean,move:(key:string)=>void) {
+    stage:(key:string,value:string)=>void,locked:boolean,move:(key:string)=>void,fit:()=>void,
+    references:ReturnType<typeof mapLayers>["references"],open:(uri:string,name:string)=>void) {
   const id=document.createElement("p");
   id.textContent=pointOfInterest(s,kind)?.kinds.join(" · ")||kind;
   box.append(id);
+  let distance:HTMLElement;
+  function updateDistance() {
+    if(!distance)return;
+    const from=position(current("Location")),to=position(current("EgressPointLocation"));
+    if(!from||!to){distance.textContent="Check coordinates";return;}
+    const {range,bearing}=measure(from,to);
+    distance.textContent=range.toFixed(2)+" NM · "+Math.round(bearing)%360+"°";
+  }
   const keys=new Set(s.keys.map(k=>k.name));
   for(const k of ["Location","Nation",...kind==="City"?["ShowAs","Ports","Airports"]:
-    kind==="Airport"||kind==="Port"?["Role","Movements","Destinations"]:[]])
+    kind==="Airport"||kind==="Port"?["Role","Movements","Destinations",...kind==="Port"?["EgressPointLocation"]:[]]:[]])
     if(get(s,k)===undefined)keys.add(k);
   for(const key of keys) {
     const value=current(key)??"";
@@ -212,22 +231,60 @@ export function poiProperties(box:HTMLElement,s:IniSection,kind:PoiKind,current:
     label.textContent=key.replace(/([a-z])([A-Z])/g,"$1 $2");
     label.className="poi-property";box.append(label);
     if(/^(EgressPoint)?Location$/i.test(key)) {
-      const pick=document.createElement("button");
-      pick.textContent="Pick on map";pick.disabled=locked;pick.onclick=()=>move(key);
-      label.append(pick);
-      locationFields(box,value,locked,v=>stage(key,v));
+      const exit=/^egress/i.test(key);
+      if(exit)label.textContent="Port exit";
+      if(!locked) {
+        const pick=document.createElement("button");
+        pick.textContent=exit&&!value?"Add exit on map":"Pick on map";pick.onclick=()=>move(key);
+        label.append(pick);
+      }
+      if(exit&&!value)continue;
+      locationFields(box,value,locked,v=>{stage(key,v);updateDistance();});
+      if(exit) {
+        const line=document.createElement("div");line.className="poi-property";
+        distance=document.createElement("span");line.append(distance);updateDistance();
+        const zoom=document.createElement("button");zoom.textContent="Fit port and exit";
+        zoom.onclick=fit;line.append(zoom);box.append(line);
+      }
+      continue;
+    }
+    if(/^showas$/i.test(key)) {
+      label.textContent="Show as";
+      const flags=document.createElement("div");flags.className="poi-flags";box.append(flags);
+      const values=value.split(",").map(t=>t.trim()).filter(Boolean);
+      const options=new Map(["City","Port","Airport"].map(t=>[t.toLowerCase(),t]));
+      for(const t of values)options.set(t.toLowerCase(),t);
+      for(const [name,token] of options) {
+        const item=document.createElement("label"),check=document.createElement("input");
+        check.type="checkbox";check.checked=values.includes(token);check.disabled=locked;
+        check.onchange=()=>{
+          const parts=(current(key)??"").split(",").map(t=>t.trim()).filter(Boolean);
+          stage(key,(check.checked?[...parts,token]:parts.filter(t=>t.toLowerCase()!==name)).join(","));
+        };
+        item.append(check,token);flags.append(item);
+      }
       continue;
     }
     const field=value.length>60?document.createElement("textarea"):document.createElement("input");
-    if(field instanceof HTMLInputElement&&/^(showas|role)$/i.test(key)) {
+    if(field instanceof HTMLInputElement&&/^role$/i.test(key)) {
       const options=document.createElement("datalist");options.id="poi-"+key;
       const roles=["Civil","LargeCivil","Military","MediumMilitary","LargeMilitary","AmphibiousLanding","OilTerminal","RearmBase","RepairBase"];
-      for(const v of /^role$/i.test(key)?roles:[...poiKinds,"Port,Airport"])options.append(new Option(v,v));
+      for(const v of roles)options.append(new Option(v,v));
       field.setAttribute("list",options.id);box.append(options);
     }
     field.setAttribute("aria-label",key);field.disabled=locked;field.value=value;
-    field.oninput=()=>stage(key,field.value);
+    const linked=/^(ports|airports)$/i.test(key);
+    if(linked)label.textContent=key.toLowerCase()==="ports"?"Port IDs":"Airport IDs";
+    const links=()=>{
+      label.querySelectorAll("button").forEach(b=>b.remove());
+      for(const target of references(key,field.value)) {
+        const jump=document.createElement("button");jump.textContent="Open "+target.name;
+        jump.onclick=()=>open(target.uri,target.name);label.append(jump);
+      }
+    };
+    field.oninput=()=>{stage(key,field.value);if(linked)links();};
     box.append(field);
+    if(linked)links();
   }
 }
 

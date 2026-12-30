@@ -139,6 +139,10 @@ test("POI edits preserve extension directives, line endings and unrelated fields
   assert.equal(editPois(text,{section:"Base",source:"[Base]\nLocation=2,3"}),"#!extend campaigns/airports.ini\r\n\r\n[Base]\r\nLocation=2,3\r\n");
   assert.throws(()=>editPois(added,[],"Base","new"));
   assert.throws(()=>editPois(text,[{section:"Base",key:"Location",value:"91,0"}]));
+  const port="[Calais]\nLocation=50.9513,1.8561\nShowAs=Port,Airport\nEgressPointLocation=50.9858,1.8158,3\n";
+  const exit={section:"Calais",key:"EgressPointLocation",value:"51,1.8,3"};
+  assert.equal(editPois(port,[exit]),port.replace("50.9858,1.8158,3",exit.value));
+  assert.throws(()=>editPois(port,[{...exit,value:"51,181"}]),/EgressPointLocation/);
   assert.throws(()=>editPois(text.replace("extend","copy"),[],"Base"));
   assert.throws(()=>editPois(text+"[BASE]\nLocation=1,2",[],"Base"));
 });

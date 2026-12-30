@@ -203,8 +203,12 @@ export function editPois(text:string,changes:Change[]|{section:string;source:str
   const next=Array.isArray(changes)?editIniSections(text,{...doc,modifiers:[]},changes):
     replaceSection(text,changes.section,changes.source,true);
   const check=parse(next);
-  const touched=Array.isArray(changes)?changes.filter(c=>/^location$/i.test(c.key)).map(c=>c.section):[changes.section];
-  for(const name of touched)if(!position(get(find(check,name),"Location")))
-    throw Error("Location needs a valid latitude, longitude and optional height.");
+  const touched=Array.isArray(changes)?changes:[{section:changes.section,key:"Location"},{section:changes.section,key:"EgressPointLocation"}];
+  for(const {section,key} of touched) {
+    if(!/^(EgressPoint)?Location$/i.test(key))continue;
+    const raw=get(find(check,section),key);
+    if(raw===undefined&&/^egress/i.test(key))continue;
+    if(!position(raw))throw Error(key+" needs a valid latitude, longitude and optional height.");
+  }
   return next;
 }

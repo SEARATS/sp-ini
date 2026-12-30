@@ -20,6 +20,10 @@ When bounds are missing, the editor warns and draws a suggested area. The outlin
 
 ## Map layers and points of interest
 
+A port can have its own exit offshore. Select the port and use **Add exit on map** to set one. **Fit port and exit** frames both points. Drag the gold diamond to move just the exit. The distance and bearing run from the port to its exit.
+
+For cities, **Show as** controls the marker. A city can display both Port and Airport. Enter the actual section IDs in **Port IDs** and **Airport IDs**. Follow the **Open** links to check matching sites on the active map.
+
 1. In **Map layers**, check **Map source**. On a custom map such as Strangereal, index the terrain mod and confirm its coastline and points line up before placing units. If only adding airports to the standard map, keep the base terrain.
 2. **Load background data** controls the mission's background data. Enable individual files or turn on **Auto** to choose files containing points inside the play area. Set bounds first. Use **Update layers** if offered after changing bounds or content. Turn Auto off for individual control.
 3. Switch between the prefix tree and a flat list. Counts refer to points inside the scenario bounds. Mission file checkboxes edit the scenario. Entries marked **preview** affect display only. **POIs** toggles the chart overlay.
