@@ -80,6 +80,8 @@ test("shared timeline holds shorter clips or scales by progress and restores bot
     doors:{id:"Gate",open:[{part:"door",steps:steps(2)}],close:[]}}],nodes);
   const timeline=clipTimeline(nodes,clips);
   assert.equal(timeline.duration,4);
+  assert.deepEqual(timeline.keyframes(false).map(row=>row.keys.map(k=>k.time)),[[0,4],[0,2]]);
+  assert.deepEqual(timeline.keyframes(true).map(row=>row.keys.map(k=>k.time)),[[0,4],[0,4]]);
   const positions=()=>[platform.position.y,door.position.y];
   timeline.sample(3,false);
   assert.deepEqual(positions(),[3,2]);
@@ -96,7 +98,7 @@ test("shared timeline holds shorter clips or scales by progress and restores bot
 });
 
 test("selecting a conflicting track replaces its whole clip and keeps unrelated clips",()=>{
-  const clip=(...ids:string[])=>({label:ids.join(),ids,duration:1,sample:()=>{}});
+  const clip=(...ids:string[])=>({label:ids.join(),ids,duration:1,tracks:[],sample:()=>{}});
   const doors=clip("left","right"),lift=clip("platform"),close=clip("right");
   const selected=toggleClip([doors,lift],close,true);
   assert.deepEqual(selected,[lift,close]);

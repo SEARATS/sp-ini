@@ -3,6 +3,7 @@ import {waitForTextures} from "./entity-viewer";
 import {kitDrop} from "./kit-drop";
 import {screenshotControls} from "./screenshot-camera";
 import {colliderInspector} from "./collider-inspector";
+import {clipInspector} from "./clip-inspector";
 import {clipTime,clipTimeline,previewClips,toggleClip} from "./preview-clips";
 import {hullLift} from "./hull-lift";
 import {PlaneGeometry,DoubleSide} from "three";
@@ -400,6 +401,7 @@ const play=document.getElementById("clip-play");
 let clips:ReturnType<typeof previewClips>=[];
 let selectedClips:typeof clips=[];
 let playback:ReturnType<typeof clipTimeline>, tick=0;
+const keyframes=timeline && clipInspector(timeline,time=>{pauseClip();sampleClip(time);},id=>frameSelected(active.view.nodes.get(id)),openPart);
 function updateClipPicker() {
   const disabled=!!editor?.editing || !clips.length;
   pickerDetails.inert=disabled;
@@ -418,6 +420,7 @@ function releaseClip() {
   pauseClip();
   playback?.restore();
   playback=undefined;
+  keyframes?.clear();
   selectedClips=[];
   if (timeline) timeline.hidden=true;
   if (chooser) updateClipPicker();
@@ -426,6 +429,7 @@ function releaseClip() {
 function sampleClip(t:number) {
   slider.value=String(Math.min(playback.duration,t));
   playback.sample(+slider.value,finishTogether.checked);
+  keyframes.seek(+slider.value);
   document.getElementById("clip-time").textContent=(+slider.value).toFixed(2)+" / "+playback.duration.toFixed(2)+" s";
   renderer.shadowMap.needsUpdate=true;
   syncArcs();
@@ -446,9 +450,13 @@ if (chooser) {
     document.getElementById("clip-sync-row").hidden=selectedClips.length<2;
     timeline.hidden=false;
     elevatorPanel.inert=true;
+    keyframes.load(playback,finishTogether.checked,active.scene.parts);
     sampleClip(time);
   };
-  finishTogether.onchange=()=>sampleClip(+slider.value);
+  finishTogether.onchange=()=>{
+    keyframes.load(playback,finishTogether.checked,active.scene.parts);
+    sampleClip(+slider.value);
+  };
   slider.oninput=()=>{pauseClip();sampleClip(+slider.value);};
   play.onclick=()=>{
     if (tick) {pauseClip();return;}
