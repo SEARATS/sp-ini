@@ -1,3 +1,4 @@
+import {shotCompare} from "./shot-compare";
 import type {Vector3} from "three";
 import {screenshotCamera} from "./screenshot-camera";
 import {shotLimits,type CameraField,type ShotView} from "./screenshot-views";
@@ -24,6 +25,7 @@ export function shotComposer(begin:()=>void,end:()=>void,draw:()=>void,send:(mes
   document.body.append(panel);
   const picker=panel.querySelector("select"),apply=panel.querySelector<HTMLButtonElement>('[type="submit"]');
   const reset=panel.querySelector<HTMLButtonElement>('[type="reset"]'),status=panel.querySelector<HTMLElement>('[role="status"]');
+  const comparison=shotCompare(panel,draw);
   const inputs=new Map<CameraField,HTMLInputElement>();
   let views:ShotView[]=[],revision:number,position:Vector3,draft:ShotView,pending=false;
   let preview:ReturnType<typeof screenshotCamera>["camera"];
@@ -79,7 +81,7 @@ export function shotComposer(begin:()=>void,end:()=>void,draw:()=>void,send:(mes
     send({type:"applyShot",shotRevision:revision,name:draft.name,values});
   };
   return {
-    close(){panel.hidden=true;},
+    close(){comparison.release();panel.hidden=true;},
     get active(){return !panel.hidden;},
     clear(){if(!panel.hidden)end();open.hidden=true;views=[];},
     update(shots:ShotView[],origin:Vector3,version?:number){
@@ -102,7 +104,7 @@ export function shotComposer(begin:()=>void,end:()=>void,draw:()=>void,send:(mes
     frame(){
       if(panel.hidden||!draft)return;
       const {left,top}=panel.getBoundingClientRect();
-      return {camera:preview,width:left||window.innerWidth,height:top||window.innerHeight};
+      return {camera:preview,width:left||window.innerWidth,height:top||window.innerHeight,comparison,name:draft.name};
     }
   };
 }

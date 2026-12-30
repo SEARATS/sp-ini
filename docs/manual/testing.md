@@ -25,6 +25,8 @@ Start with a saved, enabled local mod. Confirm the game sees the intended versio
 4. With a compatible CLI and Game Bridge, leave the game at the main menu or Encyclopedia, dismiss startup dialogs and choose **Bake Screenshots in Game…** on the saved file. Choose a new output folder. Keep the game rendering while the batch runs.
 5. Check the generated images for the right unit, lighting and framing. The game stays on the last unit.
 
+In **Frame shot → Compare**, use **Open image…** to load a local PNG or JPEG from the bake, or **Pin preview** before changing a camera. Compare side by side, use **Wipe** to check alignment, or use **Difference** to see changed pixels. A different aspect ratio leaves margins. Differences in lighting, background and resolution can affect the whole frame. **Clear** and **Esc** release the image. Comparisons stay in the preview and never change the plan.
+
 ![Camera framing in the editor beside the in-game result](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/camera-comparison.jpg)
 
 ## Try two camera angles

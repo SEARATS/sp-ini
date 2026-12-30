@@ -10,6 +10,13 @@ body.entity {
 }
 .entity.presenting > :not(canvas,script,style,link,#shot-composer) { display:none !important; }
 .entity :is(#clip,#scrub) { width:100%; min-width:0; }
+#shot-comparison { position:absolute; inset:0 auto auto 0; pointer-events:none; }
+#shot-comparison[hidden], #shot-compare [hidden] { display:none; }
+#shot-compare { border-top:1px solid var(--line); margin-top:14px; padding-top:10px; }
+#shot-compare small { display:block; color:var(--muted); overflow-wrap:anywhere; }
+#shot-compare footer { margin:7px 0; flex-wrap:wrap; }
+#shot-compare header button { color:var(--accent); }
+#shot-composer #shot-compare input[type=range] { width:100%; margin:8px 0 0; padding:0; accent-color:var(--focus); }
 #shot-composer { position:absolute; inset:0 0 0 auto; width:min(270px,36vw); padding:14px; box-sizing:border-box; background:var(--surface); border-left:1px solid var(--line); overflow:auto; }
 #shot-composer :is(header,footer,label) { display:flex; gap:8px; align-items:center; justify-content:space-between; }
 #shot-composer :is(input,select) { background:var(--vscode-input-background); color:var(--vscode-input-foreground); border:1px solid var(--input-border); padding:4px 6px; font:inherit; width:52%; min-width:0; border-radius:var(--control-radius); box-sizing:border-box; }

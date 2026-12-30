@@ -957,7 +957,10 @@ function render() {
     renderer.setScissorTest(true);
     renderer.clear();
     renderer.setViewport(x,y,width,height);
-    try {renderDaylight(renderer,scene,throughShot);}
+    try {
+      renderDaylight(renderer,scene,throughShot);
+      frame?.comparison.render(canvas,renderer.getPixelRatio(),w,h,x,y,width,height,frame.name);
+    }
     finally {renderer.setScissorTest(false);renderer.setViewport(0,0,window.innerWidth,window.innerHeight);}
     return;
   }
