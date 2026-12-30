@@ -132,6 +132,13 @@ canvas.picking{cursor:crosshair}
 .explain{cursor:help;text-decoration:underline dotted var(--subtle);text-underline-offset:3px}
 .property{margin-bottom:9px}
 .form div:has(>.direction-dial){display:grid;grid-template-columns:minmax(0,1fr) 52px;align-items:center;column-gap:10px}
+.form .property:has(>.direction-dial):has(>input[aria-label="Heading" i]){
+  grid-template-columns:auto minmax(0,1fr) auto 52px;column-gap:6px;
+  >.row{display:contents}
+  >.row>button{grid-area:1/3}
+  >.direction-dial{grid-area:1/4}
+  &:not(:has(>.row>button))>input{grid-column:2/4}
+}
 .direction-pair{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:8px}
 .direction-pair>div{display:grid;align-items:center;min-height:52px}
 .direction-pair span{font-size:12px;color:var(--subtle)}
@@ -197,6 +204,18 @@ canvas.picking{cursor:crosshair}
 .trigger-definition .delete-condition{flex:none;color:var(--subtle);padding:2px;margin-right:3px}
 .trigger-definition .delete-condition:hover{color:var(--vscode-errorForeground,#f88)}
 .trigger .trigger-definition[open]{padding-bottom:1px}
+/* Fit each scalar using its current text, including the selected option.
+   A flow root drops below the floats when it needs the full line. */
+@supports (field-sizing:content){
+  .property:has(>.scalar-value){
+    display:flow-root;container-type:inline-size;margin-bottom:6px;
+    >.row{display:contents}
+    >.row>span{float:left;min-width:4.3em;max-width:calc(100% - 5em);margin-right:4px;line-height:2.2em}
+    >.row>button{float:right;height:2.2em;margin-left:2px}
+    >.scalar-value{display:flow-root;min-width:fit-content}
+    >.scalar-value>:is(input,select){field-sizing:content;min-width:6em;max-width:100cqi;padding-inline:3px;margin:0;text-overflow:ellipsis}
+  }
+}
 @container (min-width:16em){
   .trigger-definition>.property:not([hidden]):has(>input,>.picker>select:only-child,>.ref-picker:not([open])){
     display:grid;grid-template-columns:fit-content(40%) minmax(0,1fr) auto;align-items:center;gap:5px;margin-bottom:6px;

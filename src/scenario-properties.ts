@@ -243,7 +243,7 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
   }
   if(options.length) {
     const initial=/^recoverypoint$/i.test(key)&&!value&&get(section,"HomeBase")?"HomeBase:"+get(section,"HomeBase"):value;
-    const select=picker(parent,key,options,initial,change,locked);
+    const select=picker(parent,key,options,initial,change,locked,!/^VariantReference$/i.test(key));
     if(/^(Action_Set)?WindDirection$/i.test(key))directionDial(parent,select,{directions:windDirections});
     return;
   }

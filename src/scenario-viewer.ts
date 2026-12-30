@@ -1829,6 +1829,11 @@ function inspect(keep=false) {
       propertyControl(label,row,data,context,k.name,value,locked,update,commit);
       direction=!!label.querySelector(".direction-dial");
       if(direction)label.addEventListener("lostpointercapture",showPending);
+      else if(!part&&label.childElementCount===2&&row.childElementCount===1){
+        const field=label.lastElementChild;
+        if(field instanceof HTMLInputElement)el("div",label,"","scalar-value").append(field);
+        else if(field.matches(".picker:has(>select:only-child)"))field.classList.add("scalar-value");
+      }
     }
     if(check&&isType)renderVariableCheck(label);
     function renderVariableCheck(label:HTMLElement) {
