@@ -50,7 +50,7 @@ pnpm install --frozen-lockfile
 ./scripts/prepare-stock-index.ps1 -StageRelease
 ```
 
-Use `-GameDirectory` to select a non-default Sea Power install and `-Python` for a virtual environment. The command regenerates the index every time from the installed game. Only resource names, archive sizes, exact preview fingerprints and BlurHash strings go into the compressed draft asset. It contains no model or texture files. Never commit a generated index or upload an editor profile. Push the release tag only after the draft exists. The tag workflow checks the commit-specific file before packaging it into the VSIX. If generation fails, correct the cause and rerun before tagging.
+Use `-GameDirectory` to select a non-default Sea Power install and `-Python` for a virtual environment. Use `-Clean` to rebuild both stages. By default the command checks file contents and tool versions, then reuses verified work in `dist/dev`. A change to the vanilla INIs reruns the card stage. A change to the packed game archives reruns both stages. The log gives counts, sizes and elapsed times. Every run validates the complete staged index, including cache hits. Only resource names, archive sizes, exact preview fingerprints and BlurHash strings go into the compressed draft asset. It contains no model or texture files. Never commit a generated index or upload an editor profile. Push the release tag only after the draft exists. The tag workflow checks the commit-specific file before packaging it into the VSIX. If generation fails, correct the cause and rerun before tagging.
 
 For a local build omit `-StageRelease` to generate `dist/stock-preview-index.json.gz` without contacting GitHub. Ordinary development and PR builds also work without it and learn hashes as resources load.
 

@@ -5,7 +5,11 @@ import assert from "node:assert/strict";
 
 const read=file=>JSON.parse(gunzipSync(readFileSync(file),{maxOutputLength:64*1024*1024}));
 const data=read(process.argv[2] || "dist/stock-preview-index.json.gz");
-const previous=process.argv[3] && read(process.argv[3]);
+let previous;
+if (process.argv[3]) {
+  try { previous=read(process.argv[3]); }
+  catch { console.warn("Ignoring unreadable comparison index. Validating staged output in full."); }
+}
 const hash=value=>typeof value==="string" && /^[0-9a-f]{64}$/.test(value);
 const blur=value=>typeof value==="string" && value[0]==="|" && isBlurhashValid(value).result;
 const card=value=>Array.isArray(value) && value.length===6 && blur(value[0]) && value.slice(1).every(Number.isFinite) &&
