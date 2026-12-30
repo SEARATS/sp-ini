@@ -17,7 +17,7 @@ import {assemblyPlacement} from "./kit-assembly-placement";
 import {CatalogChanges} from "./catalog-changes";
 import {CatalogCache} from "./catalog-cache";
 import {ThumbnailTimings,type ThumbnailProgress} from "./thumbnail-progress";
-import {aircraftLoadouts,applyAircraftLoadout,weaponAircraft} from "./aircraft-loadouts";
+import {aircraftLoadouts,applyAircraftLoadout,loadoutInfo,weaponAircraft} from "./aircraft-loadouts";
 import {systemSearchLabels} from "./kitbash-systems";
 import { PNG } from "pngjs";
 import { partDiffuse, stockHover } from "./part-material";
@@ -713,10 +713,12 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const target=request.render && !request.scenarioPreview && kitTarget(doc,sourceUri,request.uri);
   const loadouts=aircraftLoadouts(doc);
   const loadout=loadouts.find(c=>c.id.toLowerCase()===(request.loadout || "").toLowerCase())?.id ?? "";
-  const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
+  const loadoutYear=Number.isInteger(request.loadoutYear)&&request.loadoutYear>0?request.loadoutYear:undefined;
+  const info=loadoutInfo(doc,loadout,loadoutYear);
+  const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader,info) : [];
   await stage?.("Resolving model sources…");
   const sources = await entityResourceSources(doc,sourceUri,catalog,request.modelSources,options.blenderPath);
-  const menu={...choices,loadout,loadouts,modelSources:sources.choices};
+  const menu={...choices,loadout,loadouts,loadoutYear,loadoutInfo:info,modelSources:sources.choices};
   if (!request.render) return menu;
   if (selecting && !token.isCancellationRequested)
     await connection.sendProgress(progress,request.progressToken,{kind:"choices",choices:menu});

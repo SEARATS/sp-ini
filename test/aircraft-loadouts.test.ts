@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {parse} from "../src/ini";
-import {aircraftLoadouts,applyAircraftLoadout} from "../src/aircraft-loadouts";
+import {aircraftLoadouts,applyAircraftLoadout,loadoutInfo} from "../src/aircraft-loadouts";
 import {entityParts} from "../src/entity-model";
 
 test("aircraft loadout follows the selected station parent, edited position and each rack slot",async()=>{
@@ -26,8 +26,16 @@ Station2=
 Station3=|Pair
 [WeaponSystem1Ferry]
 SubModelsToHide=Pylon`;
-  const catalog={paths:new Map([["ammunition/tank.ini",[{file:{uri:"file:///tank.ini"}}]]]),ordered:r=>r};
+  const catalog={paths:new Map([["ammunition/tank.ini",[{file:{uri:"file:///tank.ini"}}]],["ammunition/later.ini",[{file:{uri:"file:///later.ini"}}]]]),ordered:r=>r};
   const materials={readIni:async()=>parse("[Models]\nResourcesFolder=stores/\nResourcesRoot=tanks\nResourcesMesh=Tank")};
+  const dated=parse(source);
+  const info=loadoutInfo(dated,"Pair",1980);
+  assert.deepEqual(info.years,[1980]);
+  assert.equal(info.mounts.length,1);
+  assert.equal(info.mounts[0].count,2);
+  assert.equal(loadoutInfo(dated,"Pair",1979).mounts[0].store,"tank");
+  await applyAircraftLoadout(dated,"Pair",catalog as never,materials as never,info);
+  assert.equal(dated.sections.filter(s=>s.name.includes(" later ")).length,2);
   for (const [choice,position] of [["Pair",1],["Ferry",4],["Pair",7]] as const) {
     const doc=parse(source.replace("Station1=1,2,3","Station1="+position+",2,3"));
     assert.deepEqual(aircraftLoadouts(doc).map(c=>c.id),["","Pair","Ferry"]);

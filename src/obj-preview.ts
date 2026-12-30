@@ -328,6 +328,8 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
 
       <label for="entity">Entity</label><select id="entity"></select>
       <label for="loadout" id="loadout-label" hidden>Loadout</label><select id="loadout" hidden></select>
+      <label for="loadout-year" hidden>Year</label><select id="loadout-year" hidden title="Preview the stores available from this year"></select>
+      <details id="loadout-stores" hidden><summary>Stores</summary><div></div></details>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
       <details id="model-sources" hidden><summary>Model sources</summary><ul></ul></details></div>
@@ -504,7 +506,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       }
       panel.webview.options = {enableScripts:true,localResourceRoots:[dist]};
       const panels=fitPage ? fitPagePanels : renderedPanels;
-      let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string;
+      let pending: vscode.CancellationTokenSource, timer, entity: string, appearance: string, loadout:string, loadoutYear:number;
       let modelSources:Record<string,string> = {};
       let shotPlan:{views:ShotView[];standalone:boolean}={views:[],standalone:false};
       let historyBusy=false;
@@ -565,7 +567,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         const views=shotPlan.standalone ? unitCameras(shotPlan.views,unit) : shotPlan.views;
         const shot=views[0];
         if (shotPlan.standalone && previous && (previous.unit!==shot?.unit || previous.variant!==shot?.variant)) appearance=undefined;
-        const request = {uri:document.uri.toString(),text,entity,appearance,loadout,modelSources,
+        const request = {uri:document.uri.toString(),text,entity,appearance,loadout,loadoutYear,modelSources,
           shotUnit:shotPlan.standalone ? shot?.unit : undefined,shotVariant:shot?.variant,
           render:true,streamChoices:true,knownAssets,checkLods};
         // Only an acknowledged render can supply assets for the next request.
@@ -844,7 +846,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
         }
         if (message.type !== "ready" && message.type !== "selectEntity") return;
         if (message.type==="ready") knownAssets=[];
-        entity = message.entity; appearance = message.appearance; loadout=message.loadout; modelSources = message.modelSources ?? {};
+        entity = message.entity; appearance = message.appearance; loadout=message.loadout; loadoutYear=message.loadoutYear; modelSources = message.modelSources ?? {};
         void update();
       });
       let awaitingMaterialIndex=false;

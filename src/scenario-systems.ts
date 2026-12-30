@@ -7,6 +7,7 @@ import {environmentDefaults,scenarioUnit,find,get,unitPattern,type Scenario} fro
 import {readWing} from "./scenario-placement";
 import {carried,type Equipment,type Ring} from "./scenario-equipment";
 import {routeId} from "./scenario-operations";
+import {storeAt,storeTimeline} from "./store-dates";
 
 async function platform(doc:Scenario,id:string,catalog:Catalog,materials:Materials) {
   const unit=find(doc,id),{shotUnit:type,appearance}=scenarioUnit(unit)??{};
@@ -45,8 +46,7 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
   function resolve(value:string) {
     const raw=value?.split("|")[0]?.trim();
     if(!/^DateBased_/i.test(raw))return raw;
-    const dates=get(systems,raw)?.split("|").map(pair=>pair.split(",")).filter(([date])=>Number(date)<=year);
-    return dates?.sort(([a],[b])=>+b-+a)[0]?.[1];
+    return storeAt(storeTimeline(get(systems,raw)),year);
   }
   // Preserve every distinct weapon. Sensors still use the longest reach for each role.
   const add=(category:string,name:string,nm:number,source:string,title?:string,min?:number)=>{
