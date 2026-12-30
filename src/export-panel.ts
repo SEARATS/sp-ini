@@ -9,6 +9,7 @@ import { changes, rebindExport, sceneHierarchy } from "./hierarchy";
 import { readFbx } from "./fbx-reader";
 import { modelTags } from "./model-tags";
 import { specialRoles } from "./export-roles";
+import type { FlightBinding } from "./flight-surfaces";
 import { exportRoot, exportCategories, exportRows, fitTaggedColliders, objExportHierarchy, planExport, type ExportCategory, type ExportChoice } from "./export-plan";
 import { assignMeshMaterials, readMeshOverrides, trackSectionNames, writeExportPreference, type EmptyKeyMode } from "./mesh-sidecar";
 import { orderHierarchy } from "./mesh-order";
@@ -67,6 +68,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   let enabled = new Set<ExportCategory>(exportCategories);
   const roles = new Map<string, ExportChoice>();
   let distances: number[] = [];
+  let flightControls:FlightBinding[]=[];
   let sourceError = "", sidecarError = "", needsModelRefresh = false;
   let pending:AbortController;
   function refresh() {
@@ -83,7 +85,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
       const rebound=before && rebindExport(before,sourceName,exportRoot);
       rebinding=!!rebound;
       plan = planExport(sourceName, roots, enabled, choices, rebound || before, distances, primitives,
-        vscode.workspace.getConfiguration().get<number>(precisionSetting),{smartRenames,emptyKeys});
+        vscode.workspace.getConfiguration().get<number>(precisionSetting),{smartRenames,emptyKeys,flightControls});
       if (rebinding) plan.note="Legacy export identified only by filename. Verify the changes belong to "+sourceName+". "+plan.note;
       if (trackRenames && smartRenames && [...plan.renames.keys()].some(path=>!sectionNames.has(path))) {
         checkSidecar(uri);
@@ -92,7 +94,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
       if (plan.count || (target && plan.after !== before)) preview = target ? changes(basename(target.fileName), before, plan.after) : plan.text;
     } catch (e) { plan = undefined; error = e.message; }
     void web.postMessage({type:"preview", smartRenames, trackRenames, emptyKeys, generation, request, preview, error, target:target?.fileName, rigIni:target ? plan?.text ?? "" : undefined,
-      count:plan?.count ?? 0, note:plan?.note, changed:!target || (plan && before !== plan.after)});
+      count:plan?.count ?? 0, surfaceNames:plan?.surfaceNames, note:plan?.note, changed:!target || (plan && before !== plan.after)});
   }
   const edits = vscode.workspace.onDidChangeTextDocument(e => { if (e.document === target) refresh(); });
   function updateTags() {
@@ -183,6 +185,7 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
           if (row && (role === "Skip" || role === "Helper" || (row.mesh && (exportCategories.includes(role) || specialRoles.includes(role))))) roles.set(path, role);
         }
         distances = Array.isArray(message.distances) ? message.distances.map(d => typeof d === "number" ? d : NaN) : [];
+        flightControls=Array.isArray(message.flightControls)?message.flightControls:[];
         request = message.request;
         refresh();
       } else if (message.type === "target") {
@@ -261,6 +264,17 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   .moves{display:inline-flex;gap:1px}.moves button{padding:1px 3px}
   @container(max-width:440px){.row{gap:4px}.row select{max-width:32%}.row>span{min-width:3em;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}}
   #lod-settings label{white-space:nowrap}#lod-settings input{width:5em}#lod-settings:empty{display:none}
+  #surfaces{margin-top:10px;max-height:54%;overflow:auto;flex:none}
+  #surfaces summary{padding-block:5px;cursor:pointer;font-weight:600}
+  #surfaces small{display:block;color:var(--vscode-descriptionForeground);margin:4px 0 8px}
+  .binding{padding:8px 0;border-top:1px solid var(--vscode-panel-border)}
+  .binding>div{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+  .binding label{display:grid;flex:1;min-width:55px;gap:3px;color:var(--vscode-descriptionForeground);font-size:12px}
+  .binding input,.binding select{font:inherit;min-width:0;width:100%;padding:3px 5px;background:var(--vscode-input-background);color:var(--vscode-input-foreground);border:1px solid var(--vscode-input-border,transparent)}
+  .binding .model{flex:1;min-width:8em}.binding .surface{width:8em}.binding button{font-size:16px;background:transparent;padding:2px 6px;color:inherit}
+  .binding button:hover{background:var(--vscode-toolbar-hoverBackground)}
+  .binding>div+div{margin-top:5px}
+  #surfaces button:focus-visible{outline:1px solid var(--vscode-focusBorder)}
   input,select{accent-color:var(--vscode-focusBorder)} select{color:var(--vscode-dropdown-foreground);background:var(--vscode-dropdown-background)}
   pre{padding:12px;font-family:var(--vscode-editor-font-family);user-select:text} #status{color:var(--vscode-descriptionForeground)}
   button{border:0;padding:6px 10px;background:var(--vscode-button-secondaryBackground);color:var(--vscode-button-secondaryForeground);cursor:pointer}
@@ -268,13 +282,22 @@ export async function openExportPanel(context: vscode.ExtensionContext, uri: vsc
   #targetName{overflow-wrap:anywhere}
   #rig{margin-bottom:8px} #rig summary{cursor:pointer;font-weight:600;padding:3px 0}
   #rig-view{position:relative;height:clamp(110px,31vh,420px);border:1px solid var(--vscode-panel-border)}
+  #movement:not([hidden]){display:flex;gap:8px;align-items:center;margin-top:6px}
+  #movement select{max-width:45%}#travel{min-width:0;flex:1}#travel-value{min-width:4em;text-align:right}
   #rig canvas{display:block;width:100%;height:100%;touch-action:none} #rig-tools{position:absolute;bottom:5px;left:5px;display:flex;gap:8px;align-items:center;background:var(--vscode-editor-background)}
   #rig-note{position:absolute;top:4px;left:6px;max-width:95%;max-height:45%;overflow:auto;white-space:pre-line;background:var(--vscode-editor-background)}
   @media(max-width:620px){main{grid-template-columns:1fr;grid-template-rows:minmax(75px,1fr) minmax(180px,2fr)} #rig-view{height:clamp(85px,21vh,180px)}}
   </style></head><body><header><strong>Export categories</strong><div class="categories"></div><div id="lod-settings" class="categories"></div></header>
-  <main><section><h2>Objects</h2><div id="objects"></div></section><section>
+  <main><section><h2>Objects</h2><div id="objects"></div>
+  <details id="surfaces"><summary>Aircraft flight controls</summary>
+    <small>Bind exported meshes in numbering order. Leave angles blank for game defaults. Flaps use separate animations.</small>
+    <div id="bindings"></div><button id="add-binding">+ Add flight control</button>
+  </details></section><section>
   <details id="rig"><summary>Rig preview</summary><div id="rig-view"><canvas aria-label="Exported submodel rig"></canvas>
-  <span id="rig-note" role="status"></span><div id="rig-tools"><button id="fit-rig">Fit rig</button><label><input id="parent-links" type="checkbox" checked>Parent links</label></div></div></details>
+  <span id="rig-note" role="status"></span><div id="rig-tools"><button id="fit-rig">Fit rig</button><label><input id="parent-links" type="checkbox" checked>Parent links</label></div></div>
+  <div id="movement" hidden><select id="surface-model" aria-label="Test a flight control"></select>
+  <input id="travel" aria-label="Flight control travel" title="Move from minimum to maximum deflection. Double-click to reset." type="range" min="-100" max="100" value="0">
+  <output id="travel-value" for="travel"></output></div></details>
   <div class="preview-heading"><h2 id="heading">Planned INI</h2><label title="Use stock-style submodel section names for this model"><input type="checkbox" id="smart-renames" checked> Smart renames</label><label title="Save new section names by object path in the mesh sidecar"><input type="checkbox" id="track-renames"> Track renames</label><label>Empty keys <select id="empty-keys"><option value="disabled">Disabled</option><option value="comment" selected>Comment</option><option value="direct">Direct</option></select></label><button id="copy" class="primary" disabled>Copy INI</button></div>
   <small id="targetName"></small><pre id="preview" tabindex="0"></pre></section></main>
   <footer><button id="new" disabled>Open as new INI</button><button id="save" disabled>Save INI as…</button>

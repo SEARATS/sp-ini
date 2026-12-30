@@ -3,6 +3,7 @@ import type { RigAssets } from "./export-rig";
 import { createRigViewer } from "./entity-rig-viewer";
 import { categoryFor, lodLevel, specialRoles } from "./export-roles";
 import { meshMoveButtons } from "./mesh-move-buttons";
+import { surfaces, surfaceDefaults, type FlightBinding, type Surface } from "./flight-surfaces";
 
 declare function acquireVsCodeApi(): {postMessage(message: unknown): void};
 const vscode = acquireVsCodeApi();
@@ -16,6 +17,26 @@ let generation = 0, request = 0;
 const rig = get("rig") as HTMLDetailsElement, links = get("parent-links") as HTMLInputElement;
 let assets: RigAssets, viewer: ReturnType<typeof createRigViewer>, assetsRequested = false;
 let plannedIni = "", drawnIni: string, rigError = "";
+
+let surfaceNames:string[]=[];
+function movement() {
+  const strip=get("movement"),model=get("surface-model") as HTMLSelectElement,slider=get("travel") as HTMLInputElement;
+  const last=model.value;
+  strip.hidden=!surfaceNames.length;
+  model.replaceChildren(new Option("Test a control…",""),...surfaceNames.map(name=>new Option(name,name)));
+  model.value=surfaceNames.includes(last)?last:"";
+  function preview() {
+    const b=flightControls[model.selectedIndex-1],fraction=Number(slider.value)/100;
+    slider.disabled=!b;
+    const defaults=b&&surfaceDefaults(b.surface);
+    const offset=b?Math.abs(fraction)*(fraction<0?b.min??defaults.min:b.max??defaults.max):0;
+    get("travel-value").textContent=b?Number(offset.toFixed(1))+"°":"";
+    viewer.deflect(model.value,b?.axis??defaults?.axis,b?.base,offset);
+  }
+  slider.oninput=preview;
+  slider.ondblclick=model.onchange=()=>{slider.value="0";preview();};
+  if(surfaceNames.length)preview();
+}
 
 function updateRig() {
   if (!rig.open) return;
@@ -31,6 +52,7 @@ function updateRig() {
     viewer ??= createRigViewer(rig.querySelector("canvas"), assets);
     note.textContent = viewer.update(plannedIni) || (plannedIni ? "" : "No rig to display.");
     viewer.showLinks(links.checked);
+    movement();
     drawnIni = plannedIni;
   } catch (e) { note.textContent = "Rig preview unavailable: " + e.message; }
 }
@@ -44,10 +66,84 @@ button("fit-rig").onclick = () => viewer?.fit();
 links.onchange = () => viewer?.showLinks(links.checked);
 window.addEventListener("pagehide", () => viewer?.dispose(), {once:true});
 
+const flightControls:FlightBinding[]=[];
+function flightRows() {
+  const list=get("bindings");
+  const available=[...controls.values()].filter(({node})=>
+    node.mesh&&enabled.has("Mesh")&&(overrides.get(node.path)??node.category)==="Mesh");
+  const counts=new Map<Surface,number>();
+  list.replaceChildren();
+  for(const binding of flightControls) {
+    const row=document.createElement("div"),top=document.createElement("div"),inputs=document.createElement("div");
+    row.className="binding";
+    const {surface}=binding,defaults=surfaceDefaults(surface);
+    const number=(counts.get(surface)??0)+1;
+    counts.set(surface,number);
+    const id=surface+" "+number;
+    function select(title:string,options:readonly string[],value:string,change:(value:string)=>void) {
+      const field=document.createElement("select");
+      field.setAttribute("aria-label",title+" for "+id);
+      for(const option of options)field.add(new Option(option||"Auto",option));
+      field.value=value??"";
+      field.onchange=()=>{change(field.value);changed();};
+      return field;
+    }
+    const type=select("Surface",surfaces,surface,value=>{
+      binding.surface=value as Surface;
+      if(!surfaceDefaults(binding.surface).sided)delete binding.side;
+      flightRows();
+    });
+    type.className="surface";
+    const model=select("Mesh",[],binding.path,value=>{binding.path=value;flightRows();});
+    model.className="model";
+    model.add(new Option("Select a mesh…",""));
+    for(const {node} of available) {
+      const option=new Option(node.name,node.path);
+      option.title=node.path;
+      option.disabled=flightControls.some(b=>b!==binding&&b.path===node.path);
+      model.add(option);
+    }
+    if(binding.path&&!available.some(({node})=>node.path===binding.path))
+      model.add(new Option("Unavailable · "+binding.path,binding.path));
+    model.value=binding.path;
+    model.title=binding.path;
+    const remove=document.createElement("button");
+    remove.textContent="×";remove.title="Remove "+id;remove.setAttribute("aria-label",remove.title);
+    remove.onclick=()=>{flightControls.splice(flightControls.indexOf(binding),1);flightRows();changed();};
+    top.append(type,String(number),model,remove);
+    function field(title:string,input:HTMLElement) {
+      const label=document.createElement("label");
+      label.append(title,input);inputs.append(label);
+    }
+    const axis=select("Axis",["","X","Y","Z"],binding.axis,v=>binding.axis=v||undefined);
+    axis.options[0].text="Auto · "+defaults.axis;
+    field("Axis",axis);
+    if(defaults.sided)field("Side",select("Side",["","Left","Right"],binding.side,v=>binding.side=v||undefined));
+    for(const key of ["min","max","base"] as const) {
+      const angle=document.createElement("input");
+      const label=key==="min"?"Min °":key==="max"?"Max °":"Base °";
+      angle.type="number";angle.step="any";angle.placeholder=key==="base"?"Model":String(defaults[key]);
+      angle.setAttribute("aria-label",label+" for "+id);
+      angle.value=String(binding[key]??"");
+      angle.oninput=()=>{
+        binding[key]=angle.value||angle.validity.badInput?angle.valueAsNumber:undefined;
+        changed();
+      };
+      field(label,angle);
+    }
+    row.append(top,inputs);list.append(row);
+  }
+}
+button("add-binding").onclick=()=>{
+  flightControls.push({surface:"Aileron",path:""});
+  flightRows();changed();
+  get("bindings").lastElementChild.querySelector("select").focus();
+};
+
 function changed() {
   updateControls();
   for (const action of ["copy","new","save","apply"]) button(action).disabled = true;
-  vscode.postMessage({type:"selection", categories:[...enabled], roles:[...overrides], distances, request:++request});
+  vscode.postMessage({type:"selection", categories:[...enabled], roles:[...overrides], distances, flightControls, request:++request});
 }
 
 function updateControls() {
@@ -109,7 +205,7 @@ function updateTags(rows: ExportRow[]) {
     const current = list.children[index];
     if (current !== control.row) list.insertBefore(control.row,current ?? null);
   }
-  updateControls();
+  updateControls();flightRows();
 }
 
 function render(rows: ExportRow[], categories: ExportCategory[], reload = false) {
@@ -123,7 +219,7 @@ function render(rows: ExportRow[], categories: ExportCategory[], reload = false)
     if (category === "Damaged") label.title = "Write damage model entries in [Models]. Sea Power finds unnumbered _d variants automatically.";
     input.onchange = () => {
       if (input.checked) enabled.add(category); else enabled.delete(category);
-      changed();
+      flightRows();changed();
     };
     label.append(input, labels[category]);
     return label;
@@ -143,7 +239,7 @@ function render(rows: ExportRow[], categories: ExportCategory[], reload = false)
     select.onchange = () => {
       if (select.value === "Auto") overrides.delete(node.path);
       else overrides.set(node.path, select.value as ExportChoice);
-      changed();
+      flightRows();changed();
     };
     const tags = document.createElement("div"), chips = document.createElement("div"), add = document.createElement("button");
     tags.className = "tags"; tags.hidden = !node.mesh;
@@ -201,6 +297,7 @@ window.addEventListener("message", ({data}) => {
   }
   if (data.type !== "preview" || data.request !== request || data.generation < generation) return;
   generation = data.generation;
+  surfaceNames=data.surfaceNames??[];
   plannedIni = data.rigIni ?? data.preview;
   updateRig();
   get("heading").textContent = data.target ? "Planned changes" : "Planned INI";
