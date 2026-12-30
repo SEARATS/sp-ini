@@ -1,7 +1,21 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import {generatedStations,slotReason} from "../src/scenario-generation";
 import {parse} from "../src/ini";
 import {editRosterFormation,rosterFormations,stationLimit} from "../src/roster-formations";
+
+test("scenario generation gives budgets and explicit unit counts precedence over formation offsets",()=>{
+  const keys:Record<string,string>={DynamicGenerationSlot:"True",DynamicGenerationRoster:"tf2"};
+  const reason=()=>slotReason(key=>keys[key]);
+  assert.equal(reason(),undefined);
+  keys.DynamicGenerationMaxUnits="0";
+  assert.match(reason(),/MaxUnits/);
+  keys.DynamicGenerationPointBudget="30";
+  assert.match(reason(),/budget/);
+  const [f]=rosterFormations(parse("[Formation_Escort]\nStation1=A\nOffset1=bad\nStation2=B\nOffset2=2,3\nStation3=C\nOffset3=5,3"));
+  assert.deepEqual(generatedStations(f,1).map(s=>[s.index,s.range,s.bearing]),[[2,0,0],[3,3,90]]);
+  assert.equal(generatedStations(f,.67).length,1);
+});
 
 test("OPFOR station edits retain numbered alternatives, comments and repeated custom keys",()=>{
   const raw=["[Formation_Patrol] # picket","Nation=PLAN","MinStations=2","CustomFields=Alert,True",

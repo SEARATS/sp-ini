@@ -124,6 +124,15 @@ canvas.picking{cursor:crosshair}
 .form{padding:10px 12px 30px}
 .roster-actions button{font-size:12px}
 .form summary{padding:8px 0}
+.generation-slot>div{display:grid;gap:6px;padding-bottom:8px;grid-template-columns:minmax(0,1fr)}
+.generation-slot select{width:100%;min-width:0}
+.generation-slot .row button{flex:none}
+.generation-slot p{margin:0;overflow-wrap:anywhere}
+.generation-slot small{color:var(--subtle);line-height:1.45;overflow-wrap:anywhere}
+.generated-station{display:flex;align-items:center;gap:8px}
+.generated-station b{background:#172630;border:1px solid #ffcb71;color:#ffcb71;border-radius:50%;min-width:20px;text-align:center;line-height:20px}
+.generated-station span{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.generated-station button{margin-left:auto;padding:2px 4px;color:var(--vscode-textLink-foreground,#4daafc);flex:none}
 .form details,.extra{margin-top:8px;border-top:1px solid var(--line)}
 .form details:first-child{border:0;margin-top:0}
 .form label{display:block;font-size:12px}
