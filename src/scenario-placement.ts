@@ -24,7 +24,7 @@ export function circle(center:Point,radius:number) {
 }
 export type Wing={type:string;squadron?:string;count:number};
 export type Member={type:string;hull?:string;reference?:string;kind?:string;airWing?:Wing[]|string;range?:number;bearing?:number;altitude?:string;loadout?:string;facing?:number};
-export type Fleet={name:string;shape?:string;spacing?:number;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;fictional?:boolean;location?:Point;area?:string;sources?:string[];inferred?:boolean};
+export type Fleet={name:string;shape?:string;spacing?:number;nation?:string;date?:string;units:Member[];missing?:string[];unverified?:boolean;fictional?:boolean;location?:Point;area?:string;sources?:string[];aliases?:string[];inferred?:boolean};
 export const historical:Fleet[]=groups;
 export const singleShip=(g:Fleet)=>g.units.length===1&&/^(Vessel|Submarine)$/i.test(g.units[0].kind??"Vessel");
 export function resolveLabel(info:UnitInfo,token:string) {

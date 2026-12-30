@@ -1,5 +1,6 @@
 import {action,addSearch,angleInput,applyButton,el,input,numeric,number,pick,row,toggle,type Tool} from "./scenario-toolkit";
 import {find,get,geo,createItem,sides,unitPattern,placement,mapCenter} from "./scenario";
+import {placementIcon} from "./scenario-symbols";
 import {transferMembers,formationType,rad,historical,singleShip,stationLayout,deploy,resolveLabel,spawnBatch,formationChoices,moveUnits,measure,heading,destination,fleetFromUnits,type Fleet,type Member,type Spawn} from "./scenario-placement";
 
 export function groupTool(t:Tool) {
@@ -22,6 +23,7 @@ export function groupTool(t:Tool) {
   let current:Fleet;
   function refresh(){
     list.replaceChildren();
+    const query=search.value.trim().toLowerCase().replace(/\bsa(?=\d)/g,"sa-");
     let choice=-1;
     groups().forEach((g,i)=>{
       if((singles.checked&&singleShip(g))||(fictional.checked&&g.fictional))return;
@@ -29,10 +31,10 @@ export function groupTool(t:Tool) {
       if(nation.value==="Campaigns"||nation.value==="Scenarios"){
         if(!g.sources?.some(path=>campaign(path)===(nation.value==="Campaigns")))return;
       }else if(nation.value==="Saved"?!t.groups.includes(g):nation.value!=="All"&&nation.value!==g.nation)return;
-      if(![g.name,g.area,g.date,...g.sources??[],...g.units.flatMap(u=>[u.hull,u.type,t.catalog.get(u.type?.toLowerCase())?.title])].join(" ").toLowerCase().includes(search.value.trim().toLowerCase()))return;
+      if(![g.name,g.area,g.date,...g.aliases??[],...g.sources??[],...g.units.flatMap(u=>[u.hull,u.type,t.catalog.get(u.type?.toLowerCase())?.title])].join(" ").toLowerCase().includes(query))return;
       if(g===current)choice=list.options.length;
       const source=g.sources?.[0]?.split(/[\\/]/).pop().replace(/\.ini$/i,"");
-      list.add(new Option([g.date?.slice(0,4),g.name,source,g.inferred?"Inferred":g.fictional?"Fictional":""].filter(Boolean).join(" · "),String(i)));
+      list.add(new Option([g.date?.slice(0,4),g.name,g.units.every(m=>m.kind==="LandUnit")?g.units.length+" units":"",source,g.inferred?"Inferred":g.fictional?"Fictional":""].filter(Boolean).join(" · "),String(i)));
     });
     // Keep the edited name, spacing and member choices when the preset still matches.
     if(choice>=0){list.selectedIndex=choice;return;}
@@ -60,6 +62,7 @@ export function groupTool(t:Tool) {
     if(g.sources?.length){
       const info=el("details",details);
       el("summary",info,(g.inferred?"Inferred site":"Mission formation")+" · "+g.units.length+" units");
+      if(g.aliases?.length)el("small",info,"Original names · "+g.aliases.join(", "));
       for(const source of g.sources)el("small",info,source);
       if(g.inferred)el("small",info,"Nearby ground objects on the same side, within 2 NM of the first unit.");
     }else if(g.location)el("small",details,g.area||"Approximate original position");
@@ -69,9 +72,12 @@ export function groupTool(t:Tool) {
     let batch:Spawn[]=[];
     const skip=new Set<Member>();
     const project=(point:Tool["point"],angle:number)=>deploy({...g,shape:shape.value,units},point,angle,number(spacing),t.catalog);
-    function plot(ships:Spawn[]){
-      t.dots=ships.map((u,i)=>({p:u.point,label:label(i),course:Number(u.fields.Heading)}));
-      t.lines=ships.slice(1).map(u=>({points:[ships[0].point,u.point]}));
+    const mission=find(t.doc,"Mission");
+    function plot(batch:Spawn[]){
+      t.dots=batch.map((u,i)=>u.kind==="LandUnit"
+        ?{p:u.point,icon:placementIcon(mission,side.value,u.kind,t.catalog.get(u.type.toLowerCase())?.classification,u.type)}
+        :{p:u.point,label:label(i),course:Number(u.fields.Heading)});
+      t.lines=batch.slice(1).filter(u=>u.kind!=="LandUnit"&&batch[0].kind!=="LandUnit").map(u=>({points:[batch[0].point,u.point]}));
       t.draw();
     }
     function preview(){
@@ -108,7 +114,7 @@ export function groupTool(t:Tool) {
       units=stationLayout(included,shape.value,spacing.validity.valid?+spacing.value:1.5);
       preview();
     }
-    course.oninput=preview;
+    side.onchange=course.oninput=preview;
     shape.onchange=spacing.oninput=layout;
     function rows(){
       members.replaceChildren();
@@ -160,8 +166,13 @@ export function groupTool(t:Tool) {
       const result=spawnBatch(t.doc,side.value,batch,formation);
       t.commit(result.changes,result.ids[0]);
     },controls);
-    action(controls,"Fit",()=>{t.map.fit(batch.map(u=>u.point));t.draw();},"","screen-full");
-    if(g.location)action(controls,"Original area",()=>{t.point=g.location;preview();t.map.fit(batch.map(u=>u.point));t.draw();});
+    function fitGroup(){
+      const site=batch.length>1&&batch.every(u=>u.kind==="LandUnit");
+      t.map.fit(batch.map(u=>u.point),undefined,site?Infinity:undefined);
+      t.draw();
+    }
+    action(controls,"Fit",fitGroup,"","screen-full");
+    if(g.location)action(controls,"Original area",()=>{t.point=g.location;preview();fitGroup();});
     rows();
   }
   search.oninput=nation.onchange=domain.onchange=singles.onchange=fictional.onchange=refresh;list.onchange=select;
@@ -180,19 +191,18 @@ function membership(t:Tool,fleets:ReturnType<typeof formationChoices>){
   if(fleets.some(g=>g.ids.some(id=>t.ids.includes(id))))options.push(["","Detach from formation"]);
   if(!options.length)return;
   const box=el("details",t.body);
-  el("summary",box,"Move selected units · "+t.ids.length);
+  const summary=el("summary",box,"Move selected units · "+t.ids.length);
+  summary.title=t.ids.map(id=>t.label(find(t.doc,id))+" · "+id).join("\n");
   const pane=el("div",box,"","tool-stack");
-  for(const id of t.ids)el("small",pane,t.label(find(t.doc,id))+" · "+id);
-  const target=pick(pane,"Destination",options);
+  const target=pick(pane,"Target",options);
   const field=input(pane,"Formation name","My formation");
   const preview=el("div",pane,"","tool-stack");
   function review(){
     field.parentElement.hidden=target.value!=="new";preview.replaceChildren();
     try{
       const plan=transferMembers(t.doc,t.ids,target.value,field.value);
-      for(const title of plan.updates)el("small",preview,title);
-      el("small",preview,"Transfers keep starting positions. Apply any station edits separately first.");
-      applyButton(t,"Apply membership",()=>t.commit(plan.changes,t.ids[0]),preview);
+      const apply=applyButton(t,"Apply membership",()=>t.commit(plan.changes,t.ids[0]),preview);
+      apply.title=[...plan.updates,"Transfers keep starting positions. Apply any station edits separately first."].join("\n");
     }catch(e){el("small",preview,e.message,"tool-warning");}
   }
   target.onchange=field.oninput=review;review();
@@ -200,42 +210,62 @@ function membership(t:Tool,fleets:ReturnType<typeof formationChoices>){
 
 // A leader-centred, rotatable inset like the station plot in null's editor.
 function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:number,r:number,b:number,snap:boolean)=>void){
-  const bar=row(parent),up=pick(bar,"Orientation",["Heading up","North up"]);
-  const fit=()=>{radius=extent();draw();};
-  action(bar,"Fit",fit,"","screen-full").title="Fit all members";
-  const plot=el("canvas",parent,"","station-plot editable");
+  const frame=el("div",parent,"","station-frame");
+  const plot=el("canvas",frame,"","station-plot editable");
+  let relative=true;
+  const orientation=action(frame,"",()=>{relative=!relative;draw();},"station-orientation");
+  const fit=action(frame,"",()=>{radius=extent();draw();},"station-fit","screen-full");
+  fit.title=fit.ariaLabel="Fit all stations";
   plot.width=plot.height=600;
   const ctx=plot.getContext("2d"),legend=el("small",parent);
   const extent=()=>Math.max(.25,...fleet.units.map(u=>u.range*1.18));
   let radius=extent(),step=1,drag=-1;
-  const rotation=()=>up.value==="Heading up"?course():0;
+  const rotation=()=>relative?course():0;
   const markers=()=>fleet.units.map(({range,bearing})=>{
     const direction=(bearing+course()-rotation())*rad,r=range/radius*130;
     return {x:150+Math.sin(direction)*r,y:150-Math.cos(direction)*r};
   });
   function draw(){
+    orientation.title=orientation.ariaLabel=relative?"Heading up · Switch to north up":"North up · Switch to heading up";
+    orientation.className="station-orientation codicon codicon-"+(relative?"arrow-up":"compass");
     const order=10**Math.floor(Math.log10(radius/3));
     step=order*[1,2,5,10].find(n=>n*order>=radius/5);
     ctx.setTransform(2,0,0,2,0,0);
     ctx.clearRect(0,0,300,300);ctx.lineWidth=1;
     ctx.strokeStyle="#334e60";ctx.fillStyle="#98b4c7";ctx.font="11px sans-serif";ctx.textAlign="center";
     for(let i=0;i<12;i++){
-      const a=(30*i-rotation())*rad,x=Math.sin(a),y=-Math.cos(a);
+      const a=30*i*rad,x=Math.sin(a),y=-Math.cos(a);
       ctx.beginPath();ctx.moveTo(150,150);ctx.lineTo(150+130*x,150+130*y);ctx.stroke();
-      if(i%3===0)ctx.fillText("NESW"[i/3],150+141*x,154+141*y);
+      if(!relative&&i%3===0)ctx.fillText("NESW"[i/3],150+141*x,154+141*y);
     }
     for(let r=step;r<=radius;r+=step){
       ctx.beginPath();ctx.arc(150,150,r/radius*130,0,Math.PI*2);ctx.stroke();
     }
     const a=(course()-rotation())*rad;
-    ctx.strokeStyle="#ffcb69";ctx.beginPath();ctx.moveTo(150,150);ctx.lineTo(150+Math.sin(a)*130,150-Math.cos(a)*130);ctx.stroke();
+    ctx.save();ctx.translate(150,150);ctx.rotate(a);
+    ctx.strokeStyle="#ffcb69";ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(0,-130);ctx.stroke();
+    if(relative){
+      ctx.fillStyle="#ffcb69";ctx.beginPath();ctx.moveTo(0,-139);ctx.lineTo(-5,-126);ctx.lineTo(5,-126);ctx.fill();
+    }
+    ctx.restore();
+    const points=markers();
+    for(let r=step;r<=radius;r+=step){
+      const text=Number(r.toFixed(4))+" NM",w=ctx.measureText(text).width+5;
+      const d=r/radius*130;
+      for(const angle of [225,135,315,45]){
+        const x=150+Math.sin(angle*rad)*d,y=150-Math.cos(angle*rad)*d;
+        if(points.some(p=>Math.abs(x-p.x)<w/2+10&&Math.abs(y-p.y)<18))continue;
+        ctx.fillStyle="#102333";ctx.fillRect(x-w/2,y-7,w,14);
+        ctx.fillStyle="#b7d0de";ctx.fillText(text,x,y+4);break;
+      }
+    }
     ctx.font="bold 11px sans-serif";
-    markers().forEach(({x,y},i)=>{
+    points.forEach(({x,y},i)=>{
       ctx.fillStyle=i===0?"#ffcb69":drag===i?"#fff":"#77dfef";
       ctx.beginPath();ctx.arc(x,y,9,0,2*Math.PI);ctx.fill();
       ctx.fillStyle="#0a1e2b";ctx.fillText(String(i+1),x,y+4);
     });
-    legend.textContent="Rings every "+Number(step.toFixed(4))+" NM · Scroll to zoom · Shift snaps to rings and 5°";
+    legend.textContent="Scroll to zoom · Shift snaps to rings and 5°";
   }
   const xy=(e:PointerEvent)=>({x:e.offsetX*300/plot.clientWidth,y:e.offsetY*300/plot.clientHeight});
   plot.onpointerdown=e=>{
@@ -254,7 +284,6 @@ function stationPlot(parent:HTMLElement,fleet:Fleet,course:()=>number,move:(i:nu
     e.preventDefault();
     radius=Math.max(.01,Math.min(12000,radius*Math.exp(Math.sign(e.deltaY)*.2)));draw();
   };
-  up.onchange=draw;
   return {draw,step:()=>step};
 }
 
@@ -285,9 +314,10 @@ export function stationsTool(t:Tool,inline=false) {
     el("strong",pane,t.label(leader)+" · leader");
     const plot=stationPlot(pane,fleet,()=>course,move);
     const {field:headingField}=angleInput(pane,"Leader heading °",+heading(initial).toFixed(6),.000001);
+    headingField.parentElement.classList.add("station-heading");
     const relative=toggle(pane,"Bearings relative to leader");
     const routes=toggle(pane,"Move waypoints too");
-    const stations=el("div",pane,"","tool-stack");
+    const stations=el("div",pane,"","tool-stack station-list");
     const points=()=>fleet.units.map(m=>destination(center,m.range,m.bearing+course));
     const preview=()=>{
       plot.draw();
@@ -298,13 +328,21 @@ export function stationsTool(t:Tool,inline=false) {
     const fields=new Map<number,()=>void>();
     const reference=()=>relative.checked?0:course;
     for(const [i,m] of fleet.units.entries())if(i){
-      const box=el("div",stations,"","tool-item");
+      const box=el("div",stations,"","tool-item station-member");
       el("strong",box,(i+1)+"  "+t.label(find(t.doc,ids[i])));
-      const line=row(box);
-      const r=numeric(line,"Range NM",+m.range.toFixed(3),0,12000,.001);
+      const r=numeric(box,"Range NM",+m.range.toFixed(3),0,12000,.001);
       r.required=true;
       const bearing=()=>+heading(m.bearing+reference()).toFixed(2);
-      const b=angleInput(line,"Bearing °",bearing(),.01,{relative:()=>relative.checked});
+      const b=angleInput(box,"Bearing °",bearing(),.01,{relative:()=>relative.checked});
+      for(const field of [r,b.field]){
+        const label=field.parentElement;
+        label.title=field.ariaLabel;
+        const caption=el("span",label);
+        const [name,unit]=field.ariaLabel.split(" ");
+        el("span",caption,name+" ");
+        caption.append(unit);
+        label.firstChild.replaceWith(caption);
+      }
       fields.set(i,()=>{
         r.value=String(+m.range.toFixed(3));
         b.set(bearing());
@@ -326,7 +364,7 @@ export function stationsTool(t:Tool,inline=false) {
     }
     headingField.oninput=()=>t.guard(()=>{course=number(headingField);refreshBearings();});
     relative.onchange=refreshBearings;preview();
-    action(pane,"Fit stations on chart",()=>{t.map.fit(points());t.draw();},"","screen-full");
+    action(pane,"Fit stations on chart",()=>{t.map.fit(points(),undefined,Infinity);t.draw();},"","screen-full");
     function valid() {
       const invalid=pane.querySelector<HTMLInputElement>("input:invalid");
       if(invalid)invalid.reportValidity();

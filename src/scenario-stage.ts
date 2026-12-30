@@ -295,6 +295,12 @@ export class ScenarioStage {
     }
     this.controls.update();this.render();
   }
+  previewHeading(heading:number) {
+    // Top initially frames the long axis. Hold that camera fixed during a turn.
+    this.topView=false;
+    this.unit.rotation.y=Math.PI-heading*rad;
+    this.render();
+  }
   zoom(factor:number) {
     this.topView=false;
     const t=this.controls.target;

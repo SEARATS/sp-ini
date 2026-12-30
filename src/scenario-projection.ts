@@ -17,8 +17,8 @@ export class ChartProjection extends Projection {
       this.radius*this.aspect*2*Math.PI<=this.width;
   }
   limitZoom(value:number) {return Math.max(this.minimumZoom,.001,Math.min(800,value));}
-  fit(points:Point[],origin?:Point) {
-    super.fit(points,origin);
+  fit(points:Point[],origin?:Point,maxZoom?:number) {
+    super.fit(points,origin,maxZoom);
     this.zoom=this.limitZoom(this.zoom);
   }
   private cameraKey="";

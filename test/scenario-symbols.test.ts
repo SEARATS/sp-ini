@@ -17,6 +17,10 @@ test("scenario units and briefing contacts choose the correct side and tactical 
     assert.deepEqual(placementIcon(mission,team,kind),{key:expected,ink:symbolColor(s,side)});
   }
   assert.equal(placementIcon(mission,"Red","Vessel","Patrol Submarine").key,"enemy_sub");
+  for(const [type,key] of [["wp_sam_site_sa-2","sam"],["wp_p-18_radar","radar"],["wp_zsu-57","aaa"]]){
+    assert.equal(placementIcon(mission,"Red","LandUnit",undefined,type).key,key);
+    assert.equal(iconKey(section("[RedLandUnit1]\nType="+type),"enemy"),key);
+  }
   const icon=section("[Intel]\nKind=UnitIcon\nSide=Hostile\nDomain=Submarine\nColor=Green\nBorderColor=White");
   const side=affiliation(icon,"Taskforce1","Taskforce2");
   assert.equal(symbolKind(icon),"uniticon");

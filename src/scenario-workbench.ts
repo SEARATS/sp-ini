@@ -272,8 +272,20 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       c.beginPath();map.trace(c,l.points,l.closed);c.strokeStyle=l.color||"#66e9cf";c.stroke();
     }
     c.setLineDash([]);c.font="bold 11px sans-serif";c.textBaseline="middle";
-    for(const {p,label,color,course} of dots){
+    // Cluster only on screen. Zooming in reveals each component at its
+    // original station and never changes the coordinates used for placement.
+    const sites:{x:number;y:number;key:string;ink:string;count:number}[]=[];
+    for(const {p,label,color,course,icon} of dots){
       const point=map.project(p);if(point.hidden)continue;
+      if(icon){
+        const nearby=sites.find(s=>Math.hypot(s.x-point.x,s.y-point.y)<25);
+        if(!nearby)sites.push({x:point.x,y:point.y,...icon,count:1});
+        else {
+          nearby.count++;
+          if(icon.key==="sam"||nearby.key==="structure")nearby.key=icon.key;
+        }
+        continue;
+      }
       c.fillStyle="#102737";c.strokeStyle=color||"#69efd4";
       c.beginPath();
       if(course===undefined)c.arc(point.x,point.y,5,0,Math.PI*2);
@@ -284,6 +296,16 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       }
       c.fill();c.stroke();
       if(label){c.fillStyle=color||"#abeedd";c.fillText(label,point.x+8,point.y-7);}
+    }
+    for(const site of sites){
+      c.save();c.translate(site.x,site.y);
+      map.icons.marker(c,site.key,site.ink,21);
+      if(site.count>1){
+        const count=String(site.count),w=c.measureText(count).width+6;
+        c.fillStyle=site.ink;c.fillRect(11-w/2,-17,w,13);
+        c.fillStyle="#091724";c.textAlign="center";c.fillText(count,11,-10);
+      }
+      c.restore();
     }
     c.restore();
   }

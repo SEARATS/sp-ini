@@ -47,6 +47,23 @@ test("mission library deduplicates authored flights and keeps inferred sites on 
   assert.deepEqual(deploy(site,center,90,1,new Map()).map(u=>u.fields.Heading),["90","100"]);
 });
 
+test("the ground library resolves repeated centers and merges only equivalent site layouts",()=>{
+  const env="[Environment]\nMapCenterLatitude=-18.45\nMapCenterLongitude=48.99\n";
+  const preset=(n:number,x:number,system=3,spacing=1)=>{
+    const text=env+env+"[Mission]\nTaskforce2_Formation1=Taskforce2LandUnit1,Taskforce2LandUnit2|Red SAM Site "+n+"|Loose|1.5\n"+
+      "[Taskforce2LandUnit1]\nType=wp_sam_site_sa-"+system+"\nRelativePositionInNM=0,low,"+x+"\n"+
+      "[Taskforce2LandUnit2]\nType=wp_p-18_radar\nRelativePositionInNM="+spacing+",low,"+x+"\n";
+    return missionPresets(parse(text),"missions/"+n+".ini")[0];
+  };
+  const a=preset(1,-40),b=preset(3,-10);
+  assert.ok(a.units[1].range>.9&&a.units[1].range<1);
+  b.units.reverse();
+  const sites=uniquePresets([a,b,preset(2,-10,2),preset(4,-10,3,2)]);
+  assert.deepEqual(sites.map(g=>g.name),["SA-2 site","SA-3 site","SA-3 site"]);
+  assert.deepEqual(sites[1].aliases,["Red SAM Site 1","Red SAM Site 3"]);
+  assert.deepEqual(sites[1].sources,["missions/1.ini","missions/3.ini"]);
+});
+
 test("preview saved stations with a different leader and place the same ships grouped or independently",()=>{
   const fleet:Fleet={name:"Escort",shape:"Loose",units:stationLayout(["leader","port","starboard"].map(type=>({type})),"LineAbreast",2)};
   const [,port,starboard]=fleet.units;

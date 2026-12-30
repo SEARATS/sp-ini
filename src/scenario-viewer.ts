@@ -82,7 +82,7 @@ const visualFor=(slot:"hover"|"inspector"|"catalog",s:IniSection,entry?:UnitEntr
   const pose=s&&placement(s,origin),lockedPosition=/^true$/i.test(get(s,"LockPosition"));
   const active=slot==="inspector"&&editing;
   const visual=previews.show(slot,s,version,{
-    name:s?.name,point:pose?.point,heading:Number(get(s,"Heading"))||0,
+    name:s?.name,point:pose?.point,heading:slot==="inspector"&&s?previewHeading(s):Number(get(s,"Heading"))||0,
     bounds:pose?bounds:undefined,showBounds:active&&layers[4].checked,
     nearby:active&&layers[2].checked?items.filter(m=>m.unit).map(m=>({name:m.section.name,label:m.label,point:m})):[],
     editable:()=>active&&s.name===selected&&!locked&&!lockedPosition&&!pending&&!unapplied(),
@@ -393,6 +393,11 @@ function mode(action?:(p:Point)=>void,message="") {
   } else el("span",hint,overlays.name || "Natural Earth coastline");
 }
 const drafts=new Map<string,string>();
+function previewHeading(s:IniSection){
+  const key=s.keys.find(k=>/^heading$/i.test(k.name));
+  const value=Number(drafts.get(key?.name??"Heading")??key?.value);
+  return Number.isFinite(value)?value:0;
+}
 let positionDraft:PositionDraft|undefined;
 let conflict:{text:string;locked:boolean;version:number}|undefined;
 let textMode=saved?.textMode??false,sectionDraft:string|undefined;
@@ -648,7 +653,7 @@ let frame=0,settle=0;
 function paintMap() {
   if(editing) {
     const mark=items.find(m=>m.unit&&m.section.name===selected);
-    if(mark)coords.textContent=geo(mark)+"  ·  "+(get(mark.section,"Heading")||"0")+"°";
+    if(mark)coords.textContent=geo(mark)+"  ·  "+previewHeading(mark.section)+"°";
     return;
   }
   if(frame)return;
@@ -1113,7 +1118,7 @@ function unitForm(t:Tool,location?:Point) {
   const fields=el("div",box,"","unit-setup");
   let current:UnitEntry;
   function updateCursor(){
-    if(!location&&kinds.includes(kind.value))cursorIcon=placementIcon(find(doc,"Mission"),side.value,kind.value,current?.info?.classification);
+    if(!location&&kinds.includes(kind.value))cursorIcon=placementIcon(find(doc,"Mission"),side.value,kind.value,current?.info?.classification,current?.id);
     paintUnitCursor(cursor);
   }
   function refresh(){
@@ -1319,7 +1324,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
           if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
         },"move",false);
         button(row,"Remove waypoint",()=>set(editRoute(raw,origin,null,index)),"close",false);
-        waypointOrders(body,doc,s,raw,index,set,orderEquipment,labelFor);
+        waypointOrders(body,doc,s,raw,index,set,orderEquipment,labelFor,catalog.units);
       }
     }
     if(!locked) {
@@ -1814,7 +1819,10 @@ function inspect(keep=false) {
       // The Apply row shifts the inspector down. Keep the dial under the
       // pointer until the drag finishes, while previewing the turn live.
       if(!direction||!label.querySelector(".direction-dial:active"))showPending();
-      if(direction)paintMap();
+      if(direction){
+        if(unit&&/^heading$/i.test(k.name))previews.previewHeading(previewHeading(s));
+        paintMap();
+      }
       preview?.dispatchEvent(new Event("paint-icon"));
       title.textContent=drafts.size?"Properties · "+drafts.size+" pending":"Properties";
     }

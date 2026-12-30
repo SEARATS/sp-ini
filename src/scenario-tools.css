@@ -61,6 +61,10 @@ aside>.form[hidden]{display:none}
 .tool-row:has(.tool-field){align-items:end}
 .tool-field{display:grid;gap:4px;min-width:0;font-size:12px;color:var(--subtle)}
 .tool-field input,.tool-field select,.tool-body select,.tool-field textarea{font-size:13px}
+.tool-body>.tool-field:has(>select:only-child),.tool-body .tool-stack>.tool-field:has(>select:only-child){
+  grid-template-columns:fit-content(40%) minmax(0,1fr);align-items:center;gap:8px
+}
+.tool-field>select{min-width:0;text-overflow:ellipsis}
 .tool-field textarea{min-height:220px;line-height:1.5;resize:vertical}
 .tool-check{display:flex;align-items:center;gap:6px}
 .tool-item{border-left:2px solid var(--vscode-focusBorder,#2588cd);background:var(--vscode-editor-background,#202020);padding:9px 11px;display:grid;gap:6px}
@@ -99,19 +103,23 @@ aside>.form[hidden]{display:none}
 .form .route-start[hidden],.form .route-start .tool-field[hidden]{display:none}
 .form .route-start .tool-field:not([hidden]){display:grid}
 .tool-orders{margin:0 0 4px 12px}
-.tool-orders>summary button{float:right;color:var(--vscode-textLink-foreground);padding:2px 5px}
-.tool-orders .order-choices:not([hidden]){display:flex;flex-direction:column;align-items:stretch;background:var(--vscode-menu-background,var(--panel));border:1px solid var(--line);padding:3px;margin-bottom:6px}
-.order-choices button{justify-content:flex-start;text-align:left}
 .form details.tool-orders{border:0;margin:0 0 6px 18px}
 .form .tool-orders>summary{font-size:12px;color:var(--subtle);padding:1px 0;line-height:22px;text-transform:none;font-weight:400}
 .tool-orders .order-count:not(:empty){margin-left:6px;padding:0 5px;border-radius:9px;font-size:11px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
 .tool-orders[open] .order-overview{display:none}
 .order-overview{margin-left:12px;color:var(--vscode-foreground)}
 .order-overview span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--subtle)}
-.tool-orders .tool-item .tool-field{grid-template-columns:minmax(62px,30%) 1fr;align-items:center;margin:0}
-.tool-orders .tool-item :is(input,select){min-width:0;width:100%}
+.form .tool-orders .tool-field{display:grid;grid-template-columns:clamp(78px,34%,110px) minmax(0,1fr);align-items:center;gap:8px;margin:0}
+.form .tool-orders :is(input,select,.order-none){width:100%;min-width:0;margin:0}
+.tool-orders .order-none{justify-content:space-between;flex-direction:row-reverse;background:var(--vscode-dropdown-background,var(--panel));border:1px solid var(--vscode-dropdown-border,var(--line));padding:4px 7px}
+.tool-orders .order-none .codicon{color:var(--vscode-textLink-foreground)}
+.tool-orders .tool-stack,.tool-orders .tool-item{gap:6px}
 .tool-orders .tool-item{padding:7px 9px}
-.tool-orders .order-choices button{width:100%;font-weight:400}
+.tool-orders .tool-item strong{flex:1}
+.tool-orders .tool-stack>[data-order]{order:3}
+.tool-orders .tool-stack>[data-order="SetSensors"]{order:1}
+.tool-orders .tool-stack>[data-order="AttackAtWaypoint"]{order:2}
+.tool-orders .tool-stack>:is(.primary,.tool-warning){order:4}
 .logic-view{display:grid;grid-template-columns:minmax(0,1fr) clamp(322px,29%,410px);flex:1;min-height:0;border:1px solid var(--line)}
 .logic-chart{background:var(--vscode-editor-background,#1c1c1c)}
 .logic-side{display:flex;flex-direction:column;gap:9px;padding:16px;border-left:1px solid var(--line)}
@@ -290,8 +298,25 @@ aside>.form[hidden]{display:none}
 .logic-toolbar>.tool-field{min-width:125px}
 .logic-toolbar>[hidden],.logic-toolbar>.tool-field[hidden]{display:none}
 .viewport>.selection-box{pointer-events:none;position:absolute;border:1px solid var(--focus);background:color-mix(in srgb,var(--focus) 18%,transparent)}
-.tool-body .station-plot{display:block;width:min(100%,320px);aspect-ratio:1;align-self:center;flex:none;background:#102333;border-radius:3px}
-.station-plot.editable{cursor:crosshair}
+.station-frame{position:relative;width:min(100%,320px);align-self:center;flex:none;background:#102333;border-radius:3px}
+.station-plot.editable{display:block;width:100%;aspect-ratio:1;cursor:crosshair}
+.station-frame button{position:absolute;top:5px;padding:5px;color:#c9e2ef;background:#091724}
+.station-frame button:hover{background:#29495f}
+.station-orientation{left:5px}
+.station-fit{right:5px}
+.tool-angle .station-heading{grid-template-columns:auto minmax(0,1fr);align-items:center;gap:8px}
+.station-list{container:stations / inline-size}
+.station-list .station-member{grid-template-columns:repeat(2,minmax(0,1fr)) 52px;align-items:center;gap:5px 8px;padding:7px 9px}
+.station-member strong{grid-column:1/3;overflow-wrap:anywhere}
+.station-list .station-member .tool-angle{display:contents}
+.station-member .tool-angle>.direction-dial{grid-area:1/3/3/4}
+.station-member .tool-field{grid-template-columns:auto minmax(0,1fr);align-items:center;white-space:nowrap}
+.station-member .tool-field input,.station-member .tool-field{min-width:0;margin:0}
+@container stations (max-width:365px){.station-member .tool-field>span>span{display:none}}
+@container stations (max-width:255px){
+  .station-member .tool-field{grid-column:1/3;grid-template-columns:24px minmax(0,1fr)}
+  .station-member .tool-angle>.direction-dial{grid-row:2/4}
+}
 .tool-body .transport{position:sticky;top:-14px;margin:-14px -14px 0;padding:14px;border-bottom:1px solid var(--line);background:var(--panel);z-index:2;font-variant-numeric:tabular-nums}
 .transport>.tool-row:first-child strong{font:600 22px var(--vscode-editor-font-family,monospace);letter-spacing:-.5px}
 .transport>.tool-row:first-child span,.playback-readout small{color:var(--subtle)}

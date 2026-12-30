@@ -37,7 +37,7 @@ export interface Tool {
   status:(s:string)=>void;guard:(f:()=>void)=>void;draw:()=>void;
   pick?:(p:Point,heading?:number)=>void;finish?:()=>void;back?:()=>void;
   aim?:(p?:Point,heading?:number)=>void;
-  lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number}[];
+  lines:{points:Point[];color?:string;closed?:boolean}[];dots:{p:Point;label?:string;color?:string;course?:number;icon?:{key:string;ink:string}}[];
   roster?:Fleet;groups:Fleet[];library?:(items:Fleet[])=>void;request:(msg:object)=>void;
   drag?:(p:Point,index:number,snap?:boolean)=>void;
 }
