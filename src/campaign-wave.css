@@ -8,7 +8,7 @@
 .wave-list button span,.wave-toolbar button{overflow:hidden;text-overflow:ellipsis}
 .wave-list button[aria-pressed=true]{background:var(--selection);color:var(--selected)}
 .wave-list button[aria-pressed=true] small{color:inherit}
-.wave-toolbar,.wave-buttons,.wave-line,.wave-gate,.wave-totals,.wave-checks,.wave-grid,.wave-offset{display:flex;align-items:center;gap:8px}
+.wave-toolbar,.wave-buttons,.wave-line,.wave-gate,.wave-totals,.wave-checks,.wave-grid{display:flex;align-items:center;gap:8px}
 .wave-toolbar,.wave-totals,.wave-checks,.wave-gate{flex-wrap:wrap}
 .wave-toolbar{padding:9px 16px;border-bottom:1px solid var(--line);align-items:end}
 .wave-toolbar label{min-width:118px}
@@ -61,6 +61,21 @@
 .wave-grid>label:nth-child(3){flex:1 0 68px}
 .wave-checks{margin-top:10px;gap:12px}
 .wave-view .warning,.wave-dialog .warning{color:var(--warn)}
+.wave-stations{margin-top:16px}
+.wave-stations>summary{cursor:pointer;font-weight:600}
+.wave-stations>div{display:grid;grid-template-columns:38% minmax(0,1fr);gap:12px;margin:8px 0;align-items:start}
+.wave-stations canvas{display:block;width:100%;background:#102333;touch-action:none;cursor:crosshair;border-radius:4px}
+.wave-stations>div>div{max-height:344px;overflow:auto;position:relative}
+.wave-stations>div>div>div{display:grid;grid-template-columns:minmax(0,1fr) repeat(2,minmax(56px,18%)) 24px;align-items:center;gap:6px;padding:2px 4px}
+.wave-stations>div>div>div:first-child{position:sticky;top:0;background:var(--bg)}
+.wave-stations button:first-child{display:block;text-align:left;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.wave-stations .selected{background:var(--vscode-list-activeSelectionBackground,#04395e)}
+.wave-stations .flagship{color:var(--warn)}
+.wave-stations input{min-width:0;width:100%;box-sizing:border-box}
+@media(max-width:680px){
+  .wave-stations>div{grid-template-columns:minmax(0,1fr)}
+  .wave-stations canvas{max-width:280px;margin:auto}
+}
 @media(max-width:720px){
   .wave-view{grid-template-columns:1fr;grid-template-rows:24% minmax(0,1fr)}
   .wave-rail{border-bottom:1px solid var(--line)}

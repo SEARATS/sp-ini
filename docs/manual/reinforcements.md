@@ -105,7 +105,7 @@ IndependentAircraft=usn_p-3c,Squadron31,2
 
 ## Change a formation or detach a ship
 
-- **Flagship and offsets.** Pick a surface ship for `FlagshipUnit`. Enter X and Z offsets in nautical miles. Put the flagship at `0,0`. Leave submarine offsets unset. If the selected flagship is filtered out, inspect the remaining ships on that difficulty.
+- **Flagship and offsets.** Pick a surface ship for `FlagshipUnit`. Open **Station offsets**. Select a vessel and click the grid, drag a numbered station, or enter X and Z in nautical miles. The grid combines all difficulties. An empty offset leaves positioning to the game. Put the flagship at `0,0`. Leave submarine offsets unset. If the selected flagship is filtered out, inspect the remaining ships on that difficulty.
 - **Detachments.** In **Edit preset → Detachments**, add the exact vessel and variant. For example, `DetachUnits=jmsdf_ddg_tachikaze_84,Variant1|jmsdf_dd_takatsuki_84,Variant2` requests two departures in Pacific Strike #6. A ship can leave only if present. A departure does not record a sinking. Include arrivals in the preset too. A preset with only detachments is empty to the loader.
 - **Reserve.** Enable **Multiple task forces** and set `UseReserveTaskForce=True` in **Task forces**. In **Edit delivery**, choose **Destination**. The default is reserve when both options are enabled. `HistoricalReinforcementsToReserve=False` requests the active force.
 - **Refit.** In Waves, choose **Wave refit**. Enter a compatible loadout and check every required entry. Pacific Strike uses `WavesAutoEquipLoadout=Late` and `WavesAutoEquipLoadoutAfterMissions=10,12`. Completing #12 alone skips the upgrade if optional #10 was missed. The last required completion triggers the refit. Later arrivals can inherit it. Clear the loadout and all entries to remove the rule.
@@ -115,6 +115,8 @@ IndependentAircraft=usn_p-3c,Squadron31,2
 Under **Player settings**, add a setting ID such as `Era`. In **Setting · Era**, choose `Choice`, supply options such as `Early` and `Late`, choose a default and set `EditableInCampaign=False` explicitly. Set `FormationsFileSetting=Era` under **Reinforcement waves**. Open **Formation files by choice** to set `FormationsFile_Early` and `FormationsFile_Late`. The base formations file supplies any omitted choice.
 
 Switch the new selector in **Reinforcements** and check both economies for each file. A mission referencing `escort` needs a matching section in every file that can supply that delivery.
+
+Use **Find mission, preset or unit** to trace a hull or aircraft by name or ID. Unit matches show arrivals, detachments and embarked or independent aircraft for the selected economy and difficulty. They describe possible deliveries. The campaign route and milestones still determine which ones happen.
 
 For translated titles, add `ForcePreset_escortName=Darwin escorts` under `[Language_en]` in the campaign localization file. Add the same key under the other language sections. The editor looks for the selected language, then English, then the preset ID.
 

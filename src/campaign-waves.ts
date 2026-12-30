@@ -74,6 +74,12 @@ export function formations(doc:Scenario,local=parse(""),language="en") {
 }
 
 const key=(p:Pair)=>lower(p.unit)+"|"+lower(p.variant||"Default");
+export function stationOffset(value:string) {
+  const pair=value.split(",");
+  if(pair.length!==2||pair.some(n=>!n.trim()||!Number.isFinite(+n)))return;
+  return {x:+pair[0],z:+pair[1]};
+}
+
 export function projectWave(presets:Formation[],ids:string[],difficulty:string,submarine:(id:string)=>boolean=()=>false) {
   const level=lower(difficulty)==="custom"?"moderate":lower(difficulty);
   const allowed=(v:string)=>!v.trim()||v.split(",").some(d=>lower(d)===level);
@@ -115,9 +121,9 @@ export function projectWave(presets:Formation[],ids:string[],difficulty:string,s
     if(arrivals.length||independent.length) {
       if(p.flagship&&(!Number.isInteger(requested)||requested<1||requested>p.ships.length||selected&&submarine(selected.unit)))fail("Invalid flagship station.");
       for(const ship of arrivals)if(ship.offset) {
-        const parts=ship.offset.split(",");
-        if(submarine(ship.unit)||parts.length!==2||parts.some(n=>!n.trim()||!Number.isFinite(+n)))fail("Invalid station offset for "+ship.unit+".");
-        else if(selected&&ship===flagship&&parts.some(n=>+n!==0))fail("Flagship offset must be 0,0.");
+        const point=stationOffset(ship.offset);
+        if(submarine(ship.unit)||!point)fail("Invalid station offset for "+ship.unit+".");
+        else if(selected&&ship===flagship&&(point.x!==0||point.z!==0))fail("Flagship offset must be 0,0.");
       }
     }
     return [{preset:p,arrivals,independent,detach,flagship:flagship?.station}];

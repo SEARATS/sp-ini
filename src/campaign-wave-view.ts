@@ -13,7 +13,7 @@ const summary=(n:number,word:string)=>n+" "+word+(n===1?"":"s");
 export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>void,go:(id:number)=>void,settings:()=>void,saved:WaveSelection={},remember:()=>void) {
   const root=node("div","","wave-view"),rail=node("div","","wave-rail"),search=node("input"),list=node("div","","wave-list");
   const main=node("div","","wave-main"),toolbar=node("div","","wave-toolbar"),body=node("div","","wave-body");
-  root.hidden=true;search.type="search";search.placeholder="Find mission or preset";search.setAttribute("aria-label",search.placeholder);
+  root.hidden=true;search.type="search";search.placeholder="Find mission, preset or unit";search.title="Unit matches use the selected economy and difficulty.";search.setAttribute("aria-label",search.placeholder);
   rail.append(search,list);main.append(toolbar,body);root.append(rail,main);
   let graph:CampaignGraph,config:Config,state:WaveState,locked=false;
   let {selected,choice,level,mode}=saved;
@@ -145,23 +145,49 @@ export function waveView(send:(msg:object)=>void,edit:(change:ConfigAction)=>voi
       return economy?[{id:m.id,economy}]:[];
     });
   }
+  function matchingUnits(result:ReturnType<typeof projectWave>,query:string) {
+    const matches=new Set<string>();
+    const match=(row:Pair,role:string)=>{
+      const info=unit(row.unit),name=info?.variants?.[row.variant.toLowerCase()]||info?.title||row.unit;
+      if([row.unit,row.variant,name,info?.title].some(text=>text?.toLowerCase().includes(query)))matches.add(role+" · "+name);
+    };
+    for(const group of result.groups) {
+      for(const ship of group.arrivals) {
+        match(ship,"Joins");
+        for(const a of ship.aircraft)match(a,"Embarked");
+      }
+      for(const a of group.independent)match(a,"Independent");
+      for(const ship of group.detach)match(ship,"Detaches");
+    }
+    return [...matches];
+  }
   function showList() {
     list.replaceChildren();
     const query=search.value.toLowerCase().trim();
+    let first:number;
     for(const m of available()) {
       const all=[...m.waves,...m.points],title=label(m.id);
-      if(query&&![title,...all,...(state?.presets??[]).filter(p=>all.some(id=>eq(p.id,id))).map(p=>p.name)].join(" ").toLowerCase().includes(query))continue;
+      const r=m[mode].length&&state&&!state.problem?project(m):undefined;
+      const hits=query&&r?matchingUnits(r,query):[];
+      if(query&&!hits.length&&![title,...all,...(state?.presets??[]).filter(p=>all.some(id=>eq(p.id,id))).map(p=>p.name)].join(" ").toLowerCase().includes(query))continue;
+      first??=m.id;
       const b=action(title,()=>{selected=m.id;body.scrollTop=0;showList();details();remember();});
       b.replaceChildren(node("span",title));b.setAttribute("aria-pressed",String(selected===m.id));
-      if(m[mode].length&&state&&!state.problem) {
-        const r=project(m);
+      if(r) {
+        if(hits.length) {
+          const note=node("span",hits[0]+(hits.length>1?" +"+(hits.length-1):""));
+          note.title=hits.join("\n");b.append(note);
+        }
         b.append(node("small",r.errors.length?"Check preset":summary(r.ships,"ship")+" · "+r.aircraft+" aircraft"+(r.detach?" · −"+r.detach:""),r.errors.length?"warning":""));
       } else if(all.length)b.append(node("small",m[mode].length?m[mode].join(", "):mode==="waves"?"Points only":"Waves only"));
       list.append(b);
     }
     if(!list.childElementCount)list.append(node("small","No matching missions."));
+    else if(query&&!list.querySelector('[aria-pressed="true"]')) {
+      selected=first;body.scrollTop=0;list.firstElementChild.setAttribute("aria-pressed","true");
+    }
   }
-  search.oninput=showList;
+  search.oninput=()=>{showList();details();remember();};
   function identity(r:Pair,amount="",detail="") {
     const info=unit(r.unit),variant=info?.variants?.[r.variant.toLowerCase()],title=variant||info?.title||r.unit;
     const line=node("div","","wave-line wave-unit"),names=node("div");

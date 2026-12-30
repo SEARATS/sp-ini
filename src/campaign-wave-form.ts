@@ -1,4 +1,5 @@
 import {type Flight,type Pair,type Formation,skills} from "./campaign-waves";
+import {stationOffsets} from "./campaign-stations";
 import type {UnitInfo} from "./scenario-details";
 
 export function node<K extends keyof HTMLElementTagNameMap>(tag:K,text="",cls="") {
@@ -40,7 +41,9 @@ export function formationForm(original:Formation,units:Map<string,UnitInfo>,leve
   }
   const id=input(p.id,v=>p.id=v,"e.g. escort_01");id.disabled=!!original?.id;
   const top=node("div","","wave-grid"),rows=node("div"),catalogs=node("div");
-  body.append(top,rows,catalogs);
+  const stations=node("details","","wave-stations");
+  stations.open=p.ships.some(s=>s.offset);
+  body.append(top,stations,rows,catalogs);
   const ships=node("datalist"),air=node("datalist");ships.id="wave-vessels";air.id="wave-aircraft";
   catalogs.append(ships,air);
   function fillCatalog() {
@@ -104,7 +107,9 @@ export function formationForm(original:Formation,units:Map<string,UnitInfo>,leve
     });
   }
   function draw() {
-    const flagship=menu([["","Automatic"],...p.ships.map((s,i):[string,string]=>[String(i+1),"#"+(i+1)+" "+s.unit])],p.flagship,v=>p.flagship=v);
+    const refresh=()=>stationOffsets(stations,p,units);
+    refresh();
+    const flagship=menu([["","Automatic"],...p.ships.map((s,i):[string,string]=>[String(i+1),"#"+(i+1)+" "+(units.get(s.unit.toLowerCase())?.variants?.[s.variant.toLowerCase()]||s.unit)])],p.flagship,v=>{p.flagship=v;refresh();});
     top.replaceChildren(field("Preset ID",id),field("Flagship station",flagship));rows.replaceChildren();
     collection(rows,"Ships",p.ships,()=>({unit:"",variant:"",aircraft:[],difficulties:"",offset:"",loadout:"",crew:""}),(box,s,remove,i)=>{
       box.append(node("small","Station "+(i+1)),identity(s,false,()=>{
@@ -114,12 +119,8 @@ export function formationForm(original:Formation,units:Map<string,UnitInfo>,leve
       const line=node("div","","wave-grid"),loadout=input(s.loadout,v=>s.loadout=v,"Default");
       const options=node("datalist");options.id="wave-loadout-"+i;loadout.setAttribute("list",options.id);
       for(const v of units.get(s.unit.toLowerCase())?.loadouts??[])options.append(new Option(v,v));
-      const offset=node("div","","wave-offset"),xy=s.offset.split(",");
-      for(const index of [0,1]) {
-        const box=input(xy[index]??"",v=>{xy[index]=v;s.offset=xy.some(Boolean)?(xy[0]||"0")+","+(xy[1]||"0"):"";},index?"Z":"X");
-        box.type="number";box.step="any";box.setAttribute("aria-label",index?"Z offset":"X offset");offset.append(box);
-      }
-      line.append(field("Loadout",loadout),options,field("Crew",menu([["","Default"],...skills.map((v):[string,string]=>[v,v])],s.crew,v=>s.crew=v)),field("Offset (NM)",offset));
+      box.querySelector(".wave-grid").addEventListener("change",refresh);
+      line.append(field("Loadout",loadout),options,field("Crew",menu([["","Default"],...skills.map((v):[string,string]=>[v,v])],s.crew,v=>s.crew=v)));
       box.append(line,difficulty(s));flights(box,"Embarked aircraft",s.aircraft);
     });
     flights(rows,"Independent aircraft",p.aircraft);

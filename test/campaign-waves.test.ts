@@ -72,6 +72,11 @@ NumberOfUnits=0`));
 test("update, shrink and create formations without rewriting unrelated rows",()=>{
   const [p,wing]=formations(parse(text));
   assert.equal(editFormation(text,p,false),text);
+  p.ships[1].offset="2.75,-3";
+  assert.equal(editFormation(text,p,false),text.replace("=-1,1","=2.75,-3"));
+  p.ships[1].offset="";
+  assert.equal(editFormation(text,p,false),text.replace("Unit2FormationOffsetNm=-1,1\n",""));
+  p.ships[1].offset="-1,1";
   p.ships[1].aircraft[0].count="4";
   assert.equal(editFormation(text,p,false),text.replace("Squadron2,2","Squadron2,4"));
   p.ships.pop();
