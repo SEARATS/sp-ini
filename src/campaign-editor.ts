@@ -205,7 +205,7 @@ export function registerCampaignEditor(context:vscode.ExtensionContext,load:Load
               web.options={enableScripts:true,localResourceRoots:[dist,...roots.values()]};
               imageRoots=key;
             }
-            await web.postMessage({type:"previews",previews:result.missions,pages,stationery:[...stationery],version});
+            await web.postMessage({type:"previews",previews:result.missions,trace:result.trace,pages,stationery:[...stationery],version});
             if(cancelled()||!local)return;
             const next=await variableReport(local,links,result.variableFiles??[],result.pageUris??[],read,cancelled);
             if(cancelled())return;

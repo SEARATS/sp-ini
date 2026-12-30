@@ -1,7 +1,7 @@
 import {DiagnosticSeverity as Severity,Range,type Diagnostic,type DiagnosticRelatedInformation as Related} from "vscode-languageserver/node";
 import {normalize,type Catalog,type CatalogFile} from "./catalog";
 import {campaignFolder,campaignPath} from "./campaign";
-import {executeCampaign} from "./campaign-execution";
+import {executeCampaign,type CampaignTrace} from "./campaign-execution";
 import {graphData,type MissionNode} from "./campaign-graph";
 import {variableUses,type VariableUse} from "./campaign-variables";
 import {field,type parse,type IniSection,type IniEntry} from "./ini";
@@ -39,7 +39,7 @@ function graphIssue(doc:Doc,issue:Diagnostic) {
 // Cross-file checks are also used by batch analysis. Only the graph requests
 // the individual mission diagnostics, once per file even for repeated entries.
 export async function campaignProblems(doc:Doc,uri:string,index:Catalog,read:(file:CatalogFile)=>Promise<Doc|undefined>,
-    inspect?:(doc:Doc,uri:string)=>Diagnostic[],cancelled=()=>false) {
+    inspect?:(doc:Doc,uri:string)=>Diagnostic[],cancelled=()=>false,onTrace?:(trace:CampaignTrace)=>void) {
   const problems:CampaignProblem[]=[],battles:Battle[]=[];
   const graph=graphData(doc),folder=campaignFolder(uri,index);
   const sections=new Map(doc.sections.map(s=>[s.line,s]));
@@ -87,6 +87,7 @@ export async function campaignProblems(doc:Doc,uri:string,index:Catalog,read:(fi
   const byMission=new Map(battles.map(b=>[b.node.id,b]));
   const run=executeCampaign(doc,graph,new Map(battles.map(b=>[b.node.id,b.doc])),cancelled);
   if(cancelled())return [];
+  onTrace?.(run.trace());
   if(run.limited&&graph.entries.length) {
     const count=field(doc.sections.find(s=>/^missions$/i.test(s.name)),"numberofmissions");
     if(count)add(graph.entries[0].id,count,"campaign-analysis-limit",Severity.Information,

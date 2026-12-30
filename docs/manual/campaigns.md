@@ -16,6 +16,10 @@ Open the campaign definition, usually `campaign.ini`, and choose **Open Campaign
 
 **Example branch.** Let a mission set `Port_Open=True` when its objective succeeds. Give the next supply mission a Match all check for `Port_Open` being true. Give the diversion mission a false check. Check both missions' prerequisite and result rules. If defeat forces a retry, a false check alone does not make the diversion playable.
 
+Expand **Example path** above an entry's name to see one sequence that makes it available. Select a step to inspect that entry while keeping the destination in view. The graph highlights links between entries on the path. A failed mission can appear again as a successful retry. Collapse the path or pick a different card to leave it.
+
+The model prefers a sequence without failures when it finds one. It checks campaign conditions and scripted outcomes, so actual play can differ. A search limit or unresolved mission files can leave paths unknown.
+
 ## Follow a variable
 
 **Variables** groups related names by prefix. A shared prefix can form a nested branch. Switch to List for a flat comparison. Filter reads, writes and missing or conflicting defaults. Click a variable and follow the source locations.

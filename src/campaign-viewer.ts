@@ -13,6 +13,7 @@ import {variableView} from "./campaign-variable-view";
 import {editorHover} from "./editor-hover";
 import {entryHover,entryCard} from "./campaign-preview";
 import type {EventPreview} from "./campaign-events";
+import type {CampaignTrace} from "./campaign-execution";
 import type {MissionPreview} from "./scenario-details";
 import {entryDialog} from "./campaign-entry-dialog";
 import {layout,cardWidth,cardHeight} from "./campaign-layout";
@@ -342,19 +343,62 @@ function jump(id:number) {
     (pt.y+pt.height/2)*zoom-stage.clientHeight/2);
   overview();
 }
+let trace:CampaignTrace,pathTarget:number;
+const pathBox=el("details","campaign-path");
+function showPath() {
+  const target=pathTarget??selected,steps=trace?.paths[target];
+  pathBox.hidden=!trace?.states||!target;
+  if(pathBox.hidden)return;
+  const body=el("div","path-steps");
+  const title=el("summary","","Example path to #"+target);
+  pathBox.replaceChildren(title,body);
+  pathBox.open=pathTarget!==undefined;
+  pathBox.ontoggle=()=>{
+    if(!pathBox.isConnected||pathBox.hidden)return;
+    pathTarget=pathBox.open?target:undefined;
+    if(!pathBox.open&&target!==selected)showPath();
+    highlight();
+  };
+  if(!steps) {
+    body.append(el("p","",trace.limited?"Search limit reached before finding a path.":"No path found from the modeled starting state."));
+    return;
+  }
+  title.append(el("span","var-count",String(steps.length)));
+  body.append(el("p","",steps.length?"One modeled sequence. Select a step to inspect it.":"Available at the start of this model."));
+  for(const step of [...steps,{id:target,failed:false}]) {
+    const row=nav(step.id);
+    const outcome=step.id===target?"Available":step.failed?"Failed":"Completed";
+    row.title=outcome+" · "+label(step.id);
+    row.setAttribute("aria-label",row.title);
+    row.setAttribute("aria-current",String(selected===step.id));
+    row.prepend(el("i","codicon codicon-"+(step.id===target?"unlock":step.failed?"error":"check")));
+    if(step.failed)row.append(el("span","failure","Failed"));
+    row.onclick=()=>select(step.id,true,target);
+    body.append(row);
+  }
+  if(trace.limited)body.append(el("p","","Search ended early. Other paths may exist."));
+  if(pathBox.open)requestAnimationFrame(()=>{
+    const current=body.querySelector<HTMLElement>('[aria-current="true"]');
+    if(current)body.scrollTop=current.offsetTop-body.offsetTop-body.clientHeight/2;
+  });
+}
+
 function highlight() {
-  const related=new Set([selected]);
-  for (const edge of plan.edges) if (edge.from===selected || edge.to===selected) {
+  const path=trace?.paths[pathTarget],tracing=!!path&&!connecting;
+  const related=tracing?new Set([pathTarget,...path.map(step=>step.id)]):new Set([selected]);
+  if(!tracing)for (const edge of plan.edges) if (edge.from===selected || edge.to===selected) {
     related.add(edge.from);related.add(edge.to);
   }
   for (const [id,b] of cards) {
     b.setAttribute("aria-pressed",String(id===selected));
     b.classList.toggle("muted",!!selected && !connecting && !related.has(id));
+    b.classList.toggle("off-path",tracing&&!related.has(id));
     b.classList.toggle("target",!!connecting && connecting!==id);
     b.classList.toggle("match",!!search.value && matches(id));
   }
   world.querySelectorAll<SVGPathElement>("path.link").forEach(p=>{
-    const edge=plan.edges[Number(p.dataset.index)],lit=edge.from===selected || edge.to===selected;
+    const edge=plan.edges[Number(p.dataset.index)];
+    const lit=tracing?related.has(edge.from)&&related.has(edge.to):edge.from===selected || edge.to===selected;
     p.classList.toggle("lit",lit);
     if (lit) p.parentNode.appendChild(p);
     p.setAttribute("marker-end","url(#"+(edge.cycle ? "error" : lit ? "active" : "arrow")+")");
@@ -363,8 +407,8 @@ function highlight() {
   status.replaceChildren();
   if (connecting) status.append("Select a successor for #"+connecting,button("Cancel","close",()=>select(selected)));
 }
-function select(id?:number,center=false) {
-  connecting=undefined;selected=id;
+function select(id?:number,center=false,target?:number) {
+  connecting=undefined;selected=id;pathTarget=target;
   inspect();highlight();
   if (center) jump(id);
   remember();
@@ -509,6 +553,7 @@ function inspect() {
   }
   head.append(button("Go to section","go-to-file",()=>send("source"),true),button("Close","close",()=>select(),true));
   if(reading)return;
+  showPath();panel.append(pathBox);
   const props=el("section","properties");
   panel.append(props);
   props.append(el("h2","",n.name));
@@ -729,7 +774,12 @@ window.addEventListener("message",e=>{
     return;
   }
   if(msg.type==="previews") {
-    if(msg.version===version) {previews=msg.previews;pages=msg.pages??{};dialog.stationery(msg.stationery??[]);loading=false;fillPreviews();}
+    if(msg.version===version) {
+      previews=msg.previews;pages=msg.pages??{};dialog.stationery(msg.stationery??[]);loading=false;fillPreviews();
+      trace=msg.trace;
+      if(!trace?.paths[pathTarget])pathTarget=undefined;
+      showPath();highlight();
+    }
     return;
   }
   dialog.receive(msg);
@@ -746,7 +796,7 @@ window.addEventListener("message",e=>{
     if(!next||next.note!==original.note||language===msg.data.language&&
       (next.local.intro!==original.intro||next.local.specialNote!==original.specialNote))drafts.delete(key);
   }
-  pages={};
+  pages={};trace=undefined;pathTarget=undefined;
   updateProblems([]);
   graph=msg.data;loading=true;version=msg.version;locked=msg.locked;connecting=undefined;
   waves.update(graph,msg.waves,locked);

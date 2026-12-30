@@ -140,6 +140,16 @@ h2,p,code{overflow-wrap:anywhere;margin:0}
 h2{font-size:1em;font-weight:600}
 p,code,.key{display:flex;line-height:1.45;font-size:12px;color:var(--dim);padding:3px 16px}
 code{font:12px/1.55 var(--vscode-editor-font-family,Consolas,monospace)}
+.campaign-path{margin-bottom:10px}
+.campaign-path summary .var-count{margin-left:auto}
+.path-steps{max-height:44vh;overflow:auto;padding-bottom:4px}
+.path-steps .nav{gap:6px;padding-block:3px}
+.path-steps .nav span:nth-child(3){overflow:hidden;text-overflow:ellipsis}
+.card.off-path:not(:hover,:focus-visible,.match){opacity:.48}
+.path-steps .nav[aria-current=true]{background:var(--selection);color:var(--selected)}
+.path-steps .nav .failure{margin-left:auto;color:var(--warn)}
+.path-steps .nav i{font-size:14px;color:var(--vscode-charts-green,#89d185)}
+.path-steps .nav i.codicon-error{color:var(--warn)}
 .properties{padding:0 14px 14px}
 .filename{padding:3px 0;justify-content:flex-start;white-space:normal;text-align:left;overflow-wrap:anywhere;font-size:12px;color:var(--vscode-textLink-foreground,#75beff)}
 .property{display:grid;grid-template-columns:auto 1fr;align-items:center;gap:10px;margin-top:8px}
