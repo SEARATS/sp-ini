@@ -108,6 +108,11 @@ aside>.form[hidden]{display:none}
 .tool-orders .order-count:not(:empty){margin-left:6px;padding:0 5px;border-radius:9px;font-size:11px;background:var(--vscode-badge-background);color:var(--vscode-badge-foreground)}
 .tool-orders[open] .order-overview{display:none}
 .order-overview{margin-left:12px;color:var(--vscode-foreground)}
+.tool-orders:not([open]) .order-overview:has(>.tool-row:only-child){
+  display:inline-flex;vertical-align:top;max-width:calc(100% - 8em);margin-left:8px
+}
+.order-overview>.tool-row:only-child{gap:4px}
+.order-overview>.tool-row:only-child span:first-child{white-space:nowrap}
 .order-overview span:last-child{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;color:var(--subtle)}
 .form .tool-orders .tool-field{display:grid;grid-template-columns:clamp(78px,34%,110px) minmax(0,1fr);align-items:center;gap:8px;margin:0}
 .form .tool-orders :is(input,select,.order-none){width:100%;min-width:0;margin:0}

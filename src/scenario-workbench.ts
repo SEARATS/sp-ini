@@ -87,6 +87,7 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
       if(!plot.box.isConnected)return;
       stations=plot.box.open?plot.t:undefined;
       if(stations&&!plot.t.body.childElementCount)plot.t.guard(()=>stationsTool(plot.t,true));
+      else stations?.catalogLoaded?.();
       draw();
     };
     if(!opts.locked){
@@ -154,6 +155,8 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     const owner=typeof msg.ticket==="number"?[...pages.values()].find(page=>page.ticket===msg.ticket):undefined;
     if(msg.type==="catalog"){
       for(const t of pages.values()){t.catalog=msg.names;t.presets=msg.presets;t.catalogLoaded?.();}
+      // The inspector embeds Stations outside the standalone tool pages.
+      if(stations?.body.isConnected)stations.catalogLoaded?.();
       return true;
     }
     if(msg.type==="ais"){

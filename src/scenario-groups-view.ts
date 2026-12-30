@@ -192,7 +192,8 @@ function membership(t:Tool,fleets:ReturnType<typeof formationChoices>){
   if(!options.length)return;
   const box=el("details",t.body);
   const summary=el("summary",box,"Move selected units · "+t.ids.length);
-  summary.title=t.ids.map(id=>t.label(find(t.doc,id))+" · "+id).join("\n");
+  const updateTitle=()=>{summary.title=t.ids.map(id=>t.label(find(t.doc,id))+" · "+id).join("\n");};
+  updateTitle();
   const pane=el("div",box,"","tool-stack");
   const target=pick(pane,"Target",options);
   const field=input(pane,"Formation name","My formation");
@@ -206,6 +207,7 @@ function membership(t:Tool,fleets:ReturnType<typeof formationChoices>){
     }catch(e){el("small",preview,e.message,"tool-warning");}
   }
   target.onchange=field.oninput=review;review();
+  return updateTitle;
 }
 
 // A leader-centred, rotatable inset like the station plot in null's editor.
@@ -298,7 +300,9 @@ export function stationsTool(t:Tool,inline=false) {
   const fleets=formationChoices(t.doc),selected=fleets.find(g=>g.ids.some(id=>id.toLowerCase()===current));
   const options:[string,string][]=fleets.filter(g=>!inline||g===selected).map(g=>[g.key.name,g.label+" ("+g.ids.length+")"]);
   if(t.ids.length>1)options.unshift(["selection","Selected units · "+t.ids.length]);
-  membership(t,fleets);
+  const updateTitle=membership(t,fleets);
+  let updateLabels:()=>void;
+  t.catalogLoaded=()=>{updateTitle?.();updateLabels?.();};
   if(!options.length){el("small",t.body,"Shift-click other units on the chart to create a formation.");return;}
   const choice=pick(t.body,"Formation",options,t.ids.length>1?"selection":selected?.key.name);
   choice.parentElement.hidden=inline&&options.length===1;
@@ -311,7 +315,12 @@ export function stationsTool(t:Tool,inline=false) {
     const leader=find(t.doc,ids[0]),initial=Number(get(leader,"Heading"))||0;
     let course=initial;
     let center=placement(leader,mapCenter(t.doc)).point;
-    el("strong",pane,t.label(leader)+" · leader");
+    const labels=[el("strong",pane)];
+    // Refresh names in place so a late catalog never resets station edits.
+    updateLabels=()=>labels.forEach((label,i)=>{
+      const name=t.label(find(t.doc,ids[i]));
+      label.textContent=i?(i+1)+"  "+name:name+" · leader";
+    });
     const plot=stationPlot(pane,fleet,()=>course,move);
     const {field:headingField}=angleInput(pane,"Leader heading °",+heading(initial).toFixed(6),.000001);
     headingField.parentElement.classList.add("station-heading");
@@ -329,7 +338,7 @@ export function stationsTool(t:Tool,inline=false) {
     const reference=()=>relative.checked?0:course;
     for(const [i,m] of fleet.units.entries())if(i){
       const box=el("div",stations,"","tool-item station-member");
-      el("strong",box,(i+1)+"  "+t.label(find(t.doc,ids[i])));
+      labels.push(el("strong",box));
       const r=numeric(box,"Range NM",+m.range.toFixed(3),0,12000,.001);
       r.required=true;
       const bearing=()=>+heading(m.bearing+reference()).toFixed(2);
@@ -350,6 +359,7 @@ export function stationsTool(t:Tool,inline=false) {
       r.onchange=()=>t.guard(()=>{m.range=number(r);preview();});
       b.field.oninput=()=>t.guard(()=>{m.bearing=heading(number(b.field)-reference());preview();});
     }
+    updateLabels();
     function move(i:number,r:number,b:number,snap:boolean){
       setStation(fleet.units[i],r,b,course,reference(),snap?plot.step():0);
       fields.get(i)?.();preview();
