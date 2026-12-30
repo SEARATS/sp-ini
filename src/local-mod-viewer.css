@@ -1,6 +1,7 @@
 * {box-sizing:border-box}
 body {color:var(--vscode-foreground);background:var(--vscode-editor-background);padding:0 22px;font:var(--vscode-font-size) var(--vscode-font-family)}
 main {max-width:700px;margin:clamp(28px,9vh,92px) auto 32px}
+@media(max-height:760px) {main {margin-top:20px}}
 header,.line,button {display:flex;align-items:center;gap:10px}
 header {margin-bottom:28px;font-size:15px}
 header img {border-radius:5px}
@@ -33,6 +34,8 @@ label {display:block;margin:18px 0 7px}
 #create:enabled:hover {background:var(--vscode-button-hoverBackground)}
 #notice,#error {margin:16px 0}
 #validation,#error {color:var(--vscode-errorForeground);margin-top:6px}
+#destination span {display:flex;align-items:center;gap:6px;margin:3px 0 0 16px}
+#destination .codicon {font-size:14px;color:var(--vscode-textLink-foreground)}
 #destination,#error {overflow-wrap:anywhere;line-height:1.5}
 main[aria-busy] button {cursor:progress}
 [hidden] {display:none!important}

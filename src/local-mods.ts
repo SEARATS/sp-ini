@@ -3,6 +3,7 @@ import * as path from "node:path";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {roots,userModsFolder,workshopTitle,type SearchOptions} from "./roots";
+import {starterFiles} from "./project-starters";
 import {reserved,modNameError} from "./mod-name";
 export {modNameError} from "./mod-name";
 
@@ -36,19 +37,39 @@ export async function initializeLocalGit(dir:string,binary="git") {
   await promisify(execFile)(binary,["init","--quiet",dir],{env,windowsHide:true,timeout:15000});
 }
 
-export async function createLocalMod(parent:string,name:string) {
+export async function createLocalMod(parent:string,name:string,preset="empty") {
   const problem=modNameError(name);
   if (problem) throw new Error(problem);
+  const files=starterFiles(name,preset);
   const dir=path.join(parent,name);
   try { await fs.mkdir(dir); }
   catch (e) {
     if (e.code==="EEXIST") throw new Error("That folder already exists. Open it or choose another name.");
     throw e;
   }
+  const folders=new Set([dir]),created:string[]=[];
   try {
-    await fs.writeFile(path.join(dir,"_info.ini"),"[Language_en]\r\nName="+name+"\r\nDescription=\r\n",{flag:"wx"});
+    for (const [relative,content] of files) {
+      const parts=relative.split("/");
+      const file=parts.pop();
+      let folder=dir;
+      for(const part of parts){
+        folder=path.join(folder,part);
+        if(!folders.has(folder)){
+          await fs.mkdir(folder);
+          folders.add(folder);
+        }
+      }
+      const target=path.join(folder,file);
+      const handle=await fs.open(target,"wx");
+      created.push(target);
+      try {await handle.writeFile(content.replace(/\r?\n/g,"\r\n"));}
+      finally {await handle.close();}
+    }
   } catch (e) {
-    await fs.rmdir(dir).catch(()=>{}); // Only remove our empty directory.
+    // A sync client or another editor may have added files in the meantime.
+    for(const file of created)await fs.unlink(file).catch(()=>{});
+    for(const folder of [...folders].reverse())await fs.rmdir(folder).catch(()=>{});
     throw e;
   }
   return dir;

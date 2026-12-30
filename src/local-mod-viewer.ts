@@ -1,5 +1,5 @@
 import "./local-mod-viewer.css";
-import {modNameError} from "./mod-name";
+import {modNameError,projectPaths} from "./mod-name";
 
 declare function acquireVsCodeApi(): {postMessage(message:unknown):void};
 const api=acquireVsCodeApi();
@@ -7,6 +7,7 @@ const el=(id:string)=>document.getElementById(id);
 const search=el("search") as HTMLInputElement;
 const title=el("name") as HTMLInputElement;
 const folder=el("folder") as HTMLSelectElement;
+const preset=el("preset") as HTMLSelectElement;
 const create=el("create") as HTMLButtonElement;
 let mods:{dir:string;name:string}[]=[],busy=false;
 
@@ -16,7 +17,7 @@ function request(type:string,index?:number,name?:string) {
   busy=true;
   document.querySelector("main").setAttribute("aria-busy","true");
   validate();
-  api.postMessage({type,index,name,git:type==="create" && (el("git") as HTMLInputElement).checked});
+  api.postMessage({type,index,name,preset:preset.value,git:type==="create" && (el("git") as HTMLInputElement).checked});
 }
 
 function icon(name:string) {
@@ -46,8 +47,19 @@ function render() {
 function validate() {
   const error=modNameError(title.value);
   el("validation").textContent=title.value && error || "";
-  el("destination").textContent=folder.value ? "Creates "+folder.value.replace(/[\\/]+$/,"")+"\\"+
-    (error ? "<mod name>" : title.value)+"\\_info.ini" : "Choose the folder where you want to create your mod.";
+  el("contents").textContent=preset.value==="campaign"
+    ? "Two linked missions with plotted courses, neutral traffic and timed triggers."
+    : preset.value==="scenario"
+    ? "A three-minute navigation exercise with a frigate, a merchant ship and two triggers."
+    : "Only the mod name and description.";
+  const name=error ? "<mod name>" : title.value;
+  const destination=el("destination");
+  destination.textContent=folder.value ? folder.value.replace(/[\\/]+$/,"")+"\\"+name : "Choose the folder where you want to create your mod.";
+  if(folder.value)for(const file of projectPaths(name,preset.value)){
+    const row=document.createElement("span");
+    row.append(icon("file-code"),file);
+    destination.append(row);
+  }
   create.disabled=busy || !!error || !folder.value;
 }
 function setPage(creating:boolean) {
@@ -64,7 +76,7 @@ el("browse").onclick=()=>request("browse");
 el("location").onclick=()=>request("location");
 el("refresh").onclick=()=>request("refresh");
 search.oninput=render;
-title.oninput=folder.onchange=()=>{el("error").textContent="";validate();};
+title.oninput=preset.onchange=folder.onchange=()=>{el("error").textContent="";validate();};
 document.querySelector("form").onsubmit=event=>{
   event.preventDefault();
   if (!create.disabled) request("create",folder.selectedIndex,title.value);
