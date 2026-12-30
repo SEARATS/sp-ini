@@ -18,6 +18,10 @@ document.body.innerHTML=`<header>
 <div role="alert" hidden></div>
 <main><section><div id="sheet"></div></section>
 <aside>
+  <details id="variables" open hidden>
+    <summary>Preview variables</summary>
+    <div id="samples"></div>
+  </details>
   <div class="bar">Page elements<span id="count"></span></div>
   <input id="search" type="search" placeholder="Filter text, names or images" aria-label="Filter elements">
   <div id="layers"></div>
@@ -32,12 +36,13 @@ const apply=get("#apply") as HTMLButtonElement,discard=get("#discard") as HTMLBu
 let version=0,locked=true,selected:number,zoom=0,scale=1,busy=false;
 let page:ReturnType<typeof renderPage>,items:ReturnType<typeof pageElements>,nodes:Element[]=[];
 const images=new Map<string,string>();
+const variables=new Map<string,boolean>();
 const edits=new Map<string,PageChange>(),indices=new Map<Element,number>();
 type Message={name:string;version:number;locked:boolean;xml:string;images:string[][];error:string;applied:boolean};
 let latest:Message,conflict=false;
 const post=(type:string,extra={})=>api.postMessage({type,version,...extra});
 const label=(e:Element)=>attr(e,"x:Name") || attr(e,"Name") || attr(e,"Text") ||
-  attr(e,"Content") || imageKey(attr(e,"Source") || attr(e,"ImageSource")) || e.localName;
+  page?.textSetters.get(e)?.getAttribute("Value") || attr(e,"Content") || imageKey(attr(e,"Source") || attr(e,"ImageSource")) || e.localName;
 function warn(message:string) {
   alert.textContent=message;alert.hidden=!message;
 }
@@ -64,7 +69,7 @@ get("#out").onclick=()=>setZoom(scale/1.25);
 get("#in").onclick=()=>setZoom(scale*1.25);
 get("#fit").onclick=()=>setZoom(0);
 get("#scale").onclick=()=>setZoom(1);
-get("#source").onclick=()=>post("source",{index:conflict ? undefined : selected});
+get("#source").onclick=()=>post("source",{index:conflict ? undefined : indices.get(page?.textSetters.get(nodes[selected]))??selected});
 apply.onclick=()=>{
   if (!edits.size || apply.disabled) return;
   busy=true;controls();post("apply",{changes:[...edits.values()]});
@@ -82,14 +87,31 @@ function highlight(center=false) {
   if (center && block) block.scrollIntoView({block:"nearest",inline:"nearest"});
   row?.scrollIntoView({block:"nearest"});
 }
+function samples() {
+  const samplesList=get("#samples");
+  samplesList.replaceChildren();
+  get("#variables").hidden=!page.variableNames.size;
+  for(const name of page.variableNames) {
+    const caption=document.createElement("label"),choice=document.createElement("select");
+    caption.textContent=name;
+    for(const [text,value] of [["Unset",""],["True","true"],["False","false"]])choice.add(new Option(text,value));
+    choice.value=String(variables.get(name)??"");
+    choice.onchange=()=>{
+      if(choice.value)variables.set(name,choice.value==="true");else variables.delete(name);
+      paint();list();select(selected);
+    };
+    caption.append(choice);samplesList.append(caption);
+  }
+}
 function paint() {
-  page=renderPage(nodes[0],indices,images);
+  page=renderPage(nodes[0],indices,images,variables);
   sheet.replaceChildren(page.paper);
   page.fit();resize();highlight();
   get("#size").textContent=page.width+" × "+page.height;
   const status=get("#status");
   const problems=[...page.missing].map(key=>"Missing image · "+key).concat([...page.unsupported].map(tag=>"Unsupported · "+tag));
-  status.textContent=problems.length ? problems.join("    ") : "Layout preview · In-game bindings and triggers are inactive";
+  status.textContent=problems.length ? problems.join("    ") : page.variableNames.size ?
+    "Preview only · Campaign variables are not saved" : "Layout preview · In-game bindings and triggers are inactive";
   status.title=problems.join("\n");
 }
 function list() {
@@ -100,12 +122,13 @@ function list() {
     if (!rendered.has(i) && e.localName!=="ImageBrush") continue;
     if (!["TextBlock","Run","Image","ImageBrush","Button","Bold","Italic","Span"].includes(e.localName)) continue;
     const value=label(e);
-    if (![value,attr(e,"Text"),attr(e,"Source"),e.localName,e.textContent].some(s=>s.toLowerCase().includes(q))) continue;
+    const activeText=page.textSetters.get(e)?.getAttribute("Value")??"";
+    if (![value,activeText,attr(e,"Text"),attr(e,"Source"),e.localName,e.textContent].some(s=>s.toLowerCase().includes(q))) continue;
     const row=document.createElement("button"),icon=document.createElement("i"),title=document.createElement("span");
     row.dataset.index=String(i);
     icon.className="codicon codicon-"+(e.localName.startsWith("Image") ? "file-media" : e.localName==="Button" ? "link" : "symbol-string");
     title.textContent=value===e.localName && e.textContent.trim() ? e.textContent.trim() : value;
-    row.title=attr(e,"Text") || value;
+    row.title=activeText || attr(e,"Text") || value;
     row.append(icon,title);row.onclick=()=>select(i,true);layers.append(row);
   }
   get("#count").textContent=String(layers.childElementCount);
@@ -130,19 +153,22 @@ function select(i:number,center=false) {
   }
   const keys=[...items[i].fields.keys()].filter(k=>!/^xmlns(?::|$)/.test(k));
   const priority=(k:string)=>["Text","Content",bodyKey,"Source","ImageSource"].includes(k) ? 0 : 1;
-  for (const key of keys.sort((a,b)=>priority(a)-priority(b))) {
-    const text=priority(key)===0 && !key.endsWith("Source");
+  const setter=page.textSetters.get(e);
+  const fields=keys.sort((a,b)=>priority(a)-priority(b)).map(key=>({owner:e,key}));
+  if(setter)fields.unshift({owner:setter,key:"Value"});
+  for (const {owner,key} of fields) {
+    const text=owner===setter||priority(key)===0 && !key.endsWith("Source");
     const input=document.createElement(text ? "textarea" : "input");
     const caption=document.createElement("label");
-    caption.textContent=key===bodyKey ? "Text" : key;
-    const id=i+":"+key,read=()=>key===bodyKey ? e.textContent : attr(e,key);
+    caption.textContent=owner===setter?"Text for this outcome":key===bodyKey ? "Text" : key;
+    const index=indices.get(owner),id=index+":"+key,read=()=>key===bodyKey ? owner.textContent : attr(owner,key);
     input.value=read();
     if (input instanceof HTMLTextAreaElement) input.rows=Math.max(3,Math.min(12,Math.ceil(input.value.length/34)));
     input.oninput=()=>{
       const value=input.value;
-      if (key===bodyKey) e.textContent=value;else e.setAttribute(key,value);
+      if (key===bodyKey) owner.textContent=value;else owner.setAttribute(key,value);
       const original=originals.get(id);
-      if (original===value) edits.delete(id);else edits.set(id,{index:i,key,value});
+      if (original===value) edits.delete(id);else edits.set(id,{index,key,value});
       controls();paint();
     };
     input.onchange=()=>{list();highlight();};
@@ -161,7 +187,7 @@ function select(i:number,center=false) {
     }
     props.append(caption);
   }
-  if (!keys.length) props.textContent="No editable attributes. Open XML to add properties.";
+  if (!fields.length) props.textContent="No editable attributes. Open XML to add properties.";
   controls();
 }
 const originals=new Map<string,string>();
@@ -180,10 +206,10 @@ function load(msg:Message) {
       indices.set(e,i);
       for (const key of items[i].fields.keys()) originals.set(i+":"+key,key===bodyKey ? e.textContent : attr(e,key));
     }
-    paint();list();
+    paint();samples();list();
     select(nodes[selected] ? selected : undefined);
   } catch (e) {
-    page=undefined;selected=undefined;nodes=[];
+    page=undefined;selected=undefined;nodes=[];get("#variables").hidden=true;
     for (const id of ["#kind","#count","#size","#status"]) get(id).textContent="";
     layers.replaceChildren();sheet.replaceChildren();props.replaceChildren();
     warn(e.message+" Open XML to edit the source.");

@@ -29,6 +29,12 @@ Edit the available text, content, image source or layout attributes. Choose **Op
 
 For a missing picture, check the selected language, artwork folder, file stem and image source in that order. If text clips, check the available box size, line breaks and the longest translation. The preview lays out the page with bindings and triggers inactive. Test commands, navigation and dynamic text in game.
 
+## Check alternative reports
+
+Open a story page such as Molniya's `08_interstitial_event.xml`. Under **Preview variables**, set a flag to **True**, **False** or **Unset** to compare the report after different outcomes. Unset means the variable does not exist. Preview choices stay local to the editor.
+
+Select the visible line and edit **Text for this outcome** to change the active text setter. Switch outcomes to review the other lines before applying edits. The preview handles inline style rules that test `.Exists` and `.Bool` and set text or visibility. Check other game bindings in Sea Power.
+
 ## Switch the campaign language
 
 In Settings, set `seapowerIni.campaignLanguage` to the language you want to **edit**. The available suffixes are `en`, `cn`, `fr`, `de`, `ja`, `ko`, `ru`, `es` and `vn`. If a translation is missing the display can fall back to English or another available language. An edit targets the selected language.

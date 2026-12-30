@@ -36,7 +36,44 @@ export function parsePage(xml:string) {
   return doc.documentElement;
 }
 
-export function renderPage(root:Element,indices:Map<Element,number>,images:Map<string,string>) {
+// Match only the Boolean conditions used in the Falklands and Molniya reports.
+// Unknown expressions cannot activate a setter, even in a multi-condition rule.
+export function campaignTest(binding:string,expected:string) {
+  const m=/^\{Binding\s+(?:Path=)?CampaignVariables\[\s*([^\]\s]+)\s*\]\.(Exists|Bool)\}$/.exec(binding.trim());
+  if(!m||!/^(true|false)$/i.test(expected))return;
+  const name=m[1],want=expected.toLowerCase()==="true";
+  return {name,matches:(value:boolean|undefined)=>m[2]==="Exists"?(value!==undefined)===want:value===want};
+}
+
+function inlineSetters(style:Element,variables:ReadonlyMap<string,boolean>,names:Set<string>) {
+  const setters=new Map<string,Element>();
+  const set=(container:Element)=>{
+    for(const child of container.children)if(child.localName==="Setter"&&child.hasAttribute("Value")) {
+      const key=attr(child,"Property");
+      if(key==="Visibility"||key==="Text")setters.set(key,child);
+    }
+  };
+  set(style);
+  for(const group of style.children)if(group.localName==="Style.Triggers") {
+    for(const trigger of group.children) {
+      const conditions=trigger.localName==="DataTrigger"?[trigger]:trigger.localName==="MultiDataTrigger"?
+        Array.from(trigger.children).find(e=>e.localName==="MultiDataTrigger.Conditions")?.children:undefined;
+      if(!conditions?.length)continue;
+      let pass=true;
+      for(const e of conditions) {
+        const test=campaignTest(attr(e,"Binding"),attr(e,"Value"));
+        if(test)names.add(test.name);
+        if(!test?.matches(variables.get(test.name)))pass=false;
+      }
+      if(pass)set(trigger);
+    }
+  }
+  return setters;
+}
+
+export function renderPage(root:Element,indices:Map<Element,number>,images:Map<string,string>,
+    variables:ReadonlyMap<string,boolean>=new Map()) {
+  const variableNames=new Set<string>(),textSetters=new Map<Element,Element>();
   const missing=new Set<string>(),unsupported=new Set<string>();
   const fitters:(()=>void)[]=[];
   // A Viewbox may declare resources and transforms before its visible child.
@@ -68,7 +105,10 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     const tag=e.localName;
     const resource=/^\{StaticResource\s+([^}]+)\}$/.exec(attr(e,"Style"));
     const defaults=resource&&styles.get(resource[1]);
-    const get=(key:string)=>e.getAttribute(key)??defaults?.get(key)??"";
+    const local=Array.from(e.children).find(c=>c.localName===tag+".Style")?.firstElementChild;
+    const active=local?.localName==="Style"?inlineSetters(local,variables,variableNames):undefined;
+    if(active?.has("Text")&&!e.hasAttribute("Text"))textSetters.set(e,active.get("Text"));
+    const get=(key:string)=>e.getAttribute(key)??active?.get(key)?.getAttribute("Value")??defaults?.get(key)??"";
     const text=["TextBlock","Run","Span","Bold","Italic","Underline"].includes(tag);
     const node=document.createElement(tag==="LineBreak" ? "br" : tag==="Image" ? "img" :
       text && tag!=="TextBlock" ? "span" : "div");
@@ -91,6 +131,8 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     }
     if (get("Width") && get("Width")!=="Auto") style.width=px(get("Width"));
     if (get("Height") && get("Height")!=="Auto") style.height=px(get("Height"));
+    if (get("MinWidth")) style.minWidth=px(get("MinWidth"));
+    if (get("MinHeight")) style.minHeight=px(get("MinHeight"));
     if (get("MaxWidth")) style.maxWidth=px(get("MaxWidth"));
     if (get("MaxHeight")) style.maxHeight=px(get("MaxHeight"));
     if (get("Margin")) style.margin=thickness(get("Margin"));
@@ -110,11 +152,14 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
     const family=get("FontFamily") || get("TextElement.FontFamily");
     if(family==="/Assets/Resources/ui/fonts/#Special Elite")style.fontFamily='"Special Elite","Courier New",monospace';
     else if (/^[\w -]+$/.test(family)) style.fontFamily='"'+family+'",Arial,sans-serif';
-    if (get("FontSize") || get("TextElement.FontSize")) style.fontSize=px(get("FontSize") || get("TextElement.FontSize"));
+    // Let unresolved game resources inherit the page font. A zero-size
+    // fallback erases the entire dispatch on Molniya's interstitials.
+    const size=get("FontSize")||get("TextElement.FontSize");
+    if(num(size)>0)style.fontSize=px(size);
     if (get("LineHeight")) style.lineHeight=px(get("LineHeight"));
     if (get("FontWeight") || tag==="Bold") style.fontWeight=get("FontWeight")==="SemiBold" ? "600" : get("FontWeight") || "bold";
     if (get("FontStyle")==="Italic" || tag==="Italic") style.fontStyle="italic";
-    if (tag==="Underline") style.textDecoration="underline";
+    if (tag==="Underline"||get("TextDecorations")==="Underline") style.textDecoration="underline";
     if (get("TextAlignment")) style.textAlign=get("TextAlignment").toLowerCase();
     if (tag==="ScrollViewer") {
       style.overflow="auto";style.display="flex";style.flexDirection="column";style.alignItems="center";
@@ -197,5 +242,5 @@ export function renderPage(root:Element,indices:Map<Element,number>,images:Map<s
   if(!paper.style.backgroundColor && rgb && (rgb[0]*.3+rgb[1]*.59+rgb[2]*.11)>150)
     paper.style.backgroundColor="#22292e";
   paper.style.width=width+"px";paper.style.height=height+"px";
-  return {paper,width,height,missing,unsupported,fit:()=>fitters.forEach(fn=>fn())};
+  return {paper,width,height,missing,unsupported,variableNames,textSetters,fit:()=>fitters.forEach(fn=>fn())};
 }
