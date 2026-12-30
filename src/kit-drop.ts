@@ -36,6 +36,10 @@ export function kitDrop(canvas:HTMLCanvasElement,camera:Camera,root:()=>Object3D
     for (let i=used.length;i<dots.length;i++) dots[i].hidden=true;
   }
   marker.id="kit-anchor";marker.hidden=true;
+  const position=document.createElement("span");
+  position.id="kit-position";
+  position.hidden=true;
+  panel.ownerDocument.querySelector("aside [role=status]")?.before(position);
   panel.ownerDocument.body.append(marker);
   const results=matches.querySelector("div");
   let items:Item[]=[],missing=0,ticket=0,timer:number,query="";
@@ -64,7 +68,7 @@ export function kitDrop(canvas:HTMLCanvasElement,camera:Camera,root:()=>Object3D
   let pointer:{clientX:number;clientY:number};
   function hide() {
     pointer=undefined;
-    marker.hidden=true;
+    position.hidden=marker.hidden=true;
     for (const dot of dots) dot.hidden=true;
     cancelAnimationFrame(frame);frame=0;
     if (ghost?.mesh.visible) {ghost.move();draw();}
@@ -94,13 +98,15 @@ export function kitDrop(canvas:HTMLCanvasElement,camera:Camera,root:()=>Object3D
     marker.classList.toggle("snapped",!!hit?.kind);
     const hint=hit?.kind?names[hit.kind]+" · Click to place":prompt;
     if (note.textContent!==hint) note.textContent=hint;
-    marker.hidden=!hit;
-    if (hit) {
-      const screen=hit.point.clone().project(camera);
-      marker.style.left=r.left+(screen.x+1)*r.width/2+"px";
-      marker.style.top=r.top+(1-screen.y)*r.height/2+"px";
-    }
-    return hit && placementPoint(ghost.mesh,hit.point,hit.normal,mode.value==="surface");
+    position.hidden=marker.hidden=!hit;
+    if (!hit) return;
+    const screen=hit.point.clone().project(camera);
+    marker.style.left=r.left+(screen.x+1)*r.width/2+"px";
+    marker.style.top=r.top+(1-screen.y)*r.height/2+"px";
+    // Use the same root-local coordinates as the insertion, including the surface offset.
+    const point=placementPoint(ghost.mesh,hit.point,hit.normal,mode.value==="surface");
+    position.textContent="X "+point[0]+"   Y "+point[1]+"   Z "+point[2];
+    return point;
   }
   function follow(e:Pick<MouseEvent,"clientX"|"clientY">) {
     if (!selected) return;
