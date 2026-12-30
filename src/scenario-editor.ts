@@ -195,13 +195,15 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
 
   const layer=isPoiFile(doc.uri.path,doc.getText());
   let background=layer?undefined:backgroundSettings(doc.getText());
-  let preferred:string,active:ScenarioMap,mapGeneration=0,delay:ReturnType<typeof setTimeout>;
+  const sourceKey="scenario.mapSource:"+doc.uri.toString();
+  let preferred=layer?context.workspaceState.get<string>(sourceKey):undefined,active:ScenarioMap,mapGeneration=0,delay:ReturnType<typeof setTimeout>;
   const uriKey=(uri:string)=>{
     const key=vscode.Uri.parse(uri).toString();
     return process.platform==="win32"?key.toLowerCase():key;
   };
   const linked=(uri:string)=>active?.layers.find(l=>uriKey(l.uri)===uriKey(uri));
-  const mapFile=(uri:string)=>linked(uri)?.uri??active?.shipping?.files.find(f=>uriKey(f)===uriKey(uri));
+  const original=(uri:string)=>active?.original&&uriKey(active.original.uri)===uriKey(uri)?active.original:undefined;
+  const mapFile=(uri:string)=>linked(uri)?.uri??original(uri)?.uri??active?.shipping?.files.find(f=>uriKey(f)===uriKey(uri));
   const loadMap=async()=>{
     clearTimeout(delay);
     const id=++mapGeneration;
@@ -209,6 +211,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       // Custom editors can open an INI before the language client has synced it.
       const buffers=vscode.workspace.textDocuments.filter(d=>d.isDirty&&d!==doc&&mapFile(d.uri.toString()))
         .map(d=>[mapFile(d.uri.toString()),d.getText()]);
+      if(layer)buffers.push([doc.uri.toString(),doc.getText()]);
       const data=await server<ScenarioMap>("seapower/scenarioMap",{
         uri:doc.uri.toString(),source:preferred,terrain:active?.terrain,background,buffers
       });
@@ -241,7 +244,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   };
   let applying=false;
   const update=vscode.workspace.onDidChangeTextDocument(e=>{
-    if(e.document!==doc&&mapFile(e.document.uri.toString())&&e.contentChanges.length)scheduleMap();
+    if(e.contentChanges.length&&(e.document===doc?layer:mapFile(e.document.uri.toString())))scheduleMap();
     if(!applying && e.document===doc && !doc.isClosed && e.contentChanges.length) void refresh();
   });
   // Also handle bounds edited in the source tab. Opening a mission or panning never edits it.
@@ -356,9 +359,10 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       } else if(msg.type==="map") {
         if(msg.source&&!active?.sources.some(s=>s.id===msg.source))return;
         preferred=msg.source;
+        if(layer)await context.workspaceState.update(sourceKey,preferred);
         await loadMap();
       } else if(msg.type==="openLayer"||msg.type==="extendLayer") {
-        const target=active?.layers.find(l=>l.uri===msg.uri);
+        const target=active?.layers.find(l=>l.uri===msg.uri)??(msg.type==="openLayer"?original(msg.uri):undefined);
         if(!target)return;
         const point=target.points.find(p=>p.name===msg.name);
         if(msg.type==="extendLayer")return await createLayer(target.target,point);

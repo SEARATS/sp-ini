@@ -61,6 +61,8 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
   const folded=new Set<string>();
   let flat=false;
   let data:ScenarioMap,current:string;
+  const originals=new Map<string,Poi>();
+  const base=(name:string)=>originals.get(name.toLowerCase());
   let marks:Mark[]=[];
   function update(bounds:Bounds|undefined,doc:Scenario,standalone:boolean,locked:boolean) {
     const scroll=panel.scrollTop;
@@ -120,6 +122,11 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
       views.append(button);
     }
     const own=data.layers.find(l=>l.uri===current);
+    if(own&&standalone) {
+      const info=note("Editing "+own.file);
+      info.title=own.uri;
+      panel.insertBefore(info,header);
+    }
     const seen=new Set<string>();
     const rows:LayerRow[]=[];
     // A local extension shadows the same ID in its target, never unrelated layers.
@@ -153,11 +160,11 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
       const filename=l.file.split("/").at(-1),caption=document.createTextNode(filename);
       check.ariaLabel=filename;
       label.append(check,caption);
-      label.title=l.file+(l.vanilla?" · Vanilla":"")+(active?" · Editing":missionFile?" · Mission file "+l.target:" · Preview only");
+      label.title=l.file+(l.source?" · "+l.source:l.vanilla?" · Vanilla":"")+(active?" · Editing":missionFile?" · Mission file "+l.target:" · Preview only");
       if(writable&&!missionFile)label.append(" (preview)");
       const count=document.createElement("small");
       count.title=bounds?"Points inside scenario bounds":"Points of interest";
-      count.textContent=String(active?local?.filter(s=>position(get(s,"Location"))).length:points.length);
+      count.textContent=String(active?local?.filter(s=>pointOfInterest(s,l.kind,doc.lines,own.extendsTarget?base(s.name):undefined)).length:points.length);
       row.append(label,count);
       function action(icon:string,title:string,type:string) {
         const button=document.createElement("button");
@@ -178,7 +185,12 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
     panel.scrollTop=scroll;
   }
   return {panel,update,get marks(){return marks;},
-    receive(value:ScenarioMap,uri:string){data=value;current=uri;},
+    receive(value:ScenarioMap,uri:string){
+      data=value;current=uri;originals.clear();
+      for(const p of data.original?.points??[])originals.set(p.name.toLowerCase(),p);
+    },
+    base,
+    get original(){return data?.original;},
     get name(){return data?.sources.find(s=>s.id===data.source)?.name;},
     get own(){return data?.layers.find(l=>l.uri===current);},
     references(key:string,value:string) {
@@ -211,7 +223,7 @@ export function poiProperties(box:HTMLElement,s:IniSection,kind:PoiKind,current:
     stage:(key:string,value:string)=>void,locked:boolean,move:(key:string)=>void,fit:()=>void,
     references:ReturnType<typeof mapLayers>["references"],open:(uri:string,name:string)=>void) {
   const id=document.createElement("p");
-  id.textContent=pointOfInterest(s,kind)?.kinds.join(" · ")||kind;
+  id.textContent=current("ShowAs")?.split(",").map(k=>k.trim()).join(" · ")||kind;
   box.append(id);
   let distance:HTMLElement;
   function updateDistance() {
