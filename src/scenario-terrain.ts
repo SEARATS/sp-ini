@@ -3,6 +3,7 @@ import {wrap,type Point} from "./scenario";
 // Sea Power's equirectangular grid has 24 height intervals per 0.2° terrain
 // chunk. Its local world uses the same scale on both axes, including at sea.
 export const samples=120,chunk=24,columns=360*samples,rows=180*samples;
+export const tileSize=2400;
 export const radius=chunk*4,width=radius*2+1,spacing=1852/2;
 const degree=spacing*samples;
 export type Grid={x:number;y:number};

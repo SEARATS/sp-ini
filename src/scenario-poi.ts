@@ -1,3 +1,4 @@
+import type {SiteIssue} from "./scenario-site-review";
 import {parse,type IniSection} from "./ini";
 import {editIniSections,find,get,position,type Change,type Point,type Scenario} from "./scenario";
 import {lastLine} from "./ini-section";
@@ -7,8 +8,8 @@ import {scenarioBounds,type Bounds} from "./scenario-bounds";
 const backgroundKinds=["Airport","Port","City","Installation","Scenery"] as const;
 export const poiKinds=[...backgroundKinds,"Label"] as const;
 export type PoiKind=typeof poiKinds[number];
-export type Poi=Point & {name:string;title:string;kinds:PoiKind[];nation?:string;role?:string};
-export type PoiLayer={uri:string;file:string;target:string;kind:PoiKind;points:Poi[];enabled:boolean;vanilla:boolean;source?:string;extendsTarget?:boolean};
+export type Poi=Point & {name:string;title:string;kinds:PoiKind[];nation?:string;role?:string;line?:number};
+export type PoiLayer={uri:string;file:string;target:string;kind:PoiKind;points:Poi[];enabled:boolean;vanilla:boolean;source?:string;extendsTarget?:boolean;issues?:SiteIssue[]};
 export type ScenarioMap={
   sources:{id:string;name:string}[];source:string;terrain:string;layers:PoiLayer[];original?:PoiLayer;
   custom:boolean;overview?:string;warning?:string;shipping?:import("./scenario-shipping").Shipping;
@@ -176,7 +177,7 @@ export function pointOfInterest(s:IniSection,kind:PoiKind,lines?:string[],base?:
   const p=location===undefined?base:position(location);
   if(!p)return;
   const caption=kind==="Airport"&&/^;\s*(.+)$/.exec(lines?.[s.line+1]?.trim())?.[1];
-  return {lat:p.lat,lon:p.lon,name:s.name,title:get(s,"Name")||s.comment||caption||base?.title||s.name,
+  return {lat:p.lat,lon:p.lon,name:s.name,line:s.keys.find(k=>/^location$/i.test(k.name))?.line??s.line,title:get(s,"Name")||s.comment||caption||base?.title||s.name,
     kinds:base&&get(s,"ShowAs")===undefined?base.kinds:poiKindsFor(s,kind),
     nation:get(s,"Nation")??base?.nation,role:get(s,"Role")??base?.role};
 }

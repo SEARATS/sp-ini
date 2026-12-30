@@ -1,10 +1,10 @@
 import {readFile,stat} from "node:fs/promises";
 import {join} from "node:path";
 import {setImmediate} from "node:timers/promises";
-import {chunk,columns,rows,radius,width,location,type Grid,type TerrainPatch} from "./scenario-terrain";
+import {chunk,columns,rows,tileSize as size,radius,width,location,type Grid,type TerrainPatch} from "./scenario-terrain";
 import {valid,type Point} from "./scenario";
 
-const size=2400,bytes=size*size*2;
+const bytes=size*size*2;
 // The terrain files are raw LZ4 blocks followed by their little-endian
 // output length. Enforce a fixed size before allocating and during expansion.
 export async function expandDEM(src:Buffer,expected=bytes) {

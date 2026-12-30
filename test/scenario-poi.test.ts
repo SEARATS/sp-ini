@@ -6,6 +6,7 @@ import {join} from "node:path";
 import {pathToFileURL} from "node:url";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
+import {siteIssues,checkSiteLinks,reviewSites,sampleSites} from "../src/scenario-site-review";
 import {ScenarioMaps} from "../src/scenario-maps";
 import {autoLayers,backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest,syncAutoLayers,type PoiLayer} from "../src/scenario-poi";
 import {editScenario,starter} from "../src/scenario";
@@ -75,6 +76,34 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   assert.equal(overlay.original.points[0].nation,undefined);
   assert.equal((await maps.map(uri(join(base,"copy.ini")),undefined,undefined,backgroundSettings(
     "[BackgroundData]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini"))).source,uri(custom));
+});
+
+test("site review checks available ID sets and stops terrain hints at a missing sample or coast",async()=>{
+  const text="[A]\nLocation=92,7\n[a]\nAirports=EGXX\nPorts=Harbour";
+  const doc=parse(text);
+  const cities:PoiLayer={uri:"local",file:"cities.ini",kind:"City",points:[],target:"campaigns/cities.ini",enabled:true,vanilla:false,issues:siteIssues(doc)};
+  const air:PoiLayer={...cities,kind:"Airport",uri:"air",target:"campaigns/airports.ini",points:["sea","unknown","shore"].map((name,i)=>({
+    name,title:name,lat:3+i,lon:179.999,kinds:["Airport"]
+  })),issues:[]};
+  const docs=new Map([["local",doc]]);
+  checkSiteLinks([cities],docs);
+  assert.deepEqual(cities.issues.map(i=>i.line),[1,2]);
+  docs.set("air",parse("[EGLL]\nLocation=51,0"));
+  checkSiteLinks([cities,air],docs);
+  assert.deepEqual(cities.issues.map(i=>i.line),[1,2,3]);
+  const rows=reviewSites([cities,air]);
+  const abort=new AbortController();
+  await sampleSites(rows,async points=>{
+    assert.ok(points.every(p=>Math.abs(p.lon)<=180));
+    return points.map((_,i)=>i===8?null:i===12?2:-13);
+  },abort.signal,()=>{});
+  assert.deepEqual(rows.filter(r=>r.hint).map(r=>r.name),["sea"]);
+  assert.equal(rows.find(r=>r.name==="unknown").height,null);
+  let calls=0;
+  await sampleSites(Array(201).fill(rows.at(-1)),async points=>{
+    calls++;assert.equal(points.length,500);abort.abort();return [];
+  },abort.signal,()=>{});
+  assert.equal(calls,1);
 });
 
 test("Auto uses the playable area and effective points, and turning it off keeps the generated list",()=>{

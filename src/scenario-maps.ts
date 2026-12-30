@@ -1,3 +1,4 @@
+import {siteIssues,checkSiteLinks} from "./scenario-site-review";
 import {shipping} from "./scenario-shipping";
 import {parse} from "./ini";
 import * as path from "node:path";
@@ -116,6 +117,7 @@ export class ScenarioMaps {
     const defaults=backgroundFiles(config);
     // Only standalone POI editors use editor defaults. An empty mission list means no files.
     const active=background?referenced:defaults;
+    const documents=new Map<string,Scenario>();
     const bases=new Map<string,Map<string,ReturnType<typeof pointOfInterest>>>();
     const extended=new Set(candidates.filter(c=>c.extendsTarget).map(c=>c.target));
     const ordered=candidates.slice().sort((a,b)=>Number(a.extendsTarget)-Number(b.extendsTarget));
@@ -127,17 +129,20 @@ export class ScenarioMaps {
       const kind=active.get(target)??defaults.get(target)??fileKind(target);
       const lower=extendsTarget?bases.get(target):undefined;
       const points=doc.sections.map(s=>pointOfInterest(s,kind,doc.lines,lower?.get(s.name.toLowerCase()))).filter(Boolean);
-      if(file!==current&&!points.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;
+      const issues=siteIssues(doc);
+      if(file!==current&&!points.length&&!issues.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;
       const enabled=active.has(target)||!background&&(
         !custom&&target==="campaigns/ports.ini"||!vanilla&&(!custom||!config.size));
       const source=(file===current?owner:sources.find(s=>s?.files.includes(file)))?.name||file.source;
-      const layer={uri:file.uri,file:file.rel,target,kind,points,enabled,vanilla,source,extendsTarget};
+      const layer={uri:file.uri,file:file.rel,target,kind,points,enabled,vanilla,source,extendsTarget,issues};
       if(compare&&!extendsTarget)result.original=layer;
       if(compare&&(editing.replacement||vanilla&&replacements.has(target)))continue;
       if(!extendsTarget&&extended.has(target))bases.set(target,new Map(points.map(point=>[point.name.toLowerCase(),point])));
       result.layers.push(layer);
+      documents.set(file.uri,doc);
     }
     const missing=[...active.keys()].filter(t=>!result.layers.some(l=>l.target===t));
+    if(!missing.length&&docs.every(Boolean))checkSiteLinks(result.layers,documents);
     if(missing.length)result.warning??="Missing layer: "+missing.join(", ");
     return result;
   }
