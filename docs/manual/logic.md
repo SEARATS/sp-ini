@@ -4,7 +4,7 @@
 
 ## Make a timed message
 
-1. In a test mission, choose **+** beside **Triggers**. Name the new trigger `Harbor report`. Make sure it is active at the start.
+1. In a test mission, choose **+ Trigger** in the toolbar or **+** beside **Triggers**. In a narrow window choose **Trigger** from the Add menu. Name the new trigger `Harbor report`. Make sure it is active at the start.
 2. Under **Conditions**, expand the initial `Condition1`. It starts as a 60-second **Time** check. Change the value to 150 seconds and use the pencil to rename it `Delay`. If starting with an empty trigger, use **New condition** to add the time check.
 3. Under **When**, check that `Delay` is the first condition. Add it with **Use existing condition** if necessary. Apply the trigger.
 4. Click **+** beside **Messages**. Choose the language, the trigger you just created and the receiving side. Select **Popup**. Keep the suggested unique message key. Enter a title, body and button text, then **Create message**.
@@ -25,6 +25,14 @@ Side0Trigger1Message=Title=HARBOR REPORT\nBody=Traffic is entering the channel.\
 ```
 
 Use **Naval** for routing fields such as From, To, subject and precedence. **Classic** uses a caption, text and buttons separated by pipes. **Unattached** creates text without scheduling it. Check the receiving side on the action even when the message key contains a side number.
+
+## Organize triggers
+
+Use **New trigger group** beside **Triggers**, give it a name and choose **Create group**. An empty group can stay in the list until you need it. Drag a trigger onto a group header to add it, or between entries to reorder it. Right-click a trigger to remove it from its group. **Ungroup triggers** keeps the individual triggers. The hierarchy order does not set activation times.
+
+A [time-on-target plan](traffic.md#plan-an-attack) has a dedicated group. Use its pencil to edit the plan. **Unlink plan and keep triggers** makes the triggers independent and removes the saved plan.
+
+![A named trigger group and a route assigned by its first trigger](https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-triggers.png)
 
 ## Build an expression
 

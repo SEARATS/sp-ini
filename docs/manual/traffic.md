@@ -16,7 +16,7 @@
 
 Suggested routes depend on the indexed map data and mission area. The list combines matching paths. Click a row to edit it and use its checkbox to enable it. **Draw custom route** inserts another route at the top. Set counts per route and check the combined total before generating.
 
-**Loop route** is on by default for new routes. It uses the return path when present or retraces the route. Use **Edit return** where available for a different return leg. Both directions controls how traffic starts. Looping controls what it does at the end.
+**Circular** connects the last point directly to the first. **Loop route** repeats the trip and is on by default for new routes. Leave Circular off to follow the return path when present or retrace the route. Use **Edit return** where available for a different return leg. Both directions controls how traffic starts. Looping controls what it does at the end.
 
 | Traffic type | How to use it |
 | --- | --- |
@@ -48,7 +48,24 @@ Keep **Complete passages only** on to exclude fragments. Filter the list, select
 
 Click the pencil beside a generated group, select it in **Saved traffic** or right-click a member and choose **Edit generated traffic…**. Change the routes, area, pool or counts and choose **Update group**. The editor records the recipe in INI comments alongside ordinary mission units. Preserve those comments if you want to regenerate after reopening the file.
 
+Change **Side** to transfer the group or **Traffic** to change how it moves. Switching between trade routes and air corridors carries over the custom paths. Check the new unit pool, altitude and speed before saving. Switching to an area uses the active outline. Switch back before saving to recover the other routes. NOAA / AIS needs an imported passage.
+
+Choose **Update group** and review the transfer or removal prompt. **Confirm** updates section IDs, counts and supported references together. If a formation or an unfamiliar reference blocks the move, resolve it in the mission first. Use the trash icon beside a custom route to drop only that path. **Delete group** removes the generated units, subject to reference checks.
+
+![Revising two routes, changing side and previewing other traffic types](https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-traffic.gif)
+
 The editor tries to reuse nearby existing units on the route and prioritizes referenced or hand-edited members. Review proposed removals when reducing the count. If a protected member blocks the reduction, keep it or explicitly address the reference. **Detach units** keeps the units and removes the group relationship. Save a copy first if you want to keep the recipe.
+
+## Plan an attack
+
+1. Select a unit and open **Attack planner**. Give the plan a name. Switch between **Attackers** and **Targets** and select units on the map, in the hierarchy or by searching. Choose targets on another side.
+2. For a single order, choose **Order time**. Enter seconds from mission start. Use **Automatic** or choose ammunition shared by the attackers.
+3. For a coordinated arrival, choose **Time on target** and one target. Select a missile for each attacker. Use **+ Missile** for additional types where available. **Salvo** applies per missile type, attacker and target.
+4. Enter the desired arrival in seconds from mission start. For example, 1,400 seconds means 23 minutes 20 seconds into the mission. Review the estimated launch and arrival for each row. If no solution is available, check range and try a later time.
+5. Choose **Playback** to preview the draft. Enable **Preview missile paths** and scrub through the launches. Open **Equipment & ranges** on a unit to inspect its stores and nominal coverage. Estimates use planned movement and weapon speed. Verify launch timing and outcomes in Sea Power.
+6. Choose **Create attack** to save. The editor groups the timed triggers for a coordinated arrival under **Triggers**. Use the pencil beside the plan, make changes and choose **Update attack**. The editor tries to reuse matching triggers and checks for conflicting edits. If the triggers have diverged, review them before replacing anything.
+
+![Coordinating different missiles and reopening an attack for a playback check](https://raw.githubusercontent.com/SEARATS/sp-media/f61ebb2fad562d6dedd13ae95c1ee4126e113ff0/sp-ini/docs/screenshots/scenario-attack-planner.gif)
 
 ## Preview orders
 
