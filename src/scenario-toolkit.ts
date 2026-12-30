@@ -11,6 +11,8 @@ export interface Tool {
   dispose?:()=>void;
   cancelGesture?:()=>boolean;
   messageKey?:string;
+  openMessage?:(key:string,from:string)=>void;
+  backToLogic?:()=>void;
   newTrigger?:()=>void;
   chooseUnit?:(id:string)=>void;
   orderEquipment?:(id:string,handler:(eq:Equipment)=>void)=>void;

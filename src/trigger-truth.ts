@@ -1,4 +1,4 @@
-import {element,button} from "./list-controls";
+import {element,button,select} from "./list-controls";
 import {triggerClauses,truthTable} from "./trigger-logic";
 
 function column(i:number):string {
@@ -54,13 +54,15 @@ export function truthPanel(parent:HTMLElement,jump:(condition?:string)=>void){
   const panel=document.createElement("sp-truth-table") as TruthPanel;
   panel.className="truth-panel";
   parent.append(panel);
+  const fixed=new Map<string,boolean>();
   return (source:string,legacy?:string)=>{
     panel.replaceChildren();
     const terms=source?triggerClauses(source):undefined;
     const model=terms?truthTable(terms):!source&&legacy?truthTable([{operator:"IF",target:legacy}]):undefined;
     panel.hidden=!model;
     if(!model)return [];
-    const {names,total,row}=model;
+    const {names}=model;
+    for(const name of fixed.keys())if(!names.includes(name))fixed.delete(name);
     const title=element("div","","truth-heading"),count=element("small");
     title.append(element("h3","Truth table"),count);
     const scroll=element("div","","truth-scroll"),table=element("table");
@@ -77,14 +79,49 @@ export function truthPanel(parent:HTMLElement,jump:(condition?:string)=>void){
     const result=element("th");
     result.append(terms?button("Result",()=>jump()):element("span","Result"));
     header.append(result);
-    const body=table.createTBody();
+    const filters=table.tHead.insertRow(),body=table.createTBody();
+    function choice(label:string){
+      const s=select("Filter "+label);
+      s.add(new Option("Any",""));s.add(new Option("True","true"));s.add(new Option("False","false"));
+      filters.insertCell().append(s);
+      return s;
+    }
+    const inputs=names.map(name=>{
+      const control=choice(name);
+      control.value=String(fixed.get(name)??"");
+      control.onchange=()=>{
+        if(control.value)fixed.set(name,control.value==="true");else fixed.delete(name);
+        refresh();
+      };
+      return control;
+    });
+    const outcome=choice("result");
+    outcome.onchange=()=>refresh();
+    const reset=button("Clear truth table filters",()=>{
+      fixed.clear();
+      for(const s of [...inputs,outcome])s.value="";
+      refresh();
+    },"clear-all");
+    title.append(reset);
     scroll.append(table);
     panel.append(title,scroll);
     const size=16n;
     let start=0n;
     const prev=button("Previous rows",()=>{start-=size;render();},"chevron-left");
     const next=button("Next rows",()=>{start+=size;render();},"chevron-right");
-    if(total>size)title.append(prev,next);
+    title.append(prev,next);
+    let {total,row}=model;
+    function refresh(){
+      const view=model.filter(names.map(name=>fixed.get(name)),outcome.value?outcome.value==="true":undefined);
+      outcome.disabled=!view.canFilter;
+      if(outcome.disabled)outcome.value="";
+      outcome.title=outcome.disabled?"Fix more inputs to filter by result":"Filter by result";
+      ({total,row}=view);
+      reset.hidden=!fixed.size&&!outcome.value;
+      prev.hidden=next.hidden=total<=size;
+      start=0n;
+      render();
+    }
     function render(){
       body.replaceChildren();
       const end=start+size<total?start+size:total;
@@ -100,9 +137,14 @@ export function truthPanel(parent:HTMLElement,jump:(condition?:string)=>void){
         }
         if(result){tr.className="match";matches++;}
       }
+      if(!total){
+        const cell=body.insertRow().insertCell();
+        cell.colSpan=names.length+1;
+        cell.textContent="No combinations match these filters";
+      }
       count.textContent=total>size?`${start+1n}–${end} of ${total}`:`${matches} of ${total} true`;
     }
-    render();panel.fit();
+    refresh();panel.fit();
     return terms?names.map((name,i)=>({name,letter:column(i)})):[];
   };
 }

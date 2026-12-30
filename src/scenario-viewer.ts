@@ -333,9 +333,9 @@ function indexUnitGroups(){
     for(const m of batch.members.values())groupByUnit.set(m.section.toLowerCase(),folder);
   }
 }
-function openTool(target:View|{message:string}|{plan:AttackPlan},where?:Point,roster?:Fleet,newItem?:Tool["newItem"],preview?:{start:number;edits:AttackEdit}){
+function openTool(target:View|{message:string;from?:string}|{logic:string}|{plan:AttackPlan},where?:Point,roster?:Fleet,newItem?:Tool["newItem"],preview?:{start:number;edits:AttackEdit}){
   if(!doc||pending||unapplied()||layer||!bench.canLeave())return;
-  const name=typeof target==="string"?target:"plan" in target?"Attack planner":"Messages";
+  const name=typeof target==="string"?target:"plan" in target?"Attack planner":"logic" in target?"Trigger graph":"Messages";
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment & ranges")){
     notice.textContent="The unit catalog is still loading. Try again shortly.";return;
   }
@@ -347,7 +347,11 @@ function openTool(target:View|{message:string}|{plan:AttackPlan},where?:Point,ro
   if(preview)options.doc=scenarioDocument(Array.isArray(preview.edits)?editScenario(documentText,preview.edits):writeAttack(documentText,preview.edits.attack).result);
   if(typeof target!=="string"){
     if("plan" in target)options.attackPlan=target.plan;
-    else options.messageKey=target.message;
+    else if("logic" in target)options.selected=target.logic;
+    else {
+      options.messageKey=target.message;
+      if(target.from)options.backToLogic=()=>openTool({logic:target.from});
+    }
   }
   // Explicit placement starts new traffic, even with a saved member selected.
   if(name==="Traffic"&&where)options.selected="";
@@ -356,6 +360,7 @@ function openTool(target:View|{message:string}|{plan:AttackPlan},where?:Point,ro
 function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
   const initial=version;
   return {orderEquipment,previewAttack:(start,edits)=>openTool("Playback",undefined,undefined,undefined,{start,edits}),
+    openMessage:(message,from)=>openTool({message,from}),
     newTrigger:()=>openTool("Add unit",undefined,undefined,{kind:"Trigger"}),
     shipping,graphPositions,doc,locked,selected,ids:selection.size?[...selection]:unitPattern.test(selected)?[selected]:[],
     elevation:async p=>(await previews.terrain.get(p))?.sample(p,true),

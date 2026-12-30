@@ -24,6 +24,8 @@ Action_Taskforce1_Message=Side0Trigger1Message
 Side0Trigger1Message=Title=HARBOR REPORT\nBody=Traffic is entering the channel.\nButtonText=Close\nPopupStyle=Notification
 ```
 
+In **Logic**, click a message under **Actions** to check the formatted popup. **Edit language** marks missing text among the mission's language sections. Switch to a missing translation and choose **Start from** to copy the reference as an editable draft. Translate the player-facing fields, keep the field names and formatting, then apply or discard before returning to the graph.
+
 Use **Naval** for routing fields such as From, To, subject and precedence. **Classic** uses a caption, text and buttons separated by pipes. **Unattached** creates text without scheduling it. Check the receiving side on the action even when the message key contains a side number.
 
 ## Organize triggers
@@ -76,6 +78,8 @@ Use **+ Gate** or right-click the background to add an AND, OR or NOT gate to th
 **Simplify NOT** is on by default. A small circle on an AND or OR input means that input is inverted. Click the circle to edit the operator or turn off **Simplify NOT** to see separate gates. A final NOT always stays visible. This setting only changes the drawing.
 
 Scroll to **Truth table** at the bottom of the graph sidebar or the trigger inspector. In **Connections**, a lettered condition and its source trigger share a row. Click the condition to focus it or the trigger number to follow the link. Hover over the number for the full title. Click a table heading to focus its input in **When** or open its condition in the inspector. The columns stay evenly spaced. Long headings tilt up to 45 degrees. Hover over a clipped heading for the full name. Each column represents one named condition, even if you use it several times. Green rows satisfy the current **When** expression. The table updates before you apply edits. For more than 16 combinations, use the arrows to page through the results. A true result alone cannot tell you whether the trigger is enabled or the combination is possible in the mission.
+
+Use the dropdown under an input to hold it **True** or **False**, then filter **Result** to see which combinations remain. For instance, if a radio call has already happened, set that condition to **True** and look for **False** results to see which reports could still be blocking victory. For large expressions, fix a few inputs first to enable the result filter. **Clear truth table filters** restores all combinations. Filters do not edit the mission.
 
 **Simplify logic** appears when a branch can be removed without changing the Boolean result for any combination of the original inputs. For example, `A AND (NOT B OR C) AND NOT B` reduces to `A AND NOT B`. C stays available as an unused condition. Review the draft and choose **Apply changes** or **Discard**. The search checks up to 12 distinct inputs and 160 diagram elements. It does not model timing or side effects of evaluating conditions in the game.
 

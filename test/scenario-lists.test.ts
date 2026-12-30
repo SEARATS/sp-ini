@@ -91,6 +91,16 @@ test("truth tables follow grouped NOT and reuse inputs without expanding all com
   assert.equal(wide.total,2n**40n);
   assert.equal(wide.row(wide.total-2n).result,false);
   assert.equal(wide.row(wide.total-1n).result,true);
+  assert.equal(wide.filter([],true).canFilter,false);
+  const limited=wide.filter(Array(39).fill(true),true);
+  assert.equal(limited.total,1n);
+  assert.deepEqual(limited.row(0n).inputs,Array(40).fill(true));
+  const ceasefire=truthTable(triggerClauses("<Clear> AND (NOT <Called> OR <Report>)"));
+  const report=ceasefire.filter([undefined,true],true);
+  assert.equal(report.total,1n);
+  assert.deepEqual(report.row(0n).inputs,[true,true,true]);
+  assert.equal(ceasefire.filter([false],true).total,0n);
+  assert.equal(ceasefire.filter([true,false],false).total,0n);
 });
 
 test("trigger rows preserve nested logic, including negation when removing the first reference",()=>{
