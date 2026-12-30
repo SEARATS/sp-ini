@@ -21,8 +21,9 @@ Start with a saved, enabled local mod. Confirm the game sees the intended versio
 
 1. Start from a unit INI and run **New Screenshot INI**. Check the target name and save the plan as `screenshots.ini`.
 2. In **Visual Preview → Display options → Show cameras**, check the gold camera positions and blue frames. Double-click a marker to see the shot and **Esc** to return. Adjust camera angle, distance and focus in the plan.
-3. With a compatible CLI and Game Bridge, leave the game at the main menu or Encyclopedia, dismiss startup dialogs and choose **Bake Screenshots in Game…** on the saved file. Choose a new output folder. Keep the game rendering while the batch runs.
-4. Check the generated images for the right unit, lighting and framing. The game stays on the last unit.
+3. In an editable standalone plan, select **Frame shot** at the bottom of the preview. Choose a camera and adjust yaw, pitch, distance, field of view or focus offsets. **Apply to INI** overrides the changed fields on that shot. Save the document to keep the changes. **Discard** restores the current values, and **Esc** leaves framing without applying pending edits. Changing the source refreshes the form.
+4. With a compatible CLI and Game Bridge, leave the game at the main menu or Encyclopedia, dismiss startup dialogs and choose **Bake Screenshots in Game…** on the saved file. Choose a new output folder. Keep the game rendering while the batch runs.
+5. Check the generated images for the right unit, lighting and framing. The game stays on the last unit.
 
 ![Camera framing in the editor beside the in-game result](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/camera-comparison.jpg)
 

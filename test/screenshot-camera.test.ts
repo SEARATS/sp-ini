@@ -2,12 +2,26 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {Vector3} from "three";
 import {screenshotTemplate} from "../src/screenshot-bake";
-import {screenshotViews,shotUnits,unitCameras} from "../src/screenshot-views";
+import {cameraEdits,screenshotViews,shotUnits,unitCameras} from "../src/screenshot-views";
 import {cameraGuide,screenshotCamera} from "../src/screenshot-camera";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {Materials} from "../src/materials";
 import {selectEntity} from "../src/entity-selection";
+
+test("frame one shot without rewriting defaults or losing inherited framing on sibling shots",()=>{
+  const source=screenshotTemplate().replace("Yaw=90","Yaw=90 # beam").replaceAll("\n","\r\n");
+  const changes=cameraEdits(source,"Broadside",{yaw:65,distance:180,right:-2,pitch:5});
+  const lines=source.split("\r\n");
+  for(const {line,start,length,value} of changes.reverse())
+    lines[line]=lines[line].slice(0,start)+value+lines[line].slice(start+length);
+  const actual=lines.join("\r\n");
+  assert.equal(actual,source.replace("Yaw=90","Distance=180\r\nRight=-2\r\nYaw=65"));
+  assert.deepEqual(screenshotViews(actual).views.map(v=>v.distance),[240,180,320]);
+  assert.throws(()=>cameraEdits(source,"Bow",{distance:0}));
+  assert.throws(()=>cameraEdits(source+"[Screenshot.bow]\n","Bow",{pitch:35}));
+  assert.throws(()=>cameraEdits("[Models]\n"+source,"Bow",{pitch:35}));
+});
 
 test("camera defaults apply independently to the three baked Kidd poses",()=>{
   const {views,standalone}=screenshotViews(screenshotTemplate());

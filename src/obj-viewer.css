@@ -8,8 +8,26 @@ body.entity {
   font: var(--vscode-font-weight,400) var(--vscode-font-size,13px)/1.45 var(--vscode-font-family);
   padding: 0;
 }
-.entity.presenting > :not(canvas,script,style,link) { display:none !important; }
+.entity.presenting > :not(canvas,script,style,link,#shot-composer) { display:none !important; }
 .entity :is(#clip,#scrub) { width:100%; min-width:0; }
+#shot-composer { position:absolute; inset:0 0 0 auto; width:min(270px,36vw); padding:14px; box-sizing:border-box; background:var(--surface); border-left:1px solid var(--line); overflow:auto; }
+#shot-composer :is(header,footer,label) { display:flex; gap:8px; align-items:center; justify-content:space-between; }
+#shot-composer :is(input,select) { background:var(--vscode-input-background); color:var(--vscode-input-foreground); border:1px solid var(--input-border); padding:4px 6px; font:inherit; width:52%; min-width:0; border-radius:var(--control-radius); box-sizing:border-box; }
+#shot-composer select { width:100%; margin-top:10px; }
+#shot-composer fieldset { border:0; padding:0; margin:18px 0; min-width:0; }
+#shot-composer legend { font-size:11px; font-weight:600; text-transform:uppercase; padding:0; }
+#shot-composer label { margin-top:6px; }
+#shot-composer footer { justify-content:start; }
+#shot-composer header button { background:transparent; color:inherit; padding:4px; }
+#shot-composer header button:hover { background:var(--hover); }
+#shot-composer button[type=reset] { background:var(--vscode-button-secondaryBackground,transparent); color:var(--vscode-button-secondaryForeground,var(--text)); }
+#shot-composer button[type=submit] { background:var(--vscode-button-background); color:var(--vscode-button-foreground); }
+#shot-composer button:disabled { opacity:.5; cursor:default; }
+#shot-composer [role=status] { margin-top:10px; color:var(--muted); }
+@media(max-width:620px) {
+  #shot-composer { inset:auto 0 0; width:auto; height:48vh; border-top:1px solid var(--line); }
+  #shot-composer fieldset { display:grid; grid-template-columns:repeat(auto-fit,minmax(145px,1fr)); column-gap:12px; }
+}
 .entity #clip { max-height: min(32vh, 240px); overflow-y:auto; }
 .entity #outline #clips label:not([hidden]) { display:flex; align-items:center; gap:6px; padding:3px 2px; overflow-wrap:anywhere; }
 .entity #clips input[type=checkbox] { flex:none; }
