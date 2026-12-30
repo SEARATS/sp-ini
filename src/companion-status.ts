@@ -40,11 +40,15 @@ export async function readCompanionStatus():Promise<Snapshot> {
 
 const key=(path:string)=>path.replaceAll("/","\\").toLowerCase();
 export class SavedFiles {
+  private session?:string;
+  private history:Receipt[]=[];
+  get results():readonly Receipt[]{return this.history;}
   private pending=new Map<string,{session:string;path:string;modified:number;saved:number}>();
   save(session:string,path:string,modified:number,saved=Date.now()) {
     this.pending.set(key(path),{session,path,modified:Math.floor(modified),saved});
   }
   collect(frame:Snapshot,now=Date.now()) {
+    if(frame.session!==this.session){this.history=[];this.session=frame.session;}
     const matches:Receipt[]=[];
     for (const [id,save] of this.pending) {
       if (now-save.saved>60000 || (frame.session && frame.session!==save.session)
@@ -59,6 +63,7 @@ export class SavedFiles {
         this.pending.delete(id);
       }
     }
+    if(matches.length)this.history=[...matches,...this.history].sort((a,b)=>b.completed-a.completed).slice(0,32);
     return matches;
   }
 }

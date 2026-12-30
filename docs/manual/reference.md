@@ -86,6 +86,7 @@ Search for the title under **Sea Power INI**. Some actions appear only in a cont
 
 | Action | Use | Command ID |
 | --- | --- | --- |
+| Show Hotreload Results… | Review recent saves and jump to a reported error | `seapower-ini.showReloads` |
 | Open in Game | Load a saved unit in game | `seapower-ini.openInGame` |
 | New Screenshot INI | Start a camera plan | `seapower-ini.newScreenshotPlan` |
 | Bake Screenshots in Game… | Render a saved plan via Game Bridge | `seapower-ini.bakeScreenshots` |

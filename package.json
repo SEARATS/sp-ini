@@ -287,6 +287,12 @@
         "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
+        "command": "seapower-ini.showReloads",
+        "category": "Sea Power INI",
+        "title": "Show Hotreload Results…",
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
+      },
+      {
         "command": "seapower-ini.openColliderFit",
         "title": "Open Collider Fit",
         "category": "Sea Power INI",
@@ -429,6 +435,7 @@
         }
       ],
       "commandPalette": [
+        {"command":"seapower-ini.showReloads","when":"isWindows && !remoteName && isWorkspaceTrusted"},
         {"command":"seapower-ini.openCampaign","when":"resourceFilename =~ /^campaign[.]ini$/i"},
         { "command": "seapower-ini.replaceCollider", "when": "seapowerIni.hasColliderFit && !editorReadonly" },
         {"command":"seapower-ini.openInGame","when":"isWindows && !remoteName && resourceExtname =~ /[.]ini$/i"},
