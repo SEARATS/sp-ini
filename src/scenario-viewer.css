@@ -196,6 +196,11 @@ canvas.picking{cursor:crosshair}
 .formation-actions button:last-child:not(:first-child){margin-left:auto}
 .formation-add .picker{flex:1;min-width:0}
 .form .route-note{overflow-wrap:anywhere;margin:5px 0}
+.route-estimate,.leg-estimate{display:flex;align-items:baseline;justify-content:space-between;flex-wrap:wrap;gap:4px;font-variant-numeric:tabular-nums}
+.route-estimate{margin:4px 0 6px;font-weight:600}
+.leg-estimate{color:var(--subtle);font-size:12px;margin:0 5px 2px 25px}
+.route-list .row.drop-point{outline:1px dashed var(--focus);background:var(--vscode-list-dropBackground,#187abe33)}
+.route-list .row>button[draggable=true]{cursor:grab}
 .form .list-rows .row{gap:2px}
 .form .list-rows input{margin:3px 0}
 .form .list-rows small{flex:0 0 28px}

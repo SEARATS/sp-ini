@@ -85,6 +85,28 @@ function speedTable(kind:string,info?:UnitInfo){
   return [0,0,0,0,0,0,0];
 }
 
+// First pass from the authored start, before timed triggers or formation
+// steering. A telegraph order affects the leg leaving that waypoint.
+export function routeEstimate(section:IniSection,raw:string,origin:Point,info?:UnitInfo,
+    start:Point=placement(section,origin)?.point,telegraph=get(section,"Telegraph")) {
+  const kind=unitPattern.exec(section.name)?.[2];
+  if(!kind||!start||!raw)return;
+  const {stops,unsupported,loop}=path(raw,origin);
+  if(!stops.length)return;
+  const speeds=speedTable(kind,info),initial=setting(telegraph);
+  if(!speeds.some(Boolean))return;
+  let index=initial??3,previous=start,total=0,elapsed=0;
+  const legs=stops.map(({point,order})=>{
+    const {range,bearing}=measure(previous,point),knots=speeds[index+1]||0;
+    total+=range;
+    if(range>1e-6)elapsed+=knots?range*3600/Math.abs(knots):Infinity;
+    previous=point;
+    index=order??index;
+    return {range,bearing,knots,seconds:Number.isFinite(elapsed)?elapsed:undefined};
+  });
+  return {legs,total,loop,unsupported,estimated:!info?.speeds||initial===undefined};
+}
+
 function independent({section,start,changes,speeds,estimated}:Plan):Track{
   const phases=[{seconds:0,start}];
   const at=(seconds:number)=>{

@@ -113,6 +113,14 @@ export function route(value:string,origin?:Point) {
     return {point,index,suffix:raw.slice(coords.length)};
   });
 }
+export function reorderWaypoint(value:string,origin:Point|undefined,from:number,to:number) {
+  const points=route(value,origin);
+  if(!points[from]?.point||!points[to]?.point||points.slice(Math.min(from,to),Math.max(from,to)+1).some(w=>!w.point))
+    throw Error("Move points within a continuous route.");
+  const tokens=value.split("|");
+  tokens.splice(to,0,tokens.splice(from,1)[0]);
+  return tokens.join("|");
+}
 export function editRoute(value:string,origin:Point|undefined,target:Point|null,index?:number,height?:string) {
   const parts=value ? value.split("|") : [];
   if (index===undefined) {
