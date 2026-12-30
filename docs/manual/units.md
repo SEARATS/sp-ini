@@ -39,7 +39,7 @@ When changing a loadout in your own aircraft, check the name in the available li
 
 ## Trace a definition
 
-Open **Preview Unit Card** on a supported INI. Follow an equipment entry such as a radar in **Sensors & EW**, then open its source. Inspect inherited properties and contributing files before changing a shared definition. A change high in the chain may affect several units. On an ammunition card, aircraft compatibility comes from indexed hardpoints and loadouts. A result across service dates does not guarantee the loadout is available in your mission year.
+Open **Preview Unit Card** on a supported INI. Follow an equipment entry such as a radar in **Sensors & EW**. Use **Copy ID** to insert the INI identifier in your mod. For example, an SPS-40B display name can refer to `SPS-40`. Select the source path to inspect the definition. Inspect inherited properties and contributing files before changing a shared definition. A change high in the chain may affect several units. On an ammunition card, aircraft compatibility comes from indexed hardpoints and loadouts. A result across service dates does not guarantee the loadout is available in your mission year.
 
 ## Fit an assembly
 
