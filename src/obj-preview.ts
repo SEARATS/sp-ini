@@ -1,7 +1,7 @@
 import {addMaterialEdit} from "./material-paint-ui";
 import {previewQueries,registerPreviewMcp} from "./preview-mcp-host";
 import type {LivePreview} from "./preview-mcp";
-import {kitPalette,kitChanged,savedKey} from "./kit-palette";
+import {kitHits,kitChanged,savedKey} from "./kit-palette";
 import {showMaterialPreview} from "./material-editor";
 import {isPoiFile} from "./scenario-poi";
 import {showScenarioEditor} from "./scenario-editor";
@@ -633,14 +633,14 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       const previews=new vscode.CancellationTokenSource();
       let placement:vscode.CancellationTokenSource;
       const row=(hit:KitHit)=>({id:hit.id,mesh:hit.mesh,donor:hit.donor,count:"count" in hit?hit.count:undefined});
-      const partById=(id:string)=>kitPalette(context).find(p=>p.id===id) ?? libraryMatches.get(id);
+      const partById=(id:string)=>kitHits(context).find(p=>p.id===id) ?? libraryMatches.get(id);
       function canPlace() {
         return !!target && !document.isClosed && !shotPlan.standalone && !referenceLocked(document.uri);
       }
       function sendPalette() {
-        const items=kitPalette(context).map(({id,mesh,donor})=>({id,mesh,donor}));
+        const items=kitHits(context).map(row);
         const enabled=canPlace();
-        void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.length});
+        void panel.webview.postMessage({type:"kitPalette",enabled,items,missing:context.workspaceState.get<string[]>(savedKey,[]).length-items.filter(item=>!item.count).length});
       }
       let loadoutIds:string[]=[];
       const previewId=String(++nextPreview);
@@ -703,7 +703,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
           const query=String(message.query??"").trim().slice(0,120);
           if (!query) return;
           const task=search=new vscode.CancellationTokenSource();
-          const saved=kitPalette(context).map(p=>p.id);
+          const saved=kitHits(context).map(p=>p.id);
           void (async()=>{
             for (const inventory of [false,true]) {
               const parts=await serverRequest<KitHit[]>("seapower/kitSearch",{query,saved,inventory,locale:vscode.env.language},task.token);

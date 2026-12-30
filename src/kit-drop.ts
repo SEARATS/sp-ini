@@ -243,8 +243,11 @@ export function kitDrop(canvas:HTMLCanvasElement,camera:Camera,root:()=>Object3D
     if (message.type==="kitResults") {
       if (ticket!==message.ticket) return;
       if (drag) return;
-      rows(results,message.items);
-      if (!message.items.length) results.textContent=message.error?"Search unavailable":message.more?"Searching models…":"No other matches";
+      const match=meshFilter(input.value);
+      const displayed=new Set(items.filter(item=>match(item)).map(item=>item.id));
+      const more=message.items.filter(item=>!displayed.has(item.id));
+      rows(results,more);
+      if (!more.length) results.textContent=message.error?"Search unavailable":message.more?"Searching models…":"No other matches";
       return;
     }
     panel.hidden=!message.enabled;

@@ -30,6 +30,10 @@ input[type=checkbox]:hover{border-color:var(--focus)}
 input,select{color:var(--text)}input::placeholder{color:var(--vscode-input-placeholderForeground)}.search input{flex:1;min-width:0;width:100%;height:28px;background:none;border:0;color:var(--vscode-input-foreground)}.search input:focus{outline:none}
 kbd{font:11px/17px var(--vscode-editor-font-family,monospace);background:var(--vscode-keybindingLabel-background);border:1px solid var(--vscode-keybindingLabel-border,var(--line));border-bottom-color:var(--vscode-keybindingLabel-bottomBorder,var(--line));color:var(--vscode-keybindingLabel-foreground,var(--muted));padding:0 5px;border-radius:var(--control-radius)}
 select{min-width:0;max-width:185px;background:var(--vscode-dropdown-background);color:var(--vscode-dropdown-foreground);border:1px solid var(--vscode-dropdown-border,var(--line));border-radius:var(--control-radius);min-height:26px;padding:3px 6px}option{background:var(--vscode-dropdown-listBackground,var(--vscode-dropdown-background));color:var(--vscode-dropdown-foreground)}
+.saved-assembly{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 0;border-bottom:1px solid var(--border)}
+.saved-assembly span{color:var(--muted);font-size:12px}
+.saved-assembly button:first-child{font-weight:600;color:var(--accent)}
+.saved-assembly .secondary{margin-left:auto}
 .result-bar{font-size:12px;margin:13px 0 10px}.pages{display:flex;align-items:center;gap:10px;font-variant-numeric:tabular-nums}.pages button{width:24px;height:24px;border-radius:var(--control-radius)}
 .cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(min(100%,203px),1fr));gap:12px}.card{position:relative;min-width:0;border:1px solid var(--line);border-radius:7px;overflow:hidden;background:var(--panel);transition:border-color .12s}.card:hover,.card:focus-within{border-color:var(--focus)}
 .card-main{display:block;text-align:left;width:100%;padding:0}.card-main:focus-visible{outline-offset:-3px}
