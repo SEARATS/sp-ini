@@ -23,6 +23,8 @@ In the beta format, a semicolon inside a value can separate data. For example, `
 
 Open **Problems** with **Ctrl+Shift+M** and select a finding. Read the message, inspect the actual section and use **Ctrl+.** to see applicable fixes. For a vessel whose `[General]` contains `ArmorType=Medium`, choose **Set ArmorType to Moderate**. Do not replace the word throughout the project. Allowed values depend on the field and section.
 
+If you pasted several numbered lists, use **Ctrl+.** on a count warning. Choose a single repair or **Update … list counts in this file**. The editor can add missing declarations and adjust explicit counts. Check gaps, duplicate slots and inherited definitions separately. No entries are renumbered.
+
 ![Fixing the invalid armor value in Problems](https://raw.githubusercontent.com/SEARATS/sp-media/af921e5b8990f050b1a901eb4809bc2a9731811b/sp-ini/docs/screenshots/diagnostic-edit.gif)
 
 | Finding | Check first |

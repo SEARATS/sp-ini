@@ -16,6 +16,29 @@ import {deckPointFixes} from "./deck-point-fixes";
 import {scenarioRepairs} from "./scenario-diagnostics";
 import type {Wing} from "./scenario-placement";
 
+// Recompute from the open document. Client diagnostics can predate a paste or
+// a change to the section containing the count.
+function countRepairs(doc:ReturnType<typeof parse>,group:string,eol:string) {
+  const repairs:{issue:Diagnostic;title:string;edit:TextEdit}[]=[];
+  for(const issue of countDiagnostics(doc,group)){
+    const {count,insert,owner}=issue.data??{};
+    const line=issue.range.start.line;
+    if(count===undefined || ignoredRules(doc.lines[line]).includes(String(issue.code)))continue;
+    if(insert){
+      const sections=doc.sections.filter(s=>s.name.toLowerCase()===owner?.toLowerCase());
+      if(sections.length!==1 || doc.modifiers.length)continue;
+      const at=sections[0].line;
+      const edit=TextEdit.insert({line:at,character:doc.lines[at].length},eol+insert+"="+count);
+      repairs.push({issue,title:"Add "+insert+"="+count,edit});
+    }else{
+      const key=doc.entries.find(k=>k.line===line);
+      if(!key || key.repeated)continue;
+      repairs.push({issue,title:"Set "+key.name+" to "+count,edit:TextEdit.replace(issue.range,String(count))});
+    }
+  }
+  return repairs;
+}
+
 export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof parse>,catalog:Catalog,issue:Diagnostic,versioned:boolean,wings?:Record<string,Wing[]>):CodeAction[] {
   if (issue.source!=="Sea Power INI") return [];
   if (issue.code===placementCode) {
@@ -39,6 +62,23 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
     const eol=document.getText().match(/\r\n|\r|\n/)?.[0]??"\n";
     for(const {title,edits} of scenarioRepairs(doc,issue,eol,wings))offer(title,edits,issue.code!=="scenario-operations"&&actions.length===0);
     if(actions.length||!key)return actions;
+  }
+  if(issue.code==="count-too-large" || issue.code==="count-too-small"){
+    const repairs=countRepairs(doc,group,document.getText().match(/\r\n|\r|\n/)?.[0]??"\n");
+    const current=repairs.find(r=>r.issue.code===issue.code && r.issue.range.start.line===line);
+    if(!current)return [];
+    offer(current.title,current.edit,true);
+    if(repairs.length>1 && !doc.modifiers.length){
+      // Several missing declarations can belong under the same header.
+      const edits=new Map<number,TextEdit>();
+      for(const {edit} of repairs){
+        const previous=edits.get(edit.range.start.line);
+        if(previous)previous.newText+=edit.newText;
+        else edits.set(edit.range.start.line,{...edit});
+      }
+      offer("Update "+repairs.length+" list counts in this file",[...edits.values()]);
+    }
+    return actions;
   }
   if(!key?.section||key.repeated)return [];
   const replaceValue=(value:string,preferred=false)=>offer("Set "+key.name+" to "+value,
@@ -128,12 +168,6 @@ export function diagnosticFixes(document:TextDocument,doc:ReturnType<typeof pars
       const rule=valueRule(group,key.section.name,key.name,catalog,key.section);
       if (rule && !validValue(rule.type,key.value))
         for (const {label,preferred} of rankedValueFixes(rule.type,key.value)) replaceValue(label,preferred);
-      break;
-    }
-    case "count-too-large":
-    case "count-too-small": {
-      const current=countDiagnostics(doc,group).find(d=>d.code===issue.code && d.range.start.line===line);
-      if (current?.data?.count!==undefined) replaceValue(String(current.data.count),true);
       break;
     }
   }

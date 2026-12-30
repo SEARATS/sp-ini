@@ -19,7 +19,7 @@ const deckLists:IndexedList[] = ["Elevator","LaunchPoint","RecoveryPoint","TaxiP
 const zonePoints:IndexedList={count:"NumberOfPoints",item:"Point",keys:/^point([1-9]\d*)$/i,defaultCount:0};
 
 type CountField=Pick<IniEntry,"name"|"line"|"valueStart"|"value">;
-function compareList(keys: IniEntry[], list: IndexedList, partial: boolean, items:CountField[]=keys): Diagnostic[] {
+function compareList(keys: IniEntry[], list: IndexedList, partial: boolean, items:CountField[]=keys, owner=keys[0]?.section?.name): Diagnostic[] {
   const countKeys = keys.filter(k => k.name.toLowerCase() === list.count.toLowerCase());
   if (countKeys.length > 1 || (partial && !countKeys.length)) return [];
   const key = countKeys[0];
@@ -28,16 +28,24 @@ function compareList(keys: IniEntry[], list: IndexedList, partial: boolean, item
   if (count === undefined || count < 0 || count > 2147483647) return [];
 
   const indexed = new Map<number, CountField>();
+  const seen=new Set<string>();
+  let ambiguous=false;
   for (const entry of items) {
     const match = list.keys.exec(entry.name);
-    if (match && entry.value) indexed.set(Number(match[1]), entry);
+    if (!match) continue;
+    const name=entry.name.toLowerCase();
+    if (!entry.value || seen.has(name)) ambiguous=true;
+    seen.add(name);
+    if (entry.value) indexed.set(Number(match[1]), entry);
   }
   const indices = [...indexed.keys()].sort((a,b) => a-b);
   const issues: Diagnostic[] = [];
   function warn(entry: CountField, code: string, message: string, severity: DiagnosticSeverity = DiagnosticSeverity.Warning) {
     issues.push({range:Range.create(entry.line, entry.valueStart, entry.line, entry.valueStart + entry.value.length),
       severity, source:"Sea Power INI", code, message,
-      ...(key && !partial && indices.every((value,i)=>value===i+1) ? {data:{count:indices.length}} : {})});
+      ...(!ambiguous && !partial && indices.every((value,i)=>value===i+1)
+        ? {data:{count:indices.length,...(!key && {insert:list.count,owner})}}
+        : {})});
   }
   const declared = key ? key.name + "=" + key.value : list.count + " defaults to " + count;
   // Compare actual indices, so a hole and a clipped entry can both be reported without iterating to the declared count.
@@ -75,13 +83,16 @@ export function countDiagnostics(doc: ReturnType<typeof parse>, group: string): 
   for (const [name, keys] of sections) {
     if (keys.some(k => k.repeated || k.name.includes("{"))) continue;
     if (group==="linear campaign" && name==="missions" && !partial && !doc.modifiers.length) {
-      const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
+      // Localized fragments may repeat [MissionN]. They occupy one numbered
+      // slot and have their own duplicate-section diagnostic.
+      const headers=[...new Map(doc.sections.map(s=>[s.name.toLowerCase(),s])).values()]
+        .map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       issues.push(...compareList(keys,{count:"NumberOfMissions",item:"Mission",keys:/^mission([1-9]\d*)$/i},false,headers));
     } else if (name === "flightdeck") {
       const headers=doc.sections.map(s=>({name:s.name,value:s.name,line:s.line,valueStart:s.start}));
       for (const list of deckLists) {
         if (headers.some(h=>h.name.includes("{") && h.name.toLowerCase().startsWith(list.item.toLowerCase()))) continue;
-        issues.push(...compareList(keys,list,partial,headers));
+        issues.push(...compareList(keys,list,partial,headers,name));
       }
     } else if (/^deckzone\d+$/.test(name)) issues.push(...compareList(keys,zonePoints,partial));
     else if (name === "colliders") {
