@@ -54,20 +54,21 @@ function layerTree(panel:HTMLElement,views:HTMLElement,rows:LayerRow[],folded:Se
 }
 
 export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:()=>void,
-    edit:(plan:()=>Change[]|{autoLayers:boolean})=>void,playArea:()=>void) {
+    edit:(plan:()=>Change[]|{autoLayers:boolean})=>void,playArea:()=>void,review:()=>void) {
   const panel=document.createElement("div");
   panel.className="map-layers";panel.hidden=true;parent.append(panel);
   const visibility=new Map<string,boolean>();
   const folded=new Set<string>();
   let flat=false;
   let data:ScenarioMap,current:string;
+  const displayed=new Set<string>();
   const originals=new Map<string,Poi>();
   const base=(name:string)=>originals.get(name.toLowerCase());
   let marks:Mark[]=[];
   function update(bounds:Bounds|undefined,doc:Scenario,standalone:boolean,locked:boolean) {
     const scroll=panel.scrollTop;
     const focus=panel.contains(document.activeElement)?(document.activeElement as HTMLElement).dataset.layer:undefined;
-    panel.replaceChildren();marks=[];
+    panel.replaceChildren();marks=[];displayed.clear();
     if(!data||!doc)return;
     const local=standalone?doc.sections:undefined;
     // Use the latest document even while the map catalog is refreshing after an edit or undo.
@@ -121,6 +122,10 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
       button.onclick=()=>{flat=list;update(bounds,doc,standalone,locked);};
       views.append(button);
     }
+    const reviewButton=document.createElement("button");
+    reviewButton.className="layer-action";reviewButton.textContent="Review sites";
+    reviewButton.onclick=review;
+    header.insertBefore(reviewButton,views);
     const own=data.layers.find(l=>l.uri===current);
     if(own&&standalone) {
       const info=note("Editing "+own.file);
@@ -151,6 +156,7 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
           visibility.set(l.uri,check.checked);update(bounds,doc,standalone,locked);draw();
         }
       };
+      if(check.checked&&(!missionFile||loading))displayed.add(l.uri);
       const points=l.points.filter(p=>{
         const id=key(l.target,p.name);
         if(seen.has(id)&&!active)return false;
@@ -184,7 +190,7 @@ export function mapLayers(parent:HTMLElement,post:(message:unknown)=>void,draw:(
     if(focus)Array.from(panel.querySelectorAll<HTMLInputElement>("input")).find(c=>c.dataset.layer===focus)?.focus({preventScroll:true});
     panel.scrollTop=scroll;
   }
-  return {panel,update,get marks(){return marks;},
+  return {panel,update,displayed,get data(){return data;},get marks(){return marks;},
     receive(value:ScenarioMap,uri:string){
       data=value;current=uri;originals.clear();
       for(const p of data.original?.points??[])originals.set(p.name.toLowerCase(),p);

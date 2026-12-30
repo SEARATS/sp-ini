@@ -403,6 +403,13 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         const uri=await server<string>("seapower/scenarioUnitSource",{name:msg.name,source:msg.source});
         if(!uri)throw Error("That definition is no longer in the unit catalog.");
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.parse(uri)),vscode.ViewColumn.Beside);
+      } else if(msg.type==="poiSource") {
+        const target=active?.layers.find(l=>l.uri===msg.uri);
+        if(!target||!Number.isSafeInteger(msg.line)||msg.line<0)return;
+        const source=await vscode.workspace.openTextDocument(vscode.Uri.parse(target.uri));
+        if(msg.line<source.lineCount)await vscode.window.showTextDocument(source,{
+          viewColumn:vscode.ViewColumn.Beside,selection:source.lineAt(msg.line).range
+        });
       } else if(msg.type==="source") {
         const line=find(parse(doc.getText()),msg.section)?.line??0;
         await vscode.window.showTextDocument(doc,{viewColumn:vscode.ViewColumn.Beside,selection:doc.lineAt(line).range});

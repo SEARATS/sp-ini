@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {siteReview} from "./scenario-site-view";
 import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario,position} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
 import {writeAttack,readAttack,attackField,attackTarget,type AttackEdit,type AttackPlan} from "./scenario-attacks";
@@ -270,7 +271,20 @@ const measurement=chartRuler(map,canvas,paintMap);
 let layer:{filename:string;kind:PoiKind},terrain:string;
 const overlays=mapLayers(viewport,msg=>api.postMessage(msg),draw,plan=>{
   try {send(plan());} catch(e) {notice.textContent=e.message;}
-},()=>{mapButton.setAttribute("aria-expanded","false");openTool("Play area");});
+},()=>{mapButton.setAttribute("aria-expanded","false");openTool("Play area");},reviewLocations);
+let siteDialog:HTMLDialogElement;
+function reviewLocations() {
+  if(!overlays.data||unapplied())return;
+  overlays.panel.hidden=true;mapButton.setAttribute("aria-expanded","false");
+  const visible=poiToggle.checked?overlays.displayed:new Set(overlays.own?[overlays.own.uri]:[]);
+  siteDialog=siteReview(overlays.data,visible,bounds,points=>previews.terrain.heights(points),(r,source)=>{
+    if(source)api.postMessage({type:"poiSource",uri:r.layer.uri,line:r.line});
+    else if(r.layer===overlays.own)choose(r.name,true);
+    else if(visible.has(r.layer.uri)&&(!bounds||bounds.contains(r.point))) {
+      map.center={lat:r.point.lat,lon:r.point.lon};map.zoom=Math.max(map.zoom,5);draw();
+    } else api.postMessage({type:"openLayer",uri:r.layer.uri,name:r.name});
+  });
+}
 const mapButton=button(bar,"Map layers",()=>{
   overlays.panel.hidden=!overlays.panel.hidden;
   mapButton.setAttribute("aria-expanded",String(!overlays.panel.hidden));
@@ -2200,6 +2214,7 @@ window.addEventListener("message",({data})=>{
       map.background.invalidate();
       if(editing||panel.querySelector(".unit-visual"))visualFor("inspector",find(doc,selected));
     }
+    siteDialog?.close();
     overlays.receive(value,data.current);
     overlays.update(bounds,doc,!!layer,locked);
     if(layer&&doc) {
