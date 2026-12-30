@@ -89,6 +89,7 @@ Search for the title under **Sea Power INI**. Some actions appear only in a cont
 | Open in Game | Load a saved unit in game | `seapower-ini.openInGame` |
 | New Screenshot INI | Start a camera plan | `seapower-ini.newScreenshotPlan` |
 | Bake Screenshots in Game… | Render a saved plan via Game Bridge | `seapower-ini.bakeScreenshots` |
+| Compare Screenshot Batches… | Compare two saved camera runs by shot name | `seapower-ini.compareBatches` |
 | Start Preview MCP and Copy Configuration | Connect to this editor window | `seapower-ini.startPreviewMcp` |
 | Stop Preview MCP | Disconnect live preview clients | `seapower-ini.stopPreviewMcp` |
 

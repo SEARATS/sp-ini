@@ -26,6 +26,10 @@ Start with a saved, enabled local mod. Confirm the game sees the intended versio
 
 ![Camera framing in the editor beside the in-game result](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/camera-comparison.jpg)
 
+## Compare screenshot batches
+
+On Windows, run **Compare Screenshot Batches…** and choose the folder with your original `manifest.json` and then a new batch. Or choose **Compare with Baseline…** after baking. Check the captured totals for incomplete runs, then hide identical shots to see new, missing and changed shots. Select a name to compare settings and images. Black areas in the difference image match. The comparison leaves both folders untouched.
+
 ## Try two camera angles
 
 Paste this plan into a new `screenshots.ini`. Both cameras use the same hull, distance and framing. Change `Yaw` to rotate around the unit or `Pitch` to look farther down. Each shot inherits the defaults independently.
