@@ -4,6 +4,7 @@ import {readFileSync} from "node:fs";
 import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {Materials} from "../src/materials";
+import {PNG} from "pngjs";
 import {isMaterialPreview,isScenarioPreview} from "../src/visual-preview";
 
 test("Visual Preview is the single entity and material editor, with Collider Fit still separate",()=>{
@@ -16,6 +17,23 @@ test("Visual Preview is the single entity and material editor, with Collider Fit
   assert.ok(!customEditors.some(e=>/^seapower-ini\.(form|material|card|scenario)$/.test(e.viewType)));
   assert.ok(!commands.some(c=>["seapower-ini.editForm","seapower-ini.promoteFormHeader"].includes(c.command)));
   assert.ok(!menus["editor/title"].some(c=>c.command==="seapower-ini.previewUnitCard"));
+});
+
+test("channel inspection keeps masked RGB and raw alpha separate from the painted preview",()=>{
+  const materials=new Materials(()=>undefined);
+  const doc=parse("[Textures]\n_MainTex=test.png\n[Properties]\n_Color=Color,{*}00FF00");
+  const maps=[{key:doc.entries[0]}];
+  const data=Buffer.from([255,64,0,0, 93,64,4,160]);
+  const samples=new Map([["_maintex",{width:2,height:1,data}]]);
+  const map=materials.tiles("Test",doc,maps,samples,true,true).maps[0];
+  assert.deepEqual(map.channels.map(c=>[c.name,c.min,c.max]),[
+    ["Red",93,255],["Green",64,64],["Blue",0,4],["Alpha",0,160]
+  ]);
+  const decode=(src:string)=>PNG.sync.read(Buffer.from(src.split(",")[1],"base64")).data;
+  assert.deepEqual([...decode(map.channels[0].image)],[255,255,255,255,93,93,93,255]);
+  assert.deepEqual([...decode(map.channels[3].image)],[0,0,0,255,160,160,160,255]);
+  assert.equal(decode(map.image)[0],0);
+  assert.equal(materials.tiles("Test",doc,maps,samples).maps[0].channels,undefined);
 });
 
 test("Visual Preview routes a real mission section independently of filename and folder",()=>{

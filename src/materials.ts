@@ -52,6 +52,23 @@ function resize(source, limit) {
   return image;
 }
 
+// Read individual channels before applying tint, alpha compositing or JPEG
+// compression. A single grayscale byte per sample also preserves hidden RGB.
+function mapChannels(image:ReturnType<typeof resize>) {
+  const {width,height,data}=image;
+  return ["Red","Green","Blue","Alpha"].map((name,c)=>{
+    const pixels=Buffer.alloc(width*height);
+    let min=255,max=0;
+    for(let i=0;i<pixels.length;i++){
+      const value=pixels[i]=data[i*4+c];
+      min=Math.min(min,value);
+      max=Math.max(max,value);
+    }
+    const png=PNG.sync.write({width,height,data:pixels} as PNG,{inputColorType:0,colorType:0,deflateLevel:1});
+    return {name,min,max,image:"data:image/png;base64,"+png.toString("base64")};
+  });
+}
+
 // A color-only material samples white. A broken texture reference must still report a missing map.
 function diffusePreview(image, doc, allowSolid = false, separateTint = false) {
   const tint = baseTint(doc);
@@ -192,20 +209,26 @@ class Materials {
     const {doc,maps,issues} = await this.materialData(file,catalog,check,sourceText);
     const textures = new Map();
     if (images) for (const map of maps) textures.set(map.key.name.toLowerCase(), await this.mapImage(map));
-    const preview = this.tiles(file.rel,doc,maps,textures,images);
+    const preview = this.tiles(file.rel,doc,maps,textures,images,images&&check);
     if (!doc && /\.mat$/i.test(file.rel)) preview.note = "Preview requires a text-serialized Unity material (.mat).";
     return {...preview,issues:issues.map(d=>"Line "+(d.range.start.line+1)+". "+d.message)};
   }
 
-  tiles(name, doc, maps, textures, images = true) {
+  tiles(name, doc, maps, textures, images = true, inspect = false) {
     const props = doc?.sections.find(s => /^properties$/i.test(s.name))?.keys || [];
     const swatch = images && materialSwatch(textures, new Map(props.map(k => [k.name.toLowerCase(), k.value])));
     const budget = Math.floor(84000 / (maps.length + 1));
+    // Only a dedicated material webview needs the channel data. Keep a
+    // fixed total pixel budget for large, user-defined shader slot lists.
+    const limit=Math.min(256,Math.floor(Math.sqrt(256*256*4/Math.max(1,maps.length))));
     return {name, properties:props.map(k=>({name:k.name,value:k.value})), lit:swatch ? imageUri(swatch,budget) : undefined, note:"",
       maps:maps.map(({key,file}) => {
         const raw = textures.get(key.name.toLowerCase());
         const image = /^_(maintex|basemap|basecolormap)$/i.test(key.name) ? diffusePreview(raw,doc) : raw;
-        return {slot:key.name, path:key.value, image:image ? imageUri(resize(image,144),budget) : undefined,
+        const sample=inspect&&raw&&limit>0 ? resize(raw,limit) : undefined;
+        const channels=sample ? mapChannels(sample) : undefined;
+        const preview=sample&&image ? imageUri(image===raw?sample:resize(image,limit),limit*limit*6,true) : undefined;
+        return {slot:key.name, path:key.value, channels, image:preview ?? (image ? imageUri(resize(image,144),budget) : undefined),
           status:!raw && /\.dds$/i.test(file?.rel ?? "") ? "Unreadable or unsupported DDS (expected 2D DXT1, DXT3 or DXT5)" : file || raw ? "Preview unavailable" : "File missing"};
       })};
   }

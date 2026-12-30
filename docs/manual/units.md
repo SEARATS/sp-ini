@@ -55,7 +55,9 @@ A visible launcher is only the model. Check the unit's weapon systems, ammunitio
 
 ## Change appearance
 
-Open a material INI or Unity `.mat` in **Visual Preview** to inspect its properties and maps. For a text-serialized Unity material, keep each texture’s `.meta` file alongside it so GUID lookup can resolve it. A problem reported against the material can affect every unit using it.
+Open a material INI or Unity `.mat` in **Visual Preview** to inspect its properties and maps. Use **R**, **G**, **B** or **A** on a texture to inspect one channel in grayscale before tint or transparency. For example, **A** shows whether a cutout mask is uniformly white. The displayed range describes the sampled pixels. Small details can disappear during resizing. Choose **Preview** to return to the material view.
+
+For a text-serialized Unity material, keep each texture’s `.meta` file alongside it so GUID lookup can resolve it. A problem reported against the material can affect every unit using it.
 
 Select an editable mesh with a supported local material assignment. Use the color picker or enter a six-digit hex value. **Apply to INI** creates or reuses a separate `tint_*.ini` and updates the selected assignment. The root model supports color changes only. Verify the new file and the assignment together. Other users of the original material retain their color.
 
