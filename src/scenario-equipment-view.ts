@@ -1,17 +1,25 @@
 import {el,action,row,input,pick,numeric,number,applyButton,toggle,type Tool} from "./scenario-toolkit";
-import {scenarioUnit,find,get,placement,mapCenter,unitPattern,type Change,type Scenario} from "./scenario";
+import {scenarioUnit,find,get,placement,mapCenter,unitPattern,type Change,type Point,type Scenario} from "./scenario";
 import {circle} from "./scenario-placement";
-import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment} from "./scenario-equipment";
-import {members} from "./scenario-operations";
+import {wingSlot,readyTasks,readyChanges,storeChanges,type Equipment,type Ring} from "./scenario-equipment";
+import {describeOrder,orderTitles as titles,waypointContext} from "./scenario-waypoint-orders";
 import {properties} from "./scenario-properties";
 import type {UnitInfo} from "./scenario-details";
-import {pretty,telegraph} from "./scenario-fields";
+import {pretty} from "./scenario-fields";
 import type {IniSection} from "./ini";
 
 // Inspired by null's force overlays. Use the same resolved systems as the unit inspector.
 const rangeColors={"Air radar":"#6abaff","Surface radar":"#ffce71","Active sonar":"#68eac7","Passive sonar":"#ed8a85",
   "Anti-air":"#cfa2ff","Anti-surface":"#d7e885","ASW":"#9aaaf8","Guns":"#ff8acb"};
 export const ringColor=(category:string)=>rangeColors[category]??"#eee";
+export function rangeText(r:Ring){
+  const nm=(value:number)=>String(+value.toFixed(2));
+  return (r.min?nm(r.min)+"–":"")+nm(r.nm)+" NM";
+}
+export function rangeLines(center:Point,r:Ring):Tool["lines"]{
+  const color=ringColor(r.category);
+  return [{points:circle(center,r.nm),color},...r.min?[{points:circle(center,r.min),color,inner:true}]:[]];
+}
 export function equipmentTool(t:Tool){
   const origin=mapCenter(t.doc);
   const units=t.doc.sections.flatMap(s=>{
@@ -34,7 +42,7 @@ export function equipmentTool(t:Tool){
   const line=row(body),summary=el("small",line);
   const fit=action(line,"Fit rings",()=>{t.map.fit(t.lines.flatMap(l=>l.points));t.draw();},"","screen-full");
   const controls=el("div",body,"","tool-stack");
-  el("small",body,"Maximum per unit and category. Actual detection and engagement depend on conditions.");
+  el("small",body,"Dotted rings show minimum range. Sensor ranges show the longest reach per role. Actual ranges depend on conditions.");
   const cache=new Map<string,Equipment>(),hidden=new Set<string>();
   let editing:string;
   function refresh(){
@@ -63,10 +71,11 @@ export function equipmentTool(t:Tool){
       t.request({type:"equipmentBatch",sections:missing});
       return;
     }
-    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,points:u.center&&circle(u.center,r.nm)}))??[]);
+    const rings=rows.flatMap(u=>cache.get(u.s.name)?.rings.map(r=>({...u,r,
+      key:rows.length===1?r.category+":"+r.name:r.category,lines:u.center?rangeLines(u.center,r):[]}))??[]);
     const available=new Set(rings.map(u=>u.s)).size;
     function paint(){
-      t.lines=rings.filter(u=>u.points&&!hidden.has(u.r.category)).map(u=>({points:u.points,color:ringColor(u.r.category)}));
+      t.lines=rings.flatMap(u=>hidden.has(u.key)?[]:u.lines);
       summary.textContent=!rings.length?"No supported ranges resolved.":rows.length===1&&!rows[0].center?"No fixed position.":
         t.lines.length+" rings"+(rows.length>1?" · "+available+" of "+rows.length+" units with known ranges":"");
       fit.disabled=!t.lines.length;t.draw();
@@ -74,16 +83,18 @@ export function equipmentTool(t:Tool){
     for(const category of Object.keys(rangeColors)){
       const group=rings.filter(u=>u.r.category===category).sort((a,b)=>b.r.nm-a.r.nm);
       if(!group.length)continue;
-      const box=el("div",controls,"","tool-item equipment-range"),line=row(box);
-      const check=toggle(line,category+(rows.length>1?" · "+group.length:""),!hidden.has(category));
-      check.disabled=group.every(u=>!u.center);
-      check.onchange=()=>{if(check.checked)hidden.delete(category);else hidden.add(category);paint();};
-      el("strong",line,group[0].r.nm.toFixed(1)+" NM").style.color=ringColor(category);
-      if(rows.length===1)el("small",box,group[0].r.name).title=group[0].r.source;
-      else {
-        const details=el("details",box);
-        el("summary",details,"Systems");
-        for(const {s,r} of group)el("p",details,t.label(s)+" · "+r.name+" · "+r.nm.toFixed(1)+" NM").title=r.source;
+      for(const {key,r} of rows.length===1?group:group.slice(0,1)){
+        const box=el("div",controls,"","tool-item equipment-range"),line=row(box);
+        const check=toggle(line,category+(rows.length>1?" · "+group.length:""),!hidden.has(key));
+        check.disabled=group.every(u=>!u.center);
+        check.onchange=()=>{if(check.checked)hidden.delete(key);else hidden.add(key);paint();};
+        el("strong",line,rows.length===1?rangeText(r):"Up to "+rangeText({...r,min:undefined})).style.color=ringColor(category);
+        if(rows.length===1)el("small",box,r.title||pretty(r.name)).title=r.name+" · "+r.source;
+        else {
+          const details=el("details",box);
+          el("summary",details,"Systems");
+          for(const {s,r} of group)el("p",details,t.label(s)+" · "+(r.title||pretty(r.name))+" · "+rangeText(r)).title=r.source;
+        }
       }
     }
     paint();
@@ -184,12 +195,8 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
   const unsaved=el("small",summary,"Pending");
   const overview=el("div",summary,"","order-overview");
   const body=el("div",box,"","tool-stack");
-  const titles={SetTelegraph:"Speed",SetWeaponStatus:"Weapons",SetSensors:"Sensors",AttackAtWaypoint:"Attack",ReturnToBase:"Return to base"};
-  const owner=unitPattern.test(s.name)?s.name:members(s,"Action_Units")[0]||get(s,"SpawnFrom");
+  const {owner,speeds}=waypointContext(s);
   const side=unitPattern.exec(owner)?.[1]||get(s,"Taskforce");
-  const air=/Aircraft|Helicopter/i.test(unitPattern.exec(owner)?.[2]||get(s,"UnitType"));
-  const speeds=air?["Loiter","Cruise","Max",/Helicopter/i.test(owner)?"Emergency":"Afterburner"].map((v,i)=>[String(i+2),v] as [string,string]):
-    Object.keys(telegraph).sort((a,b)=>+a-+b).map(k=>[k,telegraph[k]] as [string,string]);
   const targets=doc.sections.filter(k=>unitPattern.test(k.name)&&unitPattern.exec(k.name)[1]!==side)
     .map(k=>[k.name,label(k)+" · "+k.name] as [string,string]);
   // Opening a sensor editor should not schedule an order by itself.
@@ -202,15 +209,10 @@ export function waypointOrders(parent:HTMLElement,doc:Scenario,s:IniSection,raw:
     if(apply)apply.hidden=unsaved.hidden;
     overview.replaceChildren();
     for(const order of active){
-      const [kind,value,target,qty]=order.split(",");
-      const unit=find(doc,kind==="ReturnToBase"?value||"":target||"");
-      const detail=kind==="SetTelegraph"?speeds.find(([key])=>key===value)?.[1]||value:
-        kind==="SetSensors"?order.split(",").slice(1).map(pretty).join(", "):
-        kind==="AttackAtWaypoint"?(qty||1)+" × "+value+" → "+(unit?label(unit):target||"Choose target"):
-        kind==="ReturnToBase"&&unit?label(unit):order.slice(kind.length+1);
+      const [title,detail]=describeOrder(order,doc,label,speeds);
       const line=row(overview);
-      el("span",line,titles[kind]||pretty(kind));
-      el("span",line,detail||"—").title=detail||order;
+      el("span",line,title);
+      el("span",line,detail).title=detail;
     }
   }
   describe();

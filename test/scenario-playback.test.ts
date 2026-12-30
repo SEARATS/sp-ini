@@ -4,7 +4,8 @@ import {parse} from "../src/ini";
 import {measure} from "../src/scenario-placement";
 import {simulation} from "../src/scenario-playback";
 import {steering,telegraphKnots} from "../src/scenario-speeds";
-import {attackTimer,commonWeapons,createAttack,flight,schedule} from "../src/scenario-attacks";
+import {triggerTree,triggerPlan,saveTriggerTree} from "../src/scenario-triggers";
+import {attackTimer,commonWeapons,createAttack,flight,schedule,writeAttack,readAttack} from "../src/scenario-attacks";
 import {starter,find,get,editScenario} from "../src/scenario";
 
 const speeds=telegraphKnots(parse("[Physics]\nTelegraphVelocities=-5,0,3,6,12,23,28"),"vessel");
@@ -113,6 +114,25 @@ test("coordinate two gated missile orders across the date line and keep mission 
   const volley=[{from:attackers[0],launch:100,ammo:"fast"},
     {from:attackers[0],launch:100,ammo:"other"},{from:attackers[1],launch:100,ammo:"fast"}];
   const wave=parse(editScenario(text,createAttack(doc,"Mixed",attackers,[to],"",2,volley)));
+  const manual=saveTriggerTree(text,[{name:"Events",ids:["Trigger2","Trigger1"]}]);
+  const planText=writeAttack(manual,{name:"Mixed",attackers,targets:[to],arrival:300,salvo:2,orders:volley}).result;
+  const tree=triggerTree(parse(planText)),group=tree[1];
+  assert.deepEqual(tree[0],{name:"Events",ids:["Trigger2","Trigger1"],arrival:undefined});
+  assert.ok(typeof group!=="string");
+  const plan=readAttack(parse(planText),group);
+  assert.equal(plan.arrival,300);
+  assert.equal(plan.orders.length,3);
+  const again=writeAttack(planText,{...plan,arrival:400,salvo:5,orders:[...volley].reverse().map(o=>({...o,launch:210}))});
+  assert.equal(get(find(parse(again.result),"Trigger3"),"Action_AttackAmmunition"),"fast");
+  assert.equal(get(find(parse(again.result),"Trigger4"),"Action_AttackSalvo"),"5");
+  assert.equal(get(find(parse(again.result),"Mission"),"NumberOfTriggers"),"4");
+  const reduced={...plan,orders:volley.filter(o=>o.ammo==="fast")};
+  assert.throws(()=>writeAttack(planText+"Action_EndMission=True\n",reduced),/extra fields/);
+  assert.throws(()=>writeAttack(planText.replace("Action_DisableTriggers=Trigger1","Action_DisableTriggers=Trigger1,Trigger4"),reduced),/references/);
+  const smaller=writeAttack(planText,reduced);
+  assert.equal(get(find(parse(smaller.result),"Mission"),"NumberOfTriggers"),"3");
+  assert.deepEqual(triggerTree(parse(triggerPlan(smaller.result,{id:"Trigger2"}).result)).at(-1),
+    {name:"Mixed",ids:["Trigger2"],arrival:300});
   const updated=parse(editScenario(text,schedule(doc,source,volley)));
   for(const [a,b] of [[find(wave,"Trigger3"),find(wave,"Trigger4")],[find(updated,"Trigger1"),find(updated,"Trigger3")]]){
     assert.equal(get(a,"Action_Units"),attackers.join(","));

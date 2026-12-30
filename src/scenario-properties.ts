@@ -4,7 +4,7 @@ import {conditionList} from "./variable-condition-view";
 import {listField,orderedList} from "./scenario-lists";
 import type {IniSection} from "./ini";
 import {mapColor,missionSuggestions,optionLabel,pretty,recoveryPoints,windDirections} from "./scenario-fields";
-import {scenarioUnit,find,get,kinds,unitPattern,type Scenario} from "./scenario";
+import {missionCount,scenarioDefault,scenarioUnit,find,get,kinds,unitPattern,type Scenario} from "./scenario";
 import {symbolKind,symbolKinds,domains,iconSides,symbolColors} from "./scenario-symbols";
 import type {UnitInfo} from "./scenario-details";
 import {directionDial} from "./scenario-direction";
@@ -210,14 +210,17 @@ function choiceEditor(parent:HTMLElement,data:Data,s:IniSection,value:string,loc
 }
 
 function multiple(parent:HTMLElement,key:string,options:Option[],value:string,change:(v:string)=>void,locked:boolean,separator:string) {
+  if(/^Weather$/i.test(key)&&/^None$/i.test(value))value="";
   const selected=new Map(value.split(separator).map(t=>t.trim()).filter(Boolean).map(t=>[t.toLowerCase(),t]));
   const all=new Map(options.map(o=>[o.value.toLowerCase(),o]));
   for(const [id,token] of selected)if(!all.has(id))all.set(id,{value:token,label:token});
   const list=add(parent,"details");list.className="ref-picker";
   const summary=add(list,"summary");
+  if(/^weather$/i.test(key))list.open=true;
   const refresh=()=>summary.textContent=selected.size?[...selected.keys()].map(id=>all.get(id).label.split(" · ")[0]).join(", "):"Select…";
   refresh();
   const search=add(list,"input");search.type="search";search.ariaLabel="Filter "+key;search.placeholder="Filter…";
+  if(/^weather$/i.test(key))search.hidden=true;
   const choices=add(list,"div");choices.className="scroll";
   for(const [id,item] of all) {
     const label=add(choices,"label");label.title=item.value;
@@ -277,8 +280,31 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
     parent.append(conditionList(key,/AND$/i.test(key)?"Match all":"Match any",value,locked,change).root);
     return;
   }
-  const options=properties(data,section,key);
-  if(/^(true|false)$/i.test(value)) {
+  let options=properties(data,section,key);
+  const environment=/^Environment$/i.test(section.name);
+  const mission=/^Mission$/i.test(section.name);
+  if(environment&&/^(Date|Time)$/i.test(key)){
+    const date=/^date$/i.test(key),sep=date?"-":":";
+    const parts=value.split(",").map(t=>t.trim());
+    const widget=document.createElement("input");
+    widget.type=date?"date":"time";widget.ariaLabel=key;widget.disabled=locked;
+    if(parts.length===(date?3:2)&&parts.every(v=>/^\d+$/.test(v)))
+      widget.value=parts.map((v,i)=>String(+v).padStart(date&&!i?4:2,"0")).join(sep);
+    // Preserve nonstandard mod values as text until explicitly changed.
+    if(!value||widget.value){
+      widget.oninput=()=>{if(widget.validity.valid)change(widget.value?widget.value.split(sep).map(Number).join(","):"");};
+      parent.append(widget);return;
+    }
+  }
+  if(environment&&/^FogAmount$/i.test(key))options.unshift({value:"",label:"Automatic"});
+  if(mission&&/_RulesOfEngagement$/i.test(key))options=["Unrestricted","Permissive","Restricted","Nonexistant"].map(value=>({value,label:value==="Nonexistant"?"None":value}));
+  const fallback=mission?scenarioDefault(section.name,key):undefined;
+  if(fallback&&options.length){
+    const option=options.find(o=>o.value===fallback);
+    if(option)option.label+=" (default)";
+    else options.unshift({value:fallback,label:"Default ("+fallback+")"});
+  }
+  if(/^(true|false)$/i.test(value)||environment&&/^(LoadBackgroundData|ConvertTimeToLocal)$/i.test(key)) {
     const box=document.createElement("input");box.type="checkbox";box.checked=/^true$/i.test(value);box.disabled=locked;
     box.ariaLabel=key;row.prepend(box);row.classList.add("flag");
     const caption=row.querySelector("span");
@@ -300,6 +326,19 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
   if(/^(RandomSpawnDirection|StationPosition)$/i.test(key)&&directionPair(parent,key,value,locked,change,apply))return;
   const long=value.length>45||/Waypoints|Description|Message|_Formation\d+$/.test(key);
   const edit=long?add(parent,"textarea"):add(parent,"input");
+  if(mission&&edit instanceof HTMLInputElement){
+    if(fallback!==undefined)edit.placeholder=fallback?"Default ("+fallback+")":"Default";
+    if(missionCount.test(key)||/^Difficulty$|_RelativePositionsScale$/i.test(key)){
+      edit.type="number";edit.min="0";edit.step=/_RelativePositionsScale$/i.test(key)?"any":"1";
+      if(missionCount.test(key))edit.placeholder="0";
+    }
+  }
+  if(edit instanceof HTMLInputElement&&environment&&/^SeaState$/i.test(key)){
+    edit.type="number";edit.min="0";edit.step="1";edit.placeholder="4";
+  }
+  if(edit instanceof HTMLInputElement&&environment&&/^MapInitialZoom$/i.test(key)){
+    edit.type="number";edit.step="any";edit.placeholder="Default";
+  }
   if(edit instanceof HTMLInputElement&&/_(minimumunits|damagethresholdpercent|arearadiusnm|time)$/i.test(key)) {
     edit.type="number";edit.min="0";edit.step=/minimumunits$/i.test(key)?"1":"any";if(/percent$/i.test(key))edit.max="100";
   }

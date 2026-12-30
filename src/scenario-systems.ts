@@ -3,7 +3,7 @@
 import type {Catalog} from "./catalog";
 import type {Materials} from "./materials";
 import {readEntityDefinition,selectEntity} from "./entity-selection";
-import {scenarioUnit,find,get,unitPattern,type Scenario} from "./scenario";
+import {environmentDefaults,scenarioUnit,find,get,unitPattern,type Scenario} from "./scenario";
 import {readWing} from "./scenario-placement";
 import {carried,type Equipment,type Ring} from "./scenario-equipment";
 import {routeId} from "./scenario-operations";
@@ -38,7 +38,7 @@ export async function launchWings(doc:Scenario,catalog:Catalog,materials:Materia
 
 export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials:Materials):Promise<Equipment> {
   const {unit,definition,wing}=await platform(doc,id,catalog,materials);
-  const year=Number(get(find(doc,"Environment"),"Date")?.split(",")[0]);
+  const year=Number((get(find(doc,"Environment"),"Date")??environmentDefaults.Date).split(",")[0]);
   const load=scenarioUnit(unit)?.loadout||"Default",systems=find(definition,"WeaponSystems");
   const rings=new Map<string,Ring>(),stores:Equipment["stores"]=[],magazines=new Set<string>();
   const ammo=new Set<string>(),munitions:Equipment["munitions"]=[];
@@ -48,8 +48,11 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
     const dates=get(systems,raw)?.split("|").map(pair=>pair.split(",")).filter(([date])=>Number(date)<=year);
     return dates?.sort(([a],[b])=>+b-+a)[0]?.[1];
   }
-  const add=(category:string,name:string,nm:number,source:string)=>{
-    if(Number.isFinite(nm)&&nm>(rings.get(category)?.nm||0))rings.set(category,{name,category,nm,source});
+  // Preserve every distinct weapon. Sensors still use the longest reach for each role.
+  const add=(category:string,name:string,nm:number,source:string,title?:string,min?:number)=>{
+    const key=title?category+":"+name.toLowerCase():category;
+    if(Number.isFinite(nm)&&nm>(rings.get(key)?.nm||0))
+      rings.set(key,{name,title,category,nm,min:min>0&&min<nm?min:undefined,source});
   };
   const lookups=new Map<string,ReturnType<typeof readEntityDefinition>>();
   async function lookup(domain:string,name:string) {
@@ -105,18 +108,29 @@ export async function equipment(doc:Scenario,id:string,catalog:Catalog,materials
     const file=await lookup("ammunition",name);
     if(!file)continue;
     const g=find(file.data,"Guidance"),type=get(find(file.data,"General"),"Type");
-    const [title,role=""]=catalog.cardDictionaries.get("language_en/ammunition_names")?.get("ammunitionnames")?.get(name.toLowerCase())?.split(",")??[];
-    const launch=Number(get(g,"MaxLaunchRange"))||0,gun=Number(get(find(file.data,"Physics"),"MaxRange"))/1852;
-    const general=find(file.data,"General");
-    munitions.push({id:name,title:title||name,targets:["TargetType","SecondaryTargetType"].map(k=>get(general,k)?.toLowerCase()).filter(Boolean),
+    const names=catalog.cardDictionaries.get("language_en/ammunition_names");
+    const entry=(section:string)=>names?.get(section)?.get(name.toLowerCase())?.split(",").map(s=>s.trim())??[];
+    const [title,alias,role=""]=entry("ammunitionnames");
+    const nato=entry("ammunitionnames_nato").slice(0,2).join(" ");
+    const display=nato||[title,alias].filter(Boolean).join(" ")||name;
+    const physics=find(file.data,"Physics"),general=find(file.data,"General");
+    // Guidance values are nautical miles. Projectile ranges are metres.
+    const launch=Number(get(g,"MaxLaunchRange")),gun=Number(get(physics,"MaxRange"))/1852;
+    const endurance=Math.max(0,...(get(g,"SpeedSettingRanges")?.split(",").map(Number).filter(Number.isFinite)??[]));
+    const max=launch||gun||endurance,min=Number(get(g,"MinLaunchRange"))||0;
+    const targets=["TargetType","SecondaryTargetType"].map(k=>get(general,k)?.trim().toLowerCase()).filter(Boolean);
+    munitions.push({id:name,title:title||name,targets,
       knots:/^missile$/i.test(type)?Number(get(g,"MaxVelocity"))||undefined:undefined,
-      min:Number(get(g,"MinLaunchRange"))||0,max:launch||gun||undefined});
-    if(/^Projectile$/i.test(type))add("Guns",name,gun,file.source);
-    else if(/^(Torpedo|ASROC|RBU)$/i.test(type)||/ASW/i.test(role))add("ASW",name,
-      Math.max(launch||gun||0,...(get(g,"SpeedSettingRanges")?.split(",").map(Number).filter(Number.isFinite)??[])),file.source);
-    else if(/SAM|AAM/i.test(role)||/^missile$/i.test(type)&&Number(get(g,"MaxAttackAltitude"))>1000&&!/ASM|ASUW|ARM/i.test(role))
-      add("Anti-air",name,launch,file.source);
-    else if(/^missile$/i.test(type)||/ASM|ASUW|ARM/i.test(role))add("Anti-surface",name,launch,file.source);
+      min,max:max||undefined});
+    if(/^Projectile$/i.test(type)){
+      add("Guns",name,gun,file.source,display);
+      add("Anti-air",name,Number(get(physics,"MaxAARange"))/1852,file.source,display);
+    }else if(/^(Torpedo|ASROC|RBU)$/i.test(type)||targets[0]==="asw"||/ASW/i.test(role))
+      add("ASW",name,max,file.source,display,min);
+    else if(/^missile$/i.test(type)||/ASM|ASUW|ARM|SAM|AAM/i.test(role)){
+      const air=targets[0]?targets[0]==="aaw":/SAM|AAM/i.test(role)||Number(get(g,"MaxAttackAltitude"))>1000&&!/ASM|ASUW|ARM/i.test(role);
+      add(air?"Anti-air":"Anti-surface",name,max,file.source,display,min);
+    }
   }
   return {stores,wing,munitions,rings:[...rings.values()],ammunition:[...ammo].filter(Boolean).sort()};
 }

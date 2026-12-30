@@ -12,7 +12,8 @@ import {gameCliPath} from "./open-in-game";
 import {replaceSection} from "./scenario-text";
 import {importAis} from "./scenario-ais";
 import {missionArea} from "./scenario-passages";
-import {triggerPlan} from "./scenario-triggers";
+import {writeAttack} from "./scenario-attacks";
+import {saveTriggerTree,triggerPlan} from "./scenario-triggers";
 import {editWithCourse} from "./scenario-operations";
 import {editTraffic} from "./scenario-traffic";
 import type {Edit} from "./scenario-toolkit";
@@ -29,10 +30,12 @@ async function apply(doc:vscode.TextDocument,version:number,changes:Edit|{autoLa
   const text=doc.getText(),plan=!layer&&remove?deletionPlan(text,remove):undefined;
   if(plan?.blocked.length)throw Error("Resolve references first · "+plan.blocked.join(", "));
   changes??=[];
-  if(layer&&("traffic" in changes||"trigger" in changes||"autoLayers" in changes))throw Error("This operation requires a scenario.");
+  if(layer&&("attack" in changes||"triggerTree" in changes||"traffic" in changes||"trigger" in changes||"autoLayers" in changes))throw Error("This operation requires a scenario.");
   if("autoLayers" in changes&&!map)throw Error("Wait for map layers to load.");
   let next=remove&&!layer?plan.result:"trigger" in changes?triggerPlan(text,changes.trigger).result:
     "autoLayers" in changes?syncAutoLayers(text,map.layers,changes.autoLayers):
+    "attack" in changes?writeAttack(text,changes.attack).result:
+    "triggerTree" in changes?saveTriggerTree(text,changes.triggerTree):
     "traffic" in changes?editTraffic(text,changes.traffic):
     layer?editPois(text,changes,remove,rename):Array.isArray(changes)?editWithCourse(text,changes):replaceSection(text,changes.section,changes.source);
   // A play-area edit and the layer list it implies should undo together.

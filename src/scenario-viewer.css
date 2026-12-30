@@ -59,6 +59,15 @@ nav .unit-group summary small{min-width:0;padding:0 6px;color:var(--subtle)}
 nav small{display:inline-block;min-width:25px}
 nav button.active,nav button.active:hover:not(:disabled){background:var(--vscode-list-activeSelectionBackground,#04395e);color:var(--vscode-list-activeSelectionForeground,#fff)}
 nav button .codicon{float:right;color:var(--subtle)}
+nav .trigger-group .codicon-target{vertical-align:middle;margin-right:5px;color:var(--vscode-textLink-foreground)}
+nav summary>button:has(.codicon-new-folder){float:right;width:22px;padding:3px}
+nav summary>button .codicon-new-folder{color:var(--vscode-textLink-foreground,#4daafc)}
+nav .trigger-name{display:grid;grid-template-columns:1fr 1fr;gap:5px;padding:6px 10px}
+nav .trigger-name :is(select,input){grid-column:1/-1;min-width:0}
+nav .trigger-name button{padding:4px;text-align:center}
+nav [data-drop=before]{box-shadow:inset 0 2px var(--vscode-focusBorder,#4daafc)}
+nav [data-drop=after]{box-shadow:inset 0 -2px var(--vscode-focusBorder,#4daafc)}
+nav [data-drop=inside]{background:var(--vscode-list-dropBackground,#15456a)}
 nav .message-entry{border-bottom:1px solid var(--line);padding-bottom:3px}
 nav summary:has(>button .codicon-add){line-height:22px;padding:2px 6px 2px 8px}
 nav summary:has(>button .codicon-add) small{min-width:0;padding-right:4px}
@@ -137,6 +146,13 @@ canvas.picking{cursor:crosshair}
 .position>button{font-size:12px;padding:4px}
 .explain{cursor:help;text-decoration:underline dotted var(--subtle);text-underline-offset:3px}
 .property{margin-bottom:9px}
+.ghost-setting>.row>span{color:var(--subtle)}
+.coordinate-pair{display:grid;grid-template-columns:minmax(4em,1fr) repeat(2,minmax(0,1.35fr));align-items:center;gap:6px;margin-block:8px}
+.coordinate-pair label{display:flex;gap:4px;align-items:center;color:var(--subtle);min-width:0}
+.coordinate-pair input{margin:0;min-width:0;padding-inline:3px;appearance:textfield}
+.coordinate-pair input::-webkit-inner-spin-button{appearance:none}
+.form input:is([type=date],[type=time]){color-scheme:dark}
+.vscode-light .form input:is([type=date],[type=time]){color-scheme:light}
 .form div:has(>.direction-dial){display:grid;grid-template-columns:minmax(0,1fr) 52px;align-items:center;column-gap:10px}
 .form .property:has(>.direction-dial):has(>input[aria-label="Heading" i]){
   grid-template-columns:auto minmax(0,1fr) auto 52px;gap:4px 6px;
@@ -411,6 +427,27 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .truth-panel table.angled th:not(:last-child)>*{position:absolute;bottom:4px;z-index:2}
 .truth-panel th button:hover{text-decoration:underline}
 .truth-scroll{overflow:auto}
+.side-row{display:grid;grid-template-columns:minmax(6em,1fr) 3em auto 3em auto;gap:4px;align-items:end;margin:0 0 8px}
+.side-row label{min-width:0;color:var(--subtle);font-size:12px}
+.side-row label input{display:block;margin:3px 0 0;min-width:0;width:100%;height:28px}
+.side-row input[type=color]{padding:2px;cursor:pointer}
+.side-row button{padding:3px;height:28px}
+.relation-grid .truth-heading select{width:auto;margin:0 0 6px}
+.truth-panel.relation-grid table :is(th,td):last-child{position:relative;border-left:0}
+.relation-grid table th{white-space:normal;overflow-wrap:anywhere;vertical-align:middle}
+.relation-grid table th:first-child{position:sticky;z-index:1;left:0;text-align:left;background:var(--panel)}
+.relation-grid .relation-cell{container-type:inline-size;position:relative}
+.relation-grid table select{font-size:12px;padding:3px 1px;margin:0;color:transparent!important}
+.relation-grid td select option{color:var(--vscode-dropdown-foreground,#ccc);background:var(--vscode-dropdown-background,#333)}
+.relation-grid .relation-symbol{position:absolute;inset:50% 12px auto 0;transform:translateY(-50%);pointer-events:none}
+.relation-grid .inherited+.relation-symbol{font-style:italic}
+@container (max-width:65px){
+  .relation-grid .relation-symbol span:last-child{display:none}
+}
+.relation-grid .inherited{font-style:italic}
+.relation-grid select[data-relation=friendly],.relation-grid select[data-relation=friendly]+span{color:var(--vscode-charts-green,#73d99d)}
+.relation-grid select[data-relation=hostile],.relation-grid select[data-relation=hostile]+span{color:var(--vscode-charts-red,#ff827b)}
+.relation-grid small{display:block;margin-top:6px}
 .truth-panel table{table-layout:fixed;width:100%;border-spacing:0;font-variant-numeric:tabular-nums;text-align:center;font-size:12px}
 .truth-panel :is(th,td){padding:4px 2px;border-bottom:1px solid var(--line)}
 .truth-panel td{color:var(--subtle)}

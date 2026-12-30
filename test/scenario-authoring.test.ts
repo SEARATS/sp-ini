@@ -3,7 +3,7 @@ import {scenarioDocument} from "../src/scenario-content";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {parse} from "../src/ini";
-import {editScenario,find,get,route,starter} from "../src/scenario";
+import {scenarioDraftChanges,editScenario,find,get,route,starter} from "../src/scenario";
 import {stationLayout,deploy,destination,formations,importGroups,moveUnits,spawnBatch,type Fleet} from "../src/scenario-placement";
 import {generateTraffic,playable,graphic,preservePositions,suggestedArea} from "../src/scenario-drawing";
 import {missionPresets,uniquePresets} from "../src/scenario-presets";
@@ -14,6 +14,26 @@ import {activation,edges,linkEdit,timeline} from "../src/scenario-logic";
 import {readyTasks,readyChanges} from "../src/scenario-equipment";
 
 const center={lat:12,lon:179.9};
+test("resetting scenario properties removes only edited defaults and keeps explicit fog overrides",()=>{
+  const text=starter.replace("SeaState=3","SeaState=3\nWeather=Fog\nFogAmount=3");
+  const env=find(parse(text),"Environment");
+  const apply=(fields:Record<string,string>)=>editScenario(text,scenarioDraftChanges(env,new Map(Object.entries(fields))));
+  const result=apply({SeaState:"4",FogAmount:"2",Time:"0,0",Date:"1970,1,1",LoadBackgroundData:"False"});
+  assert.doesNotMatch(result,/^(SeaState|FogAmount|Time|Date|LoadBackgroundData)=/m);
+  assert.match(result,/Weather=Fog/);
+  assert.match(result,/WindDirection=N/);
+  assert.match(apply({FogAmount:"0"}),/FogAmount=0/);
+  assert.doesNotMatch(apply({Weather:"",FogAmount:"0"}),/^(Weather|FogAmount)=/m);
+});
+
+test("resizing bounds removes superseded coordinates but preserves anchored offsets",()=>{
+  const text=starter+"\n[Taskforce1Vessel1]\nGeoPosition=10,12,0\nRelativePositionInNM=9,0,9\n"+
+    "[Taskforce1Vessel2]\nRelativePositionInNM=2,0,1\nPositionRelativeTo=Taskforce1Vessel1\n";
+  const result=editScenario(text,preservePositions(parse(text),{lat:-54,lon:-36.6}));
+  assert.doesNotMatch(result,/RelativePositionInNM=9/);
+  assert.match(result,/GeoPosition=10,12,0/);
+  assert.match(result,/RelativePositionInNM=2,0,1/);
+});
 test("recenter legacy missions without moving stations, trigger positions, routes or spawn areas",()=>{
   const text=starter+"\n[Taskforce1Vessel1]\nRelativePositionInNM=0,0,0\nHeading=15\nRandomSpawnCenter=2,0,3\n"+
     "Waypoints=6,current,0/SetTelegraph,2|geo,0,1,0|Loop\n[Taskforce1Vessel2]\nPositionRelativeTo=Taskforce1Vessel1\nRelativePositionInNM=1,0,0\n"+

@@ -269,9 +269,10 @@ export function workbench(main:HTMLElement,canvas:HTMLCanvasElement,draw:()=>voi
     const {map,lines,dots}=tool;
     const c=canvas.getContext("2d");c.save();
     c.setTransform(devicePixelRatio,0,0,devicePixelRatio,0,0);
-    c.lineWidth=1.8;c.setLineDash([6,4]);
+    c.lineWidth=1.8;
     for(const l of lines){
       if(l.points.length<2)continue;
+      c.setLineDash(l.inner?[2,4]:[6,4]);
       c.beginPath();map.trace(c,l.points,l.closed);c.strokeStyle=l.color||"#66e9cf";c.stroke();
     }
     c.setLineDash([]);c.font="bold 11px sans-serif";c.textBaseline="middle";

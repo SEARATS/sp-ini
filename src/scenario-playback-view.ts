@@ -4,12 +4,11 @@ import {members} from "./scenario-operations";
 import {destination} from "./scenario-placement";
 import type {Equipment} from "./scenario-equipment";
 import {get,find} from "./scenario";
-import {circle} from "./scenario-placement";
 import {simulation,type Cue,type Sample} from "./scenario-playback";
 import type {Mark} from "./scenario-map";
 import type {Ring} from "./scenario-equipment";
 import {pretty} from "./scenario-fields";
-import {ringColor} from "./scenario-equipment-view";
+import {rangeLines,rangeText} from "./scenario-equipment-view";
 
 export type Playback={
   focus:string;
@@ -173,7 +172,8 @@ export function playbackTool(t:Tool,start?:number){
         }
         t.lines.push({points,color:"#63e2cc"});
       }
-      for(const r of rings)if(overlay.value===r.category)t.lines.push({points:circle(current.point,r.nm),color:ringColor(r.category)});
+      const ring=rings[overlay.selectedIndex-1];
+      if(ring)t.lines.push(...rangeLines(current.point,ring));
     }
     t.draw();
   }
@@ -224,7 +224,7 @@ export function playbackTool(t:Tool,start?:number){
     if(!eq)return;
     rings=eq.rings;
     overlay.replaceChildren(new Option("Off","Off"));
-    for(const r of rings)overlay.add(new Option(r.category+" · "+r.nm.toFixed(1)+" NM",r.category));
+    for(const r of rings)overlay.add(new Option((r.title||r.category)+" · "+rangeText(r),r.name));
     overlay.disabled=!rings.length;
   };
   t.catalogLoaded=()=>{sim=simulation(t.doc,t.catalog);updateFlights();populate(focus.value);};

@@ -778,7 +778,8 @@ export function boundsTool(t:Tool) {
   const needsShift=()=>origin&&measure(origin,center).range>1e-8;
   const apply=applyButton(t,"Apply play area",()=>{
     if(!env)throw Error("Add an Environment section first.");
-    t.commit([...edits(),...preservePositions(t.doc,center)],"Environment");
+    const bounds=edits().map(c=>c.key==="LambertMarginNm"&&c.value==="1"?{...c,value:null}:c);
+    t.commit([...bounds,...preservePositions(t.doc,center)],"Environment");
   });
   if(original)show(original);else preview();
 }

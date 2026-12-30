@@ -4,7 +4,7 @@ import {readWing,type Wing} from "./scenario-placement";
 import type {UnitInfo} from "./scenario-details";
 
 export type Store={section:string;key:string;ammo:string;count:number;loaded:boolean;mount:string};
-export type Ring={name:string;category:string;nm:number;source:string};
+export type Ring={name:string;title?:string;category:string;nm:number;min?:number;source:string};
 export type Munition={id:string;title:string;targets:string[];knots?:number;min?:number;max?:number};
 export type Equipment={munitions?:Munition[];ammunition?:string[];wing:Wing[];stores:Store[];rings:Ring[]};
 export type Task=Wing&{loadout:string;tail:string[]};

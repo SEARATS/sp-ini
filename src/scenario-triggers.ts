@@ -1,6 +1,48 @@
 import {parse} from "./ini";
 import {find} from "./scenario";
 import {triggers} from "./scenario-logic";
+import type {Scenario} from "./scenario";
+
+// Tree order never controls game execution. A timed group stores only what
+// the game doesn't know. Read units, targets, weapons and salvo from the INI.
+export type TriggerGroup={name:string;ids:string[];arrival?:number};
+export type TriggerTree=(string|TriggerGroup)[];
+const marker="; @sp-ini:triggers-v1 ";
+const record=(tree:TriggerTree)=>marker+JSON.stringify(tree);
+export function triggerTree(doc:Scenario):TriggerTree{
+  const remaining=new Set(triggers(doc).map(s=>s.name));
+  const lines=doc.lines.filter(l=>l.trimStart().startsWith(marker));
+  if(!lines.length)return [...remaining];
+  const result:TriggerTree=[];
+  try{
+    const data=JSON.parse(lines[0].trimStart().slice(marker.length));
+    if(lines.length!==1||!Array.isArray(data))throw Error();
+    for(const row of data){
+      if(typeof row==="string"){
+        if(remaining.delete(row))result.push(row);
+      }else{
+        if(typeof row.name!=="string"||!row.name.trim()||!Array.isArray(row.ids)||
+          row.arrival!==undefined&&(!Number.isSafeInteger(row.arrival)||row.arrival<0))throw Error();
+        const ids=row.ids.filter((id:string)=>remaining.delete(id));
+        if(ids.length)result.push({name:row.name,ids,arrival:row.arrival});
+      }
+    }
+  }catch{throw Error("Check the SP.ini trigger groups comment in source before editing groups.");}
+  return [...result,...remaining];
+}
+
+export function saveTriggerTree(text:string,tree:TriggerTree){
+  const doc=parse(text),mission=find(doc,"Mission");
+  if(!mission||doc.modifiers.length)throw Error("Choose a complete scenario.");
+  const lines=text.match(/[^\r\n]*(?:\r\n|\r|\n|$)/g),eol=text.match(/\r\n|\r|\n/)?.[0]||"\n";
+  const index=doc.lines.findIndex(l=>l.trimStart().startsWith(marker));
+  const entry=record(tree)+eol;
+  if(index<0)lines[mission.line]=lines[mission.line].trimEnd()+eol+entry;
+  else lines[index]=entry;
+  const result=lines.join("");
+  triggerTree(parse(result));
+  return result;
+}
 
 export type TriggerEdit={id:string;duplicate?:boolean};
 const reference=/^(?:Action_(?:EnableTriggers|DisableTriggers|ReactivateTriggers|MissionTimerSourceTrigger)|Condition_.+_Triggers)$/i;
@@ -32,6 +74,12 @@ export function triggerPlan(text:string,{id,duplicate}:TriggerEdit){
     if(index===n)return "";
     if(index>items.length)throw Error("Resolve the missing reference to "+name+" first.");
     return index>n?"Trigger"+(index-1):name;
+  }
+  const index=doc.lines.findIndex(l=>l.trimStart().startsWith(marker));
+  if(index>=0){
+    const tree=triggerTree(doc).map(item=>typeof item==="string"?move(item):
+      {...item,ids:item.ids.map(move).filter(Boolean)}).filter(item=>typeof item==="string"?item:item.ids.length);
+    lines[index]=record(tree)+eol;
   }
   for(const section of doc.sections){
     if(section===s){

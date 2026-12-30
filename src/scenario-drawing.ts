@@ -1,6 +1,6 @@
 // Inspired by null's spawn circles and playable-area tool. Traffic is generated
 // from editor-only paths, never by deleting or repurposing mission sections.
-import {createItem,find,format,geo,get,wrap,mapCenter,oldKey,unitPattern,placement,moved,route,shiftedSpawn,type Point,type Scenario,type Change} from "./scenario";
+import {createItem,find,format,geo,get,wrap,mapCenter,oldKey,position,conversions,unitPattern,placement,moved,route,shiftedSpawn,type Point,type Scenario,type Change} from "./scenario";
 import {circle,destination,earth,heading,measure,rad,type Spawn} from "./scenario-placement";
 
 export const aisTraffic="NOAA / AIS";
@@ -381,9 +381,17 @@ export function suggestedArea(doc:Scenario){
 
 export function preservePositions(doc:Scenario,center:Point):Change[]{
   const origin=mapCenter(doc),changes:Change[]=[];
-  if(origin&&Math.abs(origin.lat-center.lat)<1e-10&&Math.abs(wrap(origin.lon-center.lon))<1e-10)return changes;
+  const stationary=origin&&Math.abs(origin.lat-center.lat)<1e-10&&Math.abs(wrap(origin.lon-center.lon))<1e-10;
+  // Resizing in place can migrate simple offsets too. Leave anchored units
+  // and unresolved spawn rules intact. The loader prefers a valid GeoPosition.
+  if(stationary)changes.push(...conversions(doc).changes);
   for(const s of doc.sections)for(const k of s.keys){
     if(!relativeField(k))continue;
+    if(oldKey.test(k.name)&&unitPattern.test(s.name)&&!get(s,"PositionRelativeTo")&&
+      !s.keys.some(e=>/^PositionsList/i.test(e.name)||e.repeated)&&position(get(s,"GeoPosition"))){
+      changes.push({section:s.name,key:k.name,value:null});continue;
+    }
+    if(stationary)continue;
     const error=()=>Error("Cannot safely recenter ["+s.name+"] "+k.name+". Check its coordinates or keep the existing center.");
     if(!origin)throw error();
     if(oldKey.test(k.name)){

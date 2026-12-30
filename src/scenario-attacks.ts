@@ -1,5 +1,6 @@
-import type {IniSection} from "./ini";
-import {addCondition,find,get,unitPattern,type Change,type Scenario} from "./scenario";
+import {parse,type IniSection} from "./ini";
+import {saveTriggerTree,triggerPlan,triggerTree,type TriggerGroup} from "./scenario-triggers";
+import {editScenario,addCondition,find,get,unitPattern,type Change,type Scenario} from "./scenario";
 import type {Equipment,Munition} from "./scenario-equipment";
 import {members} from "./scenario-operations";
 import {triggerCount,triggers} from "./scenario-logic";
@@ -103,6 +104,79 @@ export function createAttack(doc:Scenario,name:string,attackers:string[],targets
     for(const [key,value] of Object.entries(values))changes.push({section,key,value});
   }
   return changes;
+}
+
+export type AttackPlan={
+  name:string;attackers:string[];targets:string[];salvo:number;orders:AttackOrder[];arrival:number;original?:string;
+};
+export type AttackEdit=Change[]|{attack:AttackPlan};
+
+export function readAttack(doc:Scenario,group:TriggerGroup):AttackPlan{
+  const orders:AttackOrder[]=[];
+  const first=find(doc,group.ids[0]),targets=members(first,attackTarget),salvo=Number(get(first,salvoKey));
+  for(const id of group.ids){
+    const s=find(doc,id),launch=Number(get(s,"Condition_Clock_Time")),ammo=get(s,ammoKey);
+    const units=members(s,"Action_Units");
+    if(!ammo||!units.length||!targets.length||!Number.isInteger(launch)||attackTimer(s)!=="Condition_Clock_Time"||
+      get(s,"ConditionsCompleted")!=="<Clock>"||members(s,attackTarget).join()!==targets.join()||Number(get(s,salvoKey))!==salvo)
+      throw Error(id+" no longer matches this attack. Check the timer, targets, ammunition and salvo.");
+    for(const from of units)orders.push({from,ammo,launch});
+  }
+  const attackers=[...new Set(orders.map(o=>o.from))];
+  if([...attackers,...targets].some(id=>!unitPattern.test(id)||!find(doc,id)))throw Error("Resolve missing units in this attack first.");
+  return {name:group.name,attackers,targets,salvo,orders,arrival:group.arrival,original:group.ids[0]};
+}
+
+// Match the whole wave before reusing any remaining slots. A changed missile
+// must not take the ID of an unchanged launch later in the list.
+function matchLaunches(doc:Scenario,ids:string[],orders:AttackOrder[]){
+  const old=ids.map(id=>({id,units:members(find(doc,id),"Action_Units"),ammo:get(find(doc,id),ammoKey)}));
+  const groups=attackGroups(orders);
+  const candidates=groups.flatMap(({units,ammo},index)=>old.map(prior=>{
+    const common=units.filter(id=>prior.units.includes(id)).length;
+    const same=prior.ammo.toLowerCase()===ammo.toLowerCase();
+    return {index,id:prior.id,same,common,exact:same&&common===units.length&&common===prior.units.length};
+  }));
+  const used=new Set<string>(),matches=new Map<number,string>();
+  candidates.sort((a,b)=>Number(b.exact)-Number(a.exact)||Number(b.same&&!!b.common)-Number(a.same&&!!a.common)||
+    b.common-a.common||Number(b.same)-Number(a.same));
+  for(const {id,index} of candidates)if(!matches.has(index)&&!used.has(id)){
+    matches.set(index,id);used.add(id);
+  }
+  return {matches,removed:ids.filter(id=>!used.has(id))};
+}
+
+export function writeAttack(text:string,plan:AttackPlan){
+  const doc=parse(text),tree=triggerTree(doc),count=triggerCount(doc);
+  const {attackers,targets,orders,salvo,arrival,original}=plan;
+  if(!Number.isSafeInteger(arrival)||arrival<0||arrival>2147483647||targets.length!==1||
+    orders.some(o=>!o.ammo||o.launch>arrival))throw Error("Check the time on target and missile choices.");
+  const previous=tree.find((row):row is TriggerGroup=>typeof row!=="string"&&row.arrival!==undefined&&row.ids[0]===original);
+  if(original&&!previous)throw Error("Reopen this attack from the trigger list.");
+  if(previous)readAttack(doc,previous);
+  const name=plan.name.trim()||previous?.name||"Attack "+(count+1);
+  const changes=createAttack(doc,name,attackers,targets,"",salvo,orders);
+  const {matches,removed}=matchLaunches(doc,previous?.ids??[],orders);
+  let last=count;
+  const ids=attackGroups(orders).map((_,i)=>matches.get(i)??"Trigger"+(++last));
+  changes[0].value=String(last);
+  for(const change of changes.slice(1)){
+    const index=Number(change.section.slice(7))-count-1;
+    change.section=ids[index];
+  }
+  const generated=new Set(changes.slice(1).map(c=>c.key.toLowerCase()));
+  for(const id of removed){
+    if(find(doc,id).keys.some(k=>!generated.has(k.name.toLowerCase()))||
+        doc.sections.some(s=>s.name!==id&&s.keys.some(k=>members(s,k.name).some(v=>v.toLowerCase()===id.toLowerCase()))))
+      throw Error(id+" has extra fields or references. Resolve them before removing this launch.");
+  }
+  const next={name,ids,arrival};
+  if(previous)tree[tree.indexOf(previous)]=next;else tree.push(next);
+  let result=saveTriggerTree(editScenario(text,changes),tree);
+  for(const id of removed.sort((a,b)=>Number(b.slice(7))-Number(a.slice(7))))
+    result=triggerPlan(result,{id}).result;
+  const focus="Trigger"+(Number(ids[0].slice(7))-removed.filter(id=>Number(id.slice(7))<Number(ids[0].slice(7))).length);
+  return {result,focus};
 }
 
 export function schedule(doc:Scenario,s:IniSection,orders:AttackOrder[]):Change[]{

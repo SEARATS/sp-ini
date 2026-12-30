@@ -4,6 +4,7 @@ import {parse} from "../src/ini";
 import {Catalog,uriKey} from "../src/catalog";
 import {campaignPreviews,unitInfo} from "../src/scenario-index";
 import {missionPreview,scenarioLabel,sectionDetail,totalUnits,waypointDetail} from "../src/scenario-details";
+import {waypointIcon} from "../src/scenario-waypoint-orders";
 import {scenarioUnit} from "../src/scenario";
 import type {StarterLists} from "../src/stock-index";
 import {Projection} from "../src/scenario-geography";
@@ -18,6 +19,15 @@ const mission=[
   "[NeutralVessel1]","RelativePositionInNM=0,0,0","PositionRelativeTo=BlueVessel1",
   "[Blue_Objectives]","escort=20,-20,Complete,Main","[Trigger1]","Name=Finish"
 ].join("\n");
+
+test("triggered waypoint markers prioritize attacks and the hover keeps all commands in order",()=>{
+  const commands="/SetTelegraph,3¦AttackAtWaypoint,Auto,RedVessel1,2/SetWeaponStatus,Tight";
+  const doc=parse("[Trigger1]\nName=Flight\nAction_Units=BlueAircraft1\nAction_UnitWaypoints=geo,-12,5,200"+commands+"\n[RedVessel1]");
+  assert.deepEqual(waypointIcon(commands),{icon:"AttackAtWaypoint",count:3});
+  const detail=waypointDetail(doc,doc.sections[0],"Action_UnitWaypoints",0,undefined,undefined,()=>"Target");
+  assert.equal(detail.subtitle,"Flight");
+  assert.deepEqual(detail.rows.slice(0,3),[["Speed","Cruise"],["Attack","2 × Automatic → Target"],["Weapons","Tight"]]);
+});
 
 test("mission maps place both formats, count unresolved units and restrict objectives to the player",()=>{
   const m=missionPreview(parse(mission+"\n[Red_Objectives]\nhunt=20,-20,Complete,Main"));
@@ -71,7 +81,7 @@ test("hover names follow mission override, variant, class and INI fallback order
   assert.equal(hover.title,"Escort Alpha");
   assert.match(hover.note,/Legacy/);
   assert.match(hover.rows.find(([k])=>k==="Course")[1],/2 waypoints/);
-  assert.equal(waypointDetail(doc,ship,"Waypoints",1).rows.at(-1)[1],"SetWeaponStatus,Hold");
+  assert.deepEqual(waypointDetail(doc,ship,"Waypoints",1).rows[0],["Weapons","Hold"]);
   const sub=doc.sections.find(s=>s.name==="RedSubmarine1");
   assert.deepEqual(sectionDetail(doc,sub).rows.find(([key])=>key==="Depth"),["Depth","Deep"]);
   const plain=parse("[BlueVessel1]\nType=demo\nVariantReference=Variant2");

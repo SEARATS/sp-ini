@@ -1,10 +1,13 @@
 import "./scenario-viewer.css";
-import {editScenario} from "./scenario";
+import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
-import {attackField,attackTarget} from "./scenario-attacks";
+import {writeAttack,readAttack,attackField,attackTarget,type AttackEdit,type AttackPlan} from "./scenario-attacks";
 import {scenarioDocument,mapItem,mapError} from "./scenario-content";
 import "./direction-dial.css";
-import {courseTargets,faceCourse,routeId} from "./scenario-operations";
+import {countFixes,courseTargets,faceCourse,routeId} from "./scenario-operations";
+import {sideEditor} from "./scenario-sides";
+import {triggerOutline} from "./scenario-trigger-tree";
+import {triggerTree,type TriggerTree} from "./scenario-triggers";
 import {triggerControls,launchPanel} from "./scenario-operations-view";
 import type {Equipment} from "./scenario-equipment";
 import {generated,trafficBatches} from "./scenario-traffic";
@@ -326,9 +329,9 @@ function indexUnitGroups(){
     for(const m of batch.members.values())groupByUnit.set(m.section.toLowerCase(),folder);
   }
 }
-function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newItem?:Tool["newItem"],preview?:{start:number;edits:Change[]}){
+function openTool(target:View|{message:string}|{plan:AttackPlan},where?:Point,roster?:Fleet,newItem?:Tool["newItem"],preview?:{start:number;edits:AttackEdit}){
   if(!doc||pending||unapplied()||layer||!bench.canLeave())return;
-  const name=typeof target==="string"?target:"Messages";
+  const name=typeof target==="string"?target:"plan" in target?"Attack planner":"Messages";
   if(!names&&(name==="Place group"||name==="Traffic"||name==="Equipment & ranges")){
     notice.textContent="The unit catalog is still loading. Try again shortly.";return;
   }
@@ -337,8 +340,11 @@ function openTool(target:View|{message:string},where?:Point,roster?:Fleet,newIte
   const tab=addModes.find(m=>m.tool===name);
   if(tab){addMode=tab;updateAddButtons();remember();}
   const optionsVersion=version,options=toolOptions(where);
-  if(preview?.edits.length)options.doc=scenarioDocument(editScenario(documentText,preview.edits));
-  if(typeof target!=="string")options.messageKey=target.message;
+  if(preview)options.doc=scenarioDocument(Array.isArray(preview.edits)?editScenario(documentText,preview.edits):writeAttack(documentText,preview.edits.attack).result);
+  if(typeof target!=="string"){
+    if("plan" in target)options.attackPlan=target.plan;
+    else options.messageKey=target.message;
+  }
   // Explicit placement starts new traffic, even with a saved member selected.
   if(name==="Traffic"&&where)options.selected="";
   bench.open(name,{...options,roster,newItem},()=>api.postMessage({type:"remove",section:selected,version:optionsVersion}),documentText,preview?.start,where);
@@ -355,6 +361,7 @@ function toolOptions(where?:Point):Parameters<typeof bench.open>[1] {
     commit:(changes,focus=selected)=>{
       if(initial!==version||pending||locked||unapplied())throw Error("Review the current document and retry.");
       if(Array.isArray(changes)&&!changes.length)return;
+      if("attack" in changes)focus=writeAttack(documentText,changes.attack).focus;
       reopenTraffic="traffic" in changes&&!!changes.traffic.recipe;
       pending=true;api.postMessage({type:"edit",changes,focus,version:initial});
     }};
@@ -392,7 +399,7 @@ function mode(action?:(p:Point)=>void,message="") {
     el("span",hint,"Sea Power terrain");
   } else el("span",hint,overlays.name || "Natural Earth coastline");
 }
-const drafts=new Map<string,string>();
+const drafts=new Map<string,string>(),relationDrafts=new Map<string,string>();
 function previewHeading(s:IniSection){
   const key=s.keys.find(k=>/^heading$/i.test(k.name));
   const value=Number(drafts.get(key?.name??"Heading")??key?.value);
@@ -401,7 +408,7 @@ function previewHeading(s:IniSection){
 let positionDraft:PositionDraft|undefined;
 let conflict:{text:string;locked:boolean;version:number}|undefined;
 let textMode=saved?.textMode??false,sectionDraft:string|undefined;
-const hasDraft=()=>drafts.size>0||!!positionDraft||sectionDraft!==undefined;
+const hasDraft=()=>drafts.size>0||relationDrafts.size>0||!!positionDraft||sectionDraft!==undefined;
 
 function sectionMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
   const original=sectionSource(doc,section);
@@ -412,13 +419,14 @@ function sectionMode(heading:HTMLElement,box:HTMLElement,section:IniSection) {
     try {
       if(pending)throw Error("Wait for the current edit to finish.");
       if(locked&&conflict)throw Error("Discard the conflicting draft first.");
+      if(relationDrafts.size)throw Error("Apply or discard the relation changes before switching to text mode.");
       if(toggle.checked) {
         if(!validForm()){toggle.checked=false;return;}
         const source=withSectionEdits(sectionDraft??original,drafts,origin,positionDraft,keepSpawn);
         sectionDraft=source===original?undefined:source;
         drafts.clear();positionDraft=undefined;
       } else if(sectionDraft!==undefined)readSection(section.name,sectionDraft,original);
-      textMode=toggle.checked;remember();paintMap();
+      textMode=toggle.checked;remember();paintMap();outline();
       if(!conflict)notice.textContent="";
       inspect(true);
       panel.querySelector<HTMLElement>(textMode?".section-source":".section-mode input")?.focus({preventScroll:true});
@@ -471,9 +479,11 @@ function commit() {
     api.postMessage({type:"edit",changes:{section:selected,source},focus:selected,version});
     return;
   }
-  send(formChanges(find(doc,selected),drafts,origin,positionDraft),selected,true);
+  const changes=formChanges(find(doc,selected),drafts,origin,positionDraft);
+  for(const [key,value] of relationDrafts)changes.push({section:"Relations",key,value:value||null});
+  send(changes,selected,true);
 }
-function send(changes:Change[]|{autoLayers:boolean},focus=selected,applying=false) {
+function send(changes:AttackEdit|{triggerTree:TriggerTree}|{autoLayers:boolean},focus=selected,applying=false) {
   if(!applying&&unapplied())return;
   if(locked||conflict||pending)return;
   if(Array.isArray(changes)) {
@@ -548,16 +558,23 @@ function outline() {
       if(!matches.length)el("small",folder,"No messages yet");
     }
   }
+  let order:TriggerTree;
+  const triggerNames=new Map<string,string>();
+  if(!layer)try{
+    order=triggerTree(doc);
+    for(const item of order)if(typeof item!=="string")for(const id of item.ids)triggerNames.set(id,item.name);
+  }catch(e){notice.textContent=e.message;}
   const groups=new Map<string,IniSection[]>();
+  const mergeRelations=!layer&&!textMode&&find(doc,"Sides");
   for(const s of doc.sections) {
-    if(!layer&&/^(MapContent|MapSave)$/i.test(s.name))continue;
+    if(!layer&&/^(MapContent|MapSave)$/i.test(s.name)||mergeRelations&&/^relations$/i.test(s.name))continue;
     const unit=!layer&&unitPattern.exec(s.name);
     const category=layer?poiKindsFor(s,layer.kind).join(" + "):unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
       /^(CivilianRoute|PatrolZone)|_WeaponSystem/i.test(s.name)?"Operations":
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(layer&&group.selectedIndex>0&&!category.includes(group.value))continue;
     if(!layer&&(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category)) continue;
-    if(q && ![s.name,labelFor(s),groupByUnit.get(s.name.toLowerCase())?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
+    if(q && ![s.name,s===mergeRelations&&"relations",labelFor(s),triggerNames.get(s.name),groupByUnit.get(s.name.toLowerCase())?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
     const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(/^Language_/i.test(s.name)?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
@@ -578,6 +595,26 @@ function outline() {
       const newItem=trigger?{kind:"Trigger"}:{kind:"Vessel",side:name};
       summary.prepend(button(summary,trigger?"New trigger":"Add unit to "+name,
         ()=>openTool("Add unit",undefined,undefined,newItem),"add",false));
+    }
+    if(name==="Triggers"&&order){
+      triggerOutline(folder,order,new Set(sections.map(s=>s.name)),{
+        locked,search:!!q,collapsed,remember,menu,label:id=>labelFor(find(doc,id)),
+        save:triggerTree=>send({triggerTree}),
+        edit:group=>{
+          try{openTool({plan:readAttack(doc,group)});}catch(e){notice.textContent=e.message;}
+        },
+        render:(parent,id)=>{
+          const s=find(doc,id),caption=labelFor(s)||id;
+          const b=button(parent,caption,()=>choose(id,true));
+          b.dataset.section=id;
+          b.ariaLabel=caption===id?id:caption+" · "+id;
+          hover.bind(b,()=>detailsFor(s));
+          b.classList.toggle("active",selected===id);
+          if(review.has(id))el("span",b,"","codicon codicon-warning");
+          return b;
+        }
+      });
+      continue;
     }
     const folders=new Map<string,{box:HTMLDetailsElement;count:HTMLElement;size:number}>();
     for(const s of sections) {
@@ -869,7 +906,7 @@ canvas.onpointermove=e=>{
     if(!marker)elevationTip(e,location);
     else if(e.buttons||e.pointerType==="touch")hover.hide();
     else hover.show(canvas,marker,()=>marker.poi?poiTip(marker.poi,overlays.layer(marker.layer)?.file??layer?.filename):marker.index===undefined?detailsFor(marker.section):
-      detailView(waypointDetail(doc,marker.section,marker.key,marker.index,infoFor(marker.section))),{x:e.clientX,y:e.clientY});
+      detailView(waypointDetail(doc,marker.section,marker.key,marker.index,infoFor(marker.section),undefined,labelFor)),{x:e.clientX,y:e.clientY});
     return;
   }
   if(!drag.active && Math.hypot(x-drag.x,y-drag.y)<4)return;
@@ -1318,7 +1355,7 @@ function routeForm(parent:HTMLElement,s:IniSection,key:string,stage:(key:string,
         if(editing){if(unapplied())return;editing=false;inspect(true);}
         map.center=point;draw();
       },"location");
-      hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s),raw)));
+      hover.bind(waypoint,()=>detailView(waypointDetail(doc,s,key,index,infoFor(s),raw,labelFor)));
       if(!locked) {
         button(row,"Reposition",()=>{
           if(!unapplied())mode(p=>set(editRoute(raw,origin,p,index)),"Choose a new waypoint location");
@@ -1568,7 +1605,7 @@ function inspect(keep=false) {
   pendingRow.hidden=!hasDraft();
   const apply=button(pendingRow,"Apply changes",commit,"check");
   apply.className="primary";apply.disabled=locked||!!conflict;
-  button(pendingRow,"Discard",()=>{drafts.clear();positionDraft=undefined;sectionDraft=undefined;notice.textContent="";
+  button(pendingRow,"Discard",()=>{drafts.clear();relationDrafts.clear();positionDraft=undefined;sectionDraft=undefined;notice.textContent="";
     if(conflict){const latest=conflict;conflict=undefined;receiveDocument(latest);}
     else {inspect(true);paintMap();}},"discard");
   const box=el("div",panel,"","scroll form");
@@ -1739,17 +1776,28 @@ function inspect(keep=false) {
   // the repeated Condition_<id>_ or Action_ prefix.
   let updateTruth:ReturnType<typeof truthPanel>;
   let refreshAttack:(()=>void)|undefined;
+  const sidePanel=!layer&&/^sides$/i.test(section);
+  const environment=!layer&&/^environment$/i.test(section);
+  const missionSection=!layer&&/^mission$/i.test(section);
+  const boundsKey=(key:string)=>environment&&/^(MapCenter(Latitude|Longitude)|Lambert(Parallel[12]|Axis(Latitude|Longitude)|ControlPoint(Latitude|Longitude)|Extent|MarginNm))$/i.test(key);
+  const builtIn=(key:string)=>!layer&&(boundsKey(key)||scenarioDefault(section,key)!==undefined);
+  const defaults=environment?Object.keys(environmentDefaults):missionSection?Object.keys(missionDefaults):[];
+  const teamProperties=["Nation","RulesOfEngagement","RelativePositionsScale"];
+  const teams=missionSection?sides(doc).filter(side=>/^[\w .-]+$/.test(side)):[];
+  const teamKeys=teams.flatMap(side=>teamProperties.map(key=>side+"_"+key));
+  const managedFields=new Set([...defaults,...teamKeys].map(k=>k.toLowerCase()));
   function stage(key:string,value:string) {
     const original=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
     const name=original?.name??key;
-    const removeBlank=unit&&original&&variableKey.test(name)&&!value;
-    if(!removeBlank&&value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
+    const fallback=!layer?scenarioDefault(section,name,current("Weather")):undefined;
+    const clear=fallback!==undefined&&(!value||value===fallback)||unit&&variableKey.test(name)&&!value;
+    if(clear?!original:value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
     if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
     if(trigger&&/^(ConditionsCompleted|Condition_Type)$/i.test(name))updateTruth?.(current("ConditionsCompleted"),current("Condition_Type"));
     if(/^Action_(Units|TargetUnits|AttackAmmunition)$/i.test(name))refreshAttack?.();
   }
   const dependent=new Map<string,HTMLElement>();
-  function renderField(k:{name:string;value:string}) {
+  function renderField(k:{name:string;value:string},container?:HTMLElement,titleOverride?:string) {
     if(unit&&(variableKey.test(k.name)||/^disabled$/i.test(k.name)))return;
     if(routes.has(k.name.toLowerCase())||listField(section,k.name)?.mode==="formation")return;
     if(unit&&placement(s,origin)&&(oldKey.test(k.name)||/^GeoPosition$/i.test(k.name)))return;
@@ -1757,8 +1805,8 @@ function inspect(keep=false) {
     const expression=trigger&&/^ConditionsCompleted$/i.test(k.name);
     const check=part&&/^VariableCheck$/i.test(current(part.prefix+"Type"))&&comparisonName(current(part.prefix+"CheckType")||"IsTrue");
     if(check&&/^(Variable|CheckType|CompareTo)$/i.test(part.field))return;
-    const parent=part?groupFor(part.prefix,part.name):action?actionPanel(k.name):
-      expression?groupFor("expression","When"):headingSlot&&/^heading$/i.test(k.name)?headingSlot:details;
+    const parent=container??(part?groupFor(part.prefix,part.name):action?actionPanel(k.name):
+      expression?groupFor("expression","When"):headingSlot&&/^heading$/i.test(k.name)?headingSlot:details);
     const field=part?.field??(action?k.name.slice(7):k.name);
     const value=drafts.get(k.name)??k.value;
     const isType=part&&/^type$/i.test(field);
@@ -1782,7 +1830,12 @@ function inspect(keep=false) {
     }
     const row=expression?parent.querySelector("summary"):el("div",label,"","row");
     const caption=expression?row:el("span",row,action&&/^Action_Units$/i.test(k.name)&&current(attackTarget)?"Attacking units":action?actionTitle(k.name):pretty(field));
+    if(titleOverride)caption.textContent=titleOverride;
     caption.title=k.name;
+    if(builtIn(k.name)&&get(s,k.name)===undefined){
+      label.classList.add("ghost-setting");
+      caption.title+=" · Inherited until changed";
+    }
     const help=fieldHelp[k.name.toLowerCase()];
     if(help && !expression && (unit||k.name.toLowerCase()!=="type")) {
       caption.className="explain";
@@ -1867,7 +1920,7 @@ function inspect(keep=false) {
         showPending();
       });
     }
-    if(!locked&&get(s,k.name)!==undefined&&!requiredScenarioField(s,k.name,current)) {
+    if(!locked&&!builtIn(k.name)&&get(s,k.name)!==undefined&&!requiredScenarioField(s,k.name,current)) {
       const del=button(row,"Remove "+k.name,()=>{
         if(del.textContent==="Remove?"){
           if(trigger&&/^Action_TargetUnits$/i.test(k.name)){
@@ -1909,10 +1962,32 @@ function inspect(keep=false) {
     if(remove)remove.hidden=!!required||matching&&/^true$/i.test(current("Action_UnitsMatchingCondition"));
     affected.warning.textContent=current(key)?.trim()?"":matching?"Choose an area condition.":required?"Select the units this action affects.":"";
   }
+  const sideField=(key:string)=>sidePanel&&/^Side\d+(?:MapColor(?:Night)?)?$/i.test(key);
+  if(sidePanel){
+    if(sectionDraft!==undefined)el("small",details,"Apply or discard the source edits to edit relations.");
+    else sideEditor(details,doc,locked,drafts,relationDrafts,showPending);
+  }
   const attack=trigger&&s.keys.some(k=>attackField.test(k.name));
   for(const k of s.keys) {
     if(trigger&&(/^action_units(?:fromcondition)?$/i.test(k.name)||attackField.test(k.name)))continue;
-    renderField(k);
+    if(!sideField(k.name)&&!boundsKey(k.name)&&!managedFields.has(k.name.toLowerCase())&&!(missionSection&&missionCount.test(k.name)))renderField(k);
+  }
+  const setting=(name:string)=>s.keys.find(k=>k.name.toLowerCase()===name.toLowerCase())??
+    {name,value:/^FogAmount$/i.test(name)?"":scenarioDefault(section,name)??""};
+  for(const name of defaults)renderField(setting(name));
+  if(missionSection){
+    const settings=el("details",box);
+    el("summary",settings,"Task force settings");
+    for(const team of teams){
+      el("strong",settings,pretty(team));
+      for(const key of teamProperties)renderField(setting(team+"_"+key),settings,pretty(key));
+    }
+    const counts=el("details",box);
+    el("summary",counts,"Mission counts");
+    const missing=countFixes(doc).fixes.filter(c=>c.section===s.name&&get(s,c.key)===undefined);
+    for(const k of s.keys)if(missionCount.test(k.name))renderField(k,counts);
+    for(const {key,value} of missing)renderField({name:key,value:""},counts,pretty(key)+" ("+value+" found)");
+    if(counts.childElementCount===1)el("small",counts,"Counts appear as units and triggers are added.");
   }
   if(trigger) {
     if(attack){
@@ -1945,8 +2020,8 @@ function inspect(keep=false) {
     const extra=el(trigger?"details":"div",box,"","extra");
     el(trigger?"summary":"strong",extra,"Add property");
     const more=mapItem(s)?["Color","BorderWidth","LineStyle","FillStyle","FillOpacity","VisibleIn","Bearing","LabelKey","LockPosition",...(symbolKind(s)?["Domain","Side"]:["AllowedUnitTypes","NameKey"])]:unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading"]:[];
-    const managed=(key:string)=>trigger&&/^action_units$/i.test(key)||unit&&/^disabled$/i.test(key);
-    const managedHint=unit?"Use Start enabled under Status.":"Select affected units under Actions after adding a unit action.";
+    const managed=(key:string)=>sideField(key)||builtIn(key)&&(!boundsKey(key)||get(s,key)!==undefined)||trigger&&/^action_units$/i.test(key)||unit&&/^disabled$/i.test(key);
+    const managedHint=sidePanel?"Use the side controls above.":missionSection?"Use the mission settings above.":environment?"Use the Environment fields above.":unit?"Use Start enabled under Status.":"Select affected units under Actions after adding a unit action.";
     const pair=el("div",extra,"","property-pair");
     const key=input(pair,"","Property",[...new Set([...known,...more,...missionProperties(s)])].filter(k=>get(s,k)===undefined&&!managed(k)));
     const container=el("div",pair);
@@ -1997,6 +2072,30 @@ function inspect(keep=false) {
       }
       else set(field,value);
     },"add");
+  }
+  if(environment&&s.keys.some(k=>boundsKey(k.name))){
+    const bounds=el("details",box,"","environment-bounds");
+    el("summary",bounds,"Scenario bounds");
+    button(bounds,"Edit play area",()=>openTool("Play area"),"edit");
+    const pairs=[["MapCenter","Map center"],["LambertAxis","Lambert axis"],["LambertControlPoint","Control point"]];
+    for(const [prefix,title] of pairs){
+      const keys=["Latitude","Longitude"].map(axis=>prefix+axis);
+      if(keys.every(key=>get(s,key)===undefined))continue;
+      const pair=el("div",bounds,"","coordinate-pair");
+      el("span",pair,title);
+      for(const [i,key] of keys.entries()){
+        const {name,value}=setting(key);
+        const label=el("label",pair,i?"Lon":"Lat");
+        const field=input(label,drafts.get(name)??value);
+        field.type="number";field.step="any";field.ariaLabel=field.title=name;
+        field.min=i?"-180":"-90";field.max=i?"180":"90";
+        field.readOnly=locked;field.required=true;
+        field.oninput=()=>{stage(name,field.value);showPending();};
+      }
+    }
+    for(const k of s.keys)if(boundsKey(k.name)&&!/Latitude$|Longitude$/i.test(k.name))renderField(k,bounds);
+    if(get(s,"LambertExtent")!==undefined&&get(s,"LambertMarginNm")===undefined)
+      renderField({name:"LambertMarginNm",value:"1"},bounds);
   }
   if(trigger){
     updateTruth=truthPanel(box,name=>{
@@ -2117,7 +2216,10 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
     if(data.error)notice.textContent=data.error;
     if(!conflict && data.version===version && data.locked===locked)return;
     const next=scenarioDocument(data.text),before=find(doc,selected),after=find(next,selected);
-    const changed=!after || next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
+    const changed=!after || relationDrafts.size>0&&(
+      sectionSource(doc,before)!==sectionSource(next,after)||
+      [...relationDrafts.keys()].some(k=>get(find(doc,"Relations"),k)!==get(find(next,"Relations"),k)))||
+      next.sections.filter(s=>s.name.toLowerCase()===selected.toLowerCase()).length!==1 ||
       (sectionDraft!==undefined&&sectionSource(doc,before)!==sectionSource(next,after))||
       [...drafts.keys()].some(k=>{
         const other=oppositeKey(k);
@@ -2132,7 +2234,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
       notice.textContent="Source changed or became read-only. Copy any needed draft values before discarding to reload.";
       return;
     }
-  } else {drafts.clear();positionDraft=undefined;sectionDraft=undefined;}
+  } else {drafts.clear();relationDrafts.clear();positionDraft=undefined;sectionDraft=undefined;}
   menu.close();
   if(keepDraft)data={...data,focus:selected};
   const initial=!doc,retain=!initial&&(!data.focus||selected===data.focus);
@@ -2178,6 +2280,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   badge.title=locked?"Edit a local copy to make changes":"Show units that need manual review";
   if(group.value==="Legacy positions"&&!changes.length&&!skipped.length || group.value==="Needs review"&&!skipped.length)group.value="Units";
   selected=find(doc,data.focus||selected||"")?.name??mission?.name??doc.sections[0]?.name;
+  if(!textMode&&!layer&&/^relations$/i.test(selected)&&find(doc,"Sides"))selected=find(doc,"Sides").name;
   items=layer?doc.sections.flatMap(s=>{
     const p=pointOfInterest(s,layer.kind,doc.lines);
     return p?[poiMark(p,s)]:[];

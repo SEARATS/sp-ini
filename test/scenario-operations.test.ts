@@ -12,7 +12,7 @@ import {Catalog} from "../src/catalog";
 import {diagnostics} from "../src/features";
 import {diagnosticFixes} from "../src/diagnostic-fixes";
 import {Materials} from "../src/materials";
-import {launchWings} from "../src/scenario-systems";
+import {equipment,launchWings} from "../src/scenario-systems";
 
 test("message hierarchy combines languages and resolves custom trigger keys without listing unrelated text",()=>{
   const text=starter+"\n[Language_de]\nBrief=Auftrag\nExtra=From=HQ\\nBody=Text\nMapSymbol_2=A|B|C\n"+
@@ -31,6 +31,23 @@ test("message hierarchy combines languages and resolves custom trigger keys with
   const naval=parseMessage("From=HQ\nTo=Escort\nInfo=Team A\nTeam B\nBody=Ready = yes\nContinue\nButtonText=OK\nPopupStyle=NavalMessage");
   assert.equal(naval.get("info"),"Team A\nTeam B");
   assert.equal(naval.get("body"),"Ready = yes\nContinue");
+});
+
+test("nominal ranges retain each weapon and convert projectile metres to nautical miles",async()=>{
+  const catalog=new Catalog(),docs=new Map<string,ReturnType<typeof parse>>();
+  const add=(rel:string,text:string)=>{
+    const uri="file:///mod/"+rel,data=parse(text);
+    docs.set(uri,data);catalog.add({uri,rel,source:"Workspace"},data);
+  };
+  add("vessels/escort.ini","[General]\nUnitType=Vessel\n[WeaponSystems]\nNumberOfWeaponSystems=3\n"+
+    "[WeaponSystem1]\nAmmunition=fast\n[WeaponSystem2]\nAmmunition=slow\n[WeaponSystem3]\nAmmunition=gun");
+  for(const [id,max] of [["fast",25],["slow",16]])add("ammunition/"+id+".ini",
+    "[General]\nType=Missile\nTargetType=ASuW\n[Guidance]\nMinLaunchRange=4.3\nMaxLaunchRange="+max);
+  add("ammunition/gun.ini","[General]\nType=Projectile\n[Physics]\nMaxRange=4000");
+  const doc=parse(starter+"\n[Taskforce1Vessel1]\nType=escort");
+  const eq=await equipment(doc,"Taskforce1Vessel1",catalog,new Materials(uri=>docs.get(uri)));
+  assert.deepEqual(eq.rings.map(r=>[r.category,r.min,r.nm]),[
+    ["Anti-surface",4.3,25],["Anti-surface",4.3,16],["Guns",undefined,4000/1852]]);
 });
 
 test("mission quick fixes use live section counts, station geometry and the launch platform's air group",async()=>{
