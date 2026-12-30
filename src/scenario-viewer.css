@@ -408,7 +408,9 @@ main.no-list nav,main.no-inspector aside{visibility:hidden}
 .map-layers .row button{padding:4px}
 .poi-location label{min-width:0;flex:1}
 .form .poi-property{display:flex;align-items:center;justify-content:space-between;flex-wrap:wrap;margin:9px 0 4px}
-.poi-property button{color:var(--vscode-textLink-foreground,#50afff)}
+.poi-original{display:grid;gap:4px;margin:8px 0 12px;padding:8px 10px;background:var(--vscode-textCodeBlock-background,#242424);overflow-wrap:anywhere}
+.poi-original button{justify-content:flex-start;text-align:left;white-space:normal;min-width:0}
+.poi-original button,.poi-property button{color:var(--vscode-textLink-foreground,#50afff)}
 .poi-new{display:grid;gap:10px}
 .poi-flags{display:flex;gap:6px 12px;flex-wrap:wrap}
 .form .poi-flags label{display:flex;align-items:center;gap:4px}

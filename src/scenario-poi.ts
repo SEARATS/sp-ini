@@ -8,9 +8,9 @@ const backgroundKinds=["Airport","Port","City","Installation","Scenery"] as cons
 export const poiKinds=[...backgroundKinds,"Label"] as const;
 export type PoiKind=typeof poiKinds[number];
 export type Poi=Point & {name:string;title:string;kinds:PoiKind[];nation?:string;role?:string};
-export type PoiLayer={uri:string;file:string;target:string;kind:PoiKind;points:Poi[];enabled:boolean;vanilla:boolean};
+export type PoiLayer={uri:string;file:string;target:string;kind:PoiKind;points:Poi[];enabled:boolean;vanilla:boolean;source?:string;extendsTarget?:boolean};
 export type ScenarioMap={
-  sources:{id:string;name:string}[];source:string;terrain:string;layers:PoiLayer[];
+  sources:{id:string;name:string}[];source:string;terrain:string;layers:PoiLayer[];original?:PoiLayer;
   custom:boolean;overview?:string;warning?:string;shipping?:import("./scenario-shipping").Shipping;
 };
 export const mapPath=(s:string)=>s.trim().replaceAll("\\","/").replace(/^\/+/,"").toLowerCase();
@@ -169,12 +169,16 @@ export function poiKindsFor(s:IniSection,fallback:PoiKind) {
   const kinds=poiKinds.filter(k=>flags?.includes(k.toLowerCase()));
   return kinds.length?kinds:[fallback];
 }
-export function pointOfInterest(s:IniSection,kind:PoiKind,lines?:string[]):Poi|undefined {
-  const p=position(get(s,"Location"));
+export function pointOfInterest(s:IniSection,kind:PoiKind,lines?:string[],base?:Poi):Poi|undefined {
+  // A simple #!extend replaces only the keys it supplies, even for a site
+  // whose coordinates and display roles all come from the lower layer.
+  const location=get(s,"Location");
+  const p=location===undefined?base:position(location);
   if(!p)return;
   const caption=kind==="Airport"&&/^;\s*(.+)$/.exec(lines?.[s.line+1]?.trim())?.[1];
-  return {lat:p.lat,lon:p.lon,name:s.name,title:get(s,"Name")||s.comment||caption||s.name,
-    kinds:poiKindsFor(s,kind),nation:get(s,"Nation"),role:get(s,"Role")};
+  return {lat:p.lat,lon:p.lon,name:s.name,title:get(s,"Name")||s.comment||caption||base?.title||s.name,
+    kinds:base&&get(s,"ShowAs")===undefined?base.kinds:poiKindsFor(s,kind),
+    nation:get(s,"Nation")??base?.nation,role:get(s,"Role")??base?.role};
 }
 
 // Only edit literal sections of this file. An extend target is never a write destination.

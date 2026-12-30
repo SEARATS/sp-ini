@@ -6,7 +6,7 @@ import {realpath,stat} from "node:fs/promises";
 import {within,type ContentRoot} from "./roots";
 import {find,get,type Scenario} from "./scenario";
 import {TerrainReader,terrainOverview} from "./scenario-dem";
-import {backgroundFiles,fileKind,mapPath,pointOfInterest,type ScenarioMap} from "./scenario-poi";
+import {backgroundFiles,editableLayer,fileKind,mapPath,pointOfInterest,type ScenarioMap} from "./scenario-poi";
 
 type File={full:string;uri:string;rel:string;source:string};
 type Source={dir:string;id:string;name:string;files:File[];terrain?:string;vanilla:boolean};
@@ -79,8 +79,23 @@ export class ScenarioMaps {
     const config=new Map<string,string>();
     const sources=custom||!vanilla||selected===vanilla?[selected]:[vanilla,selected];
     const files=sources.filter(Boolean).flatMap(s=>s.files.filter(f=>!/^_info\.ini$/i.test(f.rel)));
-    // Resolve only catalogued files. Never open a path supplied by a mission.
-    const docs=await Promise.all(files.map(f=>buffers.has(f.uri)?parse(buffers.get(f.uri)):this.read(f).catch(()=>undefined)));
+    // The background source can change independently of the POI file being
+    // edited. Keep just that layer on top, never its mod's unrelated files.
+    let current:File;
+    if(!background) {
+      current=owner?.files.find(f=>path.relative(f.full,full)==="");
+      if(!current&&buffers.has(uri)) {
+        const rel=path.basename(path.dirname(full)).toLowerCase()==="campaigns"?"campaigns/"+path.basename(full):path.basename(full);
+        current={full,uri,rel,source:"Editor"};
+      }
+      if(current&&!files.includes(current))files.push(current);
+    }
+    // Only read catalogued files from disk. A new layer can arrive as an
+    // editor buffer before the catalog knows about its path.
+    const docs=await Promise.all(files.map(f=>{
+      const text=buffers.get(f===current?uri:f.uri);
+      return text!==undefined?parse(text):this.read(f).catch(()=>undefined);
+    }));
     const candidates=files.flatMap((file,i)=>{
       const doc=docs[i];
       if(!doc)return [];
@@ -90,24 +105,37 @@ export class ScenarioMaps {
         for(const k of find(doc,"MissionEditor")?.keys??[])config.set(k.name.toLowerCase(),mapPath(k.value));
         return [];
       }
-      return [{file,doc,target,replacement:!directive&&file.source!=="Vanilla"}];
+      return [{file,doc,target,replacement:!doc.modifiers.length&&file.source!=="Vanilla",
+        extendsTarget:directive?.name==="extend"&&editableLayer(doc)}];
     });
     const replacements=new Set(candidates.filter(c=>c.replacement).map(c=>c.target));
-    const trafficFiles=candidates.filter(c=>c.file.source!=="Vanilla"||!replacements.has(c.target));
+    const editing=candidates.find(c=>c.file===current);
+    const trafficFiles=candidates.filter(c=>c.file===current||
+      !(editing?.replacement&&editing.target===c.target)&&(c.file.source!=="Vanilla"||!replacements.has(c.target)));
     result.shipping=shipping(trafficFiles.map(c=>({uri:c.file.uri,target:c.target,doc:c.doc})));
     const defaults=backgroundFiles(config);
     // Only standalone POI editors use editor defaults. An empty mission list means no files.
     const active=background?referenced:defaults;
-    for(const {file,doc,target} of candidates) {
+    const bases=new Map<string,Map<string,ReturnType<typeof pointOfInterest>>>();
+    const extended=new Set(candidates.filter(c=>c.extendsTarget).map(c=>c.target));
+    const ordered=candidates.slice().sort((a,b)=>Number(a.extendsTarget)-Number(b.extendsTarget));
+    for(const {file,doc,target,extendsTarget} of ordered) {
       const vanilla=file.source==="Vanilla";
-      if(vanilla&&replacements.has(target))continue;
+      const compare=(editing?.extendsTarget||editing?.replacement)&&file!==current&&target===editing.target;
+      if(vanilla&&replacements.has(target)&&!compare)continue;
       if(/(?:^|[/_])(?:sea|air)_(?:links|points)\.ini$|patrol_areas\.ini$/i.test(target))continue;
       const kind=active.get(target)??defaults.get(target)??fileKind(target);
-      const points=doc.sections.map(s=>pointOfInterest(s,kind,doc.lines)).filter(Boolean);
-      if(!points.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;
+      const lower=extendsTarget?bases.get(target):undefined;
+      const points=doc.sections.map(s=>pointOfInterest(s,kind,doc.lines,lower?.get(s.name.toLowerCase()))).filter(Boolean);
+      if(file!==current&&!points.length&&!active.has(target)&&!/^campaigns\/(airports|cities|ports|installations|scenery)\.ini$/.test(target))continue;
       const enabled=active.has(target)||!background&&(
         !custom&&target==="campaigns/ports.ini"||!vanilla&&(!custom||!config.size));
-      result.layers.push({uri:file.uri,file:file.rel,target,kind,points,enabled,vanilla});
+      const source=(file===current?owner:sources.find(s=>s?.files.includes(file)))?.name||file.source;
+      const layer={uri:file.uri,file:file.rel,target,kind,points,enabled,vanilla,source,extendsTarget};
+      if(compare&&!extendsTarget)result.original=layer;
+      if(compare&&(editing.replacement||vanilla&&replacements.has(target)))continue;
+      if(!extendsTarget&&extended.has(target))bases.set(target,new Map(points.map(point=>[point.name.toLowerCase(),point])));
+      result.layers.push(layer);
     }
     const missing=[...active.keys()].filter(t=>!result.layers.some(l=>l.target===t));
     if(missing.length)result.warning??="Missing layer: "+missing.join(", ");

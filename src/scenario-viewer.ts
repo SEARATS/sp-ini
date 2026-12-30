@@ -100,7 +100,7 @@ const visualFor=(slot:"hover"|"inspector"|"catalog",s:IniSection,entry?:UnitEntr
   return visual;
 };
 function detailsFor(s:IniSection) {
-  const p=layer&&pointOfInterest(s,layer.kind,doc.lines);
+  const p=layer&&localPoint(s);
   return p?poiTip(p,layer.filename):detailView(sectionDetail(doc,s,infoFor(s)),visualFor("hover",s)??symbolPreview(s));
 }
 
@@ -531,6 +531,15 @@ function unitHeading(s:IniSection,heading:HTMLElement) {
   if(heading.textContent!==s.name)el("small",heading,s.name);
 }
 const searchable=(s:string)=>s.normalize("NFD").replace(/\p{M}/gu,"").toLowerCase();
+function localPoint(s:IniSection) {
+  return pointOfInterest(s,layer.kind,doc.lines,overlays.own?.extendsTarget?overlays.base(s.name):undefined);
+}
+function layerMarks() {
+  return doc.sections.flatMap(s=>{
+    const p=localPoint(s);
+    return p?[poiMark(p,s)]:[];
+  });
+}
 function outline() {
   hover.hide();
   const scroll=tree.scrollTop;tree.replaceChildren();unitRows.clear();
@@ -558,12 +567,12 @@ function outline() {
     if(!layer&&/^(MapContent|MapSave)$/i.test(s.name)||mergeRelations&&/^relations$/i.test(s.name))continue;
     const unit=!layer&&unitPattern.exec(s.name);
     const translation=!layer&&/^Language_/i.test(s.name);
-    const category=layer?poiKindsFor(s,layer.kind).join(" + "):translation?"Messages":unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
+    const category=layer?(localPoint(s)?.kinds??poiKindsFor(s,layer.kind)).join(" + "):translation?"Messages":unit?"Units":/^Trigger\d+$/i.test(s.name)?"Triggers":
       /^(CivilianRoute|PatrolZone)|_WeaponSystem/i.test(s.name)?"Operations":
       items.some(m=>m.section===s)||/^(MapSymbols|GameplayAnchors|Zones)$/i.test(s.name)?"Map":"Mission";
     if(layer&&group.selectedIndex>0&&!category.includes(group.value))continue;
     if(!layer&&(group.value==="Needs review" ? !review.has(s.name) : group.value==="Legacy positions" ? !unit||!legacy(s) : group.selectedIndex && group.value!==category)) continue;
-    if(q && ![s.name,translation&&"translations messages",s===mergeRelations&&"relations",labelFor(s),triggerNames.get(s.name),groupByUnit.get(s.name.toLowerCase())?.name,layer&&pointOfInterest(s,layer.kind,doc.lines)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
+    if(q && ![s.name,translation&&"translations messages",s===mergeRelations&&"relations",labelFor(s),triggerNames.get(s.name),groupByUnit.get(s.name.toLowerCase())?.name,layer&&localPoint(s)?.title,unit&&infoFor(s)?.title,...s.keys.flatMap(k=>[k.name,k.value])].some(t=>t&&searchable(t).includes(q)))continue;
     const label=layer?category:group.value==="Needs review"?reasons.get(s.name):unit?.[1]??(translation?"Translations":/_WeaponSystem/i.test(s.name)?"Weapons":category);
     if(!groups.has(label))groups.set(label,[]);
     groups.get(label).push(s);
@@ -636,7 +645,7 @@ function outline() {
     const folders=new Map<string,{box:HTMLDetailsElement;count:HTMLElement;size:number}>();
     for(const s of sections) {
       const unit=!layer&&unitPattern.exec(s.name);
-      const p=layer&&pointOfInterest(s,layer.kind,doc.lines);
+      const p=layer&&localPoint(s);
       const label=p&&p.title!==s.name?s.name+" · "+p.title:/^Language_/i.test(s.name)?s.name:labelFor(s);
       const weapon=/^(.+?)(Vessel|Submarine|Aircraft|Helicopter|LandUnit)(\d+)_WeaponSystem(\d+)$/i.exec(s.name);
       const caption=weapon ? weapon[1].replace(/^Taskforce/i,"TF")+" "+weapon[2][0]+weapon[3]+" · Weapon "+weapon[4] : label||s.name;
@@ -1672,12 +1681,28 @@ function inspect(keep=false) {
       button(row,"Rename",()=>{if(!unapplied())api.postMessage({type:"renamePoi",section,version});},"edit");
       button(row,"Remove",()=>{if(!unapplied())api.postMessage({type:"remove",section,version});},"trash");
     }
-    const own=overlays.own;
+    const own=overlays.own,base=overlays.base(s.name),original=overlays.original;
+    if(base&&original) {
+      const info=el("div",box,"","poi-original");
+      const label=own.extendsTarget?"Extends":"Replaces";
+      el("small",info,label+" · "+(original.source||original.file));
+      button(info,base.title+" · "+geo(base),()=>api.postMessage({type:"openLayer",uri:original.uri,name:base.name}),"go-to-file").title="Open original · "+original.file;
+      if(own.extendsTarget) {
+        const inherited=[!get(s,"Location")&&"Position",!get(s,"Nation")&&base.nation,!get(s,"Role")&&base.role].filter(Boolean);
+        if(inherited.length)el("small",info,"Inherited · "+inherited.join(" · "));
+      }
+    }
     if(locked&&own?.vanilla)
       button(box,"Extend in a local mod…",()=>api.postMessage({type:"extendLayer",uri:own.uri,name:s.name}),"new-file");
-    poiProperties(box,s,layer.kind,current,(k,v)=>{stage(k,v);showPending();draw();},locked,key=>{
+    const value=(key:string)=>{
+      const raw=current(key);
+      if(raw!==undefined||!own?.extendsTarget||!base)return raw;
+      if(key==="Location")return geo(base);
+      if(key==="ShowAs")return base.kinds.join(",");
+    };
+    poiProperties(box,s,layer.kind,value,(k,v)=>{stage(k,v);showPending();draw();},locked,key=>{
       mode(p=>{
-        stage(key,movedPoi(current(key),p));inspect(true);draw();
+        stage(key,movedPoi(value(key),p));inspect(true);draw();
       },"Pick "+pretty(key));
     },()=>{map.fit(visible.filter(m=>!m.layer&&m.section.name===section));draw();},overlays.references,
       (uri,name)=>{if(!unapplied())api.postMessage({type:"openLayer",uri,name});});
@@ -2175,10 +2200,15 @@ window.addEventListener("message",({data})=>{
       map.background.invalidate();
       if(editing||panel.querySelector(".unit-visual"))visualFor("inspector",find(doc,selected));
     }
-    const previous=overlays.own?.uri;
     overlays.receive(value,data.current);
     overlays.update(bounds,doc,!!layer,locked);
-    if(layer&&previous!==overlays.own?.uri&&!hasDraft())inspect(true);
+    if(layer&&doc) {
+      const empty=!items.length;
+      items=layerMarks();
+      if(empty&&items.length)map.fit(items);
+      outline();
+      if(!hasDraft())inspect(true);
+    }
     if(!addPoint)mode();
     draw();return;
   }
@@ -2322,10 +2352,7 @@ function receiveDocument(data:{version:number;text:string;locked:boolean;error?:
   if(group.value==="Legacy positions"&&!changes.length&&!skipped.length || group.value==="Needs review"&&!skipped.length)group.value="Units";
   selected=find(doc,data.focus||selected||"")?.name??mission?.name??doc.sections[0]?.name;
   if(!textMode&&!layer&&/^relations$/i.test(selected)&&find(doc,"Sides"))selected=find(doc,"Sides").name;
-  items=layer?doc.sections.flatMap(s=>{
-    const p=pointOfInterest(s,layer.kind,doc.lines);
-    return p?[poiMark(p,s)]:[];
-  }):marks(doc,origin,labelFor);
+  items=layer?layerMarks():marks(doc,origin,labelFor);
   if(initial&&saved) {map.center=saved.center;map.zoom=map.limitZoom(saved.zoom);}
   else if(initial&&layer)map.fit(items);
   else if(initial)map.fit(deploymentFocus(items.filter(m=>m.unit),bounds),origin);

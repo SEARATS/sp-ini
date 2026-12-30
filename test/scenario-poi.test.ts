@@ -37,7 +37,7 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   const maps=new ScenarioMaps([{dir:earth,source:"Vanilla"}],index.mapFiles,async f=>docs.get(f.uri));
   const data=await maps.map(extension);
   assert.equal(data.terrain,uri(earth));
-  assert.deepEqual(data.layers.flatMap(l=>l.points.map(p=>p.title)),["Airport name","More","Updated"]);
+  assert.deepEqual(data.layers.flatMap(l=>l.points.map(p=>p.title)),["Airport name","Updated","More"]);
   const mission=uri(join(mod,"missions","test.ini"));
   const empty=await maps.map(mission,undefined,undefined,[]);
   assert.ok(!empty.layers.some(l=>l.enabled));
@@ -58,7 +58,21 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   assert.equal(world.layers.length,1);
   assert.equal(world.layers[0].enabled,true);
   assert.deepEqual(world.layers[0].points[0].kinds,["Airport","Port"]);
-  assert.equal((await maps.map(extension,uri(custom))).source,uri(custom));
+  const copy=uri(join(base,"other","campaigns","_South.ini"));
+  const preview=await maps.map(copy,uri(custom),undefined,undefined,new Map([[copy,"[Bay]\nLocation=3,4"]]));
+  assert.equal(preview.source,uri(custom));
+  assert.equal(preview.layers.length,1);
+  assert.equal(preview.layers[0].uri,copy);
+  assert.equal(preview.layers[0].points[0].lat,3);
+  assert.equal(preview.original.points[0].lat,10);
+  const overlay=await maps.map(extension,uri(custom),undefined,undefined,new Map([
+    [extension,"#!extend campaigns/_South.ini\n[bay]\nNation=South"]
+  ]));
+  assert.equal(overlay.layers.length,2);
+  assert.equal(overlay.layers[1].points[0].lat,10);
+  assert.deepEqual(overlay.layers[1].points[0].kinds,["Airport","Port"]);
+  assert.equal(overlay.layers[1].points[0].nation,"South");
+  assert.equal(overlay.original.points[0].nation,undefined);
   assert.equal((await maps.map(uri(join(base,"copy.ini")),undefined,undefined,backgroundSettings(
     "[BackgroundData]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini"))).source,uri(custom));
 });
