@@ -251,6 +251,14 @@ body.entity {
 #my-kit button[aria-pressed=true] { background:var(--selected); color:var(--selected-text); }
 #kit-body button[aria-pressed=true] small { color:inherit; }
 canvas.placing { cursor:crosshair; }
+#kit-position:not([hidden]) + [role=status] { display:none; }
+#kit-position {
+  display:inline-block; padding:2px 6px; white-space:pre-wrap;
+  color:var(--text); font:12px/1.5 var(--vscode-editor-font-family,monospace);
+}
+@media (max-width:600px) {
+  .entity:has(canvas.placing) #outline { visibility:hidden; }
+}
 .kit-snap-dot {
   position:fixed; pointer-events:none; transform:translate(-50%,-50%);
   width:5px; height:5px; background:#b4ebff; box-shadow:0 0 0 1px #001525da;

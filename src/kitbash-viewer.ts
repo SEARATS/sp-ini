@@ -53,6 +53,9 @@ const format=new Intl.NumberFormat(),num=(n:number)=>format.format(n);
 const $=<T extends HTMLElement=HTMLElement>(id:string)=>document.getElementById(id) as T;
 const btn=(action:string,label:string,glyph:string,cls="",extra="")=>'<button type="button" data-act="'+action+'" class="'+cls+'" '+extra+'>'+icon(glyph)+esc(label)+'</button>';
 const tool=(action:string,label:string,glyph:string)=>'<button type="button" data-act="'+action+'" class="icon-btn" title="'+esc(label)+'" aria-label="'+esc(label)+'">'+icon(glyph)+'</button>';
+import type {AssemblyHit} from "./kit-assembly-search";
+import {meshFilter} from "./kit-search";
+let pins:AssemblyHit[]=[];
 let entries:KitPart[]=[],saved=new Set<string>(),loaded=false,stockOnly=false;
 
 let indexLabel="Indexing game files…";
@@ -263,7 +266,7 @@ function header() {
   gridSize.disconnect();
   app.innerHTML='<header class="mast">'+
     '<nav aria-label="Library views">'+[["hulls","Hulls"],["aircraft","Aircraft"],["munitions","Munitions"],["ground","Ground vehicles"],["statics","Statics"],["parts","Submeshes"],["assemblies","Subassemblies"],["kit","My kit"]].map(([id,label])=>
-      '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size)+'</b>' : "")+'</button>').join("")+
+      '<button data-act="tab" data-tab="'+id+'" aria-current="'+(state.tab===id ? "page":"false")+'">'+label+(id==="kit" ? '<b id="kit-count">'+num(saved.size+pins.length)+'</b>' : "")+'</button>').join("")+
     '</nav>'+tool("reload","Refresh library","refresh")+'</header><section id="workspace"></section>';
   app.querySelector('nav [aria-current="page"]')?.scrollIntoView({inline:"nearest",block:"nearest"});
 }
@@ -367,7 +370,7 @@ function library() {
   const nations=[...new Set(pool.flatMap(p=>p.nations?.length?p.nations:["Unspecified"]))].sort(compare);
   const sources=[...new Set(pool.map(p=>p.source))].sort(),families=[...new Set(pool.map(p=>p.family))].sort();
   $("workspace").innerHTML='<div class="library-title"><div><h2>'+tabLabel()+(cached()?' <small class="count-summary">Cached · <span id="index-progress">'+indexLabel+'</span></small>':'')+'</h2></div>'+
-    (kit ? '<div class="actions">'+btn("draftKit","Open kit INI draft","new-file","primary")+btn("copyKit","Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
+    (kit ? !saved.size?"":'<div class="actions">'+btn("draftKit",pins.length?"Draft loose parts":"Open kit INI draft","new-file","primary")+btn("copyKit",pins.length?"Copy loose parts":"Copy sections","copy","secondary")+'</div>' : units?"":'<span class="count-summary">'+num(new Set(pool.map(p=>p.uri)).size)+' donors</span>')+'</div>'+
     '<div class="filters"><label class="search">'+icon("search")+'<input id="query" type="search" aria-label="Search library" placeholder="'+(sets?"Search subassemblies, members or tags…":units?"Search "+units.label.toLowerCase()+", donors or materials…":"Search meshes, donors or materials…")+'" value="'+esc(state.query)+'"><kbd>/</kbd></label>'+
     (stackable ? '<label><input id="stack-near" type="checkbox" '+(state.stackNear?"checked":"")+'> Stack near duplicates</label>' : "")+
     sortControls(stackable?{...orders,duplicates:"Near duplicates"}:orders)+
@@ -575,7 +578,16 @@ function drawCards() {
   const pagination=pageControls(pages);
   const missing=state.tab==="kit" ? [...saved].filter(id=>!byId.has(id)).length : 0;
   for (const b of $("workspace").querySelectorAll<HTMLButtonElement>('[data-act="copyKit"],[data-act="draftKit"]')) b.disabled=!saved.size || Boolean(missing);
-  $("results").innerHTML='<div class="result-bar"><span>'+num(cards.length)+(state.tab==="parts"?' / '+num(sourceTotal):'')+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":"saved parts"))+
+  const match=meshFilter(state.query);
+  const pinned=state.tab==="kit"?pins.filter(item=>match(item)).map(item=>{
+    const id=item.id.slice("assembly:".length),attr='data-id="'+esc(id)+'"';
+    const unavailable=byId.has(id)?"":" disabled";
+    return '<div class="saved-assembly">'+btn("openAssembly",item.mesh,"layers","",attr+unavailable)+
+      '<span>'+esc(item.donor)+' · '+num(item.count)+' parts'+(unavailable?' · unavailable':'')+'</span>'+
+      btn("copyAssembly","Copy assembly INI","copy","secondary",attr+unavailable)+
+      btn("pinAssembly","","close","",attr+' title="Remove assembly from kit" aria-label="Remove assembly from kit"')+'</div>';
+  }).join(""):"";
+  $("results").innerHTML=(pinned?'<h3>Saved assemblies</h3>'+pinned:"")+(pinned && !saved.size?"":'<div class="result-bar"><span>'+num(cards.length)+(state.tab==="parts"?' / '+num(sourceTotal):'')+' '+(collection()?.label.toLowerCase() ?? (state.tab==="parts"?"submeshes":pins.length?"loose parts":"saved parts"))+
     (!collection() || needsMetrics()?inventoryStatus():"")+'</span>'+pagination+'</div>'+
     (missing && inventory==="ready"?'<div class="unavailable-kit">'+num(missing)+' saved references unavailable. '+btn("forgetMissing","Remove unavailable references","close")+'</div>':"")+
     (slice.length ? '<div class="cards">'+slice.map(p=>{
@@ -591,9 +603,9 @@ function drawCards() {
         '<div class="card-meta"><span>'+esc(subtitle)+(showSource?' &middot; '+esc(p.source):'')+'</span>'+count+'</div></div></button>'+
         '<button class="pin" data-act="save" data-id="'+p.id+'" aria-pressed="'+has+'" aria-label="'+(has?"Remove from":"Add to")+' kit" title="'+(has?"Remove from":"Add to")+' kit">'+icon(has?"check":"add")+'</button>'+variants(p)+'</article>';
     }).join("")+'</div><div class="bottom-pages">'+pagination+'</div>' :
-    '<div class="empty">'+icon(state.tab==="kit"?"archive":"search")+'<h3>'+(state.tab==="kit" && !saved.size?"Your kit is empty":entries.length?"No matching meshes":"No indexed meshes")+'</h3><p>'+
+    pinned?"":'<div class="empty">'+icon(state.tab==="kit"?"archive":"search")+'<h3>'+(state.tab==="kit" && !saved.size?"Your kit is empty":entries.length?"No matching meshes":"No indexed meshes")+'</h3><p>'+
     (state.tab==="kit" && !saved.size?"Add parts from a hull or the submesh library.":entries.length?"Try a shorter search or clear the filters.":"Open a Sea Power project or configure the game directory to browse donor meshes.")+'</p>'+
-    (state.query || count ? btn("reset","Clear filters","clear-all","secondary") : state.tab==="kit"?btn("parts","Browse submeshes","library","secondary"):"")+'</div>');
+    (state.query || count ? btn("reset","Clear filters","clear-all","secondary") : state.tab==="kit"?btn("parts","Browse submeshes","library","secondary"):"")+'</div>'));
   observeThumbs(next.map(p=>p.id));
   function variants(part:KitPart) {
     const rows=groups.get(part.id);
@@ -606,7 +618,7 @@ function loading(text:string,busy=true) {stopThumbnails();header();$("workspace"
 function refresh() {loading("Reading the mesh library…");api.postMessage({type:"reload",vanillaOnly:state.vanillaOnly});}
 function tab(value:Tab) {similar=undefined;state.tab=value;if ((state.order==="duplicates" && !["parts","assemblies"].includes(value))) {state.order="name";state.descending=false;}state.query=state.reference="";state.classes=emptyRules();state.page=0;library();}
 function savedButton(p:KitPart) {
-  return btn("save",saved.has(p.id)?"In my kit":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
+  return btn("save",saved.has(p.id)?"In my kit":tracked?"Save this part":"Add to kit",saved.has(p.id)?"check":"add","primary",'data-id="'+p.id+'" aria-pressed="'+saved.has(p.id)+'"');
 }
 function metadata(p:KitPart) {
   const rows=[["Mesh",p.mesh],["Donor",p.donor],["Resource root",p.folder+p.root],["Material",p.material],["Diffuse override",p.diffuse],["Source",p.rel],["Part type",meshPartTags(p).join(" · ")],["Geometry",p.shapeTags?.join(" · ")],["Subsystem",p.systemLabels?.join(" · ")]];
@@ -635,7 +647,11 @@ function tagEvidence(p:KitPart) {
   return rows.length?'<details class="tag-evidence"><summary>'+icon("chevron-right")+'Why this matched</summary><dl>'+rows.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v)+'</dd>').join("")+'</dl></details>':"";
 }
 function updatePart() {
-  const copyAssembly=(tracked?btn("copyAssembly","Copy assembly INI","copy","secondary",'data-id="'+detail.id+'"'):"");
+  const pinned=pins.some(item=>item.id==="assembly:"+detail.id);
+  const attr='data-id="'+detail.id+'"';
+  const copyAssembly=tracked?'<div class="actions">'+
+    btn("pinAssembly",pinned?"Assembly in kit":"Save assembly",pinned?"check":"add","primary",attr+' aria-pressed="'+pinned+'"')+
+    btn("copyAssembly","Copy assembly INI","copy","secondary",attr)+'</div>':"";
   $<HTMLButtonElement>("solo").disabled=!selectedNode;
   if (!selected && (assembly || memberRows.length)) {
     $("pick").innerHTML='<p class="muted">Select a part in the model or list to inspect it.</p>'+copyAssembly;
@@ -944,6 +960,7 @@ app.addEventListener("click",async e=>{
     case "texture":{
       textured=!textured;stage?.setTextured(textured);b.setAttribute("aria-pressed",String(textured));if (stage) updateMeshStats();break;
     }
+    case "pinAssembly":api.postMessage({type:a,id:b.dataset.id,value:!pins.some(item=>item.id==="assembly:"+b.dataset.id)});break;
     case "copyAssembly":api.postMessage({type:a,id:p.id});break;
     case "copy":case "name":api.postMessage({type:"copy",id:p.id,nameOnly:a==="name"});break;
     case "source":api.postMessage({type:"source",id:p.id});break;
@@ -1010,7 +1027,7 @@ window.addEventListener("message",e=>{
     clearTimeout(inventoryRedraw);inventoryRedraw=undefined;
     const focus=detail?.id,pick=selected?.id,wasAssembly=assembly,wasTracked=tracked;
     sortedKey="";searchFields=new WeakMap();assemblyIndex=undefined;
-    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventoryProgress=undefined;entries=libraryParts(m.packed);saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
+    unavailableBounds.clear();lastAssembly=undefined;inventory="idle";inventoryProgress=undefined;entries=libraryParts(m.packed);pins=m.pins??[];saved=new Set(m.saved);byId=new Map(entries.map(p=>[p.id,p]));donors=new Map();
     if (m.inventory) {
       inventory="ready";
       for (const [id,metric] of Object.entries(m.inventory.metrics)) if (byId.has(id)) Object.assign(byId.get(id),metric);
@@ -1056,10 +1073,11 @@ window.addEventListener("message",e=>{
     }
   }
   if (m.type==="inventoryError") {inventory="error";if (!detail) drawCards();notify(m.text);}
-  if (m.type==="saved") {
+  if (m.type==="pins" || m.type==="saved") {
     if (state.tab==="kit") sortedKey="";
-    saved=new Set(m.ids);$("kit-count").textContent=num(saved.size);
-    if (detail) {if (assembly || memberRows.length) drawPartList();updatePart();} else drawCards();
+    if (m.type==="pins") pins=m.pins;else saved=new Set(m.ids);
+    $("kit-count").textContent=num(saved.size+pins.length);
+    if (detail) {if (assembly || memberRows.length) drawPartList();updatePart();} else if (state.tab==="kit") library();else drawCards();
   }
 });
 loading("Reading the mesh library…");api.postMessage({type:"ready",vanillaOnly:state.vanillaOnly});

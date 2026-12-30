@@ -1,6 +1,23 @@
 import * as vscode from "vscode";
 import type {KitPart} from "./kitbash-library";
 
+import type {AssemblyHit,KitHit} from "./kit-assembly-search";
+
+const assemblyKey="kitbash.savedAssemblies";
+export function pinnedAssemblies(context:vscode.ExtensionContext) {
+  return context.workspaceState.get<AssemblyHit[]>(assemblyKey,[]);
+}
+export async function pinAssembly(context:vscode.ExtensionContext,id:string,item?:AssemblyHit) {
+  const pins=pinnedAssemblies(context).filter(p=>p.id!==id);
+  if (item) pins.push(item);
+  await context.workspaceState.update(assemblyKey,pins);
+  kitChanged.fire();
+  return pins;
+}
+export function kitHits(context:vscode.ExtensionContext):KitHit[] {
+  return [...pinnedAssemblies(context),...kitPalette(context)];
+}
+
 export const savedKey="kitbash.savedMeshes";
 const paletteKey="kitbash.savedReferences";
 export const kitChanged=new vscode.EventEmitter<void>();

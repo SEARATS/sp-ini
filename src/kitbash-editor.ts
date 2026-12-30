@@ -1,5 +1,7 @@
 import {BrowserCache} from "./kitbash-cache";
-import {kitChanged,savedKey,syncPalette} from "./kit-palette";
+import {assemblyMembers,meshAssembly} from "./kitbash-assemblies";
+import {assemblyHit} from "./kit-assembly-search";
+import {pinAssembly,pinnedAssemblies,kitChanged,savedKey,syncPalette} from "./kit-palette";
 import type {ThumbnailNotice} from "./thumbnail-progress";
 import {inventoryParts,libraryParts,type KitInventory,type KitLibrary} from "./kitbash-inventory";
 import {randomBytes} from "node:crypto";
@@ -27,7 +29,7 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
     function post(message:object) {if (panel===current) void web.postMessage(message);}
     let vanillaOnly=true,cache:BrowserCache,base:KitLibrary;
     function snapshot(packed:KitLibrary,cached:boolean,inventory?:KitInventory) {
-      post({type:"library",packed,saved:[...saved],vanillaOnly,cached,inventory,hashes:cache.hashes()});
+      post({type:"library",packed,pins:pinnedAssemblies(context),saved:[...saved],vanillaOnly,cached,inventory,hashes:cache.hashes()});
     }
     async function library(rebuild=false) {
       load?.cancel();load?.dispose();
@@ -131,6 +133,19 @@ export function registerKitbashBrowser(context:vscode.ExtensionContext,request:R
         post({type:"saved",ids:[...saved]});
         await context.workspaceState.update(savedKey,[...saved]);
         await syncPalette(context,saved,parts);return;
+      }
+      if (message.type==="pinAssembly") {
+        const id="assembly:"+message.id;
+        let item;
+        if (message.value===true) {
+          const group=part && meshAssembly(part),members=group && assemblyMembers(part,parts);
+          if (!members?.length || members[0].part.id!==part.id || members.length!==group.members.length) {
+            post({type:"notice",text:"Wait for all assembly members to load or refresh the library."});return;
+          }
+          item=assemblyHit(part,group.name,members.length);
+        }
+        post({type:"pins",pins:await pinAssembly(context,id,item)});
+        return;
       }
       if (!part) {
         if (message.type==="asset") post({type:"asset",ticket:message.ticket,data:{error:"This part left the library."}});

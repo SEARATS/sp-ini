@@ -471,15 +471,26 @@ connection.onRequest("seapower/kitSearch",async ({query,saved,inventory,locale}:
   }
   return token.isCancellationRequested || index!==catalog ? [] : matches();
 });
-connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement}:{id:string;mesh:string;donor:string;placement?:boolean},token)=>{
+connection.onRequest("seapower/kitPreview",async ({id,mesh,donor,placement,count}:{id:string;mesh:string;donor:string;placement?:boolean;count?:number},token)=>{
   await building;
-  const index=catalog,assets=ensureKitAssets(index);
+  const index=catalog;
+  let assets=ensureKitAssets(index);
   if (id.startsWith("assembly:")) {
     const anchor=id.slice("assembly:".length);
-    if (token.isCancellationRequested || !index.kitParts.has(anchor)) return null;
+    // A saved assembly can be requested before the mesh browser has opened.
+    const cancelled=()=>token.isCancellationRequested || index!==catalog;
+    if (!index.kitParts.has(anchor)) {
+      await expandKitTemplates(index,false,cancelled);
+      if (cancelled()) return null;
+      assets=kitAssets;
+      for (let page=0;!index.kitParts.has(anchor) && !cancelled() && assets===kitAssets;page++) {
+        if (!(await assets.inventoryPage(page)).more) break;
+      }
+    }
+    if (cancelled() || !index.kitParts.has(anchor)) return null;
     if (placement) {
       const result=await assets.get({id:anchor,kind:"subassembly"});
-      return !token.isCancellationRequested && index===catalog ? assemblyPlacement(result.members) ?? null : null;
+      return !cancelled() && (!count || result.members?.length===count) ? assemblyPlacement(result.members) ?? null : null;
     }
     const thumb=await assets.get({id:anchor,kind:"subassemblyThumbnail"});
     if (thumb.image || token.isCancellationRequested) return thumb.image;
