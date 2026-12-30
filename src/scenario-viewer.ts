@@ -1,5 +1,5 @@
 import "./scenario-viewer.css";
-import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario,reorderWaypoint} from "./scenario";
+import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
 import {writeAttack,readAttack,attackField,attackTarget,type AttackEdit,type AttackPlan} from "./scenario-attacks";
 import {scenarioDocument,mapItem,mapError} from "./scenario-content";
@@ -49,7 +49,7 @@ import {fieldHelp,scenarioLabel,sectionDetail,waypointDetail,type UnitInfo} from
 import {sectionGroup,type IniSection} from "./ini";
 import {Chart,marks,type Mark} from "./scenario-map";
 import {chartRuler} from "./scenario-ruler";
-import {scenarioUnit,copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,type Change,type Point,type Scenario} from "./scenario";
+import {scenarioUnit,copyUnit,pasteUnit,addCondition,nextConditionName,conditionDefaults,find,get,format,geo,mapCenter,unitPattern,placement,moved,conversions,oldKey,createItem,kinds,sides,route,editRoute,reorderWaypoint,type Change,type Point,type Scenario} from "./scenario";
 type ViewState={graphPositions?:Record<number,{x:number;y:number}>;selected:string;textMode?:boolean;addMode?:typeof addModes[number]["label"];center:Point;zoom:number;layers:boolean[];filter:string;query:string;collapsed:string[]};
 declare function acquireVsCodeApi():{postMessage:(msg:unknown)=>void;getState?():ViewState;setState?(state:ViewState):void};
 const api=acquireVsCodeApi(),saved=api.getState?.();
