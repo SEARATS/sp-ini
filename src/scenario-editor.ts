@@ -3,6 +3,7 @@ import {randomUUID} from "node:crypto";
 import {execFile} from "node:child_process";
 import {promisify} from "node:util";
 import {isAbsolute} from "node:path";
+import {prepareSite} from "./scenario-poi-override";
 import {campaignReadOnly} from "./campaign-editor";
 import {parse} from "./ini";
 import {autoMarker,backgroundSettings,editPois,fileKind,isPoiFile,syncAutoLayers,type ScenarioMap,type Poi} from "./scenario-poi";
@@ -204,6 +205,8 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
   const linked=(uri:string)=>active?.layers.find(l=>uriKey(l.uri)===uriKey(uri));
   const original=(uri:string)=>active?.original&&uriKey(active.original.uri)===uriKey(uri)?active.original:undefined;
   const mapFile=(uri:string)=>linked(uri)?.uri??original(uri)?.uri??active?.shipping?.files.find(f=>uriKey(f)===uriKey(uri));
+  const extra=new Map<string,{uri:string;source:string}>();
+  let preparing:number,override:Awaited<ReturnType<typeof prepareSite>>;
   const loadMap=async()=>{
     clearTimeout(delay);
     const id=++mapGeneration;
@@ -212,8 +215,17 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
       const buffers=vscode.workspace.textDocuments.filter(d=>d.isDirty&&d!==doc&&mapFile(d.uri.toString()))
         .map(d=>[mapFile(d.uri.toString()),d.getText()]);
       if(layer)buffers.push([doc.uri.toString(),doc.getText()]);
+      const local:string[]=[];
+      for(const [key,entry] of extra) {
+        if(entry.source!==preferred)continue;
+        const file=vscode.Uri.parse(entry.uri);
+        const open=vscode.workspace.textDocuments.find(d=>uriKey(d.uri.toString())===key);
+        const text=open?.getText()??await vscode.workspace.fs.readFile(file).then(b=>Buffer.from(b).toString("utf8"),()=>undefined);
+        if(text===undefined){extra.delete(key);continue;}
+        buffers.push([entry.uri,text]);local.push(entry.uri);
+      }
       const data=await server<ScenarioMap>("seapower/scenarioMap",{
-        uri:doc.uri.toString(),source:preferred,terrain:active?.terrain,background,buffers
+        uri:doc.uri.toString(),source:preferred,terrain:active?.terrain,background,buffers,extra:local
       });
       if(!data||id!==mapGeneration)return;
       active=data;
@@ -403,6 +415,28 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         const uri=await server<string>("seapower/scenarioUnitSource",{name:msg.name,source:msg.source});
         if(!uri)throw Error("That definition is no longer in the unit catalog.");
         await vscode.window.showTextDocument(await vscode.workspace.openTextDocument(vscode.Uri.parse(uri)),vscode.ViewColumn.Beside);
+      } else if(msg.type==="prepareSite"&&!layer) {
+        override=undefined;preparing=msg.ticket;
+        const plan=await prepareSite(active,msg.uri,msg.name,doc.uri);
+        if(preparing!==msg.ticket)return;
+        override=plan;
+        return web.postMessage({type:"siteDestination",ticket:msg.ticket,file:plan&&vscode.workspace.asRelativePath(plan.uri),create:plan?.create});
+      } else if(msg.type==="moveSite"&&!layer) {
+        if(!override||preparing!==msg.ticket)throw Error("Select the site again.");
+        const plan=override;override=undefined;
+        const {doc:target,text,next}=await plan.apply(msg.point);
+        if(preparing!==msg.ticket)return;
+        const edit=new vscode.WorkspaceEdit();
+        if(plan.create)edit.createFile(plan.uri,{contents:Buffer.from(next),overwrite:false,ignoreIfExists:false});
+        else if(text!==next)edit.set(plan.uri,[textDelta(target,text,next)]);
+        if(text!==next&&!await vscode.workspace.applyEdit(edit))throw Error("Could not update the local override.");
+        if(plan.create)extra.set(uriKey(plan.uri.toString()),{uri:plan.uri.toString(),source:preferred});
+        await web.postMessage({type:"siteSaved",ticket:msg.ticket});
+        scheduleMap();
+        const source=target??await vscode.workspace.openTextDocument(plan.uri);
+        const line=find(parse(source.getText()),plan.id)?.line??0;
+        const existing=vscode.window.visibleTextEditors.find(e=>e.document===source);
+        await vscode.window.showTextDocument(source,{viewColumn:existing?.viewColumn??vscode.ViewColumn.Beside,selection:source.lineAt(line).range});
       } else if(msg.type==="poiSource") {
         const target=active?.layers.find(l=>l.uri===msg.uri);
         if(!target||!Number.isSafeInteger(msg.line)||msg.line<0)return;
@@ -426,6 +460,7 @@ export function showScenarioEditor(doc:vscode.TextDocument,panel:vscode.WebviewP
         await refresh("",msg.focus,true);
       }
     } catch(e) {
+      if(msg.type==="moveSite"||msg.type==="prepareSite")return web.postMessage({type:"siteDestination",ticket:msg.ticket,error:e.message});
       if(msg.type==="openOob")return web.postMessage({type:"oob",error:e.message});
       await refresh(e.message);
     }

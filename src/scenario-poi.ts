@@ -1,6 +1,6 @@
 import type {SiteIssue} from "./scenario-site-review";
 import {parse,type IniSection} from "./ini";
-import {editIniSections,find,get,position,type Change,type Point,type Scenario} from "./scenario";
+import {editIniSections,find,get,geo,valid,position,type Change,type Point,type Scenario} from "./scenario";
 import {lastLine} from "./ini-section";
 import {replaceSection} from "./scenario-text";
 import {scenarioBounds,type Bounds} from "./scenario-bounds";
@@ -188,6 +188,21 @@ export function editableLayer(doc:Scenario) {
   return !m||doc.modifiers.length===1&&/^(extend|prepend)$/.test(m.name)&&
     m.line<(doc.sections[0]?.line??Infinity)&&/^[^,\r\n]+\.ini$/i.test(m.args.trim());
 }
+export function sitePosition(text:string,target:string,name:string,p:Point,extension:boolean) {
+  const doc=parse(text),directive=doc.modifiers[0];
+  if(!Number.isFinite(p?.lat)||!Number.isFinite(p?.lon)||!valid(p))throw Error("Enter a valid latitude and longitude.");
+  if(!editableLayer(doc)||!name||/^[=*-]|[\[\];#\r\n]|\/\//.test(name)||
+     (extension?directive?.name!=="extend"||mapPath(directive.args)!==target:!!directive))
+    throw Error("Open the layer to check its section ID or directives.");
+  const matches=doc.sections.filter(s=>s.name.toLowerCase()===name.toLowerCase());
+  if(matches.length>1||!extension&&!matches.length)throw Error("Check the site ID in the destination layer.");
+  const section=matches[0],locations=section?.keys.filter(k=>/^location$/i.test(k.name))??[];
+  if(locations.length>1)throw Error("This site has multiple Location fields.");
+  const parts=locations[0]?.value.split(",");
+  const value=geo(p)+(parts?.length===3?","+parts[2]:"");
+  return editPois(text,[{section:section?.name??name,key:locations[0]?.name??"Location",value}]);
+}
+
 export function editPois(text:string,changes:Change[]|{section:string;source:string},remove?:string,rename?:string) {
   const doc=parse(text);
   if(!editableLayer(doc))throw Error("Edit this layer's directives in source.");

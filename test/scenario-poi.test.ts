@@ -8,7 +8,7 @@ import {Catalog} from "../src/catalog";
 import {parse} from "../src/ini";
 import {siteIssues,checkSiteLinks,reviewSites,sampleSites} from "../src/scenario-site-review";
 import {ScenarioMaps} from "../src/scenario-maps";
-import {autoLayers,backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest,syncAutoLayers,type PoiLayer} from "../src/scenario-poi";
+import {autoLayers,backgroundChanges,backgroundSettings,editPois,isPoiFile,loadBackground,pointOfInterest,sitePosition,syncAutoLayers,type PoiLayer} from "../src/scenario-poi";
 import {editScenario,starter} from "../src/scenario";
 import {playable} from "../src/scenario-drawing";
 import {groupedTree} from "../src/grouped-tree";
@@ -76,6 +76,20 @@ test("map selection isolates replacements, extends vanilla and respects scenario
   assert.equal(overlay.original.points[0].nation,undefined);
   assert.equal((await maps.map(uri(join(base,"copy.ini")),undefined,undefined,backgroundSettings(
     "[BackgroundData]\nNumberOfBackgroundCityFiles=1\nBackgroundCityFile1_Path=\\campaigns\\_South.ini"))).source,uri(custom));
+});
+
+test("a site override touches one Location and only extends the requested target",()=>{
+  const target="campaigns/airports.ini",p={lat:51,lon:-1};
+  const base="#!extend campaigns/airports.ini\n[EGLL]\nLocation=51.4,-0.4,15 # keep\n[EGKK]\nNation=UK";
+  assert.equal(sitePosition(base,target,"egll",p,true),base.replace("51.4,-0.4","51,-1"));
+  const empty="#!extend campaigns/airports.ini\n\n# Points of interest\n";
+  assert.match(sitePosition(empty,target,"EGLL",p,true),/^#!extend campaigns\/airports.ini[\s\S]*\[EGLL\]\nLocation=51,-1/);
+  const next=sitePosition(base,target,"EGXX",p,true);
+  assert.match(next,/\[EGXX\]\nLocation=51,-1/);
+  assert.throws(()=>sitePosition(base,"campaigns/ports.ini","EGLL",p,true));
+  assert.throws(()=>sitePosition(base+"\n[egll]",target,"egll",p,true));
+  assert.throws(()=>sitePosition(base,target,"EGLL",{...p,lat:91},true));
+  assert.throws(()=>sitePosition("[EGLL]\nNation=UK",target,"Other",p,false));
 });
 
 test("site review checks available ID sets and stops terrain hints at a missing sample or coast",async()=>{
