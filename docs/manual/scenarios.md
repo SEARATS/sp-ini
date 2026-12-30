@@ -35,6 +35,12 @@ Use **+** beside a task force or **Add → Unit**. On a wide window the four Add
 3. Select a placed unit. Adjust **Heading** with the dial or number, then check latitude, longitude and height. Expand **Status** to inspect activation. Set the telegraph and add waypoints. Right-click a unit for **Add waypoint…**, lock, enable, duplicate, source and removal actions.
 4. Use **Text mode** to inspect the entire section, including raw lists and conditional expressions. Apply changes and save. For repositioning, unlock the position first.
 
+## Preview a generated enemy formation
+
+Open a mission under the campaign’s folder and select a unit with `DynamicGenerationSlot=True` and `DynamicGenerationRoster=Taskforce2` (or `tf2`). Expand **Generated formation**. SP.ini reads the campaign’s linked enemy roster. **Fit stations** shows numbered offsets relative to the first station, using the slot’s position and heading. Choose a preview difficulty and click **+N** beside a station to inspect other possible units. In play, a spawn zone, waypoint heading or missing ships can change the result.
+
+Choosing a formation stages a replacement for `DynamicGenerationFormation`. **Apply changes** updates the mission. To keep several choices, edit their IDs separated by `|` in **Properties**. A positive point budget or either unit-count key overrides named formations, even when the count is zero.
+
 ## Choose between units at spawn time
 
 Select a placed unit and open **Properties → Type**. Use **+ Add alternative** to create a choice. A simple comma list gives equal chances and shares the placement's variant and loadout. **Set weights** turns an existing simple list into editable rows. Choose each row's variants or squadrons, loadout and weight. Use `/` to separate specific variants. Use `Default` or `Random` by itself.

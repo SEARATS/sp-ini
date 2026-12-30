@@ -1,4 +1,5 @@
 import "./scenario-viewer.css";
+import {generatedFormation} from "./scenario-generation";
 import {scenarioDefault,environmentDefaults,missionDefaults,missionCount,editScenario} from "./scenario";
 import {attackControls} from "./scenario-attack-view";
 import {writeAttack,readAttack,attackField,attackTarget,type AttackEdit,type AttackPlan} from "./scenario-attacks";
@@ -746,6 +747,7 @@ function paintMap() {
       }
       c.restore();
     }
+    if(!simulation&&!bench.active)generation?.paint(canvas.getContext("2d"),p=>map.project(p));
     bench.paint();
     if(measurement.active)measurement.paint(bench.mapWidth);
   });
@@ -1316,7 +1318,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
   for(const i of [lat,lon,h]) {
     i.readOnly=locked;i.oninput=()=>{
       positionDraft=lat.value===format(loc.point.lat)&&lon.value===format(loc.point.lon)&&h.value===loc.point.height?undefined:{lat:lat.value,lon:lon.value,height:h.value};
-      showPending();
+      showPending();if(generation)paintMap();
     };
     i.onkeydown=e=>{if(e.key==="Enter"&&positionDraft)panel.querySelector<HTMLButtonElement>(".pending button").click();};
   }
@@ -1607,7 +1609,9 @@ function missionSummary(box:HTMLElement) {
     group.value="Triggers";search.value="";choose(triggers[0].name);
   },"debug-breakpoint");
 }
+let generation:ReturnType<typeof generatedFormation>;
 function inspect(keep=false) {
+  if(generation){generation=undefined;paintMap();}
   const section=selected,original=find(doc,section),scroll=panel.querySelector(".scroll")?.scrollTop;
   const trigger=/^Trigger\d+$/i.test(section);
   const s=!textMode&&sectionDraft!==undefined?readSection(section,sectionDraft,sectionSource(doc,original)):original;
@@ -1615,7 +1619,7 @@ function inspect(keep=false) {
   if(editing&&(!s||!items.some(m=>m.unit&&m.section===original)||!get(s,"Type")))editing=false;
   updateTools();if(!addPoint)mode();
   const preview=!layer&&(visualFor("inspector",textMode&&!editing?undefined:s)??(!textMode&&s&&symbolPreview(s)));
-  const opened=keep?[...panel.querySelectorAll(".unit-activation[open],.unit-stations[open],.unit-actions[open]")].map(d=>d.className):[];
+  const opened=keep?[...panel.querySelectorAll(".unit-activation[open],.unit-stations[open],.unit-actions[open],.generation-slot[open]")].map(d=>d.className):[];
   panel.replaceChildren();if(!s)return;
   const heading=el("h3",panel),caption=el("span",heading,s.name);
   if(unitPattern.test(s.name)||symbolKind(s))unitHeading(s,caption);
@@ -1645,7 +1649,19 @@ function inspect(keep=false) {
       const value=disabled===/^true$/i.test(original)?original??"":disabled?"True":"False";
       stage("Disabled",value);showPending();
     },group?.tool==="Stations"?group.name:"",row=>unitActions(row,s));
-    for(const cls of opened)box.querySelector<HTMLDetailsElement>("."+cls).open=true;
+    if(inCampaign&&/^true$/i.test(current("DynamicGenerationSlot"))&&/^(tf2|taskforce2)$/i.test(current("DynamicGenerationRoster"))) {
+      generation=generatedFormation(el("details",box),{
+        current,locked,load:()=>api.postMessage({type:"generationRoster"}),paint:paintMap,
+        set:(k,v)=>{stage(k,v);inspect(true);},title:id=>names?.get(id.toLowerCase())?.title||id,
+        anchor:()=>{
+          if(!positionDraft)return placement(s,origin)?.point;
+          const {lat,lon}=positionDraft;
+          if(lat.trim()&&lon.trim()&&Math.abs(+lat)<=90&&Math.abs(+lon)<=180)return {lat:+lat,lon:+lon};
+        },
+        heading:()=>previewHeading(s),fit:points=>{if(points.length){map.fit(points,origin,54);draw();}}
+      });
+    }
+    for(const cls of opened){const entry=box.querySelector<HTMLDetailsElement>("."+cls);if(entry)entry.open=true;}
   }
   function current(key:string) {
     const source=s.keys.find(k=>k.name.toLowerCase()===key.toLowerCase());
@@ -1810,6 +1826,7 @@ function inspect(keep=false) {
     const fallback=!layer?scenarioDefault(section,name,current("Weather")):undefined;
     const clear=fallback!==undefined&&(!value||value===fallback)||unit&&variableKey.test(name)&&!value;
     if(clear?!original:value===(original?.value??""))drafts.delete(name);else drafts.set(name,value);
+    if(unit&&/^dynamicgeneration/i.test(name))generation?.refresh();
     if(trigger&&/^action_/i.test(name))refreshAffectedUnits();
     if(trigger&&/^(ConditionsCompleted|Condition_Type)$/i.test(name))updateTruth?.(current("ConditionsCompleted"),current("Condition_Type"));
     if(/^Action_(Units|TargetUnits|AttackAmmunition)$/i.test(name))refreshAttack?.();
@@ -2182,6 +2199,7 @@ window.addEventListener("message",({data})=>{
     }
     return;
   }
+  if(data.type==="generationRoster"){generation?.receive(data);return;}
   if(data.type==="oob") {
     notice.textContent=data.error||"";
     if(!data.error)receiveRoster?.(data.file,data.choices);
