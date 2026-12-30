@@ -281,15 +281,15 @@
         "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
-        "command": "seapower-ini.showReloads",
-        "category": "Sea Power INI",
-        "title": "Show Hotreload Results…",
-        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
-      },
-      {
         "command": "seapower-ini.openInGame",
         "category": "Sea Power INI",
         "title": "Open in Game",
+        "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
+      },
+      {
+        "command": "seapower-ini.showReloads",
+        "category": "Sea Power INI",
+        "title": "Show Hotreload Results…",
         "enablement": "isWorkspaceTrusted && isWindows && !remoteName"
       },
       {
