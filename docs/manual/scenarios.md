@@ -91,6 +91,8 @@ Choose **3D Edit** for terrain and local placement. Switch between **World** and
 
 ## Equipment and ranges
 
+Select a unit and use the book icon beside its name, or right-click it and choose **Open Unit Card**. The card opens beside the scenario with the assigned variant or squadron. Apply any pending inspector edits first. The card describes the unit definition. Use **Equipment & ranges** for mission-specific stores.
+
 On a placed unit or formation, open **Equipment & ranges**. For a formation, pick the member to edit. Inspect the resolved definition, year, variant, loadout and any overrides. Check mission stores, ready aircraft and launch tasks where available. Restore defaults when an override is present. Confirm the available wing and loadout for each task.
 
 Expand **Nominal ranges**, choose a scope and systems, then **Fit rings**. When a weapon has a published minimum and maximum, check both ends of the range. Wait for equipment resolution. An unresolved definition or missing fixed position can prevent a ring appearing. A nominal ring shows distance only. Terrain, target type, sensors, firing arcs and game behavior affect actual engagements.

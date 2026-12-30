@@ -378,18 +378,14 @@ export const run = async () => {
     const mission = vscode.Uri.joinPath(ini,"../../missions/Warsaw Pact/Northern Passage.ini");
     await vscode.commands.executeCommand("seapower-ini.previewEntity",mission);
     await renderedModel(port,()=>{
-      const units = document.querySelector<HTMLSelectElement>("#entity");
-      if (!units?.querySelector("option[value=Taskforce1Vessel1]") || !units.querySelector("option[value=Taskforce1Aircraft1]")) return "waiting for mission";
-      if (units.value !== "Taskforce1Aircraft1") {
-        units.value = "Taskforce1Aircraft1"; units.dispatchEvent(new Event("change")); return "switching mission unit";
-      }
-      const source=document.querySelector<HTMLElement>('[data-part-id="models"]')?.title || "";
-      return document.querySelector('canvas[aria-label*="Taskforce1Aircraft1"][aria-label*="Squadron2"]') && /usn_p-3c\.ini · line \d+/i.test(source) ? "verified controls" : "waiting for P-3C source";
+      const plane=document.querySelector<HTMLButtonElement>('button[data-section="Taskforce1Aircraft1"]');
+      if (!plane || !document.querySelector('button[data-section="Taskforce1Vessel1"]')) return "waiting for scenario hierarchy";
+      plane.click();
+      return "verified controls";
     });
-    outcomes.push("Selected the Northern Passage P-3C and its declared squadron");
     await renderedModel(port,()=>{
-      const open=document.getElementById("open-unit-card");
-      if (!open?.offsetWidth || !document.querySelector('canvas[aria-label*="Taskforce1Aircraft1"]')) return "waiting for Unit Card button";
+      const open=document.querySelector<HTMLButtonElement>("#open-unit-card");
+      if (!open?.offsetWidth || !open.title.includes("Taskforce1Aircraft1")) return "waiting for selected aircraft";
       open.click();
       return "verified controls";
     });
@@ -398,7 +394,7 @@ export const run = async () => {
         document.querySelector<HTMLSelectElement>("#entity")?.value==="Taskforce1Aircraft1" &&
         document.querySelector<HTMLSelectElement>("#appearance")?.value==="Squadron2" ? "verified controls" : "waiting for selected unit card";
     });
-    outcomes.push("Opened the selected mission unit and squadron from Visual Preview");
+    outcomes.push("Opened the Northern Passage P-3C and its declared squadron from the scenario inspector");
     await vscode.commands.executeCommand("workbench.action.closeActiveEditor");
     await vscode.commands.executeCommand("seapower-ini.previewUnitCard",ini);
     await renderedModel(port,()=>{
