@@ -122,7 +122,7 @@ export function conditionList(key:string,title:string,value:string,locked:boolea
     const reward=/^Reward(Points|Cap)ByVariable$/.exec(key)?.[1];
     const parsed=reward&&rewardTerm(raw);
     let rule=parsed?parsed.condition:raw;
-    const {item,actions}=variableRule(rule,rows.childElementCount,locked,value=>{rule=value;commit();});
+    const {item}=variableRule(rule,rows.childElementCount,locked,value=>{rule=value;commit();});
     function commit(){item.dataset.term=reward?rule+","+amount.value:rule;sync();}
     const amount=element("input");
     if(reward) {
@@ -136,23 +136,27 @@ export function conditionList(key:string,title:string,value:string,locked:boolea
       amount.oninput=()=>{reflect();commit();};
       reflect();item.dataset.term=raw;
     }
-    if(!locked)actions.append(button("Remove condition",()=>{
-      const next=item.nextElementSibling??item.previousElementSibling;
-      item.remove();update();sync();
-      (next?.querySelector("summary")??add).focus({preventScroll:true});
-    },"trash"));
+    if(!locked){
+      const remove=button("Remove condition",()=>{
+        const next=item.nextElementSibling??item.previousElementSibling;
+        item.remove();update();sync();
+        (next?.querySelector("summary")??add).focus({preventScroll:true});
+      },"trash");
+      remove.addEventListener("click",e=>e.preventDefault());
+      item.querySelector("summary").append(remove);
+    }
     rows.append(item);
     item.open=open;
     if(open)item.querySelector<HTMLElement>("select,input").focus();
     update();
   }
   const add=button("Add condition",()=>append("",true));
-  add.prepend(element("span","","codicon codicon-add"));
+  add.replaceChildren(element("span","","codicon codicon-add"),element("span","Add condition"));
   add.ariaLabel=add.title="Add condition to "+title;
   add.className="check-add";
   head.append(label,count);
   root.append(head,rows);
-  if(!locked)root.append(add);
+  if(!locked)head.append(add);
   if(value)for(const raw of value.split("|"))append(raw);
   return {root,label,current,identify};
 }

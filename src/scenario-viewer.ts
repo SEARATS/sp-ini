@@ -1253,7 +1253,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     };
     i.onkeydown=e=>{if(e.key==="Enter"&&positionDraft)panel.querySelector<HTMLButtonElement>(".pending button").click();};
   }
-  if(locked)return;
+  if(locked)return h.parentElement;
   if(loc.legacy) {
     const change=conversions(doc).changes.find(c=>c.section===section);
     if(change)button(box,"Convert to GeoPosition",()=>send([change]),"replace").className="primary";
@@ -1265,6 +1265,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     label.append("Move or copy the spawn area with units");
     label.title="When cleared, moves keep the original spawn center and copies have a fixed position.";
   }
+  return h.parentElement;
 }
 const equipmentRequests=new Map<string,{data?:Equipment;handlers:((data:Equipment)=>void)[]}>();
 function orderEquipment(id:string,handler:(eq:Equipment)=>void){
@@ -1568,7 +1569,7 @@ function inspect(keep=false) {
   if(!layer&&/^Mission$/i.test(section))missionSummary(box);
   if(preview&&!editing)box.append(preview);
   const headingSlot=!layer&&unit?el("div",box):undefined;
-  if(!layer&&unit)positionForm(box,s);
+  const elevation=headingSlot&&positionForm(box,s);
   if(!layer&&unit){
     const group=groupByUnit.get(section.toLowerCase());
     bench.unitSections(box,toolOptions(),/^true$/i.test(current("Disabled")),disabled=>{
@@ -1828,7 +1829,10 @@ function inspect(keep=false) {
     } else {
       propertyControl(label,row,data,context,k.name,value,locked,update,commit);
       direction=!!label.querySelector(".direction-dial");
-      if(direction)label.addEventListener("lostpointercapture",showPending);
+      if(direction){
+        label.addEventListener("lostpointercapture",showPending);
+        if(parent===headingSlot&&elevation)label.append(elevation);
+      }
       else if(!part&&label.childElementCount===2&&row.childElementCount===1){
         const field=label.lastElementChild;
         if(field instanceof HTMLInputElement)el("div",label,"","scalar-value").append(field);
@@ -1927,8 +1931,9 @@ function inspect(keep=false) {
     const more=mapItem(s)?["Color","BorderWidth","LineStyle","FillStyle","FillOpacity","VisibleIn","Bearing","LabelKey","LockPosition",...(symbolKind(s)?["Domain","Side"]:["AllowedUnitTypes","NameKey"])]:unit?["Type","VariantReference","SquadronReference","LoadoutVariant","CrewSkill","Telegraph","RecoveryPoint","HomeBase","Heading"]:[];
     const managed=(key:string)=>trigger&&/^action_units$/i.test(key)||unit&&/^disabled$/i.test(key);
     const managedHint=unit?"Use Start enabled under Status.":"Select affected units under Actions after adding a unit action.";
-    const key=input(extra,"","Property",[...new Set([...known,...more,...missionProperties(s)])].filter(k=>get(s,k)===undefined&&!managed(k)));
-    const container=el("div",extra);
+    const pair=el("div",extra,"","property-pair");
+    const key=input(pair,"","Property",[...new Set([...known,...more,...missionProperties(s)])].filter(k=>get(s,k)===undefined&&!managed(k)));
+    const container=el("div",pair);
     let readValue:()=>string;
     const refresh=()=>{
       container.replaceChildren();

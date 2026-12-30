@@ -17,6 +17,11 @@ export function types(units:UnitInfo[],kind:string) {
   })).sort((a,b)=>a.label.localeCompare(b.label));
 }
 
+function variantOptions(info:UnitInfo|undefined,air:boolean):Option[]{
+  return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(air?"squadron":"variant"))
+    .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
+}
+
 export function properties(data:Data,s:IniSection,key:string) {
   const {doc,catalog,label}=data;
   const unit=unitPattern.exec(s.name);
@@ -43,8 +48,7 @@ export function properties(data:Data,s:IniSection,key:string) {
     const type=scenarioUnit(s)?.shotUnit.toLowerCase();
     const info=catalog.find(u=>u.name.toLowerCase()===type);
     if(/^loadoutvariant$/i.test(key))return (info?.loadouts??[]).map(value=>({value,label:value}));
-    return Object.entries(info?.variants??{}).filter(([id])=>id.startsWith(/^variant/i.test(key)?"variant":"squadron"))
-      .map(([id,title])=>({value:id[0].toUpperCase()+id.slice(1),label:title+" · "+id}));
+    return variantOptions(info,/^squadron/i.test(key));
   }
   if(/^(spawnfrom|despawnat|positionrelativeto|.*_recoveryhost|.*_units|action_targetunits|attachedunits|attachedairbases)$/i.test(key))return units().map(ref);
   if(/_unittypes$/i.test(key))return catalog.map(u=>({value:u.name,label:u.title?u.title+" · "+u.name:u.name}));
@@ -77,7 +81,7 @@ const add=<T extends keyof HTMLElementTagNameMap>(parent:HTMLElement,name:T,text
 };
 // Use native selects for small enums, with a filter for large catalogs. Keep
 // unrecognized tokens available even before a mod has finished indexing.
-export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false,filter=true) {
+export function picker(parent:HTMLElement,title:string,options:Option[],value:string,change:(v:string)=>void,locked=false,filter=!/^VariantReference$/i.test(title)) {
   const wrap=add(parent,"div");wrap.className="picker";
   const search=filter&&options.length>18&&!locked?add(wrap,"input"):undefined;
   const list=add(wrap,"select");list.ariaLabel=title;list.disabled=locked;
@@ -116,33 +120,79 @@ function choiceEditor(parent:HTMLElement,data:Data,s:IniSection,value:string,loc
   function render(){
     box.replaceChildren();
     const single=simple&&rows.length===1;
-    if(!single)add(box,"small",simple?"Equal chance. Uses the shared variant and loadout.":"Alternatives override the shared variant and loadout. Preview uses the highest weight.");
+    if(!single)add(box,"small",simple?"Equal chance · shared variant and loadout":"Each alternative has its own settings. Preview shows the highest weight.");
     const odds=percentages(rows);
     rows.forEach((r,i)=>{
       const card=add(box,"div");
-      picker(card,"Unit type",options,r.type,v=>{r.type=v;save();if(!single)render();},locked);
+      const type=picker(card,"Unit type",options,r.type,v=>{
+        if(v!==r.type&&!simple){
+          const info=data.catalog.find(u=>u.name.toLowerCase()===v.toLowerCase());
+          const ids=variantOptions(info,air).map(o=>o.value);
+          if(r.variants!=="Random"&&!r.variants.split("/").every(id=>ids.includes(id)))r.variants="Default";
+          if(!info?.loadouts?.includes(r.loadout))r.loadout="Default";
+        }
+        r.type=v;save();if(!single)render();
+      },locked);
       if(single)return;
+      function icon(parent:HTMLElement,name:string,title:string,run:()=>void){
+        const button=add(parent,"button");
+        button.className="codicon codicon-"+name;
+        button.title=button.ariaLabel=title;
+        button.onclick=run;
+        return button;
+      }
+      const filter=type.parentElement.querySelector("input");
+      if(filter){
+        filter.hidden=true;
+        icon(type.parentElement,"search","Filter unit type",()=>{
+          filter.hidden=!filter.hidden;
+          if(!filter.hidden)filter.focus();
+          else {filter.value="";filter.dispatchEvent(new Event("input"));type.focus();}
+        });
+      }
       const grid=add(card,"div");grid.className="choice-fields";
-      function control(label:string,value:string,set:(v:string)=>void,numeric=false){
-        const input=add(add(grid,"label",label),"input");
-        if(numeric){input.type="number";input.step=label==="Weight"?"any":"1";input.min=label==="Weight"?"0":"1";}
-        input.disabled=locked;input.value=value;input.onchange=()=>{if(input.reportValidity()){set(input.value.trim());save();}};
+      function number(parent:HTMLElement,label:string,value:string){
+        const input=add(add(parent,"label",label),"input");
+        input.type="number";input.disabled=locked;input.value=value;input.ariaLabel=label;
         return input;
       }
       if(!simple){
-        control(air?"Squadrons":"Variants",r.variants,v=>r.variants=v).title="Separate alternatives with /";
-        const loads=data.catalog.find(u=>u.name.toLowerCase()===r.type.toLowerCase())?.loadouts;
-        if(loads?.length)picker(add(grid,"label","Loadout"),"Loadout",
-          [...new Set(["Default",...loads])].map(value=>({value,label:value})),r.loadout,v=>{r.loadout=v;save();},locked,false);
-        else control("Loadout",r.loadout,v=>r.loadout=v);
-        control("Weight",String(r.weight),v=>r.weight=+v,true).required=true;
-        if(air||r.count!==undefined)control("Flight count",String(r.count??""),v=>r.count=v?+v:undefined,true).max="12";
+        const info=data.catalog.find(u=>u.name.toLowerCase()===r.type.toLowerCase());
+        const variants=variantOptions(info,air),selected=r.variants.split("/");
+        const defaults=["Default","Random"].map(value=>({value,label:value}));
+        const title=air?"Squadron":"Variant";
+        const next=variants.find(o=>!selected.includes(o.value));
+        selected.forEach((id,j)=>{
+          const line=add(grid,"div");line.className="choice-line";
+          const choices=variants.filter(o=>o.value===id||!selected.includes(o.value));
+          picker(add(line,"label",title),title,selected.length===1?[...defaults,...choices]:choices,id,v=>{
+            selected[j]=v;r.variants=selected.join("/");save();render();
+          },locked,false);
+          if(!locked&&selected.length>1)icon(line,"close","Remove "+id,()=>{
+            selected.splice(j,1);r.variants=selected.join("/");save();render();
+          });
+          if(!locked&&j===0&&next&&variants.some(o=>o.value===id))
+            icon(line,"add","Add "+title.toLowerCase(),()=>{r.variants+="/"+next.value;save();render();});
+        });
+        const loads=[...new Set(["Default",...info?.loadouts??[]])].map(value=>({value,label:value}));
+        picker(add(grid,"label","Loadout"),"Loadout",loads,r.loadout,v=>{r.loadout=v;save();},locked,false);
+        if(air||r.count!==undefined){
+          const count=number(grid,"Flight count",String(r.count??""));
+          count.min="1";count.max="12";
+          count.onchange=()=>{if(count.reportValidity()){r.count=count.value?count.valueAsNumber:undefined;save();}};
+        }
       }
-      add(grid,"output",odds[i]+"%");
-      if(!locked) add(grid,"button",rows.length>1?"Remove":"Use fixed type").onclick=()=>{
+      const footer=add(grid,"div");footer.className="choice-line";
+      if(!simple){
+        const weight=number(footer,"Weight",String(r.weight));
+        weight.required=true;weight.min="0";weight.step="any";
+        weight.onchange=()=>{if(weight.reportValidity()){r.weight=weight.valueAsNumber;save();}};
+      }
+      add(footer,"output",odds[i]+"%");
+      if(!locked)icon(footer,rows.length>1?"trash":"discard",rows.length>1?"Remove alternative":"Use fixed type",()=>{
         if(rows.length>1)rows.splice(i,1);else simple=true;
         save();render();
-      };
+      });
     });
     if(!locked)add(box,"button",simple&&!single?"Set weights":"+ Add alternative").onclick=()=>{
       if(simple){
@@ -243,7 +293,7 @@ export function propertyControl(parent:HTMLElement,row:HTMLElement,data:Data,sec
   }
   if(options.length) {
     const initial=/^recoverypoint$/i.test(key)&&!value&&get(section,"HomeBase")?"HomeBase:"+get(section,"HomeBase"):value;
-    const select=picker(parent,key,options,initial,change,locked,!/^VariantReference$/i.test(key));
+    const select=picker(parent,key,options,initial,change,locked);
     if(/^(Action_Set)?WindDirection$/i.test(key))directionDial(parent,select,{directions:windDirections});
     return;
   }

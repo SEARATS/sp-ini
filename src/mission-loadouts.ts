@@ -1,7 +1,7 @@
 import {field,type IniSection,type parse} from "./ini";
 
 type RecordEntry={rank:number;mode?:string;base?:string;names?:string[]};
-const aircraftId=(path:string)=>/(?:^|[\\/])aircraft[\\/]([^\\/]+)\.ini$/i.exec(path)?.[1].toLowerCase();
+const platformId=(path:string)=>/(?:^|[\\/])(?:aircraft|vessels|land_units|biologic)[\\/]([^\\/]+)\.ini$/i.exec(path)?.[1].toLowerCase();
 
 // Index declarations alongside the catalog. A replacement without a list must
 // shadow older definitions, while an unrelated patch should leave it alone.
@@ -9,18 +9,19 @@ export class MissionLoadouts {
   private readonly files=new Map<string,RecordEntry[]>();
 
   add(rank:number,rel:string,targets:string[],doc:ReturnType<typeof parse>) {
-    const resolve=(path:string)=>aircraftId(/[\\/]/.test(path)?path:rel.slice(0,rel.lastIndexOf("/")+1)+path);
+    const resolve=(path:string)=>platformId(/[\\/]/.test(path)?path:rel.slice(0,rel.lastIndexOf("/")+1)+path);
     for(const path of targets) {
       const id=resolve(path);
       if(!id||/_(squadrons|variants)$/.test(id))continue;
       const directive=doc.modifiers.find(m=>/^(extend|prepend|alias|copy)$/.test(m.name));
-      const section=doc.sections.find(s=>/^weaponsystems$/i.test(s.name));
-      const list=field(section,"availableloadouts");
-      const names=list?.value.split(",").map(s=>s.trim()).filter(Boolean);
+      const lists=doc.sections.filter(s=>/^(weaponsystems|cargo)$/i.test(s.name))
+        .map(s=>field(s,"availableloadouts")).filter(Boolean);
+      const names=lists.flatMap(list=>list.repeated||/[{}]/.test(list.value)?[]:
+        list.value.split(",").map(s=>s.trim()).filter(Boolean));
       const base=directive&&resolve(directive.args.trim());
       if(!this.files.has(id))this.files.set(id,[]);
       this.files.get(id).push({rank,mode:directive?.name,base,
-        names:!list?undefined:list.repeated||/[{}]/.test(list.value)?[]:names});
+        names:lists.length?names:undefined});
     }
   }
 
