@@ -37,7 +37,7 @@ import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lig
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; particles?:boolean; particleRenderMode?:"particles"|"widget"; hiddenEmitters?:string[]; particleTreeOpen?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; loadout?:string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {lighting?:{preset:string;angle:number;ocean:boolean};mode?: EntityMode; animations?:boolean; particles?:boolean; particleRenderMode?:"particles"|"widget"; hiddenEmitters?:string[]; particleTreeOpen?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; loadout?:string; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -72,7 +72,7 @@ const textureSelect = document.querySelector<HTMLSelectElement>("#missing-textur
 let missingTextureColor: MissingTextureColor = "grey";
 textureSelect.onchange = () => vscode.postMessage({type:"setMissingTextureColor", value:textureSelect.value});
 const scene = new Scene();
-const sun = previewDaylight(scene);
+const {sun,update:updateLighting} = previewDaylight(scene);
 const camera = new PerspectiveCamera(42, 1, 0.01, 10000);
 const bounds = new Sphere();
 let renderer, controls, model;
@@ -240,6 +240,31 @@ function selectObject(id: string | undefined, reveal: boolean) {
   if (renderer) draw();
 }
 const saved = vscode.getState();
+const preset = document.querySelector<HTMLSelectElement>("#light-preset");
+const ocean = document.querySelector<HTMLInputElement>("#ocean-light");
+const angle = document.querySelector<HTMLInputElement>("#light-angle");
+const lightState=()=>({preset:preset.value,ocean:ocean.checked,angle:angle.valueAsNumber});
+function restoreLighting(value?:SavedDisplay["lighting"]) {
+  preset.value=value?.preset ?? "day";
+  ocean.checked=value?.ocean ?? false;
+  angle.valueAsNumber=value?.angle ?? 0;
+  showLighting();
+}
+function showLighting() {
+  document.getElementById("light-degrees").textContent=angle.value+"°";
+  updateLighting(preset.value,ocean.checked,angle.valueAsNumber);
+  if (renderer) {
+    renderer.shadowMap.needsUpdate=true;
+    draw();
+  }
+}
+restoreLighting(saved?.lighting);
+const saveLighting=()=>vscode.setState({...vscode.getState(),lighting:lightState()});
+for(const input of [preset,ocean,angle]) {
+  input.oninput=showLighting;
+  input.onchange=saveLighting;
+}
+document.getElementById("reset-light").onclick=()=>{restoreLighting();saveLighting();};
 const animationToggle = document.querySelector<HTMLInputElement>("#animations");
 animationToggle.checked = saved?.animations ?? true;
 const particleToggle = document.querySelector<HTMLInputElement>("#particles");
@@ -715,7 +740,7 @@ function changed() {
   updateDisplay();
   const elevatorPoses=Object.fromEntries([...liftStates].map(([name,lift])=>[name,lift.value]));
   const doorPoses=Object.fromEntries([...doorStates].map(([id,s])=>[id,s.value]));
-  vscode.setState({...settings, mode, doorPoses, animations:animationToggle.checked, particles:particleToggle.checked,
+  vscode.setState({...settings, mode, lighting:lightState(), doorPoses, animations:animationToggle.checked, particles:particleToggle.checked,
     particleRenderMode:particleMode.value==="debug" ? "widget" : "particles", hiddenEmitters:[...hiddenEmitters], particleTreeOpen:particleTree.open,
     aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, loadout:selectedLoadout, modelSources:selectedSources});
 }

@@ -4,6 +4,8 @@
 
 ## Inspect a unit
 
+In **Display options**, try **Low sun** to check deck relief or **Night** to check contrast. Drag **Light angle** to move shadows without moving the camera. Toggle **Ocean lighting** for cooler reflected light under overhangs. **Reset lighting** restores daylight. These controls affect the preview only. Use shaded meshes to compare materials.
+
 Open the unit INI and choose **Visual Preview**. Use the entity and variant selectors to pick the exact configuration. Check **Model sources** if a mod and vanilla define the same item. Orbit and zoom, use **Fit model** to recover a lost view, then expand the hierarchy. Toggle meshes, colliders and objects independently. Hiding an item in this view leaves the INI unchanged.
 
 ![A destroyer with its hierarchy, weapon coverage and collider inspection visible](https://raw.githubusercontent.com/SEARATS/sp-media/032b4f852a0b325707b591940e78b98b51e487e3/sp-ini/docs/screenshots/ship-inspection.png)

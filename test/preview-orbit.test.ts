@@ -1,7 +1,29 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
-import {BoxGeometry,Group,Mesh,PerspectiveCamera,Sphere,Vector3} from "three";
+import {BoxGeometry,Group,HemisphereLight,Mesh,PerspectiveCamera,Scene,Sphere,Vector3} from "three";
 import {saveOrbit,unitTopView} from "../src/preview-camera";
+import {fitEntityShadows,previewDaylight} from "../src/preview-lighting";
+
+test("rotating sunlight preserves a fitted model's shadow volume and resets exactly",()=>{
+  const scene=new Scene(), {sun,update}=previewDaylight(scene);
+  const sky=scene.children.find(c=>c instanceof HemisphereLight);
+  const hull=new Mesh(new BoxGeometry(15,10,170));
+  hull.position.set(0,-3,42);
+  hull.receiveShadow=true;
+  fitEntityShadows(sun,hull);
+  const start=sun.position.clone(),centre=sun.target.position.clone(),ground=sky.groundColor.clone();
+  update("day",true,0);
+  assert.ok(!ground.equals(sky.groundColor));
+  assert.equal(sun.intensity,3.6);
+  update("night",true,180);
+  assert.ok(sun.intensity<1);
+  assert.ok(sun.target.position.equals(centre));
+  assert.ok(Math.abs(sun.position.distanceTo(centre)-start.distanceTo(centre))<1e-8);
+  assert.ok(sun.position.x>centre.x && start.x<centre.x);
+  update("day",false,0);
+  assert.ok(ground.equals(sky.groundColor));
+  assert.ok(sun.position.distanceTo(start)<1e-8);
+});
 
 test("successive cancelled preview frames restore orbit, clipping and bounds",()=>{
   const camera=new PerspectiveCamera(42,1,.1,100);
