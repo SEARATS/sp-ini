@@ -2,6 +2,9 @@
 
 ## Unreleased
 
+### Under the hood
+- **Restore Windows checksums before publishing** — generate the manifest from the downloaded artifacts before the final hash check.
+
 ## 1.4.0 - 2026-12-30 - Scenario planning and playback
 
 ### Scenario editor

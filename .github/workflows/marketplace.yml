@@ -200,6 +200,7 @@ jobs:
         run: |
           version="${GITHUB_REF_NAME#v}"
           node scripts/release-notes.mjs "$version" > notes.md
+          python3 -I scripts/editor-checksums.py
           python3 -I scripts/publish-downloads.py
           gh release edit "$GITHUB_REF_NAME" --title "Sea Power INI $version" --notes-file notes.md --draft=false
 
