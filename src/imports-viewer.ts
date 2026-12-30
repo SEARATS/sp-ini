@@ -6,7 +6,7 @@ const body=document.querySelector("tbody"), filter=document.querySelector<HTMLIn
 const status=document.getElementById("status"),browse=document.querySelector<HTMLButtonElement>("#browse");
 let items:ImportRow[]=[],home="";
 let usage:Record<string,ImportUsage>,failed=false;
-let available:Set<string>;
+let available:Set<string>,generation:number;
 const expanded=new Set<string>();
 filter.value=api.getState()?.filter ?? "";
 const mode=document.querySelector<HTMLInputElement>("#only-project");
@@ -81,9 +81,19 @@ function render() {
       summary.textContent=(["direct","indirect","ambiguous"] as const).filter(k=>counts[k]).map(k=>counts[k]+" "+k).join(", ");
       details.append(summary);details.open=expanded.has(item.dir);
       details.ontoggle=()=>{if(details.isConnected){if(details.open) expanded.add(item.dir);else expanded.delete(item.dir);}};
-      for (const example of counts.examples) {
-        const line=document.createElement("small");line.textContent=example;details.append(line);
-      }
+      counts.examples.forEach(({kind,steps,value},example)=>{
+        const trail=document.createElement("div"),end=document.createElement("span");
+        trail.className="trail";
+        steps.forEach(({label,line},step)=>{
+          const source=label+":"+(line+1);
+          const open=button((step?"↳ ":"")+source,"Open "+source,()=>{
+            api.postMessage({action:"openReference",dir:item.dir,example,step,generation});
+          });
+          trail.append(open);
+        });
+        end.textContent="↳ "+value+(kind==="ambiguous"?" (ambiguous)":"");
+        trail.append(end);details.append(trail);
+      });
       activity.append(details);
     } else activity.textContent=mode.checked && !item.primary ? "Paused" : empty(item) ? "No importable data" : item.primary ? "Current project" : !item.analysis ? "Excluded" : failed ? "Scan unavailable" : usage ? "No references" : "Checking…";
     const access=tr.insertCell();
@@ -125,7 +135,7 @@ window.addEventListener("message",({data})=>{
     renderSettings(data);
   }
   else if (data.available) available=new Set(data.available);
-  else {usage=data.used;failed=!!data.usageFailed;}
+  else {generation=data.generation;usage=data.used;failed=!!data.usageFailed;}
   document.getElementById("home").textContent=home;
   render();
 });

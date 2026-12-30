@@ -68,7 +68,13 @@ test("usage distinguishes indirect and ambiguous donors and follows unsaved refe
   assert.equal(results[b].ambiguous,1);
   assert.equal(results[c].ambiguous,1);
   assert.equal(results[c].direct,0);
-  assert.ok(results[a].examples.some(s=>s.includes("ship.ini · line 2")));
+  const first={uri,label:"ship.ini",line:1};
+  assert.deepEqual(results[a].examples,[{kind:"direct",steps:[first],value:"paint.ini"}]);
+  assert.deepEqual(results[b].examples.find(e=>e.kind==="indirect"),{
+    kind:"indirect",steps:[first,{uri:pathToFileURL(path.join(a,"paint.ini")).href,label:path.join("A","paint.ini"),line:1}],
+    value:"surface.png"
+  });
+  assert.deepEqual(results[c].examples,[{kind:"ambiguous",steps:[{...first,line:3}],value:"duplicate.png"}]);
 });
 
 test("disabling an imported parent preserves the active project and explicitly enabled nested donors",()=>{

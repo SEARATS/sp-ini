@@ -51,7 +51,8 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
     panel.webview.options={enableScripts:true,localResourceRoots:[dist]};
     let rows=new Map<string,string>(), revision=0, pending=Promise.resolve();
     let scan:vscode.CancellationTokenSource,timer:ReturnType<typeof setTimeout>;
-    function stopScan() {clearTimeout(timer);scan?.cancel();scan?.dispose();scan=undefined;}
+    let lastUsage:Record<string,ImportUsage>,generation=0;
+    function stopScan() {lastUsage=undefined;clearTimeout(timer);scan?.cancel();scan?.dispose();scan=undefined;}
     function scheduleUsage() {
       stopScan();
       const home=folders()[0]?.uri;
@@ -60,7 +61,10 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
       timer=setTimeout(async ()=>{
         try {
           const used=await usage(home.fsPath,[...rows.keys()],request.token);
-          if (scan===request) await panel.webview.postMessage({used});
+          if (scan===request) {
+            lastUsage=used;
+            await panel.webview.postMessage({used,generation:++generation});
+          }
         } catch {
           if (scan===request) await panel.webview.postMessage({usageFailed:true});
         }
@@ -168,6 +172,17 @@ export function registerAdjustImports(context:vscode.ExtensionContext,options:()
     }
     const update=()=>void refresh().catch(e=>vscode.window.showErrorMessage(String(e)));
     const listeners=[panel.webview.onDidReceiveMessage(message=>{
+      if (message.action==="openReference") {
+        const {dir,example,step}=message;
+        if (generation!==message.generation || !rows.has(dir) || !Number.isInteger(example) || !Number.isInteger(step)) return;
+        const target=lastUsage?.[dir]?.examples[example]?.steps[step];
+        if (!target) return;
+        const uri=vscode.Uri.parse(target.uri);
+        if (uri.scheme!=="file" || !/\.ini$/i.test(uri.path)) return;
+        void vscode.window.showTextDocument(uri,{viewColumn:vscode.ViewColumn.Beside,
+          selection:new vscode.Range(target.line,0,target.line,0)}).then(undefined,e=>vscode.window.showErrorMessage(String(e)));
+        return;
+      }
       pending=pending.then(()=>act(message)).catch(e=>{void vscode.window.showErrorMessage(String(e));})
         .then(()=>{if (active===panel) update();});
     }),vscode.workspace.onDidChangeWorkspaceFolders(update),indexed(update),
@@ -196,6 +211,9 @@ td:first-child{max-width:220px;width:39%}td small,#home{display:block;overflow:h
 td:first-child strong{font-weight:600} .type{white-space:nowrap}.type .codicon{margin-right:6px;vertical-align:-2px;color:var(--vscode-symbolIcon-folderForeground,var(--vscode-descriptionForeground))}
 th:nth-child(3),td:nth-child(3){text-align:center}summary{color:var(--vscode-textLink-foreground)}details small{margin-top:4px}tbody tr:last-child td{border:0}
 tr.empty,tr.empty small,tr.empty .codicon{color:var(--vscode-disabledForeground,var(--vscode-descriptionForeground))}tr.empty button{color:var(--vscode-descriptionForeground)}tr.empty input{filter:grayscale(1)}
+.trail{margin-top:7px;padding-left:8px;border-left:2px solid var(--vscode-panel-border);overflow-wrap:anywhere}
+.trail button{display:block;text-align:left;color:var(--vscode-textLink-foreground);padding:0;background:none;overflow-wrap:anywhere}
+.trail button:hover{text-decoration:underline}.trail span{color:var(--vscode-descriptionForeground)}
 .controls{display:flex;align-items:center;gap:1.5em;flex-wrap:wrap;margin-bottom:1em}.sources{margin:0 0 1em}.sources summary{width:fit-content}
 #source-list{list-style:none;margin:.5em 0;padding:0;max-width:36em}.settings-row{display:flex;align-items:center;gap:.5em;margin:3px 0}.settings-row label,.settings-row span:first-child{flex:1}
 .settings-row button{border-radius:3px}.settings-row button:disabled{cursor:default}.locations{max-width:42em}.locations h3{font-size:1em;margin:1em 0 .3em}.locations small{flex:1}.folder-path{padding-left:1em}
