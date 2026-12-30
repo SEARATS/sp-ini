@@ -300,8 +300,11 @@ async function buildCatalog(roots: ContentRoot[],dllSettings?:DllSettings,analys
       const full = path.join(dir, entry.name);
       if (entry.isFile() && /\.dll$/i.test(entry.name) && !["Vanilla","Resources","Unity mirror"].includes(source)) detectDll(dir,entry.name);
       if (entry.isDirectory() && !excludedDirectory(entry.name,full)) await walk(full, base, source, omit);
-      else if (entry.isFile() && contentFile.test(entry.name) && !seen.has(full)) {
-        seen.add(full);
+      else if (entry.isFile() && contentFile.test(entry.name)) {
+        // A workspace may also be a discovered mod, with a differently cased path.
+        const key=process.platform==="win32" ? full.toLowerCase() : full;
+        if (seen.has(key)) continue;
+        seen.add(key);
         const file = { full, rel: path.relative(base, full).replaceAll("\\", "/"), uri: pathToFileURL(full).href, source };
         if (entry.name.toLowerCase().endsWith(".ini")) files.push(file);
         else {

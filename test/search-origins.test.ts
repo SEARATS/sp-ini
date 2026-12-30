@@ -57,6 +57,17 @@ test("loose mod INIs and workspace folders discover their enclosing game install
   const inGame = (items: Awaited<ReturnType<typeof roots>>) => items.filter(r=>r.dir.startsWith(assets+path.sep));
   for (const items of [await roots({},[],[game]),await roots({},[{uri:pathToFileURL(mod).href}])])
     assert.deepEqual(inGame(items).filter(r=>r.origin==="game" || r.origin==="installedMods").map(r=>r.source),["Installed mod Example","Vanilla"]);
+  const alias=process.platform==="win32" ? game.toUpperCase() : path.join(game,".")+path.sep;
+  const same=(await roots({search:{workshop:false,userMods:false}},[],[game,alias]))
+    .filter(r=>path.relative(r.dir,path.join(assets,"original"))==="");
+  assert.equal(same.length,1);
+  const units=path.join(same[0].dir,"vessels");
+  await fs.mkdir(units);
+  await fs.writeFile(path.join(units,"demo.ini"),"[General]\nUnitType=Vessel");
+  const catalog=await buildCatalog([...same,{dir:path.join(alias,"Sea Power_Data","StreamingAssets","original"),source:"Workspace"}]);
+  const sample=parse("[Mission]\n[Taskforce1Vessel1]\nType=demo");
+  assert.equal(catalog.units.get("demo")?.length,1);
+  assert.equal(documentLinks(sample,"untitled:example",catalog).length,1);
   assert.deepEqual(inGame(await roots({gameDirectory:path.join(game,"different")},[],[game])),[]);
   assert.deepEqual(inGame(await roots({search:{game:false,installedMods:false}},[],[game])),[]);
 });
