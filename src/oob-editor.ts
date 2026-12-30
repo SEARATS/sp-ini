@@ -1,4 +1,5 @@
 import * as vscode from "vscode";
+import {editRosterFormation,rosterFormations,rosterScales,type RosterFormation} from "./roster-formations";
 import {realpath,open} from "node:fs/promises";
 import {dirname} from "node:path";
 import {parse} from "./ini";
@@ -7,7 +8,7 @@ import {unitStamp} from "./campaign-units";
 import {editOob,linkOob,newOob,oobFiles,orderOfBattle,type OobRole,type OobEdit,type OobStyle} from "./campaign-oob";
 
 type Request={operation:"read"|"create"|"link"|"edit"|"source"|"save";file:string;version:number;stamp?:string;
-  player?:string;enemy?:string;style?:OobStyle;role?:OobRole;edit?:OobEdit};
+  player?:string;enemy?:string;style?:OobStyle;role?:OobRole;edit?:OobEdit;formation?:RosterFormation;addFormation?:boolean};
 const filename=(name:string)=>typeof name==="string"&&/^[\w-][\w .-]*\.ini$/i.test(name)&&!/^(campaign\.ini$|unit_roster_descriptions_)/i.test(name);
 const range=(doc:vscode.TextDocument)=>new vscode.Range(doc.positionAt(0),doc.positionAt(doc.getText().length));
 
@@ -74,7 +75,8 @@ export async function handleOob(campaign:vscode.TextDocument,msg:Request,locked:
       if(!await doc.save())throw Error("Could not save "+file+".");
     } else {
       const target=op==="link"?campaign:doc;
-      const text=op==="link"?linkOob(data,file,msg.role,eol):editOob(doc.getText(),msg.edit);
+      const text=op==="link"?linkOob(data,file,msg.role,eol):
+        msg.formation?editRosterFormation(doc.getText(),msg.formation,msg.addFormation===true):editOob(doc.getText(),msg.edit);
       if(text!==target.getText()) {
         const edit=new vscode.WorkspaceEdit();
         edit.replace(target.uri,range(target),text);
@@ -84,7 +86,8 @@ export async function handleOob(campaign:vscode.TextDocument,msg:Request,locked:
   }
   const next=parse(doc.getText());
   return {file,files,refs:oobFiles(parse(campaign.getText())),readOnly,locked:lockedFile||!!next.modifiers.length,
-    stamp:unitStamp(next),dirty:doc.isDirty,battle:orderOfBattle(next)};
+    stamp:unitStamp(next),dirty:doc.isDirty,battle:orderOfBattle(next),
+    formations:rosterFormations(next),scales:rosterScales(data)};
 }
 
 export type OobState=Awaited<ReturnType<typeof handleOob>>;
