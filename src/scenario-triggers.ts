@@ -24,7 +24,7 @@ export function triggerTree(doc:Scenario):TriggerTree{
         if(typeof row.name!=="string"||!row.name.trim()||!Array.isArray(row.ids)||
           row.arrival!==undefined&&(!Number.isSafeInteger(row.arrival)||row.arrival<0))throw Error();
         const ids=row.ids.filter((id:string)=>remaining.delete(id));
-        if(ids.length)result.push({name:row.name,ids,arrival:row.arrival});
+        if(ids.length||row.arrival===undefined)result.push({name:row.name,ids,arrival:row.arrival});
       }
     }
   }catch{throw Error("Check the SP.ini trigger groups comment in source before editing groups.");}
@@ -78,7 +78,7 @@ export function triggerPlan(text:string,{id,duplicate}:TriggerEdit){
   const index=doc.lines.findIndex(l=>l.trimStart().startsWith(marker));
   if(index>=0){
     const tree=triggerTree(doc).map(item=>typeof item==="string"?move(item):
-      {...item,ids:item.ids.map(move).filter(Boolean)}).filter(item=>typeof item==="string"?item:item.ids.length);
+      {...item,ids:item.ids.map(move).filter(Boolean)}).filter(item=>typeof item==="string"?item:item.arrival===undefined||item.ids.length);
     lines[index]=record(tree)+eol;
   }
   for(const section of doc.sections){

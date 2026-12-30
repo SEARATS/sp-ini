@@ -79,6 +79,14 @@ test("line astern turns in sequence, respects the slowest ship and rewinds throu
   assert.deepEqual(tail.at(bend+550),before);
 });
 
+test("manual trigger groups survive empty missions and losing their last trigger",()=>{
+  const text=saveTriggerTree("[Mission]\nNumberOfTriggers=0\n",[{name:"Later",ids:[]}]);
+  const empty=[{name:"Later",ids:[],arrival:undefined}];
+  assert.deepEqual(triggerTree(parse(text)),empty);
+  const one=saveTriggerTree("[Mission]\nNumberOfTriggers=1\n[Trigger1]\nName=Start\n",[{name:"Later",ids:["Trigger1"]}]);
+  assert.deepEqual(triggerTree(parse(triggerPlan(one,{id:"Trigger1"}).result)),empty);
+});
+
 test("coordinate two gated missile orders across the date line and keep mission shutdown links",()=>{
   const text="[Mission]\nNumberOfTriggers=2\n"+vessel+
     "[Taskforce1Vessel2]\nType=test\nGeoPosition=0,179.8,0\nTelegraph=0\n"+

@@ -6,14 +6,13 @@ type Item=TriggerTree[number];
 type Row={item:Item;parent?:TriggerGroup};
 
 export function triggerOutline(folder:HTMLDetailsElement,tree:TriggerTree,visible:Set<string>,opts:{
-  locked:boolean;search:boolean;collapsed:Set<string>;remember:()=>void;menu:ReturnType<typeof contextMenu>;
+  locked:boolean;search:boolean;matchesEmpty:(group:TriggerGroup)=>boolean;collapsed:Set<string>;remember:()=>void;menu:ReturnType<typeof contextMenu>;
   render:(parent:HTMLElement,id:string)=>HTMLButtonElement;edit:(group:TriggerGroup)=>void;
   save:(tree:TriggerTree)=>void;label:(id:string)=>string;
 }){
   const groups=tree.filter((item):item is TriggerGroup=>typeof item!=="string"&&item.arrival===undefined);
-  const save=()=>opts.save(tree.filter(item=>typeof item==="string"||item.ids.length));
+  const save=()=>opts.save(tree);
   const header=folder.querySelector("summary");
-  const manual=tree.filter((item):item is string=>typeof item==="string"&&visible.has(item));
   function nameForm(id?:string,group?:TriggerGroup){
     folder.querySelector("form")?.remove();
     folder.open=true;
@@ -21,11 +20,6 @@ export function triggerOutline(folder:HTMLDetailsElement,tree:TriggerTree,visibl
     header.after(form);
     const input=el("input",form);input.placeholder=input.ariaLabel="Group name";input.required=true;
     input.value=group?.name??"";
-    const choose=!id&&!group?el("select",form):undefined;
-    if(choose){
-      choose.ariaLabel="First trigger";
-      for(const key of manual)choose.add(new Option(opts.label(key),key));
-    }
     const submit=el("button",form,group?"Rename":"Create group","primary");
     submit.type="submit";
     action(form,"Cancel",()=>form.remove());
@@ -35,15 +29,13 @@ export function triggerOutline(folder:HTMLDetailsElement,tree:TriggerTree,visibl
       const name=input.value.trim();
       if(!name)return input.focus();
       if(group)group.name=name;
-      else{
-        const first=id??choose.value;
-        tree[tree.indexOf(first)]={name,ids:[first]};
-      }
+      else if(id)tree[tree.indexOf(id)]={name,ids:[id]};
+      else tree.unshift({name,ids:[]});
       save();
     };
     input.focus();input.select();
   }
-  if(!opts.locked&&manual.length){
+  if(!opts.locked){
     const add=action(header,"",()=>nameForm(),"","new-folder");
     add.title=add.ariaLabel="New trigger group";
     add.addEventListener("click",e=>e.preventDefault());
@@ -71,7 +63,7 @@ export function triggerOutline(folder:HTMLDetailsElement,tree:TriggerTree,visibl
       if(group){
         if(timed)actions.unshift({title:"Edit attack…",disabled:false,run:()=>opts.edit(group)});
         else actions.push({title:"Rename group…",disabled:false,run:()=>nameForm(undefined,group)});
-        actions.push({title:timed?"Unlink plan and keep triggers":"Ungroup triggers",disabled:false,
+        actions.push({title:timed?"Unlink plan and keep triggers":group.ids.length?"Ungroup triggers":"Delete group",disabled:false,
           run:()=>{tree.splice(i,1,...group.ids);save();}});
       }else if(!parent)actions.push({title:"New group…",disabled:false,run:()=>nameForm(item as string)});
       if(parent&&parent.arrival===undefined)actions.push({title:"Remove from group",disabled:false,run:()=>move(row,tree,tree.indexOf(parent)+1)});
@@ -110,8 +102,8 @@ export function triggerOutline(folder:HTMLDetailsElement,tree:TriggerTree,visibl
       continue;
     }
     const ids=item.ids.filter(id=>visible.has(id));
-    if(!ids.length)continue;
-    const box=el("details",folder,"","unit-group trigger-group"),key="triggers:"+item.ids[0];
+    if(!ids.length&&(item.ids.length||!opts.matchesEmpty(item)))continue;
+    const box=el("details",folder,"","unit-group trigger-group"),key="triggers:"+(item.ids[0]??"empty:"+item.name);
     box.open=opts.search||!opts.collapsed.has(key);
     box.ontoggle=()=>{
       if(!box.isConnected||opts.search)return;

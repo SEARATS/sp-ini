@@ -586,6 +586,9 @@ function outline() {
     if(!group.selectedIndex||group.value==="Units")forces.forEach(ensure);
     if(!group.selectedIndex||group.value==="Triggers")ensure("Triggers");
   }
+  const matchesEmpty=(item:{name:string})=>searchable(item.name).includes(q);
+  if((!group.selectedIndex||group.value==="Triggers")&&!groups.has("Triggers")&&
+    order?.some(item=>typeof item!=="string"&&!item.ids.length&&matchesEmpty(item)))groups.set("Triggers",[]);
   for(const [name,sections] of groups) {
     const {folder,summary}=branch(name,sections.length);
     if(!locked&&!layer&&name.toLowerCase()===neutral&&forces.includes(name)){
@@ -598,7 +601,7 @@ function outline() {
     }
     if(name==="Triggers"&&order){
       triggerOutline(folder,order,new Set(sections.map(s=>s.name)),{
-        locked,search:!!q,collapsed,remember,menu,label:id=>labelFor(find(doc,id)),
+        locked,search:!!q,matchesEmpty,collapsed,remember,menu,label:id=>labelFor(find(doc,id)),
         save:triggerTree=>send({triggerTree}),
         edit:group=>{
           try{openTool({plan:readAttack(doc,group)});}catch(e){notice.textContent=e.message;}
@@ -1303,7 +1306,8 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     };
     i.onkeydown=e=>{if(e.key==="Enter"&&positionDraft)panel.querySelector<HTMLButtonElement>(".pending button").click();};
   }
-  if(locked)return h.parentElement;
+  const slots={elevation:h.parentElement,settings:el("div",box)};
+  if(locked)return slots;
   if(loc.legacy) {
     const change=conversions(doc).changes.find(c=>c.section===section);
     if(change)button(box,"Convert to GeoPosition",()=>send([change]),"replace").className="primary";
@@ -1315,7 +1319,7 @@ function positionForm(parent:HTMLElement,s:IniSection) {
     label.append("Move or copy the spawn area with units");
     label.title="When cleared, moves keep the original spawn center and copies have a fixed position.";
   }
-  return h.parentElement;
+  return slots;
 }
 const equipmentRequests=new Map<string,{data?:Equipment;handlers:((data:Equipment)=>void)[]}>();
 function orderEquipment(id:string,handler:(eq:Equipment)=>void){
@@ -1619,7 +1623,7 @@ function inspect(keep=false) {
   if(!layer&&/^Mission$/i.test(section))missionSummary(box);
   if(preview&&!editing)box.append(preview);
   const headingSlot=!layer&&unit?el("div",box):undefined;
-  const elevation=headingSlot&&positionForm(box,s);
+  const position=headingSlot&&positionForm(box,s);
   if(!layer&&unit){
     const group=groupByUnit.get(section.toLowerCase());
     bench.unitSections(box,toolOptions(),/^true$/i.test(current("Disabled")),disabled=>{
@@ -1900,7 +1904,7 @@ function inspect(keep=false) {
       direction=!!label.querySelector(".direction-dial");
       if(direction){
         label.addEventListener("lostpointercapture",showPending);
-        if(parent===headingSlot&&elevation)label.append(elevation);
+        if(parent===headingSlot&&position)label.append(position.elevation);
       }
       else if(!part&&!parent.classList.contains("wind-clouds")&&label.childElementCount===2&&row.childElementCount===1){
         const field=label.lastElementChild;
@@ -1966,6 +1970,10 @@ function inspect(keep=false) {
   if(sidePanel){
     if(sectionDraft!==undefined)el("small",details,"Apply or discard the source edits to edit relations.");
     else sideEditor(details,doc,locked,drafts,relationDrafts,showPending);
+  }
+  if(position)for(const key of ["telegraph","crewskill"]){
+    for(const field of s.keys)if(field.name.toLowerCase()===key)renderField(field,position.settings);
+    managedFields.add(key);
   }
   const attack=trigger&&s.keys.some(k=>attackField.test(k.name));
   for(const k of s.keys) {
