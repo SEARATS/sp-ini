@@ -293,6 +293,19 @@ footer{position:sticky;bottom:0;background:var(--vscode-quickInput-background,#2
 .var-scroll [data-kind=Number] i{color:var(--vscode-symbolIcon-numberForeground,#89d185)}
 .var-scroll [data-kind=Text] i{color:var(--vscode-symbolIcon-stringForeground,#e2b18f)}
 .var-mono{font-family:var(--vscode-editor-font-family,Consolas,monospace);font-size:13px}
+.var-scroll table.var-matrix{width:max-content;table-layout:auto}
+.var-scroll:has(.var-matrix){scroll-padding-inline-start:min(38vw,235px)}
+.var-scroll .var-matrix tr :is(th,td):first-child{position:sticky;left:0;z-index:2;width:min(38vw,235px);max-width:min(38vw,235px);background:var(--bg);border-right:1px solid var(--line)}
+.var-scroll .var-matrix tr th:first-child{z-index:3;background:var(--panel)}
+.var-scroll .var-matrix tr[aria-selected=true] td:first-child{background:var(--selection)}
+.var-scroll .var-matrix tr :is(th,td):not(:first-child){display:table-cell;text-align:center;padding:0;width:41px;min-width:41px;border-right:1px solid var(--line)}
+.var-scroll .var-matrix th:not(:first-child) button{justify-content:center;color:var(--accent);padding:5px 2px}
+.var-scroll .var-matrix td[data-entry]{font:600 12px var(--vscode-editor-font-family,monospace);letter-spacing:1px}
+.var-matrix .var-default-mark{color:var(--dim)}
+.var-matrix .var-read-mark{color:var(--vscode-symbolIcon-variableForeground,#75beff)}
+.var-matrix .var-write-mark{color:var(--vscode-charts-orange,#e8aa65)}
+.var-matrix td[data-entry]:hover,.var-matrix td.var-picked{outline:1px solid var(--accent);outline-offset:-2px;background:var(--hover)}
+.var-matrix td.var-picked{outline-width:2px}
 .var-hint{padding:7px 14px;color:var(--dim);font-size:12px;border-top:1px solid var(--line)}
 .var-empty{padding:24px 15px;justify-content:center}
 .var-warning{max-height:25vh;overflow:auto}

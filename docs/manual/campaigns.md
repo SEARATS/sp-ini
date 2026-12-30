@@ -18,7 +18,11 @@ Open the campaign definition, usually `campaign.ini`, and choose **Open Campaign
 
 ## Follow a variable
 
-**Variables** groups related names by prefix. A shared prefix can form a nested branch. Switch to List for a flat comparison. Filter reads, writes and missing or conflicting defaults. Click a variable and follow the source locations.
+**Variables** groups related names by prefix. A shared prefix can form a nested branch. Switch to List for a flat comparison. Choose **Matrix** to compare entries side by side. D marks a default, W a write and R a read. The File column covers uses outside numbered entries. Only entries with uses in the filtered rows get columns.
+
+Select a cell to inspect its source lines, or click the entry number to open the corresponding graph node. The left and right arrows step between populated cells on the selected row. The matrix shows references in entry order. Check prerequisites separately to see which branches can actually run.
+
+Filter reads, writes and missing or conflicting defaults. Click a variable and follow the source locations.
 
 1. Create a variable with a stable name, default and chosen missions. Use a consistent type. A Boolean works for a named ship's loss. A count works when only the number of remaining transports matters.
 2. Inspect **Defaults** and edit the relevant source. Check whether later files declare the same name with a different value. Look for an action that writes the variable and a later test that reads it.
