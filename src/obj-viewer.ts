@@ -37,7 +37,7 @@ import { previewDaylight, fitEntityShadows, renderDaylight } from "./preview-lig
 import { FBXLoader } from "three/addons/loaders/FBXLoader.js";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
-type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; particles?:boolean; particleRenderMode?:"particles"|"widget"; hiddenEmitters?:string[]; particleTreeOpen?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; loadout?:string; modelSources?:Record<string,string>};
+type SavedDisplay = Partial<DisplaySettings> & {mode?: EntityMode; animations?:boolean; particles?:boolean; particleRenderMode?:"particles"|"widget"; hiddenEmitters?:string[]; particleTreeOpen?:boolean; aircraft?:boolean; trafficFilters?:TrafficFilters; elevatorPoses?:Record<string,string>; doorPoses?:Record<string,string>; hidden?: string[]; wireframe?: boolean; entity?: string; appearance?: string; loadout?:string; loadoutYear?:number; modelSources?:Record<string,string>};
 declare function acquireVsCodeApi(): { postMessage(message: unknown): void; getState(): SavedDisplay | undefined; setState(value: SavedDisplay): void };
 const vscode = acquireVsCodeApi();
 const status = document.querySelector("[role=status]");
@@ -510,6 +510,33 @@ let initializedEntity = saved?.entity;
 const picker = document.querySelector<HTMLElement>("#entity-pickers");
 const entitySelect = picker.querySelector<HTMLSelectElement>("#entity"), appearanceSelect = picker.querySelector<HTMLSelectElement>("#appearance");
 const loadoutSelect=picker.querySelector<HTMLSelectElement>("#loadout");
+const yearSelect=picker.querySelector<HTMLSelectElement>("#loadout-year");
+let loadoutYear=saved?.loadoutYear;
+function showLoadout(info:import("./aircraft-loadouts").LoadoutInfo,year?:number) {
+  loadoutYear=year;
+  yearSelect.hidden=yearSelect.labels[0].hidden=!info?.years.length;
+  yearSelect.replaceChildren(new Option("First listed",""),...(info?.years??[]).map(y=>new Option(String(y),String(y))));
+  yearSelect.value=year?String(year):"";
+  const details=picker.querySelector<HTMLDetailsElement>("#loadout-stores");
+  details.hidden=!info;
+  if(!info)return;
+  const list=details.querySelector("div");
+  list.replaceChildren();
+  const stores=new Map<string,typeof info.mounts>();
+  for(const m of info.mounts) {
+    if(!stores.has(m.store))stores.set(m.store,[]);
+    stores.get(m.store).push(m);
+  }
+  const count=(rows:typeof info.mounts)=>rows.reduce((n,m)=>n+m.count,0);
+  details.querySelector("summary").textContent="Stores · "+count(info.mounts);
+  if(!stores.size)list.textContent="No hardpoint stores";
+  for(const [name,rows] of stores) {
+    const row=document.createElement("div"),qty=document.createElement("strong"),stations=document.createElement("small");
+    qty.textContent=count(rows)+" ×";
+    stations.textContent=rows.map(m=>m.system.replace(/^weaponsystem/i,"WS")+" / "+m.station+(m.rack?" · "+m.rack:"")).join(", ");
+    row.append(qty,name,stations);list.append(row);
+  }
+}
 const warnings = document.querySelector<HTMLDetailsElement>("#entity-warnings");
 const elevatorPanel=document.querySelector<HTMLDetailsElement>("#elevators");
 const liftStates=new Map<string,{value:string; started:number; play?:ReturnType<typeof poseElevator>}>();
@@ -717,10 +744,13 @@ function changed() {
   const doorPoses=Object.fromEntries([...doorStates].map(([id,s])=>[id,s.value]));
   vscode.setState({...settings, mode, doorPoses, animations:animationToggle.checked, particles:particleToggle.checked,
     particleRenderMode:particleMode.value==="debug" ? "widget" : "particles", hiddenEmitters:[...hiddenEmitters], particleTreeOpen:particleTree.open,
-    aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, loadout:selectedLoadout, modelSources:selectedSources});
+    aircraft:aircraftToggle.checked, trafficFilters, elevatorPoses, hidden: [...hidden], entity:selectedEntity, appearance:selectedAppearance, loadout:selectedLoadout, loadoutYear, modelSources:selectedSources});
 }
 entitySelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value});
-loadoutSelect.onchange = appearanceSelect.onchange = () => vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,loadout:loadoutSelect.value,modelSources:selectedSources});
+yearSelect.onchange = loadoutSelect.onchange = appearanceSelect.onchange = () => {
+  loadoutYear=Number(yearSelect.value)||undefined;
+  vscode.postMessage({type:"selectEntity",entity:entitySelect.value,appearance:appearanceSelect.value,loadout:loadoutSelect.value,loadoutYear,modelSources:selectedSources});
+};
 function showModelSources(choices: ModelSourceChoice[]) {
   selectedSources = Object.fromEntries(choices.filter(c=>c.selected).map(c=>[c.key,c.selected]));
   const sources = document.querySelector<HTMLDetailsElement>("#model-sources");
@@ -740,7 +770,7 @@ function showModelSources(choices: ModelSourceChoice[]) {
         if (select.value) selectedSources[choice.key] = select.value;
         else delete selectedSources[choice.key];
         changed();
-        vscode.postMessage({type:"selectEntity",entity:selectedEntity,appearance:selectedAppearance,loadout:selectedLoadout,modelSources:selectedSources});
+        vscode.postMessage({type:"selectEntity",entity:selectedEntity,appearance:selectedAppearance,loadout:selectedLoadout,loadoutYear,modelSources:selectedSources});
       };
       label.append(select);
       item.append(label);
@@ -1527,6 +1557,7 @@ window.addEventListener("message", ({ data }) => {
         select.replaceChildren(...choices.map(c=>new Option(c.label,c.id)));
       if (select.value!==(value || "")) select.value=value || "";
     }
+    showLoadout(data.loadoutInfo,data.loadoutYear);
     showModelSources(data.modelSources ?? []);
     picker.hidden = false;
     entitySelect.disabled = data.entities.length === 1;
@@ -1602,4 +1633,4 @@ window.addEventListener("message", ({ data }) => {
   lastModelSource = {data,layout};
   if (controls) void load(data, layout);
 });
-vscode.postMessage({ type: "ready",entity:selectedEntity,appearance:selectedAppearance,loadout:selectedLoadout,modelSources:selectedSources });
+vscode.postMessage({ type: "ready",entity:selectedEntity,appearance:selectedAppearance,loadout:selectedLoadout,loadoutYear,modelSources:selectedSources });

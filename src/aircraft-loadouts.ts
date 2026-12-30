@@ -2,6 +2,7 @@ import {field,parse,type IniSection} from "./ini";
 import {readEntityDefinition} from "./entity-selection";
 import {uriKey,type Catalog,type CatalogFile} from "./catalog";
 import type {Materials} from "./materials";
+import {storeAt,storeTimeline} from "./store-dates";
 
 type Document=ReturnType<typeof parse>;
 const value=(s:IniSection,key:string)=>field(s,key.toLowerCase())?.value;
@@ -21,6 +22,30 @@ export function aircraftLoadouts(doc:Document) {
   return names.size?[{id:"",label:"Aircraft only"},...[...names.values()].map(id=>({id,label:id}))]:[];
 }
 
+export function loadoutInfo(doc:Document,id:string,year?:number) {
+  if(!id)return;
+  const sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
+  const years=new Set<number>();
+  const mounts:{system:string;station:string;store:string;rack?:string;count:number}[]=[];
+  for(const system of hardpoints(doc)) {
+    const variant=sections.get((system.name+id).toLowerCase());
+    for(const mount of variant?.keys??[]) {
+      if(!/^Station\d+$/i.test(mount.name))continue;
+      const [alias,rack]=slots(mount.value,"|");
+      if(!alias)continue;
+      const options=storeTimeline(value(sections.get("weaponsystems"),alias));
+      for(const option of options)if(option.year)years.add(option.year);
+      const store=options.length?storeAt(options,year):alias;
+      if(!store||/^(none|empty|dummy)$/i.test(store))continue;
+      const count=rack?split(value(system,rack+"Positions"),"|").length:1;
+      mounts.push({system:system.name,station:mount.name,store,rack,count});
+    }
+  }
+  if(year!==undefined)years.add(year);
+  return {years:[...years].sort((a,b)=>a-b),mounts};
+}
+export type LoadoutInfo=ReturnType<typeof loadoutInfo>;
+
 // One entry per store and loadout, regardless of rack size or repeated stations.
 // Unlike a single preview pose, compatibility covers every dated alternative.
 export function carriedStores(doc:Document) {
@@ -35,7 +60,7 @@ export function carriedStores(doc:Document) {
         if (!/^station\d+$/i.test(mount.name)) continue;
         const alias=mount.value.split("|")[0].trim();
         const dated=value(sections.get("weaponsystems"),alias);
-        const alternatives=dated ? split(dated,"|").map(item=>item.split(",")[1]?.trim()) : [alias];
+        const alternatives=dated ? storeTimeline(dated).map(item=>item.store) : [alias];
         for (const store of alternatives) {
           if (!store || /^(none|empty|dummy)$/i.test(store)) continue;
           const id=store.toLowerCase();
@@ -84,7 +109,7 @@ export async function weaponAircraft(catalog:Catalog,materials:Materials,cancell
 
 // Build preview-only sections so station and rack transforms use the same scene
 // hierarchy, geometry lookup and handedness as authored aircraft submodels.
-export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalog,materials:Materials) {
+export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalog,materials:Materials,info=loadoutInfo(doc,id)) {
   const warnings=new Set<string>();
   const sections=new Map(doc.sections.map(s=>[s.name.toLowerCase(),s]));
   const list=sections.get("submodels") ?? sections.get("models");
@@ -111,35 +136,27 @@ export async function applyAircraftLoadout(doc:Document,id:string,catalog:Catalo
       hidden.add(name.toLowerCase()+"_d");
     }
   }
-  for (const station of hardpoints(doc)) {
-    const variant=sections.get((station.name+id).toLowerCase());
-    if (!variant) continue;
-    for (const mount of variant.keys.filter(k=>/^Station\d+$/i.test(k.name))) {
-      const [alias,rack]=slots(mount.value,"|");
-      if (!alias) continue;
-      const dated=value(sections.get("weaponsystems"),alias);
-      const store=(dated?.split("|")[0].split(",")[1] ?? alias)?.trim();
-      if (!store || /^(none|empty|dummy)$/i.test(store)) continue;
-      const key=store.toLowerCase();
-      if (!models.has(key)) {
-        const file=catalog.ordered(catalog.paths.get("ammunition/"+key+".ini") ?? [])[0]?.file;
-        const definition=file && await readEntityDefinition(file,catalog,materials);
-        models.set(key,definition?.sections.find(s=>/^models$/i.test(s.name)));
-      }
-      const model=models.get(key), mesh=value(model,"ResourcesMesh") ?? value(model,"Mesh");
-      const position=value(station,mount.name);
-      if (!mesh || !position) {warnings.add("No preview "+(!mesh?"mesh for "+store:"position for "+mount.name)+" in "+variant.name);continue;}
-      const anchor=add(station.name+" "+mount.name,value(station,mount.name+"Parent") || "RootObject",{Mesh:"Dummy",Position:position,Rotation:value(station,mount.name+"Rotation")},variant);
-      const positions=rack?slots(value(station,rack+"Positions"),"|"):["0,0,0"];
-      if (!positions.length) {warnings.add("Missing "+rack+"Positions in "+station.name);continue;}
-      const rotations=rack?slots(value(station,rack+"Rotations"),"|"):[];
-      for (const [i,pos] of positions.entries()) {
-        if (!pos) continue;
-        add(anchor+" "+store+" "+(i+1),anchor,{Mesh:mesh,Position:pos,Rotation:rotations[i],Scale:value(model,"Scale"),
-          ResourcesMeshFolder:value(model,"ResourcesFolder"),RootMesh:value(model,"ResourcesRoot") || mesh,
-          ResourcesMaterialFolder:value(model,"ResourcesMaterialFolder") || value(model,"ResourcesFolder"),
-          Material:value(model,"ResourcesMaterial"),MaterialTextureDiffuse:value(model,"MaterialTextureDiffuse")},variant);
-      }
+  for (const {system,station:mount,rack,store} of info.mounts) {
+    const station=sections.get(system.toLowerCase()),variant=sections.get((system+id).toLowerCase());
+    const key=store.toLowerCase();
+    if (!models.has(key)) {
+      const file=catalog.ordered(catalog.paths.get("ammunition/"+key+".ini") ?? [])[0]?.file;
+      const definition=file && await readEntityDefinition(file,catalog,materials);
+      models.set(key,definition?.sections.find(s=>/^models$/i.test(s.name)));
+    }
+    const model=models.get(key), mesh=value(model,"ResourcesMesh") ?? value(model,"Mesh");
+    const position=value(station,mount);
+    if (!mesh || !position) {warnings.add("No preview "+(!mesh?"mesh for "+store:"position for "+mount)+" in "+variant.name);continue;}
+    const anchor=add(station.name+" "+mount,value(station,mount+"Parent") || "RootObject",{Mesh:"Dummy",Position:position,Rotation:value(station,mount+"Rotation")},variant);
+    const positions=rack?slots(value(station,rack+"Positions"),"|"):["0,0,0"];
+    if (!positions.length) {warnings.add("Missing "+rack+"Positions in "+station.name);continue;}
+    const rotations=rack?slots(value(station,rack+"Rotations"),"|"):[];
+    for (const [i,pos] of positions.entries()) {
+      if (!pos) continue;
+      add(anchor+" "+store+" "+(i+1),anchor,{Mesh:mesh,Position:pos,Rotation:rotations[i],Scale:value(model,"Scale"),
+        ResourcesMeshFolder:value(model,"ResourcesFolder"),RootMesh:value(model,"ResourcesRoot") || mesh,
+        ResourcesMaterialFolder:value(model,"ResourcesMaterialFolder") || value(model,"ResourcesFolder"),
+        Material:value(model,"ResourcesMaterial"),MaterialTextureDiffuse:value(model,"MaterialTextureDiffuse")},variant);
     }
   }
   // Disabling a Unity object also disables all authored children in its hierarchy.

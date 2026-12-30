@@ -31,6 +31,8 @@ In a numbered `[WeaponSystem1]` section, use completion for `EarlyLoad`, `AirRea
 
 ## Follow an aircraft loadout
 
+When a loadout uses dated ammunition, **Year** offers the years where a store changes. **First listed** previews each station's first entry. Choose a year to see the most recent eligible store at each station. Expand **Stores** to check quantities, weapon systems, stations and racks. A rack counts each populated position. These controls only change the preview.
+
 Open `aircraft/usn_f-14a.ini` and find `AvailableLoadouts` under `[WeaponSystems]`. Select `AirToAirLongRange` in the preview. Trace `[WeaponSystem1AirToAirLongRange]` and `[WeaponSystem2AirToAirLongRange]`. A station number belongs to a particular weapon system. A loadout can therefore use `Station1` in more than one section.
 
 When changing a loadout in your own aircraft, check the name in the available list, the matching sections for each affected hardpoint system, the station assignments, rack suffixes and date-dependent ammunition references. Keep untouched loadouts available. Check the service date, ready-up and cooldown settings. Preview the new combination with gear extended and retracted. Test the actual stores, loadout name and rearming in a mission.
