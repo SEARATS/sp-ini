@@ -54,6 +54,7 @@ import { field, isSilhouetteArea, parse } from "./ini";
 import {measureSilhouette,type AreaValues} from "./silhouette";
 import { unitHints } from "./unit-hints";
 import { diagnosticFixes } from "./diagnostic-fixes";
+import {unitObjPlan} from "./unit-obj-plan";
 import { entityResourceSources } from "./entity-resources";
 import {flightSection,hasSectionPreview,isSystemAssociation,sectionTargets} from "./section-targets";
 import {arcField,arcHover,sensorArcHover} from "./arc-hover";
@@ -716,6 +717,7 @@ connection.onRequest("seapower/entityPreview", async (request: PreviewRequest, t
   const loadoutWarnings=request.render && loadout ? await applyAircraftLoadout(doc,loadout,catalog,reader) : [];
   await stage?.("Resolving model sources…");
   const sources = await entityResourceSources(doc,sourceUri,catalog,request.modelSources,options.blenderPath);
+  if (request.objBundle) return unitObjPlan(doc,sourceUri,catalog,meshes,reader,paint,sources);
   const menu={...choices,loadout,loadouts,modelSources:sources.choices};
   if (!request.render) return menu;
   if (selecting && !token.isCancellationRequested)

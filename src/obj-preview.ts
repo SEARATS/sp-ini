@@ -20,6 +20,8 @@ import { randomBytes } from "node:crypto";
 import { watchFile, unwatchFile, type Stats } from "node:fs";
 import * as vscode from "vscode";
 import {referenceLocked} from "./reference-access";
+import {exportUnitObj} from "./unit-obj-export";
+import type {UnitObjPlan} from "./unit-obj-plan";
 import { readBlendPreview } from "./blend-export";
 import { needsFbxReader, readFbx } from "./fbx-reader";
 import { flatten, sceneHierarchy, type ModelNode } from "./hierarchy";
@@ -330,7 +332,7 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       <label for="loadout" id="loadout-label" hidden>Loadout</label><select id="loadout" hidden></select>
       <label for="appearance" id="appearance-label" hidden>Appearance</label><select id="appearance" hidden></select>
       <label for="entity-mode">Mode</label><select id="entity-mode">${entityModes.map(mode => `<option>${mode}</option>`).join("")}</select>
-      <details id="model-sources" hidden><summary>Model sources</summary><ul></ul></details></div>
+      <details id="model-sources" hidden><summary>Model sources</summary><ul></ul><button id="export-unit-obj" hidden title="Copy loose source geometry, materials and base-color images to a new folder">Export OBJ with materials…</button></details></div>
       <details id="display-options" ${entityView ? "" : "open"}><summary>Display options</summary><div id="filters"><div class="render-controls"><label><input id="meshes" aria-label="Meshes" type="checkbox" checked>Meshes</label>
       <select id="meshWireframe" aria-label="Mesh render mode"><option value="shaded">Shaded</option><option value="wireframe">Wireframe</option>${/\.ini$/i.test(uri.path) ? '<option value="colored" selected>Colored</option>' : ""}</select></div>
       <div class="render-controls"><label><input id="colliders" aria-label="Colliders" type="checkbox" checked>Colliders</label>
@@ -668,6 +670,25 @@ function registerObjPreview(context:vscode.ExtensionContext, entityRequest, onIn
       const kitSubscription=fitPage ? undefined : kitChanged.event(sendPalette);
       const messages = panel.webview.onDidReceiveMessage(async message => {
         if(message.type==="previewResult") {queries.receive(message);return;}
+        if (!fitPage && message.type==="exportUnitObj") {
+          if(!vscode.workspace.isTrusted)return vscode.window.showWarningMessage("Trust the workspace to export loose model files.");
+          const [folder]=await vscode.window.showOpenDialog({canSelectFolders:true,canSelectFiles:false,canSelectMany:false,
+            title:"Choose a parent folder for a new OBJ bundle",openLabel:"Export a copy"});
+          if(!folder||folder.scheme!=="file")return;
+          try {
+            const result=await vscode.window.withProgress({location:vscode.ProgressLocation.Notification,title:"Exporting loose OBJ and base colors…"},async(_,token)=>{
+              const plan=await serverRequest<UnitObjPlan>("seapower/entityPreview",{
+                uri:document.uri.toString(),text:document.getText(),entity,appearance,loadout,modelSources,render:true,objBundle:true
+              },token);
+              return exportUnitObj(plan,folder.fsPath);
+            });
+            const status="Exported "+result.files.length+" OBJ, "+result.textures+" images. "+result.notes.length+" notes.";
+            const action=await vscode.window.showInformationMessage(status,"Open folder","View report");
+            if(action==="Open folder")await vscode.env.openExternal(vscode.Uri.file(result.folder));
+            if(action==="View report")await vscode.window.showTextDocument(vscode.Uri.file(result.report));
+          } catch(error) {void vscode.window.showErrorMessage("OBJ export: "+error.message);}
+          return;
+        }
         if (!fitPage && message.type==="openUnitCard") {
           void vscode.commands.executeCommand("seapower-ini.previewUnitCard",document.uri,{entity,appearance});
           return;

@@ -7,7 +7,7 @@ import { field, expandEntityIni } from "./entity-model";
 
 export interface Choice { id: string; label: string }
 export interface Appearance { general?: IniSection; defaults?: IniSection; selected?: IniSection }
-export interface PreviewRequest {uri: string; text: string; entity?: string; appearance?: string; loadout?:string; render?: boolean; progressToken?:string; streamChoices?:boolean; checkLods?:boolean; knownAssets?:string[]; modelSources?: Record<string,string>; card?: boolean; locale?: string;
+export interface PreviewRequest {uri: string; text: string; entity?: string; appearance?: string; loadout?:string; render?: boolean; progressToken?:string; streamChoices?:boolean; checkLods?:boolean; knownAssets?:string[]; modelSources?: Record<string,string>; card?: boolean; objBundle?:boolean; locale?: string;
   scenarioPreview?:"picture"|"model";
   shotUnit?:string; shotVariant?:number;
 }

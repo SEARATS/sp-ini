@@ -14,6 +14,12 @@ Use your own source files or ones you have permission to redistribute. The kit b
 
 Check object scale and origin with one known dimension before generating a whole ship. An OBJ carries model-space vertices. Its exported offsets start at zero. FBX and Blender use local hierarchy positions. Inspect a child under a rotated parent before applying offsets throughout a rig.
 
+## Take unit paint into Blender
+
+Open the unit INI in **Visual Preview**, choose the appearance, then expand **Model sources**. Pick a loose OBJ if another format is selected. Use **Export OBJ with materials…** and choose a parent folder. SP.ini makes a new folder with one copy per model, relative MTL and image links, and an `export.txt` report. Move the whole folder together. In Blender, import the copied OBJ and switch to Material Preview.
+
+The export uses the saved OBJ in model space. It replaces source MTL assignments with the unit's loose base-color images, including variant paint and **MaterialTextureDiffuse** overrides. Read the report for missing files and unsupported shader properties. If multiple instances paint the same face group differently, the first assignment wins. Game transforms, cutouts, additional instances and packed assets stay out of the bundle.
+
 ## Pick an output
 
 | Goal | Action |
