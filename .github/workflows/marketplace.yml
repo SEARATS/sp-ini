@@ -112,7 +112,7 @@ jobs:
           mv "inputs/seapower-ini-${GITHUB_REF_NAME#v}.vsix" scan/
           mv scan/stock-preview-index.json.gz "scan/stock-preview-index-$GITHUB_SHA.json.gz"
       - id: scan
-        uses: SEARATS/sp-actions/virus-scan@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+        uses: SEARATS/sp-actions/virus-scan@419c6abd084efcdcc35c80bcad4cc03635122479 # v1.1.0
         with:
           tag: ${{ needs.build.outputs.tag }}
           rate-limit-fallback: clamav
@@ -169,7 +169,7 @@ jobs:
           mkdir scan
           mv release/*.zip release/*.exe scan/
       - id: scan
-        uses: SEARATS/sp-actions/virus-scan@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+        uses: SEARATS/sp-actions/virus-scan@419c6abd084efcdcc35c80bcad4cc03635122479 # v1.1.0
         with:
           tag: ${{ needs.build.outputs.tag }}
           rate-limit-fallback: clamav
@@ -235,7 +235,7 @@ jobs:
       - name: Verify the scanned extension
         if: github.event_name == 'push'
         id: verified
-        uses: SEARATS/sp-actions/verify-release@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+        uses: SEARATS/sp-actions/verify-release@419c6abd084efcdcc35c80bcad4cc03635122479 # v1.1.0
         with:
           path: release/seapower-ini-{version}.vsix
           digests: ${{ needs.extension-scan.outputs.digests }}
@@ -270,7 +270,7 @@ jobs:
           path: release
       - name: Verify the scanned extension
         id: verified
-        uses: SEARATS/sp-actions/verify-release@3857888a42f95b89399b92ac638ebf5350eeda6e # v1.0.0
+        uses: SEARATS/sp-actions/verify-release@419c6abd084efcdcc35c80bcad4cc03635122479 # v1.1.0
         with:
           path: release/seapower-ini-{version}.vsix
           digests: ${{ needs.extension-scan.outputs.digests }}
